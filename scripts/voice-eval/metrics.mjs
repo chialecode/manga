@@ -1,4 +1,4 @@
-// Evaluation metrics for voice dictation (`stage-plan.md` 4.11):
+// Evaluation metrics for voice dictation (archived dictation plan §4.11: historical design notes):
 // - Punctuation-normalized Character Error Rate (`cer`)
 // - Proper-noun recall (`entityRecall` = deterministic replacement + recalled candidates; `directEntityRecall` = text only)
 // - Non-entity sentence false-modification rate (`falseModifyRate`)
