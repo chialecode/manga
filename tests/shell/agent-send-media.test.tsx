@@ -150,14 +150,46 @@ describe("tasks sent from the comic and video pages", () => {
   });
 
   it("a quick task on a comic page is one visible send that prepares its own picture", async () => {
-    const host = installHost();
+    const withFrame = {
+      id: "qt_frame_check",
+      builtinKey: null,
+      builtin: false,
+      enabled: true,
+      order: 1,
+      name: "识别这一页的画面",
+      template: "请识别并说明当前漫画页面的文字与画面。",
+      pages: ["comic"] as const,
+      includeFrame: true,
+      includeLibrary: false,
+      sendMode: "send" as const,
+    };
+    const host = installHost({
+      "quickTasks.list": (input) => ({
+        tasks: String(input.page) === "comic" ? [...quickFor("comic"), withFrame] : quickFor(String(input.page)),
+      }),
+    });
     await openComic();
-    await waitFor(() => expect(pane().getByTestId("quick-read-text")).toBeTruthy());
-    fireEvent.click(pane().getByTestId("quick-read-text"));
+    await waitFor(() => expect(pane().getByTestId("quick-introduce-work")).toBeTruthy());
+    expect(pane().getByTestId("quick-qt_frame_check")).toBeTruthy();
+    fireEvent.click(pane().getByTestId("quick-qt_frame_check"));
     await waitFor(() => expect(host.of("agent.send")).toHaveLength(1));
     expect(host.of("material.region")).toHaveLength(1);
-    expect(host.of("agent.send")[0]!.input).toMatchObject({ imageMaterialIds: ["mat_page"], mediaContext: { comic: { pageId: "p0" } }, quickTask: { name: "识别这一页的文字" } });
+    expect(host.of("agent.send")[0]!.input).toMatchObject({ imageMaterialIds: ["mat_page"], mediaContext: { comic: { pageId: "p0" } }, quickTask: { name: "识别这一页的画面" } });
     expect(String(host.of("agent.send")[0]!.input.text)).toContain("文字");
+  });
+
+  it("sends the single built-in introduce-work quick task with the current work title and no frame", async () => {
+    const host = installHost();
+    await openComic();
+    await waitFor(() => expect(pane().getByTestId("quick-introduce-work")).toBeTruthy());
+    fireEvent.click(pane().getByTestId("quick-introduce-work"));
+    await waitFor(() => expect(host.of("agent.send")).toHaveLength(1));
+    expect(host.of("material.region")).toHaveLength(0);
+    expect(host.of("agent.send")[0]!.input).toMatchObject({
+      mediaContext: { comic: { pageId: "p0" } },
+      quickTask: { name: "介绍一下这个作品" },
+    });
+    expect(String(host.of("agent.send")[0]!.input.text)).toContain("《合成漫画》");
   });
 
   it("sends the video position, the explicit subtitle widening and the online-search choice for this send only", async () => {
