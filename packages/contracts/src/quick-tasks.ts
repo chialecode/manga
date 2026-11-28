@@ -108,14 +108,15 @@ export function renderQuickTask(template: string, values: Partial<Record<QuickPl
   return { text: lines.filter(Boolean).join("\n\n"), empty, truncated };
 }
 
-/** The tasks every profile starts with. They can be edited or removed, and "restore defaults" brings them back as written here. */
+/** The task every profile starts with. It can be edited or removed, and "restore defaults" brings it back as written here. */
 export const BUILTIN_QUICK_TASKS: ReadonlyArray<Omit<QuickTask, "id" | "builtin" | "order" | "enabled"> & { builtinKey: string }> = [
-  { builtinKey: "summarize-page", name: "总结这一页", template: "请总结当前这一页的内容。", pages: ["comic"], includeFrame: false, includeLibrary: false, sendMode: "send" },
-  { builtinKey: "read-text", name: "识别这一页的文字", template: "请识别并逐字抄录当前页面上的文字，认不准的地方请标出来。", pages: ["comic"], includeFrame: true, includeLibrary: false, sendMode: "send" },
-  { builtinKey: "recap", name: "总结到现在的剧情", template: "请根据已提供的字幕，总结到当前位置为止发生的剧情，不要透露之后的内容。", pages: ["video"], includeFrame: false, includeLibrary: false, sendMode: "send" },
-  { builtinKey: "explain-line", name: "解释最近的台词", template: "请解释最近一两句台词的含义和语境，只依据已提供的字幕。", pages: ["video"], includeFrame: false, includeLibrary: false, sendMode: "send" },
-  { builtinKey: "describe-frame", name: "描述当前画面", template: "请描述当前画面里能看到的内容，看不清的地方直说。", pages: ["video"], includeFrame: true, includeLibrary: false, sendMode: "send" },
-  { builtinKey: "interval", name: "这一段在讲什么", template: "请概述我选定的这个区间里发生了什么，只依据已提供的字幕。", pages: ["video"], includeFrame: false, includeLibrary: false, sendMode: "send" },
-  { builtinKey: "read-so-far", name: "总结我读过的部分", template: "请只根据我已经读过的范围，总结这部作品到目前为止的内容。", pages: ["novel"], includeFrame: false, includeLibrary: false, sendMode: "send" },
-  { builtinKey: "library", name: "我最近在看什么", template: "请根据已提供的作品摘要，说说我最近在看什么、各自看到哪里了。", pages: ["library", "chat"], includeFrame: false, includeLibrary: true, sendMode: "send" },
+  {
+    builtinKey: "introduce-work",
+    name: "介绍一下这个作品",
+    template: "请介绍一下《{作品}》这部作品（背景、主要设定与看点等），注意不要剧透我还没看到的部分。",
+    pages: ["work", "novel", "comic", "video"],
+    includeFrame: false,
+    includeLibrary: false,
+    sendMode: "send",
+  },
 ];

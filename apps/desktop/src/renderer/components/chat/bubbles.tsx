@@ -3,6 +3,7 @@ import {
   BookmarkPlus,
   Check,
   Copy,
+  Eraser,
   FileText,
   Image as ImageIcon,
   MessageSquareQuote,
@@ -48,6 +49,8 @@ export type BubbleActions = {
   onJumpVoice: (voice: StreamVoice, source?: StreamVoice["sources"][number]) => void;
   onEditNote: (note: StreamNote, text: string) => Promise<boolean>;
   onDeleteNote: (note: StreamNote) => Promise<void>;
+  onCleanVoice?: (voice: StreamVoice) => Promise<boolean | void>;
+  onDeleteVoice?: (voice: StreamVoice) => Promise<boolean | void>;
   onQuoteNote: (note: StreamNote) => void;
   onOpenRecording: (voice: StreamVoice) => void;
   onRetry: (runId: string) => void;
@@ -185,7 +188,14 @@ const VoiceBubble = memo(function VoiceBubble(props: { t: T; item: StreamVoice; 
   const audio = useRef<HTMLAudioElement>(null);
   const mounted = useRef(true);
   const [playing, setPlaying] = useState(false);
+  const [confirmMode, setConfirmMode] = useState<"clean" | "delete" | null>(null);
+  const [busy, setBusy] = useState(false);
   const stage = t(`review.stage.${item.stage}` as MessageKey);
+  const isRecording = item.stage === "recording" || item.stage === "starting";
+  const isProcessing = item.stage === "filtering" || item.stage === "transcribing";
+  const canClean = !isRecording && (item.audioState === "retained" || item.audioState === "staged");
+  const isCleaned = item.audioState === "cleaned";
+
   useEffect(() => {
     mounted.current = true;
     const element = audio.current;
@@ -194,6 +204,27 @@ const VoiceBubble = memo(function VoiceBubble(props: { t: T; item: StreamVoice; 
       element?.pause();
     };
   }, []);
+
+  useEffect(() => {
+    if (!item.playable && audio.current) {
+      audio.current.pause();
+      audio.current.removeAttribute("src");
+      setPlaying(false);
+    }
+  }, [item.playable]);
+
+  useEffect(() => {
+    if (confirmMode === "clean" && !canClean) setConfirmMode(null);
+    if (confirmMode === "delete" && isRecording) setConfirmMode(null);
+  }, [confirmMode, canClean, isRecording]);
+
+  function stopPlayback() {
+    const element = audio.current;
+    if (!element) return;
+    element.pause();
+    element.removeAttribute("src");
+    setPlaying(false);
+  }
 
   async function toggle() {
     const element = audio.current;
@@ -208,11 +239,40 @@ const VoiceBubble = memo(function VoiceBubble(props: { t: T; item: StreamVoice; 
     try { await element.play(); } catch { if (mounted.current) setPlaying(false); }
   }
 
+  async function confirmClean() {
+    if (busy || !actions.onCleanVoice) return;
+    stopPlayback();
+    setBusy(true);
+    try {
+      await actions.onCleanVoice(item);
+    } finally {
+      if (mounted.current) {
+        setConfirmMode(null);
+        setBusy(false);
+      }
+    }
+  }
+
+  async function confirmDelete() {
+    if (busy || isRecording || !actions.onDeleteVoice) return;
+    stopPlayback();
+    setBusy(true);
+    try {
+      await actions.onDeleteVoice(item);
+    } finally {
+      if (mounted.current) {
+        setConfirmMode(null);
+        setBusy(false);
+      }
+    }
+  }
+
   return (
-    <article className="bubble bubble-voice" data-testid={`bubble-voice-${item.id}`} data-stage={item.stage} data-kind="voice">
+    <article className="bubble bubble-voice" data-testid={`bubble-voice-${item.id}`} data-stage={item.stage} data-audio-state={item.audioState} data-kind="voice">
       <header className="bubble-head">
         <span className="bubble-kind"><Mic size={12} />{t("chat.kind.voice")}</span>
         <span className="chip" data-testid={`bubble-voice-stage-${item.id}`} data-live={LIVE_STAGES.has(item.stage) ? "true" : "false"}>{stage}</span>
+        {isCleaned ? <span className="chip chip-quiet voice-cleaned-badge" data-testid={`bubble-voice-cleaned-${item.id}`}>{t("chat.voice.audioCleaned")}</span> : null}
         <span className="bubble-time">{formatClock(item.durationMs)}</span>
         <time className="bubble-time" dateTime={item.at}>{props.formatDate(item.at)}</time>
       </header>
@@ -226,12 +286,44 @@ const VoiceBubble = memo(function VoiceBubble(props: { t: T; item: StreamVoice; 
           ))}
         </ul>
       ) : null}
-      <div className="bubble-actions">
-        {item.playable ? (
-          <button type="button" className="secondary-button" data-testid={`bubble-voice-play-${item.id}`} onClick={() => void toggle()}>{playing ? <Pause size={13} /> : <Play size={13} />}{playing ? t("chat.voice.pause") : t("chat.voice.play")}</button>
-        ) : null}
-        <button type="button" className="link-button" data-testid={`bubble-voice-open-${item.id}`} onClick={() => actions.onOpenRecording(item)}>{t("chat.voice.review")}</button>
-      </div>
+      {confirmMode === "clean" ? (
+        <div className="voice-confirm-bar" data-kind="clean" role="alertdialog" aria-label={t("chat.voice.cleanAsk")} data-testid={`bubble-voice-clean-confirm-box-${item.id}`}>
+          <span>{t("chat.voice.cleanAsk")}</span>
+          <button type="button" className="voice-clean-button voice-clean-confirm" data-testid={`bubble-voice-clean-confirm-${item.id}`} disabled={busy} onClick={() => void confirmClean()}>{t("chat.voice.cleanConfirm")}</button>
+          <button type="button" className="secondary-button" data-testid={`bubble-voice-clean-cancel-${item.id}`} disabled={busy} onClick={() => setConfirmMode(null)}>{t("chat.cancel")}</button>
+        </div>
+      ) : confirmMode === "delete" ? (
+        <div className="voice-confirm-bar" data-kind="danger" role="alertdialog" aria-label={t("chat.voice.deleteAsk")} data-testid={`bubble-voice-delete-confirm-box-${item.id}`}>
+          <span>{t("chat.voice.deleteAsk")}</span>
+          <button type="button" className="danger-button" data-testid={`bubble-voice-delete-confirm-${item.id}`} disabled={busy} onClick={() => void confirmDelete()}>{t("chat.voice.deleteConfirm")}</button>
+          <button type="button" className="secondary-button" data-testid={`bubble-voice-delete-cancel-${item.id}`} disabled={busy} onClick={() => setConfirmMode(null)}>{t("chat.cancel")}</button>
+        </div>
+      ) : (
+        <div className="bubble-actions">
+          {item.playable ? (
+            <button type="button" className="secondary-button" data-testid={`bubble-voice-play-${item.id}`} disabled={busy} onClick={() => void toggle()}>{playing ? <Pause size={13} /> : <Play size={13} />}{playing ? t("chat.voice.pause") : t("chat.voice.play")}</button>
+          ) : null}
+          {canClean ? (
+            <button type="button" className="voice-clean-button" data-testid={`bubble-voice-clean-${item.id}`} disabled={busy || isProcessing} onClick={() => setConfirmMode("clean")}>
+              <Eraser size={13} aria-hidden="true" />
+              <span>{t("chat.voice.cleanAudio")}</span>
+            </button>
+          ) : null}
+          <button type="button" className="link-button" data-testid={`bubble-voice-open-${item.id}`} disabled={busy} onClick={() => actions.onOpenRecording(item)}>{t("chat.voice.review")}</button>
+          <button
+            type="button"
+            className="voice-delete-button"
+            data-testid={`bubble-voice-delete-${item.id}`}
+            disabled={busy || isRecording}
+            aria-label={t("chat.voice.delete")}
+            title={isRecording ? t("chat.voice.deleteRecordingDisabled") : t("chat.voice.delete")}
+            onClick={() => setConfirmMode("delete")}
+          >
+            <Trash2 size={13} aria-hidden="true" />
+            <span>{t("chat.voice.delete")}</span>
+          </button>
+        </div>
+      )}
       <audio ref={audio} preload="none" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />
     </article>
   );

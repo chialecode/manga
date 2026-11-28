@@ -270,6 +270,10 @@ export function voiceModule(app: VoiceHost): MangaModule {
         const value = call(envelope, () => input<{ sessionId: string; action: "keep" | "discard" }>(envelope));
         return app.voice.retain(value.sessionId, value.action);
       });
+      reg("capture.delete", async (envelope) => {
+        const value = call(envelope, () => input<{ sessionId: string }>(envelope));
+        return app.voice.delete(value.sessionId);
+      });
       reg("capture.reviseSegment", (envelope) => call(envelope, () => {
         const value = input<{ segmentId: string; text: string }>(envelope);
         return app.voice.reviseSegment(value.segmentId, value.text);

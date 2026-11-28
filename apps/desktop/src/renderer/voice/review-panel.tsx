@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Pause, Play } from "lucide-react";
+import { ArrowLeft, Eraser, Pause, Play, Trash2 } from "lucide-react";
 import type { MessageKey, Translator } from "@manga/i18n";
 import type { SegmentAnchor } from "@manga/contracts/media";
 import { attempt } from "../lib/api.ts";
@@ -85,7 +85,7 @@ function SessionReview(props: {
   formatDate: (value: string) => string;
 }) {
   const { t } = props;
-  const { review, status, error, busy, act, reportError } = useReview(props.sessionId);
+  const { review, status, error, busy, act, reportError } = useReview(props.sessionId, { onDeleted: props.onBack });
   const audio = useRef<HTMLAudioElement>(null);
   const audioUrl = useRef<string | null>(null);
   const stopAt = useRef<number | null>(null);
@@ -95,7 +95,7 @@ function SessionReview(props: {
   const [active, setActive] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; text: string; term: string; heard: string } | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [confirmClean, setConfirmClean] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<"clean" | "delete" | null>(null);
   const [note, setNote] = useState("");
 
   useEffect(() => {
@@ -194,9 +194,37 @@ function SessionReview(props: {
 
   const failed = review.segments.filter((segment) => segment.state === "failed").length;
   const needsAsr = session.stage === "awaiting_asr";
+  const isRecording = session.stage === "recording" || session.stage === "starting";
+  const isProcessing = session.stage === "filtering" || session.stage === "transcribing";
   const canTranscribe = ["awaiting_asr", "pending", "failed", "recorded"].includes(session.stage);
-  const canClean = session.audioState === "retained" || session.audioState === "staged";
+  const canClean = !isRecording && (session.audioState === "retained" || session.audioState === "staged");
   const organizing = review.drafts.some((draft) => draft.state === "organizing");
+
+  function stopAudio() {
+    playSeq.current += 1;
+    pendingSeekCleanup.current?.();
+    pendingSeekCleanup.current = null;
+    stopAt.current = null;
+    audioUrl.current = null;
+    if (audio.current) {
+      audio.current.pause();
+      audio.current.removeAttribute("src");
+    }
+    setPlaying(null);
+  }
+
+  async function confirmCleanAudio() {
+    stopAudio();
+    setConfirmAction(null);
+    await act("retain", "capture.retain", { sessionId: session.id, action: "discard" });
+  }
+
+  async function confirmDeleteSession() {
+    stopAudio();
+    setConfirmAction(null);
+    const result = await act("delete", "capture.delete", { sessionId: session.id }, { reload: false });
+    if (result.ok) props.onBack();
+  }
 
   return (
     <section className="review" data-testid="review-session" data-session-id={session.id} data-stage={session.stage}>
@@ -239,10 +267,33 @@ function SessionReview(props: {
         {failed > 0 ? <button type="button" className="secondary-button" data-testid="review-retry" disabled={busy !== null} onClick={() => void act("retry", "capture.retry", { sessionId: session.id })}>{t("review.retryFailed")}</button> : null}
         {review.segments.some((segment) => segment.state === "done") ? <button type="button" className="secondary-button" data-testid="review-organize" disabled={busy !== null || organizing} onClick={() => void act("organize", "capture.organize", { sessionId: session.id })}>{organizing ? t("review.organizing") : t("review.organize")}</button> : null}
         {session.retention === "discard" && session.audioState === "staged" && session.stage !== "recording" ? <button type="button" className="link-button" data-testid="review-keep" disabled={busy !== null} onClick={() => void act("retain", "capture.retain", { sessionId: session.id, action: "keep" })}>{t("review.keep")}</button> : null}
-        {canClean ? (confirmClean
-          ? <button type="button" className="secondary-button" data-testid="review-clean-confirm" onClick={() => { setConfirmClean(false); void act("retain", "capture.retain", { sessionId: session.id, action: "discard" }); }}>{t("review.cleanConfirm")}</button>
-          : <button type="button" className="link-button" data-testid="review-clean" onClick={() => setConfirmClean(true)}>{t("review.cleanAudio")}</button>) : null}
+        {canClean && confirmAction !== "clean" ? (
+          <button type="button" className="voice-clean-button" data-testid="review-clean" disabled={busy !== null || isProcessing} onClick={() => setConfirmAction("clean")}>
+            <Eraser size={14} aria-hidden="true" />
+            <span>{t("review.cleanAudio")}</span>
+          </button>
+        ) : null}
+        {confirmAction !== "delete" ? (
+          <button type="button" className="voice-delete-button" data-testid="review-delete" disabled={busy !== null || isRecording} onClick={() => setConfirmAction("delete")}>
+            <Trash2 size={14} aria-hidden="true" />
+            <span>{t("review.delete")}</span>
+          </button>
+        ) : null}
       </div>
+      {confirmAction === "clean" && canClean ? (
+        <div className="voice-confirm-bar" data-kind="clean" role="alertdialog" aria-label={t("review.cleanAsk")} data-testid="review-clean-confirm-box">
+          <span>{t("review.cleanAsk")}</span>
+          <button type="button" className="voice-clean-button voice-clean-confirm" data-testid="review-clean-confirm" disabled={busy !== null} onClick={() => void confirmCleanAudio()}>{t("review.cleanConfirm")}</button>
+          <button type="button" className="secondary-button" data-testid="review-clean-cancel" disabled={busy !== null} onClick={() => setConfirmAction(null)}>{t("common.cancel")}</button>
+        </div>
+      ) : null}
+      {confirmAction === "delete" && !isRecording ? (
+        <div className="voice-confirm-bar" data-kind="danger" role="alertdialog" aria-label={t("review.deleteAsk")} data-testid="review-delete-confirm-box">
+          <span>{t("review.deleteAsk")}</span>
+          <button type="button" className="danger-button" data-testid="review-delete-confirm" disabled={busy !== null} onClick={() => void confirmDeleteSession()}>{t("review.deleteConfirm")}</button>
+          <button type="button" className="secondary-button" data-testid="review-delete-cancel" disabled={busy !== null} onClick={() => setConfirmAction(null)}>{t("common.cancel")}</button>
+        </div>
+      ) : null}
 
       <ol className="review-items" data-testid="review-items">
         {items.map((item) => {

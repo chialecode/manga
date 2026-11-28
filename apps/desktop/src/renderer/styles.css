@@ -96,6 +96,10 @@
   /* Danger as text on the page (warnings, "不能撤销", failed states); the fill above stays the ground of danger buttons. */
   --color-danger-text: #B42318;
   --color-danger-soft: #B4231814;
+  --color-warn-text: #9A4A00;
+  --color-warn-soft: #FFF4E0;
+  --color-warn-soft-hover: #FDE7C2;
+  --color-warn-border: #E8B86D;
   --color-code-bg: #F6F7FA;
   --color-code-head: #ECEEF4;
   --color-syntax-comment: #6A7385;
@@ -131,6 +135,10 @@
   --color-subtle: #9AA3B8;
   --color-danger-text: #F97066;
   --color-danger-soft: #F9706622;
+  --color-warn-text: #F7C274;
+  --color-warn-soft: #3A2D18;
+  --color-warn-soft-hover: #4A391E;
+  --color-warn-border: #7A5C2E;
   --color-code-bg: #171B24;
   --color-code-head: #232836;
   --color-syntax-comment: #8A94AB;

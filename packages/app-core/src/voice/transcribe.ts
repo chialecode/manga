@@ -374,6 +374,30 @@ export class VoicePipeline {
     if (!["done", "no_speech"].includes(row.stage)) this.host.setStage(id, "cancelled", null);
   }
 
+  /** Abort any in-flight filtering/transcription for a session being deleted and wait briefly so file handles release cleanly. */
+  async abortForDelete(id: string): Promise<void> {
+    const run = this.runs.get(id);
+    if (run) {
+      this.runs.delete(id);
+      run.controller.abort();
+    }
+    this.host.deps.media.jobs.cancelWhere((job) => job.key !== null && job.key.startsWith(`capture:${id}:`));
+    if (run) {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      try {
+        await Promise.race([
+          run.promise.catch(() => undefined),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, 1500);
+            timer.unref?.();
+          }),
+        ]);
+      } finally {
+        if (timer !== null) clearTimeout(timer);
+      }
+    }
+  }
+
   // ------------------------------------------------------------------ audio
 
   /** Store the recording for good: Opus in attachments. The staged copy stays until processing has finished. */
@@ -414,12 +438,7 @@ export class VoicePipeline {
     const targets = [this.host.stagingPath(row), options.everything ? this.host.retainedPath(row) : null].filter((file): file is string => Boolean(file));
     let ok = true;
     for (const file of targets) {
-      try {
-        fs.rmSync(file, { force: true });
-        if (fs.existsSync(file)) ok = false;
-      } catch {
-        ok = false;
-      }
+      if (!this.host.removeStoredFile(file)) ok = false;
     }
     if (!ok) {
       this.host.patch(id, { error_json: JSON.stringify({ code: "CLEANUP_PENDING", message: "the working audio could not be removed yet; it will be tried again" }) });
@@ -427,7 +446,16 @@ export class VoicePipeline {
     }
     if (options.everything && row.audio_file_id) this.host.files.remove(row.audio_file_id, { deleteFile: false });
     const keepsStored = !options.everything && (row.opus_name || row.audio_file_id);
-    this.host.patch(id, { staging_name: null, ...(options.everything ? { opus_name: null, audio_file_id: null } : {}), audio_state: keepsStored ? "retained" : "cleaned" });
+    const hadPendingCleanup = (() => {
+      if (!row.error_json) return false;
+      try { return (JSON.parse(row.error_json) as { code?: string }).code === "CLEANUP_PENDING"; } catch { return false; }
+    })();
+    this.host.patch(id, {
+      staging_name: null,
+      ...(options.everything ? { opus_name: null, audio_file_id: null } : {}),
+      ...(hadPendingCleanup ? { error_json: null } : {}),
+      audio_state: keepsStored ? "retained" : "cleaned",
+    });
     this.host.deps.notify("capture.changed", { sessionId: id, audioState: keepsStored ? "retained" : "cleaned" });
     return { ok: true };
   }

@@ -75,12 +75,14 @@ export function useRecordings(scope: { resourceId?: string; workId?: string }, e
 }
 
 /** One recording's transcript, drafts and gaps, with the actions that change it. Every action reloads the review so the screen shows what is stored. */
-export function useReview(sessionId: string) {
+export function useReview(sessionId: string, options?: { onDeleted?: () => void }) {
   const [review, setReview] = useState<Review | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const token = useRef(0);
+  const onDeletedRef = useRef(options?.onDeleted);
+  onDeletedRef.current = options?.onDeleted;
 
   const reload = useCallback(async () => {
     const mine = ++token.current;
@@ -93,13 +95,22 @@ export function useReview(sessionId: string) {
   useEffect(() => { setReview(null); setStatus("loading"); setError(""); void reload(); }, [reload]);
   useEffect(() => {
     const off = window.manga.onNotice?.((notice) => {
+      if (notice.topic === "capture.changed" && notice.payload.sessionId === sessionId && notice.payload.deleted === true) {
+        onDeletedRef.current?.();
+        return;
+      }
       if ((notice.topic === "capture.changed" || notice.topic === "capture.draft") && (notice.payload.sessionId === sessionId || !notice.payload.sessionId)) void reload();
     });
     return () => off?.();
   }, [sessionId, reload]);
 
-  /** Run one action: show it as busy, report a failure in place, and reload either way. */
-  const act = useCallback(async <T,>(name: string, commandId: string, input: Record<string, unknown>): Promise<{ ok: true; value: T } | { ok: false; message: string }> => {
+  /** Run one action: show it as busy, report a failure in place, and reload either way unless opted out. */
+  const act = useCallback(async <T,>(
+    name: string,
+    commandId: string,
+    input: Record<string, unknown>,
+    actOptions?: { reload?: boolean },
+  ): Promise<{ ok: true; value: T } | { ok: false; message: string }> => {
     setBusy(name);
     setError("");
     try {
@@ -111,7 +122,7 @@ export function useReview(sessionId: string) {
       return { ok: false, message: messageOf(failure) };
     } finally {
       setBusy(null);
-      await reload();
+      if (actOptions?.reload !== false) await reload();
     }
   }, [reload]);
 

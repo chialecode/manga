@@ -50,15 +50,39 @@ const view = (row: DraftRow): DraftView => ({
 export class Organizer {
   private readonly host: CaptureService;
   private readonly running = new Map<string, Promise<DraftView>>();
-  private readonly controllers = new Set<AbortController>();
+  private readonly controllers = new Map<string, AbortController>();
 
   constructor(host: CaptureService) {
     this.host = host;
   }
 
   abortAll(): void {
-    for (const controller of this.controllers) controller.abort();
+    for (const controller of this.controllers.values()) controller.abort();
     this.controllers.clear();
+  }
+
+  /** Abort any in-flight organization for a recording that is being deleted and wait briefly for it to settle. */
+  async abortForDelete(sessionId: string): Promise<void> {
+    const controller = this.controllers.get(sessionId);
+    const pending = this.running.get(sessionId);
+    this.controllers.delete(sessionId);
+    this.running.delete(sessionId);
+    controller?.abort();
+    this.host.deps.media.jobs.cancelWhere((job) => job.key === `capture:${sessionId}:organize`);
+    if (pending) {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      try {
+        await Promise.race([
+          pending.catch(() => undefined),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, 1500);
+            timer.unref?.();
+          }),
+        ]);
+      } finally {
+        if (timer !== null) clearTimeout(timer);
+      }
+    }
   }
 
   private draft(id: string): DraftRow {
@@ -93,7 +117,7 @@ export class Organizer {
     this.host.db.prepare("INSERT INTO capture_drafts(id, session_id, state, text, created_at, updated_at) VALUES (?,?,?,?,?,?)").run(id, sessionId, "organizing", "", now, now);
     this.host.deps.notify("capture.draft", { sessionId, draftId: id, state: "organizing" });
     const controller = new AbortController();
-    this.controllers.add(controller);
+    this.controllers.set(sessionId, controller);
     const job = this.host.deps.media.jobs.submit({
       lane: "net", kind: "capture-organize", key: `capture:${sessionId}:organize`, owner: "manga.voice",
       run: async ({ signal }) => {
@@ -101,24 +125,29 @@ export class Organizer {
         const glossary = terms.length ? `\n\n术语表：${terms.map((item) => item.term).join("、")}` : "";
         try {
           const output = await this.host.llm.complete(connection, { system: SYSTEM_PROMPT, user: `${text}${glossary}`, signal: combined });
-          // A draft that comes back after the module was turned off is not written.
+          // A draft that comes back after the module was turned off or the recording was deleted is not written.
           if (combined.aborted || !this.host.isCurrent()) throw new MangaError("CANCELLED", "organizing was cancelled");
           const clean = output.trim();
           if (!clean) throw new MangaError("PROVIDER_UNAVAILABLE", "the model returned no text", { retryable: true });
-          this.host.db.prepare("UPDATE capture_drafts SET state = 'ready', text = ?, error_json = NULL, updated_at = ? WHERE id = ?").run(clean, new Date().toISOString(), id);
+          const updated = this.host.db.prepare("UPDATE capture_drafts SET state = 'ready', text = ?, error_json = NULL, updated_at = ? WHERE id = ?").run(clean, new Date().toISOString(), id);
+          if (!updated.changes) throw new MangaError("CANCELLED", "recording was deleted");
         } catch (error) {
           const failure = error instanceof MangaError ? error : new MangaError("PROVIDER_UNAVAILABLE", error instanceof Error ? error.message : "organizing failed", { retryable: true });
+          const exists = Boolean(this.host.db.prepare("SELECT 1 FROM capture_drafts WHERE id = ?").get(id));
+          if (!exists) throw new MangaError("CANCELLED", "recording was deleted");
           if (this.host.isCurrent()) {
             this.host.db.prepare("UPDATE capture_drafts SET state = 'failed', error_json = ?, updated_at = ? WHERE id = ?").run(JSON.stringify({ code: failure.code, message: failure.message }), new Date().toISOString(), id);
           }
         }
-        if (this.host.isCurrent()) this.host.deps.notify("capture.draft", { sessionId, draftId: id, state: this.draft(id).state });
-        return view(this.draft(id));
+        const current = this.host.db.prepare("SELECT * FROM capture_drafts WHERE id = ?").get(id) as DraftRow | undefined;
+        if (!current) throw new MangaError("CANCELLED", "recording was deleted");
+        if (this.host.isCurrent()) this.host.deps.notify("capture.draft", { sessionId, draftId: id, state: current.state });
+        return view(current);
       },
     });
     const run = job.promise.finally(() => {
-      this.controllers.delete(controller);
-      this.running.delete(sessionId);
+      if (this.controllers.get(sessionId) === controller) this.controllers.delete(sessionId);
+      if (this.running.get(sessionId) === run) this.running.delete(sessionId);
     });
     this.running.set(sessionId, run);
     return run;

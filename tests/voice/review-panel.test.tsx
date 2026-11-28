@@ -224,13 +224,48 @@ describe("recording review", () => {
     expect(screen.getByText("待处理的录音会一直保留，不会被自动删除。")).toBeTruthy();
   });
 
-  it("cleaning the audio asks for confirmation first", async () => {
+  it("cleaning the audio shows a prominent button, supports cancel, and asks for confirmation first", async () => {
     const { host } = await open();
-    fireEvent.click(screen.getByTestId("review-clean"));
+    const cleanBtn = screen.getByTestId("review-clean");
+    expect(cleanBtn.className).toContain("voice-clean-button");
+    fireEvent.click(cleanBtn);
     expect(host.of("capture.retain")).toHaveLength(0);
+    expect(screen.getByTestId("review-clean-confirm-box").getAttribute("role")).toBe("alertdialog");
+    fireEvent.click(screen.getByTestId("review-clean-cancel"));
+    expect(screen.queryByTestId("review-clean-confirm-box")).toBeNull();
+    expect(host.of("capture.retain")).toHaveLength(0);
+    fireEvent.click(screen.getByTestId("review-clean"));
     fireEvent.click(screen.getByTestId("review-clean-confirm"));
     await waitFor(() => expect(host.of("capture.retain")).toHaveLength(1));
     expect(host.of("capture.retain")[0]!.input).toEqual({ sessionId: "cap_1", action: "discard" });
+  });
+
+  it("deletes a recording with two-step confirmation, returns to the list without re-fetching deleted session, and disables delete while recording", async () => {
+    const { host } = await open();
+    const reviewsBefore = host.of("capture.review").length;
+    fireEvent.click(screen.getByTestId("review-delete"));
+    expect(host.of("capture.delete")).toHaveLength(0);
+    expect(screen.getByTestId("review-delete-confirm-box").getAttribute("role")).toBe("alertdialog");
+    fireEvent.click(screen.getByTestId("review-delete-cancel"));
+    expect(screen.queryByTestId("review-delete-confirm-box")).toBeNull();
+    fireEvent.click(screen.getByTestId("review-delete"));
+    fireEvent.click(screen.getByTestId("review-delete-confirm"));
+    await waitFor(() => expect(host.of("capture.delete")).toHaveLength(1));
+    expect(host.of("capture.delete")[0]!.input).toEqual({ sessionId: "cap_1" });
+    await waitFor(() => expect(screen.getByTestId("review-list")).toBeTruthy());
+    // Must not call capture.review again for the deleted session.
+    expect(host.of("capture.review").length).toBe(reviewsBefore);
+
+    cleanup();
+    await open({ session: { stage: "recording", audioState: "staged", playable: false } });
+    expect((screen.getByTestId("review-delete") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByTestId("review-clean")).toBeNull();
+  });
+
+  it("returns to the recording list when capture.changed reports the open recording was deleted", async () => {
+    const { host } = await open();
+    await host.notice("capture.changed", { sessionId: "cap_1", deleted: true });
+    await waitFor(() => expect(screen.getByTestId("review-list")).toBeTruthy());
   });
 
   it("offers to keep audio that was staged under a discard setting", async () => {
