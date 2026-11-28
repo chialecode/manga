@@ -108,36 +108,39 @@ beforeEach(() => { readerContext.reset(); quoteTags.reset(); installHost(); });
 afterEach(() => { cleanup(); readerContext.reset(); quoteTags.reset(); vi.restoreAllMocks(); });
 
 describe("the right pane's input: what goes with the next task", () => {
-  it("offers no picture or subtitle choice when no reader is open, but the one task that reads the shelf, and the materials", () => {
+  it("offers no picture or subtitle choice when no reader is open, no built-in shelf task by default, and renders a custom library task with materials", () => {
     render(<Harness page="library" context={null} probe={newProbe()} />);
     openPlus();
     expect(plusIds()).toEqual(["materials"]);
+    expect(screen.queryByTestId("chat-quick")).toBeNull();
+    expect(screen.queryByTestId("chat-tags")).toBeNull();
     cleanup();
-    render(<Harness page="library" context={null} probe={newProbe()} />);
-    expect(screen.getByTestId("quick-library")).toBeTruthy();
+    const customLibrary: QuickTask = { id: "qt_lib", builtinKey: null, builtin: false, enabled: true, order: 0, name: "看看书架", template: "说说我最近在看什么", pages: ["library"], includeFrame: false, includeLibrary: true, sendMode: "send" };
+    render(<Harness page="library" context={null} probe={newProbe()} tasks={[customLibrary]} />);
+    expect(screen.getByTestId("quick-qt_lib")).toBeTruthy();
     expect(screen.queryByTestId("chat-tags")).toBeNull();
   });
 
   it("offers the comic page's quick tasks and attach-page, and sends the chosen task through the pane", () => {
     const probe = newProbe();
     render(<Harness context={comicPlace()} probe={probe} />);
-    expect(screen.getByTestId("quick-summarize-page")).toBeTruthy();
-    expect(screen.getByTestId("quick-read-text")).toBeTruthy();
-    expect(screen.queryByTestId("quick-interval")).toBeNull();
+    expect(screen.getByTestId("quick-introduce-work")).toBeTruthy();
+    expect(screen.queryByTestId("quick-summarize-page")).toBeNull();
+    expect(screen.queryByTestId("quick-read-text")).toBeNull();
     openPlus();
     expect(plusIds()).toEqual(["attach", "materials"]);
     fireEvent.click(screen.getByTestId("chat-plus-attach"));
     expect(probe.attached).toEqual(["page"]);
-    fireEvent.click(screen.getByTestId("quick-read-text"));
-    expect(probe.quick[0]).toMatchObject({ builtinKey: "read-text", includeFrame: true });
+    fireEvent.click(screen.getByTestId("quick-introduce-work"));
+    expect(probe.quick[0]).toMatchObject({ builtinKey: "introduce-work", name: "介绍一下这个作品", includeFrame: false });
   });
 
   it("follows the video moment: its tasks are listed, a marked interval is a tag, and the attach is the frame", () => {
     const probe = newProbe();
     const interval: QuoteTag = { id: "interval:res_v1", kind: "interval", resourceId: "res_v1", revisionId: "rev_v1", startMs: 30_000, endMs: 40_000, label: "0:30—0:40" };
     render(<Harness page="video" context={videoPlace()} tags={[interval]} probe={probe} />);
-    expect(screen.getByTestId("quick-describe-frame")).toBeTruthy();
-    expect(screen.getByTestId("quick-interval")).toBeTruthy();
+    expect(screen.getByTestId("quick-introduce-work")).toBeTruthy();
+    expect(screen.queryByTestId("quick-describe-frame")).toBeNull();
     expect(screen.getByTestId("chat-tag-interval").textContent).toContain("0:30—0:40");
     openPlus();
     expect(plusIds()).toContain("attach");
@@ -199,7 +202,7 @@ describe("the right pane's input: what goes with the next task", () => {
   it("holds the quick tasks that send while a task runs, and lets the ones that only fill the input through", () => {
     const fill: QuickTask = { ...tasksFor("comic")[0]!, id: "qt_fill", builtinKey: null, name: "只填入", sendMode: "fill" };
     render(<Harness context={comicPlace()} probe={newProbe()} running tasks={[...tasksFor("comic"), fill]} />);
-    expect((screen.getByTestId("quick-summarize-page") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("quick-introduce-work") as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByTestId("quick-qt_fill") as HTMLButtonElement).disabled).toBe(false);
     // While a task runs the send button is the stop button.
     expect(screen.getByTestId("agent-stop")).toBeTruthy();
@@ -360,10 +363,13 @@ describe("quick tasks, notes and the reader context", () => {
     expect(quickPageFor("library")).toBe("library");
     expect(quickPageFor("agent")).toBe("chat");
     expect(quickPageFor("notes")).toBe("chat");
-    expect(tasksFor("novel").map((task) => task.builtinKey)).toEqual(["read-so-far"]);
-    expect(tasksFor("comic").map((task) => task.builtinKey)).toEqual(["summarize-page", "read-text"]);
-    expect(tasksFor("video").map((task) => task.builtinKey)).toEqual(["recap", "explain-line", "describe-frame", "interval"]);
-    expect(tasksFor("library")[0]).toMatchObject({ builtinKey: "library", includeLibrary: true });
+    expect(BUILTIN_QUICK_TASKS).toHaveLength(1);
+    expect(tasksFor("work").map((task) => task.builtinKey)).toEqual(["introduce-work"]);
+    expect(tasksFor("novel").map((task) => task.builtinKey)).toEqual(["introduce-work"]);
+    expect(tasksFor("comic").map((task) => task.builtinKey)).toEqual(["introduce-work"]);
+    expect(tasksFor("video").map((task) => task.builtinKey)).toEqual(["introduce-work"]);
+    expect(tasksFor("library")).toEqual([]);
+    expect(tasksFor("chat")).toEqual([]);
   });
 
   it("fills a task's placeholders from what is on screen, and says what was missing", () => {

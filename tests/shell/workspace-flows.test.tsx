@@ -1395,7 +1395,7 @@ describe("the debug panel: what the next task is given, and nothing secret (A-48
 
 // ---- settings: pages, quick tasks, records ----------------------------------------------------------------
 
-const quickList = (): QuickTask[] => BUILTIN_QUICK_TASKS.slice(0, 3).map((task, order) => ({ ...task, id: `qt_${task.builtinKey}`, builtin: true, enabled: true, order }) as QuickTask);
+const quickList = (): QuickTask[] => BUILTIN_QUICK_TASKS.map((task, order) => ({ ...task, id: `qt_${task.builtinKey}`, builtin: true, enabled: true, order }) as QuickTask);
 
 describe("settings pages inside the app (A-49, A-52)", () => {
   const shelfHost = (handlers: Record<string, Handler> = {}) => installHost({
@@ -1413,7 +1413,7 @@ describe("settings pages inside the app (A-49, A-52)", () => {
     await waitFor(() => expect(screen.getByTestId("settings-nav")).toBeTruthy());
     const first = screen.getByTestId("settings-area").getAttribute("data-page");
     fireEvent.click(screen.getByTestId("settings-nav-quick"));
-    await waitFor(() => expect(screen.getByTestId("quick-task-summarize-page")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("quick-task-introduce-work")).toBeTruthy());
     expect(screen.getByTestId("settings-nav-quick").getAttribute("aria-current")).toBe("page");
     // The settings are over the workspace and not a tab: the shelf is still in the page under them, and the tabs are the ones there were.
     expect(tabTitles()).toEqual([library]);
