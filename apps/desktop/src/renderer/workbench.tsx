@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { chordLabel, chordOf } from "@manga/contracts/keys";
 import { moveRailView, railOrder, type RailView } from "@manga/contracts";
 import type { MessageKey } from "@manga/i18n";
-import type { ShellPreference } from "@manga/contracts/reading";
+import type { QuickNotePosition, ShellPreference } from "@manga/contracts/reading";
 import { MAIN_FLOOR } from "../../../../packages/app-core/src/domain/shell-layout.ts";
 import { EdgeHandle } from "./components/capture/edge-handle.tsx";
 import { QuickNoteModal, type FrozenQuickNoteItem } from "./components/capture/quick-note-modal.tsx";
@@ -47,6 +47,9 @@ import { captureBus } from "./voice/capture-bus.ts";
 export type Notice = { text: string; n: number; action?: { label: string; onClick: () => void }; rich?: RichNotice };
 
 type Side = "sidebar" | "dock";
+type ShellPatch =
+  | { kind: "side"; side: Side; patch: { visible?: boolean; width?: number } }
+  | { kind: "quickNote"; position: QuickNotePosition | null };
 
 const COLUMN_ACTIONS = ["global.column1", "global.column2", "global.column3", "global.column4"] as const;
 
@@ -106,17 +109,20 @@ export function Workbench(props: {
   useWindowFullscreenKeys({ enabled: readerFront, active: immersive, toggleKeys: keyTable["global.windowFullscreen"] ?? [], toggle: toggleWindowFullscreen, exit: exitWindowFullscreen });
   const windowFullscreenState = useMemo<WindowFullscreen>(() => ({ active: immersive, toggle: toggleWindowFullscreen, exit: exitWindowFullscreen }), [immersive, toggleWindowFullscreen, exitWindowFullscreen]);
 
-  // ---- the sidebar and the dock: widths and visibility are shown at once, then saved in order ----------------------------------------
+  // ---- the sidebar, dock, and quick-note popup position: shown at once, then saved in order -------------------------------------------
   const [pref, setPref] = useState<ShellPreference>(s.shell);
   const sRef = useRef(s);
   sRef.current = s;
-  const sideQueueRef = useRef<PatchQueue<ShellPreference, { side: Side; patch: { visible?: boolean; width?: number } }> | null>(null);
+  const sideQueueRef = useRef<PatchQueue<ShellPreference, ShellPatch> | null>(null);
   if (!sideQueueRef.current) {
-    sideQueueRef.current = createPatchQueue<ShellPreference, { side: Side; patch: { visible?: boolean; width?: number } }>({
+    sideQueueRef.current = createPatchQueue<ShellPreference, ShellPatch>({
       initial: s.shell,
-      apply: (state, { side, patch }) => ({ ...state, [side]: { ...state[side], ...patch } }),
-      send: async ({ side, patch }) => {
-        const saved = await attempt("settings.setShell", { [side]: patch });
+      apply: (state, item) => (item.kind === "side"
+        ? { ...state, [item.side]: { ...state[item.side], ...item.patch } }
+        : { ...state, quickNote: item.position }),
+      send: async (item) => {
+        const payload = item.kind === "side" ? { [item.side]: item.patch } : { quickNote: item.position };
+        const saved = await attempt("settings.setShell", payload);
         return saved.ok ? { ok: true } : { ok: false, error: saved.error.message };
       },
       onState: setPref,
@@ -131,7 +137,13 @@ export function Workbench(props: {
   }, [shellKey]);
   const changeSide = useCallback((side: Side, patch: { visible?: boolean; width?: number }) => {
     const queue = sideQueueRef.current!;
-    void queue.enqueue({ side, patch }).then(() => {
+    void queue.enqueue({ kind: "side", side, patch }).then(() => {
+      if (!queue.hasPending()) void sRef.current.refresh();
+    });
+  }, []);
+  const changeQuickNotePosition = useCallback((position: QuickNotePosition | null) => {
+    const queue = sideQueueRef.current!;
+    void queue.enqueue({ kind: "quickNote", position }).then(() => {
       if (!queue.hasPending()) void sRef.current.refresh();
     });
   }, []);
@@ -549,6 +561,8 @@ export function Workbench(props: {
           onSave={saveQuickNote}
           onExpandToDock={hasDock ? expandQuickNoteToDock : undefined}
           onClose={closeQuickNote}
+          savedPosition={pref.quickNote ?? null}
+          onPositionChange={changeQuickNotePosition}
         />
         {s.dictation ? (
           <FullscreenPortal>

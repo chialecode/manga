@@ -140,10 +140,16 @@ div.bubble-sources ol, .bubble-citations ol { margin: 4px 0 0; padding-left: 20p
 .edge-handle-timer { font-size: 10px; line-height: 1; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--color-danger); }
 
 /* ---- centered Spotlight-style quick-note modal (no dark full-screen backdrop) ---- */
-.quick-note-modal { position: fixed; top: clamp(56px, 29vh, 280px); left: 50%; transform: translateX(-50%); z-index: 65; display: flex; flex-direction: column; gap: 8px; width: min(460px, calc(100vw - 32px)); padding: 12px 14px 10px; border-radius: 16px; background: var(--color-glass-surface); color: var(--color-text); border: 1px solid var(--color-glass-border); box-shadow: var(--shadow-float); backdrop-filter: blur(22px) saturate(1.45); }
-.quick-note-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.quick-note-modal { position: fixed; top: clamp(56px, 29vh, 280px); left: 50%; transform: translateX(-50%); z-index: 65; display: flex; flex-direction: column; gap: 8px; width: min(460px, calc(100vw - 32px)); padding: 12px 14px 10px; border-radius: 16px; background: var(--color-glass-surface); color: var(--color-text); border: 1px solid var(--color-glass-border); box-shadow: var(--shadow-float); backdrop-filter: blur(22px) saturate(1.45); -webkit-app-region: no-drag; app-region: no-drag; }
+.quick-note-modal[data-positioned="true"] { transform: none; }
+.quick-note-modal[data-dragging="true"] { user-select: none; }
+.quick-note-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: grab; user-select: none; touch-action: none; }
+.quick-note-modal[data-dragging="true"] .quick-note-head { cursor: grabbing; }
+.quick-note-head-drag { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.quick-note-grip { color: var(--color-subtle); opacity: .65; flex: none; transition: opacity 110ms ease, color 110ms ease; }
+.quick-note-head:hover .quick-note-grip { opacity: 1; color: var(--color-text); }
 .quick-note-title { font-size: 12.5px; font-weight: 600; color: var(--color-subtle); }
-.quick-note-close { width: 24px; height: 24px; }
+.quick-note-close { width: 24px; height: 24px; cursor: pointer; }
 .quick-note-tags { margin: 0; }
 .quick-note-input { width: 100%; min-height: 68px; max-height: 220px; resize: vertical; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); color: var(--color-text); font-size: 13.5px; line-height: 1.6; outline: none; }
 .quick-note-input:focus { border-color: var(--color-focus); }
@@ -174,7 +180,7 @@ div.bubble-sources ol, .bubble-citations ol { margin: 4px 0 0; padding-left: 20p
 
 @media (prefers-reduced-motion: reduce) {
   .edge-handle-pill { animation: none; }
-  .edge-handle-capsule, .edge-handle-btn, .selection-bubble-btn { transition: none; }
+  .edge-handle-capsule, .edge-handle-btn, .selection-bubble-btn, .quick-note-grip { transition: none; }
 }
 
 /* ---- the work home page (Bangumi-style unified layout) ---- */
