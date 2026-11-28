@@ -426,8 +426,12 @@ export const zhCNMedia = {
   "review.noAsr": "还没有配置语音识别服务。音频已保存为待转写，配置后即可转写。",
   "review.pendingNote": "待处理的录音会一直保留，不会被自动删除。",
   "review.keep": "保留音频",
-  "review.cleanAudio": "清理音频（不可恢复）",
-  "review.cleanConfirm": "确认清理",
+  "review.cleanAudio": "清理音频",
+  "review.cleanAsk": "清理音频文件后将无法回放，转写文字会保留。",
+  "review.cleanConfirm": "确认清理音频（保留文字）",
+  "review.delete": "删除录音",
+  "review.deleteAsk": "永久删除这条录音？将同时删除音频文件与转写文字，无法恢复。",
+  "review.deleteConfirm": "确认删除录音",
   "review.error": "出错：{message}",
 
   // settings: modules, recording, media preferences, metadata sources
