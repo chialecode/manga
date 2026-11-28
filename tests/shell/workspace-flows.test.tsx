@@ -284,7 +284,7 @@ describe("work home unified Bangumi layout", () => {
             { key: "话数", value: "28" },
             { key: "放送开始", value: "2023年9月29日" },
             { key: "放送星期", value: "星期五" },
-            { key: "官方网站", value: "https://frieren-anime.jp/" },
+            { key: "官方网站", value: `官网：https://frieren-anime.jp/、X：https://x.com/Anime_Frieren、凭证：${["https://", "demo:pw", "@evil.example/"].join("")}` },
             { key: "播放电视台", value: "javascript:alert(1)" },
             { key: "原作", value: "山田钟人" },
             { key: "导演", value: "斋藤圭一郎" },
@@ -395,14 +395,17 @@ describe("work home unified Bangumi layout", () => {
     expect(within(infobox).getByTestId("infobox-extra-0").textContent).toContain("放送星期");
     expect(within(infobox).getByTestId("infobox-extra-0").textContent).toContain("星期五");
     expect(infobox.textContent).not.toContain("放送开始");
-    // Safe https URL renders as clickable external button; unsafe javascript: URL stays plain text (no button).
+    // Labeled & multi-URL safe https links render as clickable buttons; credentialed & javascript: URLs stay plain text.
     fireEvent.click(within(infobox).getByTestId("infobox-url-1"));
-    expect(openedExternal).toEqual(["https://frieren-anime.jp/"]);
+    fireEvent.click(within(infobox).getByTestId("infobox-url-1-1"));
+    expect(within(infobox).queryByTestId("infobox-url-1-2")).toBeNull();
+    expect(within(infobox).getByTestId("infobox-extra-1").textContent).toContain("evil.example");
+    expect(openedExternal).toEqual(["https://frieren-anime.jp/", "https://x.com/Anime_Frieren"]);
     expect(within(infobox).queryByTestId("infobox-url-2")).toBeNull();
     expect(within(infobox).getByTestId("infobox-extra-2").textContent).toContain("javascript:alert(1)");
     expect(within(infobox).getByTestId("detail-source-line").textContent).toContain("Bangumi");
     fireEvent.click(within(infobox).getByTestId("detail-open-page"));
-    expect(openedExternal).toEqual(["https://frieren-anime.jp/", "https://bgm.tv/subject/400602"]);
+    expect(openedExternal).toEqual(["https://frieren-anime.jp/", "https://x.com/Anime_Frieren", "https://bgm.tv/subject/400602"]);
 
     // 5. Left sidebar Staff block (NOT duplicated on the right): merged infobox + grouped persons, synonym-deduplicated, folds at 10 rows.
     await waitFor(() => expect(screen.getByTestId("credit-characters")).toBeTruthy());
@@ -510,6 +513,81 @@ describe("work home unified Bangumi layout", () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]!.textContent).toBe("分镜：龍輪直征(1-2)、高橋丈夫(3,5-6)");
     expect(rows[1]!.textContent).toBe("系列构成：鈴木智尋");
+  });
+
+  it("routes basic-fact relations from credits.persons to basic info without duplicating studio or staff on manga works", async () => {
+    installHost({
+      "works.get": () => bangumiDetail({
+        id: "wm_bgm",
+        title: "合成漫画",
+        mediaKind: "comic",
+        fields: {
+          title: field("合成漫画", "online", "provider"),
+          author: field("原作甲", "online", "provider"),
+          studio: field("集英社", "online", "provider"),
+          platform: field("漫画", "online", "provider"),
+        },
+        linkedSource: {
+          providerId: "bangumi",
+          externalId: "500100",
+          namespace: "bangumi:subject",
+          fetchedAt: "2026-10-01T00:00:00.000Z",
+          detached: false,
+          sourceUrl: "https://bgm.tv/subject/500100",
+          rating: null,
+          episodeCount: 0,
+          relatedCount: 0,
+          aliases: [],
+          episodes: [],
+          infobox: [
+            { key: "出版社", value: "集英社" },
+            { key: "连载杂志", value: "周刊少年Jump" },
+            { key: "制作", value: "制作甲" },
+            { key: "製作", value: "制作乙" },
+          ],
+        },
+        resources: [makeResource(1, { kind: "comic", ordinalLabel: "第 1 卷" })],
+      }),
+      "metadata.characters": () => ({
+        source: { providerId: "bangumi", fetchedAt: "2026-10-01T00:00:00.000Z" },
+        characters: [],
+        persons: [
+          { id: "p_pub", name: "集英社", relation: "出版社", career: ["publisher"], episodes: "", avatar: null },
+          { id: "p_mag", name: "周刊少年Jump", relation: "连载杂志", career: ["magazine"], episodes: "", avatar: null },
+          { id: "p_tv", name: "在线平台A", relation: "连载网站", career: [], episodes: "", avatar: null },
+          { id: "p_art", name: "作画乙", relation: "作画", career: ["mangaka"], episodes: "", avatar: null },
+        ],
+        avatarLimit: 20,
+      }),
+      "metadata.related": () => ({ workId: "wm_bgm", source: null, relations: [], similar: [] }),
+    });
+
+    render(
+      <WorkHome
+        t={t}
+        workId="wm_bgm"
+        facets={new Set(["library", "comic", "metadata"])}
+        formatDate={i18n.formatDate}
+        onBack={() => undefined}
+        onOpenResource={() => undefined}
+        onOpenNote={() => undefined}
+        onOpenWork={() => undefined}
+        onChanged={() => undefined}
+        onError={() => undefined}
+        onNotice={() => undefined}
+      />,
+    );
+
+    const infobox = await waitFor(() => screen.getByTestId("detail-fields"));
+    const staffList = await waitFor(() => within(infobox).getByTestId("credit-persons"));
+    // Basic facts: `连载杂志` (from infobox, not duplicated by persons) + `连载网站` (routed from persons); `出版社` deduplicated vs `studio`.
+    expect(within(infobox).getByTestId("field-studio").textContent).toContain("集英社");
+    expect(within(infobox).getByTestId("infobox-extra-0").textContent).toContain("连载杂志");
+    expect(within(infobox).getByTestId("infobox-extra-1").textContent).toContain("连载网站");
+    expect(within(infobox).getByTestId("infobox-extra-1").textContent).toContain("在线平台A");
+    // Staff: synonym infobox rows `制作` + `製作` merged cleanly; basic-fact persons (`出版社`, `连载杂志`, `连载网站`) never leak into staff.
+    const rows = within(staffList).getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual(["制作：制作甲、制作乙", "作画：作画乙"]);
   });
 
   it("shows a quiet infobox hint and hides empty credits sections for an unlinked work", async () => {

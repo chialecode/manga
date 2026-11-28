@@ -39,16 +39,51 @@ const emptyField = (): ProjectedField => ({ value: null, source: null, policy: "
 
 export const formatFieldValue = (value: ProjectedField["value"]): string => (Array.isArray(value) ? value.join("、") : value === null || value === undefined ? "" : String(value));
 
-export function isSafeExternalUrl(url: string | null | undefined): url is string {
-  if (!url) return false;
+function isSafeHttpUrl(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed || /[\s\u3001]/.test(trimmed)) return false;
   try {
     const parsed = new URL(trimmed);
-    return (parsed.protocol === "https:" || parsed.protocol === "http:") && Boolean(parsed.hostname);
+    return (
+      (parsed.protocol === "https:" || parsed.protocol === "http:")
+      && Boolean(parsed.hostname)
+      && !parsed.username
+      && !parsed.password
+    );
   } catch {
     return false;
   }
+}
+
+export function isSafeExternalUrl(url: string | null | undefined): url is string {
+  return typeof url === "string" && isSafeHttpUrl(url);
+}
+
+type InfoboxValuePart =
+  | { kind: "url"; label: string; url: string; display: string }
+  | { kind: "text"; text: string };
+
+function parseInfoboxValueParts(raw: string): InfoboxValuePart[] {
+  const parts: InfoboxValuePart[] = [];
+  for (const segment of raw.split("\u3001")) {
+    const trimmed = segment.trim();
+    if (!trimmed) continue;
+    if (isSafeHttpUrl(trimmed)) {
+      parts.push({ kind: "url", label: "", url: trimmed, display: trimmed.replace(/^https?:\/\//i, "").replace(/\/$/, "") });
+      continue;
+    }
+    const colonAt = trimmed.indexOf("\uFF1A");
+    if (colonAt > 0) {
+      const label = trimmed.slice(0, colonAt).trim();
+      const candidate = trimmed.slice(colonAt + 1).trim();
+      if (label && isSafeHttpUrl(candidate)) {
+        parts.push({ kind: "url", label, url: candidate, display: candidate.replace(/^https?:\/\//i, "").replace(/\/$/, "") });
+        continue;
+      }
+    }
+    parts.push({ kind: "text", text: trimmed });
+  }
+  return parts;
 }
 
 function resourceProgressOf(resource: WorkResourceRow): { percent: number; completed: boolean } {
@@ -303,22 +338,43 @@ function WorkInfobox(props: {
             </div>
           ))}
           {extraFacts.map((item, index) => {
-            const safeUrl = isSafeExternalUrl(item.value) ? item.value.trim() : null;
+            const valueParts = parseInfoboxValueParts(item.value);
+            const hasSafeUrl = valueParts.some((part) => part.kind === "url");
+            let urlCounter = 0;
             return (
               <div key={`${item.key}:${index}`} className="work-infobox-row" data-testid={`infobox-extra-${index}`}>
                 <dt>{item.key}</dt>
                 <dd>
-                  {safeUrl ? (
-                    <button
-                      type="button"
-                      className="link-button work-infobox-url"
-                      data-testid={`infobox-url-${index}`}
-                      title={safeUrl}
-                      onClick={() => props.onOpenExternal(safeUrl)}
-                    >
-                      <span className="work-infobox-url-text">{safeUrl.replace(/^https?:\/\//i, "").replace(/\/$/, "")}</span>
-                      <ExternalLink size={11} aria-hidden="true" />
-                    </button>
+                  {hasSafeUrl ? (
+                    <span className="work-infobox-links">
+                      {valueParts.map((part, partIndex) => {
+                        if (part.kind === "text") {
+                          return <span key={partIndex} className="work-infobox-url-plain">{part.text}</span>;
+                        }
+                        const linkIndex = urlCounter;
+                        urlCounter += 1;
+                        const testId = linkIndex === 0 ? `infobox-url-${index}` : `infobox-url-${index}-${linkIndex}`;
+                        const button = (
+                          <button
+                            key={part.label ? undefined : partIndex}
+                            type="button"
+                            className="link-button work-infobox-url"
+                            data-testid={testId}
+                            title={part.url}
+                            onClick={() => props.onOpenExternal(part.url)}
+                          >
+                            <span className="work-infobox-url-text">{part.display}</span>
+                            <ExternalLink size={11} aria-hidden="true" />
+                          </button>
+                        );
+                        return part.label ? (
+                          <span key={partIndex} className="work-infobox-url-group">
+                            <span className="work-infobox-url-label">{t("work.staff.label", { role: part.label })}</span>
+                            {button}
+                          </span>
+                        ) : button;
+                      })}
+                    </span>
                   ) : (
                     <span>{item.value}</span>
                   )}

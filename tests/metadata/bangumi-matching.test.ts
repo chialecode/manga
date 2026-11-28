@@ -506,9 +506,19 @@ describe("characters, voice actors and staff", () => {
     } finally { ctx.app.close(); }
   });
 
-  it("normalizes subject infobox arrays, merges duplicate keys, filters noise, and enforces size caps", () => {
+  it("normalizes subject infobox arrays, merges duplicate keys, filters noise, handles malformed runtime items, and enforces size caps", () => {
     expect(normalizeInfobox(null)).toEqual([]);
     expect(normalizeInfobox(undefined)).toEqual([]);
+    expect(normalizeInfobox("not-an-array" as unknown as BangumiSubject["infobox"])).toEqual([]);
+    expect(normalizeInfobox([
+      null,
+      { key: 123, value: "bad-key" },
+      { key: "坏数组", value: [null, { k: 42, v: "保留值" }, { k: "子键", v: 999 }] },
+      { key: `${"职".repeat(63)}  extra`, value: `${"甲".repeat(499)}、乙` },
+    ] as unknown as BangumiSubject["infobox"])).toEqual([
+      { key: "坏数组", value: "保留值" },
+      { key: "职".repeat(63), value: "甲".repeat(499) },
+    ]);
 
     const longKey = "职".repeat(80);
     const longVal = "人".repeat(600);

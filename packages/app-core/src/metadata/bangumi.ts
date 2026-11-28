@@ -420,10 +420,11 @@ function cleanInfoboxText(raw: string): string {
  * merges repeated keys without duplicate parts, strips noisy/internal keys, and caps entry/string sizes.
  */
 export function normalizeInfobox(box: BangumiSubject["infobox"]): BangumiInfoboxItem[] {
-  if (!box?.length) return [];
+  if (!Array.isArray(box) || box.length === 0) return [];
   const merged = new Map<string, { parts: string[]; seen: Set<string>; length: number }>();
   for (const item of box) {
-    const key = cleanInfoboxText(item.key).slice(0, INFOBOX_MAX_KEY_LEN);
+    if (!item || typeof item.key !== "string") continue;
+    const key = cleanInfoboxText(item.key).slice(0, INFOBOX_MAX_KEY_LEN).trim();
     if (!key || isExcludedBangumiInfoboxKey(key)) continue;
     const parts: string[] = [];
     if (typeof item.value === "string") {
@@ -431,9 +432,10 @@ export function normalizeInfobox(box: BangumiSubject["infobox"]): BangumiInfobox
       if (cleaned) parts.push(cleaned);
     } else if (Array.isArray(item.value)) {
       for (const entry of item.value) {
-        const value = cleanInfoboxText(entry.v ?? "");
+        if (!entry || typeof entry.v !== "string") continue;
+        const value = cleanInfoboxText(entry.v);
         if (!value) continue;
-        const subKey = entry.k ? cleanInfoboxText(entry.k) : "";
+        const subKey = typeof entry.k === "string" ? cleanInfoboxText(entry.k) : "";
         parts.push(subKey ? `${subKey}：${value}` : value);
       }
     }
@@ -454,7 +456,7 @@ export function normalizeInfobox(box: BangumiSubject["infobox"]): BangumiInfobox
   }
   const out: BangumiInfoboxItem[] = [];
   for (const [key, bucket] of merged) {
-    const value = bucket.parts.join("、").slice(0, INFOBOX_MAX_VALUE_LEN).trim();
+    const value = bucket.parts.join("、").slice(0, INFOBOX_MAX_VALUE_LEN).trim().replace(/、+$/, "").trim();
     if (value) out.push({ key, value });
   }
   return out;

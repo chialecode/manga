@@ -197,11 +197,13 @@ function valueTokens(raw: string | undefined): string[] {
 }
 
 function sameValueTokens(a: string | undefined, b: string | undefined): boolean {
-  const left = valueTokens(a);
-  const right = valueTokens(b);
-  if (left.length === 0 || left.length !== right.length) return false;
-  const rightSet = new Set(right);
-  return left.every((token) => rightSet.has(token));
+  const leftSet = new Set(valueTokens(a));
+  const rightSet = new Set(valueTokens(b));
+  if (leftSet.size === 0 || leftSet.size !== rightSet.size) return false;
+  for (const token of leftSet) {
+    if (!rightSet.has(token)) return false;
+  }
+  return true;
 }
 
 function isBasicFactKey(lowerKey: string): boolean {
@@ -264,6 +266,7 @@ export function partitionBangumiSidebar(input: {
   const seenFactKeys = new Set<string>();
   const staff: BangumiStaffRow[] = [];
   const coveredRoles = new Set<string>();
+  const infoboxStaffByRole = new Map<string, { key: string; parts: string[]; seen: Set<string> }>();
 
   for (const item of input.infobox) {
     if (!item || typeof item.key !== "string" || typeof item.value !== "string") continue;
@@ -282,10 +285,25 @@ export function partitionBangumiSidebar(input: {
     }
 
     const canonicalRole = canonicalStaffRole(key);
-    if (!canonicalRole || coveredRoles.has(canonicalRole)) continue;
+    if (!canonicalRole) continue;
+    let bucket = infoboxStaffByRole.get(canonicalRole);
+    if (!bucket) {
+      bucket = { key, parts: [], seen: new Set() };
+      infoboxStaffByRole.set(canonicalRole, bucket);
+    }
+    for (const part of value.split("、").map((segment) => segment.trim()).filter(Boolean)) {
+      if (!bucket.seen.has(part)) {
+        bucket.seen.add(part);
+        bucket.parts.push(part);
+      }
+    }
+  }
+
+  for (const [canonicalRole, bucket] of infoboxStaffByRole) {
     coveredRoles.add(canonicalRole);
-    if (isDuplicateHeaderCredit(canonicalRole, value, input.shownFields)) continue;
-    staff.push({ key, value, canonicalRole });
+    const value = bucket.parts.join("、");
+    if (!value || isDuplicateHeaderCredit(canonicalRole, value, input.shownFields)) continue;
+    staff.push({ key: bucket.key, value, canonicalRole });
   }
 
   // Group `/persons` rows by canonical role (preserving Bangumi order) and format `name(episodes)`.
@@ -310,10 +328,19 @@ export function partitionBangumiSidebar(input: {
   }
 
   for (const [canonicalRole, bucket] of grouped) {
-    if (canonicalRole && coveredRoles.has(canonicalRole)) continue;
-    if (canonicalRole) coveredRoles.add(canonicalRole);
     const value = bucket.entries.join("、");
     if (!value) continue;
+    const lowerKey = bucket.label.toLowerCase();
+    if (lowerKey && SIDEBAR_EXTRA_SKIP_KEYS.has(lowerKey)) continue;
+    if (lowerKey && isBasicFactKey(lowerKey)) {
+      if (seenFactKeys.has(lowerKey)) continue;
+      seenFactKeys.add(lowerKey);
+      if (isDuplicateBasicFact(lowerKey, value, input.shownFields)) continue;
+      extraFacts.push({ key: bucket.label, value });
+      continue;
+    }
+    if (canonicalRole && coveredRoles.has(canonicalRole)) continue;
+    if (canonicalRole) coveredRoles.add(canonicalRole);
     if (canonicalRole && isDuplicateHeaderCredit(canonicalRole, value, input.shownFields)) continue;
     staff.push({ key: bucket.label, value, canonicalRole: canonicalRole || "__other__" });
   }
