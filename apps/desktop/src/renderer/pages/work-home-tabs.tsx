@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ChevronDown, ChevronUp, ExternalLink, Lock, LockOpen, Pencil, Play, RefreshCw, Replace } from "lucide-react";
+import { partitionBangumiSidebar } from "@manga/contracts/bangumi-infobox";
 import type { Translator } from "@manga/i18n";
 import { asArray } from "../lib/api.ts";
 import type { CoverSummary, DetailState } from "../lib/use-work-detail.ts";
@@ -10,6 +11,7 @@ import {
   type RelatedSimilar,
   type WorkDetail,
   type WorkEpisode,
+  type WorkInfoboxItem,
   type WorkMediaKind,
   type WorkResourceRow,
 } from "../lib/works.ts";
@@ -28,6 +30,7 @@ export type WorkCreditsState = { status: "idle" | "loading" | "ready" | "error";
 const EDITABLE = new Set(["title", "titleOriginal", "author", "studio", "summary", "releaseDate", "platform", "tags"]);
 const INFOBOX_FIELDS = ["titleOriginal", "author", "studio", "releaseDate", "platform", "episodeCount", "volumeCount"] as const;
 const PREVIEW_LIMIT = 8;
+const STAFF_PREVIEW_LIMIT = 10;
 const SUMMARY_COLLAPSE_CHARS = 220;
 const SUMMARY_COLLAPSE_LINES = 5;
 const REMOTE_EPISODE_GRID_LIMIT = 50;
@@ -38,9 +41,11 @@ export const formatFieldValue = (value: ProjectedField["value"]): string => (Arr
 
 export function isSafeExternalUrl(url: string | null | undefined): url is string {
   if (!url) return false;
+  const trimmed = url.trim();
+  if (!trimmed || /[\s\u3001]/.test(trimmed)) return false;
   try {
-    const parsed = new URL(url);
-    return parsed.protocol === "https:" || parsed.protocol === "http:";
+    const parsed = new URL(trimmed);
+    return (parsed.protocol === "https:" || parsed.protocol === "http:") && Boolean(parsed.hostname);
   } catch {
     return false;
   }
@@ -223,12 +228,16 @@ function WorkProfileEditor(props: {
 function WorkInfobox(props: {
   t: T;
   detail: WorkDetail;
+  metadataOn: boolean;
+  credits: WorkCreditsState;
   showSubtitleInHeader: boolean;
   formatDate: (value: string | Date) => string;
   onToggleEdit: () => void;
+  onRefreshCredits: () => void;
   onOpenExternal: (url: string) => void;
 }) {
   const { t, detail, formatDate } = props;
+  const [staffExpanded, setStaffExpanded] = useState(false);
   const linked = detail.linkedSource ?? null;
   const aliases = asArray<string>(linked?.aliases).map((item) => item.trim()).filter(Boolean);
 
@@ -242,7 +251,26 @@ function WorkInfobox(props: {
     return [{ key, value: formatted || t("detail.fieldEmpty"), lockedField }];
   });
 
-  const hasRows = aliases.length > 0 || fieldRows.length > 0;
+  const shownFields = {
+    author: formatFieldValue(detail.fields.author?.value ?? null).trim() || undefined,
+    studio: formatFieldValue(detail.fields.studio?.value ?? null).trim() || undefined,
+    releaseDate: formatFieldValue(detail.fields.releaseDate?.value ?? null).trim() || undefined,
+    platform: formatFieldValue(detail.fields.platform?.value ?? null).trim() || undefined,
+    hasEpisodeCount: Boolean(formatFieldValue(detail.fields.episodeCount?.value ?? null).trim()),
+    hasVolumeCount: Boolean(formatFieldValue(detail.fields.volumeCount?.value ?? null).trim()),
+  };
+
+  const { extraFacts, staff: staffRows } = linked
+    ? partitionBangumiSidebar({
+      infobox: asArray<WorkInfoboxItem>(linked.infobox),
+      persons: asArray<Person>(props.credits.value?.persons),
+      shownFields,
+    })
+    : { extraFacts: [], staff: [] };
+
+  const hasBasicRows = aliases.length > 0 || fieldRows.length > 0 || extraFacts.length > 0;
+  const showStaff = Boolean(props.metadataOn && linked && (staffRows.length > 0 || props.credits.status === "loading" || props.credits.status === "error"));
+  const visibleStaff = staffExpanded || staffRows.length <= STAFF_PREVIEW_LIMIT ? staffRows : staffRows.slice(0, STAFF_PREVIEW_LIMIT);
 
   return (
     <aside className="work-infobox" data-testid="detail-fields" data-editing="false">
@@ -253,7 +281,7 @@ function WorkInfobox(props: {
           {t("work.infobox.edit")}
         </button>
       </div>
-      {hasRows ? (
+      {hasBasicRows ? (
         <dl className="work-infobox-list">
           {aliases.length > 0 ? (
             <div className="work-infobox-row" data-testid="field-aliases">
@@ -274,10 +302,91 @@ function WorkInfobox(props: {
               </dd>
             </div>
           ))}
+          {extraFacts.map((item, index) => {
+            const safeUrl = isSafeExternalUrl(item.value) ? item.value.trim() : null;
+            return (
+              <div key={`${item.key}:${index}`} className="work-infobox-row" data-testid={`infobox-extra-${index}`}>
+                <dt>{item.key}</dt>
+                <dd>
+                  {safeUrl ? (
+                    <button
+                      type="button"
+                      className="link-button work-infobox-url"
+                      data-testid={`infobox-url-${index}`}
+                      title={safeUrl}
+                      onClick={() => props.onOpenExternal(safeUrl)}
+                    >
+                      <span className="work-infobox-url-text">{safeUrl.replace(/^https?:\/\//i, "").replace(/\/$/, "")}</span>
+                      <ExternalLink size={11} aria-hidden="true" />
+                    </button>
+                  ) : (
+                    <span>{item.value}</span>
+                  )}
+                </dd>
+              </div>
+            );
+          })}
         </dl>
       ) : !linked ? (
         <p className="detail-muted work-infobox-empty" data-testid="infobox-empty">{t("work.infobox.emptyHint")}</p>
       ) : null}
+
+      {showStaff ? (
+        <section className="work-infobox-staff" data-testid="detail-staff" aria-label={t("work.tab.staff")}>
+          <div className="work-infobox-staff-head">
+            <h4>
+              {t("work.tab.staff")}
+              {staffRows.length > 0 ? <span className="work-section-count">{staffRows.length}</span> : null}
+            </h4>
+            <button
+              type="button"
+              className="icon-button work-staff-refresh"
+              data-testid="staff-refresh"
+              aria-label={t("match.refresh")}
+              title={t("match.refresh")}
+              onClick={props.onRefreshCredits}
+            >
+              <RefreshCw size={12} aria-hidden="true" />
+            </button>
+          </div>
+          {props.credits.status === "loading" && staffRows.length === 0 ? <p role="status" className="detail-muted work-staff-status">{t("status.loading")}</p> : null}
+          {props.credits.status === "error" ? <p role="alert" className="shelf-error work-staff-status">{props.credits.error}</p> : null}
+          {staffRows.length > 0 ? (
+            <>
+              <ul className="work-staff-list" data-testid="credit-persons">
+                {visibleStaff.map((row, index) => (
+                  <li key={`${row.canonicalRole}:${index}`} className="work-staff-row" data-testid={`staff-row-${index}`}>
+                    <span className="work-staff-key">{t("work.staff.label", { role: row.key || t("work.staff.other") })}</span>
+                    <span className="work-staff-val">{row.value}</span>
+                  </li>
+                ))}
+              </ul>
+              {staffRows.length > STAFF_PREVIEW_LIMIT ? (
+                <button
+                  type="button"
+                  className="link-button work-fold-toggle"
+                  data-testid="staff-toggle"
+                  aria-expanded={staffExpanded}
+                  onClick={() => setStaffExpanded((value) => !value)}
+                >
+                  {staffExpanded ? (
+                    <>
+                      <ChevronUp size={13} aria-hidden="true" />
+                      {t("work.collapse")}
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown size={13} aria-hidden="true" />
+                      {t("work.staff.more", { count: staffRows.length })}
+                    </>
+                  )}
+                </button>
+              ) : null}
+            </>
+          ) : null}
+        </section>
+      ) : null}
+
       {linked ? (
         <div className="work-infobox-foot" data-testid="detail-source-line">
           <span>{t("detail.sourceLine", { provider: providerName(linked.providerId, t), time: linked.fetchedAt ? formatDate(linked.fetchedAt) : "—" })}</span>
@@ -420,105 +529,65 @@ function WorkResourcesSection(props: {
   );
 }
 
-function WorkCreditsSections(props: {
+function WorkCharactersSection(props: {
   t: T;
   credits: WorkCreditsState;
   onRefresh: () => void;
 }) {
   const { t, credits } = props;
   const [charsExpanded, setCharsExpanded] = useState(false);
-  const [staffExpanded, setStaffExpanded] = useState(false);
 
   const characters = asArray<Character>(credits.value?.characters);
-  const persons = asArray<Person>(credits.value?.persons);
   const avatarLimit = credits.value?.avatarLimit ?? 20;
-  const totalCredits = characters.length + persons.length;
-  const showLimitNote = credits.status === "ready" && totalCredits > avatarLimit;
-
+  const showLimitNote = credits.status === "ready" && characters.length > avatarLimit;
   const visibleChars = charsExpanded || characters.length <= PREVIEW_LIMIT ? characters : characters.slice(0, PREVIEW_LIMIT);
-  const visibleStaff = staffExpanded || persons.length <= PREVIEW_LIMIT ? persons : persons.slice(0, PREVIEW_LIMIT);
-  const showStaffSection = credits.status === "ready" && persons.length > 0;
 
   return (
-    <>
-      <section className="work-section" data-testid="detail-characters">
-        <div className="work-section-head">
-          <h3>
-            {t("work.tab.characters")}
-            {characters.length > 0 ? <span className="work-section-count">{characters.length}</span> : null}
-          </h3>
-          <button type="button" className="link-button work-section-action" data-testid="credits-refresh" onClick={props.onRefresh}>
-            <RefreshCw size={12} aria-hidden="true" />
-            {t("match.refresh")}
-          </button>
-        </div>
-        {credits.status === "loading" ? <p role="status" className="detail-muted">{t("status.loading")}</p> : null}
-        {credits.status === "error" ? <p role="alert" className="shelf-error">{credits.error}</p> : null}
-        {credits.status === "ready" ? (
-          characters.length > 0 ? (
-            <>
-              <ul className="credit-grid" data-testid="credit-characters">
-                {visibleChars.map((item) => {
-                  const actors = asArray<{ id: string; name: string }>(item.actors);
-                  return (
-                    <li key={item.id} className="credit-card" data-testid={`character-${item.id}`}>
-                      <Avatar url={item.avatar?.url} name={item.name} />
-                      <div className="credit-card-body">
-                        <div className="credit-card-top">
-                          <strong className="credit-name">{item.name}</strong>
-                          {item.relation ? <span className="credit-role">{item.relation}</span> : null}
-                        </div>
-                        {actors.length > 0 ? (
-                          <span className="detail-muted credit-sub">{t("work.credits.voice", { names: actors.map((actor) => actor.name).join("、") })}</span>
-                        ) : null}
+    <section className="work-section" data-testid="detail-characters">
+      <div className="work-section-head">
+        <h3>
+          {t("work.tab.characters")}
+          {characters.length > 0 ? <span className="work-section-count">{characters.length}</span> : null}
+        </h3>
+        <button type="button" className="link-button work-section-action" data-testid="credits-refresh" onClick={props.onRefresh}>
+          <RefreshCw size={12} aria-hidden="true" />
+          {t("match.refresh")}
+        </button>
+      </div>
+      {credits.status === "loading" ? <p role="status" className="detail-muted">{t("status.loading")}</p> : null}
+      {credits.status === "error" ? <p role="alert" className="shelf-error">{credits.error}</p> : null}
+      {credits.status === "ready" ? (
+        characters.length > 0 ? (
+          <>
+            <ul className="credit-grid" data-testid="credit-characters">
+              {visibleChars.map((item) => {
+                const actors = asArray<{ id: string; name: string }>(item.actors);
+                return (
+                  <li key={item.id} className="credit-card" data-testid={`character-${item.id}`}>
+                    <Avatar url={item.avatar?.url} name={item.name} />
+                    <div className="credit-card-body">
+                      <div className="credit-card-top">
+                        <strong className="credit-name">{item.name}</strong>
+                        {item.relation ? <span className="credit-role">{item.relation}</span> : null}
                       </div>
-                    </li>
-                  );
-                })}
-              </ul>
-              {characters.length > PREVIEW_LIMIT ? (
-                <FoldToggle expanded={charsExpanded} total={characters.length} testId="characters-toggle" t={t} onToggle={() => setCharsExpanded((value) => !value)} />
-              ) : null}
-            </>
-          ) : (
-            <p className="detail-muted" data-testid="credits-none">{t("work.credits.none")}</p>
-          )
-        ) : null}
-        {showLimitNote && !showStaffSection ? <p className="detail-muted work-credits-limit" data-testid="credits-limit">{t("work.credits.limit", { count: avatarLimit })}</p> : null}
-      </section>
-
-      {showStaffSection ? (
-        <section className="work-section" data-testid="detail-staff">
-          <div className="work-section-head">
-            <h3>
-              {t("work.tab.staff")}
-              <span className="work-section-count">{persons.length}</span>
-            </h3>
-          </div>
-          <ul className="credit-grid" data-testid="credit-persons">
-            {visibleStaff.map((item) => {
-              const meta = [...asArray<string>(item.career), item.episodes].filter(Boolean).join(" · ");
-              return (
-                <li key={item.id} className="credit-card" data-testid={`person-${item.id}`}>
-                  <Avatar url={item.avatar?.url} name={item.name} />
-                  <div className="credit-card-body">
-                    <div className="credit-card-top">
-                      <strong className="credit-name">{item.name}</strong>
-                      {item.relation ? <span className="credit-role">{item.relation}</span> : null}
+                      {actors.length > 0 ? (
+                        <span className="detail-muted credit-sub">{t("work.credits.voice", { names: actors.map((actor) => actor.name).join("、") })}</span>
+                      ) : null}
                     </div>
-                    {meta ? <span className="detail-muted credit-sub">{meta}</span> : null}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-          {persons.length > PREVIEW_LIMIT ? (
-            <FoldToggle expanded={staffExpanded} total={persons.length} testId="staff-toggle" t={t} onToggle={() => setStaffExpanded((value) => !value)} />
-          ) : null}
-          {showLimitNote ? <p className="detail-muted work-credits-limit" data-testid="credits-limit">{t("work.credits.limit", { count: avatarLimit })}</p> : null}
-        </section>
+                  </li>
+                );
+              })}
+            </ul>
+            {characters.length > PREVIEW_LIMIT ? (
+              <FoldToggle expanded={charsExpanded} total={characters.length} testId="characters-toggle" t={t} onToggle={() => setCharsExpanded((value) => !value)} />
+            ) : null}
+          </>
+        ) : (
+          <p className="detail-muted" data-testid="credits-none">{t("work.credits.none")}</p>
+        )
       ) : null}
-    </>
+      {showLimitNote ? <p className="detail-muted work-credits-limit" data-testid="credits-limit">{t("work.credits.limit", { count: avatarLimit })}</p> : null}
+    </section>
   );
 }
 
@@ -652,12 +721,25 @@ export function WorkOverviewTab(props: {
       <WorkInfobox
         t={t}
         detail={detail}
+        metadataOn={props.metadataOn}
+        credits={props.credits}
         showSubtitleInHeader={props.showSubtitleInHeader}
         formatDate={props.formatDate}
         onToggleEdit={props.onToggleEdit}
+        onRefreshCredits={props.onRefreshCredits}
         onOpenExternal={props.onOpenExternal}
       />
       <div className="work-main-col">
+        <WorkResourcesSection
+          t={t}
+          detail={detail}
+          kind={props.kind}
+          verb={props.verb}
+          onOpenResource={props.onOpenResource}
+          onViewResource={props.onViewResource}
+          onMoveResource={props.onMoveResource}
+        />
+
         {summary ? (
           <section className="work-section work-summary-section" data-testid="work-summary">
             <div className="work-section-head">
@@ -670,18 +752,8 @@ export function WorkOverviewTab(props: {
           </section>
         ) : null}
 
-        <WorkResourcesSection
-          t={t}
-          detail={detail}
-          kind={props.kind}
-          verb={props.verb}
-          onOpenResource={props.onOpenResource}
-          onViewResource={props.onViewResource}
-          onMoveResource={props.onMoveResource}
-        />
-
         {props.metadataOn && linked ? (
-          <WorkCreditsSections t={t} credits={props.credits} onRefresh={props.onRefreshCredits} />
+          <WorkCharactersSection t={t} credits={props.credits} onRefresh={props.onRefreshCredits} />
         ) : null}
 
         {props.metadataOn ? (

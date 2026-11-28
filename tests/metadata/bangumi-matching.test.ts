@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { normalizeInfobox, normalizeSubject, type BangumiSubject } from "../../packages/app-core/src/metadata/bangumi.ts";
 import { classifySearchInput, parseBangumiRef } from "../../packages/app-core/src/metadata/ref.ts";
 import { MAX_AVATARS } from "../../packages/app-core/src/metadata/service.ts";
 import { startApp } from "../helpers/app.ts";
@@ -443,7 +444,7 @@ describe("characters, voice actors and staff", () => {
     } finally { ctx.app.close(); }
   });
 
-  it("returns stored aliases, episodes and rating in works.get linkedSource for the unified work page", async () => {
+  it("returns stored aliases, episodes, infobox and rating in works.get linkedSource for the unified work page", async () => {
     const ctx = await boot();
     try {
       fake.subject(201, {
@@ -452,7 +453,14 @@ describe("characters, voice actors and staff", () => {
         name_cn: "葬送的芙莉莲",
         imageName: "b.png",
         infobox: [
+          { key: "中文名", value: "葬送的芙莉莲" },
           { key: "别名", value: [{ v: "Frieren: Beyond Journey's End" }, { v: "フリーレン" }] },
+          { key: "Copyright", value: "©Synthetic" },
+          { key: "版权", value: "©Synthetic CN" },
+          { key: "放送星期", value: " 星期五 \n " },
+          { key: "播放电视台", value: "日本电视台" },
+          { key: "播放电视台", value: [{ v: "BS日视" }, { v: "日本电视台" }] },
+          { key: "官方网站", value: [{ k: "官网", v: "https://frieren-anime.jp/" }, { v: " " }] },
           { key: "导演", value: "斋藤圭一郎" },
           { key: "动画制作", value: "MADHOUSE" },
         ],
@@ -469,6 +477,7 @@ describe("characters, voice actors and staff", () => {
           rating: { score: number; total: number; rank: number | null; scale: string } | null;
           aliases: string[];
           episodes: Array<{ ep: number | null; sort: number; type: number; title: string; airdate?: string }>;
+          infobox: Array<{ key: string; value: string }>;
           episodeCount: number;
         } | null;
       }>(await run(ctx, "works.get", { workId: target.workId }));
@@ -479,6 +488,61 @@ describe("characters, voice actors and staff", () => {
         expect.objectContaining({ ep: 1, sort: 1, type: 0, title: "冒险的终点", airdate: "2023-09-29" }),
         expect.objectContaining({ ep: 2, sort: 2, type: 0, title: "哪怕不是魔法也无所谓", airdate: "2023-09-29" }),
       ]);
+      expect(detail.linkedSource?.infobox).toEqual([
+        { key: "放送星期", value: "星期五" },
+        { key: "播放电视台", value: "日本电视台、BS日视" },
+        { key: "官方网站", value: "官网：https://frieren-anime.jp/" },
+        { key: "导演", value: "斋藤圭一郎" },
+        { key: "动画制作", value: "MADHOUSE" },
+      ]);
+
+      // Legacy snapshots saved before infobox persistence safely expose an empty array without schema migration.
+      const row = ctx.app.store.sqlite.prepare("SELECT snapshot_json FROM metadata_snapshots WHERE work_id = ? AND provider_id = 'bangumi'").get(target.workId) as { snapshot_json: string };
+      const legacy = JSON.parse(row.snapshot_json) as Record<string, unknown>;
+      delete legacy.infobox;
+      ctx.app.store.sqlite.prepare("UPDATE metadata_snapshots SET snapshot_json = ? WHERE work_id = ? AND provider_id = 'bangumi'").run(JSON.stringify(legacy), target.workId);
+      const legacyDetail = ok<{ linkedSource: { infobox: unknown[] } | null }>(await run(ctx, "works.get", { workId: target.workId }));
+      expect(legacyDetail.linkedSource?.infobox).toEqual([]);
     } finally { ctx.app.close(); }
+  });
+
+  it("normalizes subject infobox arrays, merges duplicate keys, filters noise, and enforces size caps", () => {
+    expect(normalizeInfobox(null)).toEqual([]);
+    expect(normalizeInfobox(undefined)).toEqual([]);
+
+    const longKey = "职".repeat(80);
+    const longVal = "人".repeat(600);
+    const manyEntries = Array.from({ length: 95 }, (_, idx) => ({ key: `职位${idx + 1}`, value: `人员${idx + 1}` }));
+    const subject: BangumiSubject = {
+      id: 999,
+      type: 2,
+      name: "Synthetic Anime",
+      name_cn: "合成动画",
+      summary: "",
+      date: "2024-04-01",
+      platform: "TV",
+      volumes: 0,
+      eps: 12,
+      total_episodes: 12,
+      tags: [],
+      infobox: [
+        { key: "中文名", value: "合成动画" },
+        { key: "别名", value: [{ v: "Alias 1" }] },
+        { key: "Copyright", value: "©2024" },
+        { key: "版权", value: "©2024" },
+        { key: "  ", value: "ignored" },
+        { key: "空值", value: [{ k: "子键", v: "   " }] },
+        { key: "分镜", value: [{ v: "龍輪直征(1-2)" }, { k: "第3话", v: "高橋丈夫" }, { v: "龍輪直征(1-2)" }] },
+        { key: longKey, value: longVal },
+        ...manyEntries,
+      ],
+    };
+
+    const normalized = normalizeSubject(subject);
+    expect(normalized.infobox).toHaveLength(80);
+    expect(normalized.infobox[0]).toEqual({ key: "分镜", value: "龍輪直征(1-2)、第3话：高橋丈夫" });
+    expect(normalized.infobox[1]!.key).toHaveLength(64);
+    expect(normalized.infobox[1]!.value).toHaveLength(500);
+    expect(normalized.infobox.some((item) => ["中文名", "别名", "Copyright", "版权", "空值"].includes(item.key))).toBe(false);
   });
 });
