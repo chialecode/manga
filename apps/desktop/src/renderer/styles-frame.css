@@ -84,7 +84,7 @@
 @media (max-width: 959px) { [data-shell-state="dock"] { display: none; } }
 
 /* The window fills with the page: the top floats over it as dark translucent glass and comes down when the pointer reaches the top edge. It takes no room, so the page keeps its size. */
-.shell-top[data-immersive="true"] { position: absolute; top: 0; left: 0; right: 0; background: var(--color-frame-glass); backdrop-filter: blur(18px) saturate(1.25); border-bottom: 1px solid var(--color-fullscreen-line); color-scheme: dark; --color-surface: var(--color-fullscreen-surface); --color-muted: var(--color-fullscreen-hover); --color-border: var(--color-fullscreen-border); --color-text: var(--color-fullscreen-ink); --color-subtle: var(--color-fullscreen-ink-muted); --color-on-frame: var(--color-fullscreen-ink-muted); --color-accent: var(--color-fullscreen-accent); --color-accent-soft: var(--color-fullscreen-accent-soft); --color-primary-foreground: var(--color-fullscreen-surface); --color-focus: var(--color-fullscreen-accent); --color-danger-text: var(--color-fullscreen-danger-text); transform: translateY(-100%); transition: transform 160ms ease; box-shadow: var(--shadow-panel); }
+.shell-top[data-immersive="true"] { position: absolute; top: 0; left: 0; right: 0; background: var(--color-frame-glass); backdrop-filter: blur(22px) saturate(1.4); border-bottom: 1px solid var(--color-fullscreen-line); color-scheme: dark; text-shadow: var(--shadow-fullscreen-ink); --color-surface: var(--color-fullscreen-surface); --color-muted: var(--color-fullscreen-hover); --color-border: var(--color-fullscreen-border); --color-text: var(--color-fullscreen-ink); --color-subtle: var(--color-fullscreen-ink-muted); --color-on-frame: var(--color-fullscreen-ink-muted); --color-accent: var(--color-fullscreen-accent); --color-accent-soft: var(--color-fullscreen-selected-bg); --color-primary-foreground: var(--color-fullscreen-surface); --color-focus: var(--color-fullscreen-accent); --color-danger-text: var(--color-fullscreen-danger-text); transform: translateY(-100%); transition: transform 160ms ease; box-shadow: var(--shadow-panel); }
 .shell-top[data-immersive="true"] .shell-icon:hover { color: var(--color-text); }
 .shell-top[data-immersive="true"][data-revealed="true"], .shell-top[data-immersive="true"]:hover, .shell-top[data-immersive="true"]:focus-within { transform: none; }
 /* In that state the top edge is still a place to take hold of the window: an invisible strip is a drag area, and the zone under it brings the top down. */
@@ -138,14 +138,11 @@
 .elsewhere-bar { display: flex; align-items: center; gap: 10px; flex: none; padding: 6px 12px; font-size: 12.5px; color: var(--color-accent); background: var(--color-accent-soft); }
 .elsewhere-bar > .truncate { flex: 1 1 0; min-width: 0; }
 
-/* The capsule that stands in for a folded dock and the right end of the title bar sit in the tab-strip chrome at the top right of the main area, outside
-   `.tab-panel`, so neither covers a video frame, comic page, or reading canvas; the top-right tab/column strip leaves room for both (A-136). */
-.shell-main { --main-top-end: calc(var(--title-end-w, 0px) + var(--capsule-room, 0px)); }
-.shell-main:has(> .chat-capsule) { --capsule-room: var(--capsule-bar-w, 72px); }
+/* The right end of the title bar sits in the tab-strip chrome at the top right of the main area while the dock is not docked (A-136). */
+.shell-main { --main-top-end: var(--title-end-w, 0px); }
 .shell-main .context-host[data-active="true"] .view-dock:not([data-hidden-layer]) > .column-switcher { padding-right: calc(8px + var(--main-top-end)); }
 .shell-main .context-host[data-active="true"] .view-dock:not([data-hidden-layer]):not(:has(> .column-switcher)) .dv-tabs-and-actions-container:has(.tab-actions[data-top-right="true"]) { padding-right: var(--main-top-end); }
-/* Too narrow for tabs beside the end of the title bar: the title bar takes a row of its own over the main area (a drag area, with the end and the capsule
-   in it) and the tabs start under it. */
+/* Too narrow for tabs beside the end of the title bar: the title bar takes a row of its own over the main area and the tabs start under it. */
 .shell-main[data-title-row="own"] { padding-top: var(--column-top-h); --main-top-end: 0px; }
 .shell-main[data-title-row="own"]::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: var(--column-top-h); background: var(--color-frame); border-bottom: 1px solid var(--color-border); -webkit-app-region: drag; app-region: drag; }
 
