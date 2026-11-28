@@ -287,23 +287,129 @@ describe("quick tasks", () => {
   it("starts with the built-in tasks, filters by page, and keeps a deleted one deleted until it is restored", async () => {
     const ctx = await startApp();
     try {
-      const all = ok<{ tasks: Array<{ id: string; builtinKey: string | null; name: string; pages: string[]; enabled: boolean }>; placeholders: string[] }>(await run(ctx, "quickTasks.list", {}));
+      const all = ok<{ tasks: Array<{ id: string; builtinKey: string | null; name: string; template: string; pages: string[]; includeFrame: boolean; includeLibrary: boolean; sendMode: string; enabled: boolean }>; placeholders: string[] }>(await run(ctx, "quickTasks.list", {}));
+      expect(all.tasks).toHaveLength(1);
       expect(all.tasks.map((task) => task.builtinKey)).toEqual(BUILTIN_QUICK_TASKS.map((task) => task.builtinKey));
+      expect(all.tasks[0]).toMatchObject({
+        builtinKey: "introduce-work",
+        name: "介绍一下这个作品",
+        pages: ["work", "novel", "comic", "video"],
+        includeFrame: false,
+        includeLibrary: false,
+        sendMode: "send",
+        enabled: true,
+      });
+      expect(unknownPlaceholders(all.tasks[0]!.template)).toEqual([]);
       expect(all.placeholders).toEqual(["作品", "作者", "当前位置", "选区", "字幕窗口", "用户输入"]);
-      const onVideo = ok<{ tasks: Array<{ builtinKey: string }> }>(await run(ctx, "quickTasks.list", { page: "video" })).tasks.map((task) => task.builtinKey);
-      expect(onVideo.length).toBeGreaterThan(0);
-      expect(onVideo.length).toBeLessThan(all.tasks.length);
-      expect(all.tasks.filter((task) => task.pages.includes("video")).map((task) => task.builtinKey)).toEqual(onVideo);
+      for (const page of ["work", "novel", "comic", "video"] as const) {
+        const onPage = ok<{ tasks: Array<{ builtinKey: string }> }>(await run(ctx, "quickTasks.list", { page })).tasks.map((task) => task.builtinKey);
+        expect(onPage).toEqual(["introduce-work"]);
+      }
+      for (const page of ["library", "chat"] as const) {
+        expect(ok<{ tasks: unknown[] }>(await run(ctx, "quickTasks.list", { page })).tasks).toEqual([]);
+      }
       const victim = all.tasks[0]!;
       ok(await run(ctx, "quickTasks.delete", { id: victim.id }));
-      expect(ok<{ tasks: unknown[] }>(await run(ctx, "quickTasks.list", { includeDisabled: true })).tasks).toHaveLength(all.tasks.length - 1);
+      expect(ok<{ tasks: unknown[] }>(await run(ctx, "quickTasks.list", { includeDisabled: true })).tasks).toHaveLength(0);
       // Listing again does not bring it back.
-      expect(ok<{ tasks: unknown[] }>(await run(ctx, "quickTasks.list", {})).tasks).toHaveLength(all.tasks.length - 1);
+      expect(ok<{ tasks: unknown[] }>(await run(ctx, "quickTasks.list", {})).tasks).toHaveLength(0);
       const restored = ok<{ restored: string[]; tasks: Array<{ builtinKey: string | null }> }>(await run(ctx, "quickTasks.restore", {}));
-      expect(restored.restored).toEqual([victim.builtinKey]);
-      expect(restored.tasks).toHaveLength(all.tasks.length);
+      expect(restored.restored).toEqual(["introduce-work"]);
+      expect(restored.tasks).toHaveLength(1);
       expect((await run(ctx, "quickTasks.restore", { builtinKey: "no-such-task" })).error?.code).toBe("NOT_FOUND");
+      expect((await run(ctx, "quickTasks.restore", { builtinKey: "summarize-page" })).error?.code).toBe("NOT_FOUND");
     } finally { ctx.app.close(); }
+  });
+
+  it("replaces untouched legacy built-ins on existing profiles once while preserving custom and edited tasks", async () => {
+    const legacyBuiltins = [
+      { key: "summarize-page", name: "总结这一页", template: "请总结当前这一页的内容。", pages: ["comic"], includeFrame: 0, includeLibrary: 0, sendMode: "send" },
+      { key: "read-text", name: "识别这一页的文字", template: "请识别并逐字抄录当前页面上的文字，认不准的地方请标出来。", pages: ["comic"], includeFrame: 1, includeLibrary: 0, sendMode: "send" },
+      { key: "recap", name: "总结到现在的剧情", template: "请根据已提供的字幕，总结到当前位置为止发生的剧情，不要透露之后的内容。", pages: ["video"], includeFrame: 0, includeLibrary: 0, sendMode: "send" },
+      { key: "explain-line", name: "解释最近的台词", template: "请解释最近一两句台词的含义和语境，只依据已提供的字幕。", pages: ["video"], includeFrame: 0, includeLibrary: 0, sendMode: "send" },
+      { key: "describe-frame", name: "描述当前画面", template: "请描述当前画面里能看到的内容，看不清的地方直说。", pages: ["video"], includeFrame: 1, includeLibrary: 0, sendMode: "send" },
+      { key: "interval", name: "这一段在讲什么", template: "请概述我选定的这个区间里发生了什么，只依据已提供的字幕。", pages: ["video"], includeFrame: 0, includeLibrary: 0, sendMode: "send" },
+      { key: "read-so-far", name: "总结我读过的部分", template: "请只根据我已经读过的范围，总结这部作品到目前为止的内容。", pages: ["novel"], includeFrame: 0, includeLibrary: 0, sendMode: "send" },
+      { key: "library", name: "我最近在看什么", template: "请根据已提供的作品摘要，说说我最近在看什么、各自看到哪里了。", pages: ["library", "chat"], includeFrame: 0, includeLibrary: 1, sendMode: "send" },
+    ];
+    const seedLegacy = (ctx: Awaited<ReturnType<typeof startApp>>, rows: Array<{
+      id: string; key: string | null; name: string; template: string; pages: string[]; includeFrame: number; includeLibrary: number; sendMode: string; sortOrder: number; enabled: number; builtin: number;
+    }>) => {
+      const now = new Date().toISOString();
+      const db = sql(ctx);
+      db.prepare("DELETE FROM quick_tasks").run();
+      db.prepare("DELETE FROM schema_meta WHERE key IN ('quickTasks.seeded', 'quickTasks.builtinRevision')").run();
+      db.prepare("INSERT INTO schema_meta(key, value) VALUES ('quickTasks.seeded', '1')").run();
+      const insert = db.prepare("INSERT INTO quick_tasks(id, builtin_key, name, template, pages_json, include_frame, include_library, send_mode, sort_order, enabled, builtin, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)");
+      for (const r of rows) {
+        insert.run(r.id, r.key, r.name, r.template, JSON.stringify(r.pages), r.includeFrame, r.includeLibrary, r.sendMode, r.sortOrder, r.enabled, r.builtin, now, now);
+      }
+    };
+
+    // 1. Existing profile with all 8 untouched legacy built-ins -> replaced by only "introduce-work", idempotently.
+    const ctxUntouched = await startApp();
+    try {
+      seedLegacy(ctxUntouched, legacyBuiltins.map((item, i) => ({ ...item, id: `qt_old_${i}`, sortOrder: i, enabled: i === 0 ? 0 : 1, builtin: 1 })));
+      const first = ok<{ tasks: Array<{ id: string; builtinKey: string | null; name: string; builtin: boolean; enabled: boolean }> }>(await run(ctxUntouched, "quickTasks.list", { includeDisabled: true }));
+      expect(first.tasks).toHaveLength(1);
+      expect(first.tasks[0]).toMatchObject({ builtinKey: "introduce-work", name: "介绍一下这个作品", builtin: true, enabled: true });
+      // Idempotent across subsequent reads and stays deleted if user removes the new default.
+      const second = ok<{ tasks: Array<{ id: string; builtinKey: string | null }> }>(await run(ctxUntouched, "quickTasks.list", { includeDisabled: true }));
+      expect(second.tasks.map((t) => t.id)).toEqual(first.tasks.map((t) => t.id));
+      ok(await run(ctxUntouched, "quickTasks.delete", { id: first.tasks[0]!.id }));
+      expect(ok<{ tasks: unknown[] }>(await run(ctxUntouched, "quickTasks.list", { includeDisabled: true })).tasks).toEqual([]);
+      const restored = ok<{ restored: string[]; tasks: Array<{ builtinKey: string | null }> }>(await run(ctxUntouched, "quickTasks.restore", {}));
+      expect(restored.restored).toEqual(["introduce-work"]);
+      expect(restored.tasks.map((t) => t.builtinKey)).toEqual(["introduce-work"]);
+    } finally { ctxUntouched.app.close(); }
+
+    // 2. Existing profile with untouched legacy built-ins + edited legacy built-ins (name/template/pages/includeFrame/includeLibrary/sendMode) + custom task -> preserves custom & edited tasks.
+    const ctxMixed = await startApp();
+    try {
+      seedLegacy(ctxMixed, [
+        { id: "qt_custom_top", key: null, name: "我的自定义任务", template: "分析《{作品}》的角色关系", pages: ["work", "novel"], includeFrame: 0, includeLibrary: 0, sendMode: "fill", sortOrder: 0, enabled: 1, builtin: 0 },
+        ...legacyBuiltins.map((item, i) => {
+          if (item.key === "summarize-page") return { ...item, id: "qt_edited_name", name: "自定义页总结", sortOrder: i + 1, enabled: 1, builtin: 1 };
+          if (item.key === "read-text") return { ...item, id: "qt_edited_frame", includeFrame: 0, sortOrder: i + 1, enabled: 1, builtin: 1 };
+          if (item.key === "recap") return { ...item, id: "qt_edited_recap", template: "请用要点列出到当前为止的剧情（我改过的模板）", sortOrder: i + 1, enabled: 1, builtin: 1 };
+          if (item.key === "interval") return { ...item, id: "qt_edited_mode", sendMode: "fill", sortOrder: i + 1, enabled: 1, builtin: 1 };
+          if (item.key === "read-so-far") return { ...item, id: "qt_edited_pages", pages: ["novel", "work"], sortOrder: i + 1, enabled: 1, builtin: 1 };
+          if (item.key === "library") return { ...item, id: "qt_edited_lib", includeLibrary: 0, sortOrder: i + 1, enabled: 1, builtin: 1 };
+          return { ...item, id: `qt_old_${i}`, sortOrder: i + 1, enabled: 1, builtin: 1 };
+        }),
+      ]);
+      const listed = ok<{ tasks: Array<{ id: string; builtinKey: string | null; name: string; template: string; builtin: boolean; sendMode: string }> }>(await run(ctxMixed, "quickTasks.list", { includeDisabled: true }));
+      // Untouched legacy built-ins (explain-line at sortOrder 4, describe-frame at sortOrder 5) are replaced at sortOrder 4 by introduce-work; custom & all 6 edited legacy tasks stay intact.
+      expect(listed.tasks.map((t) => t.id)).toEqual([
+        "qt_custom_top",
+        "qt_edited_name",
+        "qt_edited_frame",
+        "qt_edited_recap",
+        expect.any(String),
+        "qt_edited_mode",
+        "qt_edited_pages",
+        "qt_edited_lib",
+      ]);
+      expect(listed.tasks[0]).toMatchObject({ id: "qt_custom_top", builtin: false, builtinKey: null, sendMode: "fill" });
+      expect(listed.tasks[3]).toMatchObject({ id: "qt_edited_recap", builtin: false, builtinKey: null, template: "请用要点列出到当前为止的剧情（我改过的模板）" });
+      expect(listed.tasks[4]).toMatchObject({ builtin: true, builtinKey: "introduce-work", name: "介绍一下这个作品" });
+      for (const id of ["qt_edited_name", "qt_edited_frame", "qt_edited_recap", "qt_edited_mode", "qt_edited_pages", "qt_edited_lib"]) {
+        expect(listed.tasks.find((t) => t.id === id)).toMatchObject({ builtin: false, builtinKey: null });
+      }
+    } finally { ctxMixed.app.close(); }
+
+    // 3. Existing profile where user already deleted all legacy built-ins -> respects deletion; restore still adds the new default.
+    const ctxDeletedAll = await startApp();
+    try {
+      seedLegacy(ctxDeletedAll, [
+        { id: "qt_only_custom", key: null, name: "只留我的任务", template: "说说《{作品}》", pages: ["work"], includeFrame: 0, includeLibrary: 0, sendMode: "send", sortOrder: 0, enabled: 1, builtin: 0 },
+      ]);
+      const listed = ok<{ tasks: Array<{ id: string; builtinKey: string | null }> }>(await run(ctxDeletedAll, "quickTasks.list", { includeDisabled: true }));
+      expect(listed.tasks.map((t) => t.id)).toEqual(["qt_only_custom"]);
+      const restored = ok<{ restored: string[]; tasks: Array<{ id: string; builtinKey: string | null }> }>(await run(ctxDeletedAll, "quickTasks.restore", {}));
+      expect(restored.restored).toEqual(["introduce-work"]);
+      expect(restored.tasks.map((t) => t.builtinKey)).toEqual([null, "introduce-work"]);
+    } finally { ctxDeletedAll.app.close(); }
   });
 
   it("checks the template before saving it, puts a changed built-in task back as shipped, and orders by the user's list", async () => {
