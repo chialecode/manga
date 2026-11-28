@@ -44,6 +44,9 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
   const [run, setRun] = useState<Record<string, unknown> | null>(null);
   const [liveTitle, setLiveTitle] = useState<string | undefined>();
   const [capabilities, setCapabilities] = useState<ProviderCapabilities | null>(null);
+  const [disabledTools, setDisabledTools] = useState<ReadonlySet<string>>(() => new Set());
+  const disabledToolsRef = useRef(disabledTools);
+  disabledToolsRef.current = disabledTools;
   const surfaceRef = useRef(shown);
   surfaceRef.current = shown;
   const sRef = useRef(s);
@@ -288,16 +291,35 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     return () => { live = false; };
   }, [active, shown.contextId, activeConnId, s.settings, s.shelfKey]);
 
+  // Keep per-tool disable state synchronized so opt-in items in "+" and search pill reflect Settings › 智能体.
+  useEffect(() => {
+    if (!active) return;
+    let live = true;
+    const loadDisabled = () => {
+      void attempt<{ disabledTools?: string[] }>("settings.getAgent").then((res) => {
+        if (!live || !res.ok) return;
+        const list = Array.isArray(res.value.disabledTools) ? res.value.disabledTools : [];
+        setDisabledTools(new Set(list));
+      });
+    };
+    loadDisabled();
+    const off = window.manga?.onNotice?.((notice) => {
+      if (notice.topic === "settings.changed") loadDisabled();
+    });
+    return () => { live = false; off?.(); };
+  }, [active, s.settings, s.shelfKey]);
+
   const buildAllowCommands = (origin: AgentSurface): string[] => {
     const conns = (s.settings?.connections as Array<Record<string, unknown>> | undefined) ?? [];
+    const disabled = disabledToolsRef.current;
     const canSemantic = s.facets.has("semantic") && conns.some((item) => item.purpose === "embedding");
     const canWebpage = s.facets.has("research") && origin.contextId !== null;
     const canWebSearch = capabilities ? capabilities.webSearchAvailable : webSearchAvailable(conns, activeConnectionRef.current as Record<string, unknown> | null);
     const allowCommands: string[] = [];
-    if (composer.allowOnline && s.facets.has("metadata")) allowCommands.push("metadata.search");
-    if (composer.allowSemantic && canSemantic) allowCommands.push("semantic.search");
-    if (composer.allowWebpage && canWebpage) allowCommands.push("webpage.fetch");
-    if (composer.allowWebSearch && canWebSearch) allowCommands.push("web.search");
+    if (composer.allowOnline && s.facets.has("metadata") && !disabled.has("metadata.search")) allowCommands.push("metadata.search");
+    if (composer.allowSemantic && canSemantic && !disabled.has("semantic.search")) allowCommands.push("semantic.search");
+    if (composer.allowWebpage && canWebpage && !disabled.has("webpage.fetch")) allowCommands.push("webpage.fetch");
+    if (composer.allowWebSearch && canWebSearch && !disabled.has("web.search")) allowCommands.push("web.search");
     return allowCommands;
   };
 
@@ -492,6 +514,8 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     modelPicker,
     thinking,
     onSettings: () => s.open.settings("models"),
+    onManageTools: () => s.open.settings("agent"),
+    disabledTools,
     onStop: () => void stop(),
     onRetry: (runId) => void retry(runId),
     onRegenerate: (runId) => void regenerate(runId),

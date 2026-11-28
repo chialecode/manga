@@ -16,6 +16,10 @@ export type ChatViewProps = ChatDeps & {
   dictation?: DictationHandle | null;
   noModel: boolean;
   onSettings: () => void;
+  /** Opens "设置 › 智能体" directly from the composer "+" menu. */
+  onManageTools?: () => void;
+  /** Agent tool IDs explicitly disabled in "设置 › 智能体", reflected on opt-in controls in the composer. */
+  disabledTools?: ReadonlySet<string>;
   /** The model, thinking and window the next message goes with (A-137); absent where there is nothing to pick. */
   modelPicker?: ReactNode;
   /** Quick reasoning toggle pill shown beside the model picker. */
@@ -119,6 +123,10 @@ export function useChatView(props: ChatViewProps) {
     : null;
 
   const attach: "page" | "frame" | null = context?.kind === "comic" ? "page" : context?.kind === "video" ? "frame" : null;
+  const onlineDisabled = Boolean(props.disabledTools?.has("metadata.search"));
+  const semanticDisabled = Boolean(props.disabledTools?.has("semantic.search"));
+  const webpageDisabled = Boolean(props.disabledTools?.has("webpage.fetch"));
+  const webSearchDisabled = Boolean(props.disabledTools?.has("web.search"));
   const composerProps: ComposerProps = {
     t,
     ...(props.draftKey !== undefined
@@ -151,11 +159,15 @@ export function useChatView(props: ChatViewProps) {
       semantic: Boolean(props.semantic),
       webpage: Boolean(props.webpage),
       webSearch: props.webSearch,
+      onlineDisabledInSettings: onlineDisabled,
+      semanticDisabledInSettings: semanticDisabled,
+      webpageDisabledInSettings: webpageDisabled,
+      webSearchDisabledInSettings: webSearchDisabled,
       subtitle: context?.kind === "video",
-      allowOnline: composer.allowOnline,
-      allowSemantic: Boolean(composer.allowSemantic) && Boolean(props.semantic),
-      allowWebpage: Boolean(composer.allowWebpage) && Boolean(props.webpage),
-      allowWebSearch: Boolean(composer.allowWebSearch) && Boolean(props.webSearch),
+      allowOnline: composer.allowOnline && !onlineDisabled,
+      allowSemantic: Boolean(composer.allowSemantic) && Boolean(props.semantic) && !semanticDisabled,
+      allowWebpage: Boolean(composer.allowWebpage) && Boolean(props.webpage) && !webpageDisabled,
+      allowWebSearch: Boolean(composer.allowWebSearch) && Boolean(props.webSearch) && !webSearchDisabled,
       subtitleAheadMin: composer.subtitleAheadMin,
       materials: composer.materials.length + composer.noteMaterials.length + composer.recordings.length,
     },
@@ -166,6 +178,7 @@ export function useChatView(props: ChatViewProps) {
     onToggleWebSearch: () => props.updateComposer((current) => ({ allowWebSearch: !current.allowWebSearch })),
     onSubtitleAhead: (minutes) => props.patchComposer({ subtitleAheadMin: minutes }),
     onMaterials: () => setMaterials(true),
+    onManageTools: props.onManageTools,
     screenshot: props.screenshot ?? null,
     mic,
     dictation: props.dictation

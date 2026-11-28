@@ -148,6 +148,11 @@ export type ComposerProps = {
     webpage?: boolean;
     /** "联网搜索": offered when true, shown as unavailable when false, not shown when not given. */
     webSearch?: boolean;
+    /** True when the corresponding opt-in tool is explicitly turned off in Settings › 智能体. */
+    onlineDisabledInSettings?: boolean;
+    semanticDisabledInSettings?: boolean;
+    webpageDisabledInSettings?: boolean;
+    webSearchDisabledInSettings?: boolean;
     subtitle: boolean;
     allowOnline: boolean;
     allowSemantic?: boolean;
@@ -163,6 +168,8 @@ export type ComposerProps = {
   onToggleWebSearch?: () => void;
   onSubtitleAhead: (minutes: number) => void;
   onMaterials: () => void;
+  /** Opens "设置 › 智能体" so users can view and toggle LLM tools directly from conversation. */
+  onManageTools?: () => void;
   /** Capture & save a screenshot of the focused video/comic reader (distinct from AI attachImage in "+" menu). */
   screenshot?: { label: string; key?: string; disabled?: boolean; onTake: () => void } | null;
   mic: Parameters<typeof MicButton>[0] | null;
@@ -204,16 +211,39 @@ export function Composer(props: ComposerProps) {
 
   const files = props.files ?? [];
   const can = value.trim().length > 0 || (props.mode === "note" && props.tags.length > 0) || (props.mode === "ask" && files.length > 0);
+  const onlineDisabled = Boolean(props.plus.onlineDisabledInSettings);
+  const semanticDisabled = Boolean(props.plus.semanticDisabledInSettings);
+  const webpageDisabled = Boolean(props.plus.webpageDisabledInSettings);
+  const webSearchDisabled = Boolean(props.plus.webSearchDisabledInSettings);
+  const webSearchUsable = Boolean(props.plus.webSearch) && !webSearchDisabled;
+  const allowOnlineEffective = props.plus.allowOnline && !onlineDisabled;
+  const allowSemanticEffective = Boolean(props.plus.allowSemantic) && !semanticDisabled;
+  const allowWebpageEffective = Boolean(props.plus.allowWebpage) && !webpageDisabled;
+  const allowWebSearchEffective = Boolean(props.plus.allowWebSearch) && webSearchUsable;
+
   const plus: MenuItem[] = [];
   if (props.plus.attach) plus.push({ id: "attach", label: props.plus.attach === "page" ? t("rp.attach.page") : t("rp.attach.frame"), onSelect: () => props.onAttach(props.plus.attach!), disabled: props.images.length >= 4 });
   if (props.onPickFile) plus.push({ id: "file", label: t("chat.attach.file"), onSelect: props.onPickFile, disabled: files.length >= 10 });
-  if (props.plus.online) plus.push({ id: "online", label: t("chat.plus.online"), checked: props.plus.allowOnline, onSelect: props.onToggleOnline });
-  if (props.plus.semantic && props.onToggleSemantic) plus.push({ id: "semantic", label: t("chat.plus.semantic"), checked: Boolean(props.plus.allowSemantic), onSelect: props.onToggleSemantic });
-  if (props.plus.webpage && props.onToggleWebpage) plus.push({ id: "webpage", label: t("chat.plus.webpage"), checked: Boolean(props.plus.allowWebpage), onSelect: props.onToggleWebpage });
+  if (props.plus.online) plus.push({ id: "online", label: onlineDisabled ? t("chat.plus.onlineDisabled") : t("chat.plus.online"), checked: allowOnlineEffective, disabled: onlineDisabled, onSelect: props.onToggleOnline });
+  if (props.plus.semantic && props.onToggleSemantic) plus.push({ id: "semantic", label: semanticDisabled ? t("chat.plus.semanticDisabled") : t("chat.plus.semantic"), checked: allowSemanticEffective, disabled: semanticDisabled, onSelect: props.onToggleSemantic });
+  if (props.plus.webpage && props.onToggleWebpage) plus.push({ id: "webpage", label: webpageDisabled ? t("chat.plus.webpageDisabled") : t("chat.plus.webpage"), checked: allowWebpageEffective, disabled: webpageDisabled, onSelect: props.onToggleWebpage });
   // The model makes the search words from the conversation; nothing of the library is put in them by itself (计划 4.4).
-  if (props.plus.webSearch !== undefined && props.onToggleWebSearch) plus.push({ id: "websearch", label: props.plus.webSearch ? t("chat.plus.webSearch") : t("chat.plus.webSearchMissing"), checked: Boolean(props.plus.allowWebSearch), disabled: !props.plus.webSearch, onSelect: props.onToggleWebSearch });
+  if (props.plus.webSearch !== undefined && props.onToggleWebSearch) {
+    plus.push({
+      id: "websearch",
+      label: webSearchDisabled
+        ? t("chat.plus.webSearchDisabled")
+        : props.plus.webSearch
+          ? t("chat.plus.webSearch")
+          : t("chat.plus.webSearchMissing"),
+      checked: allowWebSearchEffective,
+      disabled: !webSearchUsable,
+      onSelect: props.onToggleWebSearch,
+    });
+  }
   if (props.plus.subtitle) for (const minutes of SUBTITLE_AHEAD) plus.push({ id: `ahead-${minutes}`, label: minutes === 0 ? t("rp.subtitle.default") : t("rp.subtitle.ahead", { minutes }), checked: props.plus.subtitleAheadMin === minutes, onSelect: () => props.onSubtitleAhead(minutes) });
   plus.push({ id: "materials", label: props.plus.materials ? t("chat.plus.materialsCount", { count: props.plus.materials }) : t("chat.plus.materials"), onSelect: props.onMaterials });
+  if (props.onManageTools) plus.push({ id: "tools", label: t("chat.plus.manageTools"), onSelect: props.onManageTools });
 
   const canDrop = Boolean(props.onDropFiles);
   const onDragEnter = (event: DragEvent<HTMLDivElement>) => {
@@ -252,7 +282,7 @@ export function Composer(props: ComposerProps) {
 
   const showThinkPill = props.mode === "ask" && Boolean(props.thinking?.supported);
   const showSearchPill = props.mode === "ask" && props.plus.webSearch !== undefined && Boolean(props.onToggleWebSearch);
-  const searchRaisesThink = Boolean(props.plus.allowWebSearch && props.thinking?.supported && !props.thinking.enabled);
+  const searchRaisesThink = Boolean(allowWebSearchEffective && props.thinking?.supported && !props.thinking.enabled);
 
   return (
     <div ref={rootRef} className="chat-composer" data-testid="chat-composer" data-narrow={narrow ? "true" : "false"}>
@@ -308,27 +338,27 @@ export function Composer(props: ComposerProps) {
             }}
           />
         </div>
-        {(props.plus.allowOnline || props.plus.allowSemantic || props.plus.allowWebpage || props.plus.allowWebSearch) ? (
+        {(allowOnlineEffective || allowSemanticEffective || allowWebpageEffective || allowWebSearchEffective) ? (
           <ul className="chat-tags" data-testid="chat-opt-in-tags" aria-label={t("chat.optIn")}>
-            {props.plus.allowOnline ? (
+            {allowOnlineEffective ? (
               <li className="chat-tag" data-testid="chat-opt-in-online">
                 <span className="chat-tag-label">{t("chat.optIn.online")}</span>
                 <button type="button" className="icon-button" data-testid="chat-opt-in-remove-online" aria-label={t("chat.optIn.remove", { label: t("chat.optIn.online") })} onClick={props.onToggleOnline}><X size={12} /></button>
               </li>
             ) : null}
-            {props.plus.allowSemantic && props.onToggleSemantic ? (
+            {allowSemanticEffective && props.onToggleSemantic ? (
               <li className="chat-tag" data-testid="chat-opt-in-semantic">
                 <span className="chat-tag-label">{t("chat.optIn.semantic")}</span>
                 <button type="button" className="icon-button" data-testid="chat-opt-in-remove-semantic" aria-label={t("chat.optIn.remove", { label: t("chat.optIn.semantic") })} onClick={props.onToggleSemantic}><X size={12} /></button>
               </li>
             ) : null}
-            {props.plus.allowWebSearch && props.onToggleWebSearch ? (
+            {allowWebSearchEffective && props.onToggleWebSearch ? (
               <li className="chat-tag" data-testid="chat-opt-in-websearch" title={searchRaisesThink ? t("chat.pill.searchRaisesThink") : t("chat.optIn.webSearchHint")}>
                 <span className="chat-tag-label">{t("chat.optIn.webSearch")}</span>
                 <button type="button" className="icon-button" data-testid="chat-opt-in-remove-websearch" aria-label={t("chat.optIn.remove", { label: t("chat.optIn.webSearch") })} onClick={props.onToggleWebSearch}><X size={12} /></button>
               </li>
             ) : null}
-            {props.plus.allowWebpage && props.onToggleWebpage ? (
+            {allowWebpageEffective && props.onToggleWebpage ? (
               <li className="chat-tag" data-testid="chat-opt-in-webpage">
                 <span className="chat-tag-label">{t("chat.optIn.webpage")}</span>
                 <button type="button" className="icon-button" data-testid="chat-opt-in-remove-webpage" aria-label={t("chat.optIn.remove", { label: t("chat.optIn.webpage") })} onClick={props.onToggleWebpage}><X size={12} /></button>
@@ -367,12 +397,12 @@ export function Composer(props: ComposerProps) {
           {showSearchPill ? (
             <button
               type="button"
-              className={`chat-pill ${props.plus.allowWebSearch ? "is-active" : ""}`}
+              className={`chat-pill ${allowWebSearchEffective ? "is-active" : ""}`}
               data-testid="chat-pill-search"
-              aria-pressed={Boolean(props.plus.allowWebSearch)}
-              disabled={!props.plus.webSearch}
+              aria-pressed={allowWebSearchEffective}
+              disabled={!webSearchUsable}
               aria-label={t("chat.pill.search")}
-              title={!props.plus.webSearch ? t("chat.plus.webSearchMissing") : searchRaisesThink ? t("chat.pill.searchRaisesThink") : t("chat.optIn.webSearchHint")}
+              title={webSearchDisabled ? t("chat.plus.webSearchDisabled") : !props.plus.webSearch ? t("chat.plus.webSearchMissing") : searchRaisesThink ? t("chat.pill.searchRaisesThink") : t("chat.optIn.webSearchHint")}
               onClick={props.onToggleWebSearch}
             >
               <Globe size={14} aria-hidden="true" />

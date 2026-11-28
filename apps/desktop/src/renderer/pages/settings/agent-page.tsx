@@ -1,6 +1,16 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { DEFAULT_AGENT_LIMITS, DEFAULT_AGENT_MEDIA_SETTINGS, DEFAULT_AGENT_TRACE_SETTINGS, type AgentLimits, type AgentMediaSettings, type AgentTraceSettings } from "@manga/contracts/models";
-import type { Translator } from "@manga/i18n";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  AGENT_TOOL_GROUPS,
+  DEFAULT_AGENT_LIMITS,
+  DEFAULT_AGENT_MEDIA_SETTINGS,
+  DEFAULT_AGENT_TRACE_SETTINGS,
+  type AgentLimits,
+  type AgentMediaSettings,
+  type AgentToolCatalogItem,
+  type AgentToolGroup,
+  type AgentTraceSettings,
+} from "@manga/contracts/models";
+import type { MessageKey, Translator } from "@manga/i18n";
 import { useAsyncGuard } from "../../hooks/use-async-guard.ts";
 import { attempt } from "../../lib/api.ts";
 import { isImeEvent } from "../../lib/ime.ts";
@@ -8,7 +18,21 @@ import { sizeLabel } from "../../lib/trace-model.ts";
 import { SettingsPage, SettingsRow, SettingsSection } from "./rows.tsx";
 
 type T = Translator["t"];
-type Loaded = { limits: AgentLimits; trace: AgentTraceSettings; media: AgentMediaSettings };
+type Loaded = {
+  limits: AgentLimits;
+  trace: AgentTraceSettings;
+  media: AgentMediaSettings;
+  disabledTools?: string[];
+  tools?: AgentToolCatalogItem[];
+};
+type AgentPatch = {
+  limits?: Partial<AgentLimits>;
+  trace?: Partial<AgentTraceSettings>;
+  media?: Partial<AgentMediaSettings>;
+  disabledTools?: string[];
+};
+
+const toolI18nKey = (id: string) => id.replace(/\./g, "_");
 
 /** A whole number the person types; it is kept when the field is left, and a value outside the range is put back with the reason. */
 function AgentNumberField(props: { id: string; label: string; value: number; min: number; max: number; disabled?: boolean; onSave: (value: number) => Promise<string | null> }) {
@@ -57,13 +81,20 @@ function AgentNumberField(props: { id: string; label: string; value: number; min
 }
 
 /**
- * The agent: how many steps and how long a task may take, and (with the record of what it sent) what is kept of every request. The limits apply to the
- * tasks sent after a change; a task that stopped at its steps goes on after they are raised and it is retried.
+ * The agent: which tools are exposed to the LLM, how many steps and how long a task may take, and (with the record of what it sent) what is kept of every request.
+ * Tool switches apply monotonically (narrowing only) to subsequent model requests and host command authorization.
  */
 export function AgentPage(props: { t: T; onError: (message: string) => void; onNotice: (message: string) => void; children?: ReactNode }) {
   const { t } = props;
-  const [settings, setSettings] = useState<Loaded>({ limits: DEFAULT_AGENT_LIMITS, trace: DEFAULT_AGENT_TRACE_SETTINGS, media: DEFAULT_AGENT_MEDIA_SETTINGS });
+  const [settings, setSettings] = useState<Loaded>({
+    limits: DEFAULT_AGENT_LIMITS,
+    trace: DEFAULT_AGENT_TRACE_SETTINGS,
+    media: DEFAULT_AGENT_MEDIA_SETTINGS,
+    disabledTools: [],
+    tools: [],
+  });
   const [loaded, setLoaded] = useState(false);
+  const [savingTools, setSavingTools] = useState(false);
   const [stats, setStats] = useState<{ count: number; bytes: number } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -71,6 +102,24 @@ export function AgentPage(props: { t: T; onError: (message: string) => void; onN
   const statsGuard = useAsyncGuard();
   const callbacksRef = useRef({ onError: props.onError, onNotice: props.onNotice });
   callbacksRef.current = { onError: props.onError, onNotice: props.onNotice };
+
+  const applyLoaded = useCallback((value: Loaded) => {
+    setSettings({
+      ...value,
+      media: value.media ?? DEFAULT_AGENT_MEDIA_SETTINGS,
+      disabledTools: Array.isArray(value.disabledTools) ? value.disabledTools : [],
+      tools: Array.isArray(value.tools) ? value.tools : [],
+    });
+  }, []);
+
+  const loadSettings = useCallback(async () => {
+    const token = guard.next();
+    const result = await attempt<Loaded>("settings.getAgent");
+    if (!guard.isCurrent(token)) return;
+    if (result.ok) applyLoaded(result.value);
+    else callbacksRef.current.onError(result.error.message);
+    setLoaded(true);
+  }, [applyLoaded, guard]);
 
   const loadStats = useCallback(async () => {
     const token = statsGuard.next();
@@ -80,26 +129,62 @@ export function AgentPage(props: { t: T; onError: (message: string) => void; onN
   }, [statsGuard]);
 
   useEffect(() => {
-    const token = guard.next();
-    void attempt<Loaded>("settings.getAgent").then((result) => {
-      if (!guard.isCurrent(token)) return;
-      if (result.ok) setSettings({ ...result.value, media: result.value.media ?? DEFAULT_AGENT_MEDIA_SETTINGS });
-      else callbacksRef.current.onError(result.error.message);
-      setLoaded(true);
-    });
+    void loadSettings();
     void loadStats();
-  }, [guard, loadStats]);
+    const off = window.manga?.onNotice?.((notice) => {
+      if (notice.topic === "settings.changed" && notice.payload.featureId !== undefined) {
+        void loadSettings();
+      }
+    });
+    return () => { off?.(); };
+  }, [loadSettings, loadStats]);
 
-  const save = useCallback(async (patch: { limits?: Partial<AgentLimits>; trace?: Partial<AgentTraceSettings>; media?: Partial<AgentMediaSettings> }): Promise<string | null> => {
+  const save = useCallback(async (patch: AgentPatch, notice?: string): Promise<string | null> => {
     const result = await attempt<Loaded>("settings.setAgent", patch);
     if (!guard.isAlive()) return null;
     if (!result.ok) return result.error.message;
-    setSettings({ ...result.value, media: result.value.media ?? DEFAULT_AGENT_MEDIA_SETTINGS });
-    callbacksRef.current.onNotice(t("agent.saved"));
+    applyLoaded(result.value);
+    callbacksRef.current.onNotice(notice ?? t("agent.saved"));
     // A shorter time or a smaller size cleans what is kept at once.
     if (patch.trace) void loadStats();
     return null;
-  }, [guard, t, loadStats]);
+  }, [applyLoaded, guard, t, loadStats]);
+
+  const tools = settings.tools ?? [];
+  const disabledTools = useMemo(() => new Set(settings.disabledTools ?? []), [settings.disabledTools]);
+  const enabledCount = useMemo(() => tools.filter((tool) => tool.enabled).length, [tools]);
+  const groupedTools = useMemo(() => {
+    const byGroup = new Map<AgentToolGroup, AgentToolCatalogItem[]>();
+    for (const group of AGENT_TOOL_GROUPS) byGroup.set(group, []);
+    for (const tool of tools) {
+      const list = byGroup.get(tool.group);
+      if (list) list.push(tool);
+    }
+    return AGENT_TOOL_GROUPS
+      .map((group) => ({ group, items: byGroup.get(group) ?? [] }))
+      .filter((entry) => entry.items.length > 0);
+  }, [tools]);
+
+  const toggleTool = useCallback(async (toolId: string, enable: boolean) => {
+    if (savingTools) return;
+    setSavingTools(true);
+    const next = new Set(settings.disabledTools ?? []);
+    if (enable) next.delete(toolId);
+    else next.add(toolId);
+    const refused = await save({ disabledTools: [...next] });
+    if (!guard.isAlive()) return;
+    setSavingTools(false);
+    if (refused) callbacksRef.current.onError(refused);
+  }, [guard, save, savingTools, settings.disabledTools]);
+
+  const resetTools = useCallback(async () => {
+    if (savingTools) return;
+    setSavingTools(true);
+    const refused = await save({ disabledTools: [] }, t("agent.tools.resetDone"));
+    if (!guard.isAlive()) return;
+    setSavingTools(false);
+    if (refused) callbacksRef.current.onError(refused);
+  }, [guard, save, savingTools, t]);
 
   const clear = useCallback(async () => {
     if (clearing) return;
@@ -123,6 +208,94 @@ export function AgentPage(props: { t: T; onError: (message: string) => void; onN
           <AgentNumberField id="agent-minutes" label={t("agent.minutes")} min={1} max={30} disabled={!loaded} value={Math.round(settings.limits.maxDurationMs / 60_000)} onSave={(value) => save({ limits: { maxDurationMs: value * 60_000 } })} />
         </SettingsRow>
       </SettingsSection>
+      {tools.length > 0 ? (
+        <SettingsSection
+          title={t("agent.tools")}
+          hint={t("agent.toolsLead")}
+          testId="agent-tools"
+          actions={(
+            <>
+              <span className="agent-tools-summary detail-muted" data-testid="agent-tools-summary">
+                {t("agent.tools.summary", { enabled: enabledCount, total: tools.length })}
+              </span>
+              {disabledTools.size > 0 ? (
+                <button
+                  type="button"
+                  className="secondary-button"
+                  data-testid="agent-tools-reset"
+                  disabled={!loaded || savingTools}
+                  onClick={() => void resetTools()}
+                >
+                  {t("agent.tools.reset")}
+                </button>
+              ) : null}
+            </>
+          )}
+        >
+          <div className="agent-tools-groups">
+            {groupedTools.map(({ group, items }) => {
+              const groupEnabled = items.filter((item) => item.enabled).length;
+              return (
+                <div key={group} className="agent-tool-group" data-testid={`agent-tools-group-${group}`}>
+                  <div className="agent-tool-group-head">
+                    <h4 className="agent-tool-group-title">{t(`agent.tools.group.${group}` as MessageKey)}</h4>
+                    <span className="agent-tool-group-count detail-muted" data-testid={`agent-tools-group-count-${group}`}>
+                      {t("agent.tools.groupCount", { enabled: groupEnabled, total: items.length })}
+                    </span>
+                  </div>
+                  <div className="agent-tool-list" role="list">
+                    {items.map((tool) => {
+                      const key = toolI18nKey(tool.id);
+                      const name = t(`agent.tool.${key}.name` as MessageKey);
+                      const desc = t(`agent.tool.${key}.desc` as MessageKey);
+                      return (
+                        <div
+                          key={tool.id}
+                          role="listitem"
+                          className={`agent-tool-row${!tool.enabled ? " is-disabled" : ""}${!tool.moduleEnabled ? " is-module-off" : ""}`}
+                          data-testid={`agent-tool-row-${tool.id}`}
+                        >
+                          <div className="agent-tool-info">
+                            <div className="agent-tool-head">
+                              <span className="agent-tool-name">{name}</span>
+                              <code className="agent-tool-id">{tool.id}</code>
+                              {tool.scope === "project" ? (
+                                <span className="agent-tool-pill" data-testid={`agent-tool-badge-project-${tool.id}`}>{t("agent.tools.badge.project")}</span>
+                              ) : null}
+                              {tool.requiresApproval ? (
+                                <span className="agent-tool-pill agent-tool-pill-approval" data-testid={`agent-tool-badge-approval-${tool.id}`}>{t("agent.tools.badge.approval")}</span>
+                              ) : null}
+                              {tool.scope === "opt_in" ? (
+                                <span className="agent-tool-pill agent-tool-pill-optin" data-testid={`agent-tool-badge-optin-${tool.id}`}>{t("agent.tools.badge.optIn")}</span>
+                              ) : null}
+                              {!tool.moduleEnabled ? (
+                                <span className="agent-tool-pill agent-tool-pill-muted" data-testid={`agent-tool-badge-module-off-${tool.id}`}>{t("agent.tools.badge.moduleDisabled")}</span>
+                              ) : null}
+                            </div>
+                            <span className="agent-tool-desc detail-muted">{desc}</span>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={tool.enabled}
+                            aria-label={t("agent.tools.switchLabel", { name, id: tool.id })}
+                            className="agent-tool-switch"
+                            data-testid={`agent-tool-toggle-${tool.id}`}
+                            disabled={!loaded || savingTools}
+                            onClick={() => void toggleTool(tool.id, !tool.enabled)}
+                          >
+                            <span className="agent-tool-switch-thumb" aria-hidden="true" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </SettingsSection>
+      ) : null}
       <SettingsSection title={t("agent.media")} hint={t("agent.mediaLead")} testId="agent-media">
         <SettingsRow label={t("agent.mediaForever")} htmlFor="agent-media-forever">
           <input id="agent-media-forever" type="checkbox" data-testid="agent-media-forever" disabled={!loaded} checked={settings.media.retentionDays === null}

@@ -21,6 +21,7 @@ import { listWorks } from "../works-service.ts";
 import { DEFAULT_MODEL_PROFILE } from "@manga/contracts/models";
 import { budgetOf, budgetOfConnection, estimateTokens, withChoice, type ChatChoice } from "../agent-context.ts";
 import { readAgentSettings } from "../agent-settings.ts";
+import { toolDisabledError } from "../agent-tools.ts";
 import { sessionStream } from "../ops/stream.ts";
 import { endLiveExtras } from "../ops/live-extras.ts";
 import { ConversationService, currentKey, titleFrom } from "../conversations.ts";
@@ -398,14 +399,20 @@ export async function sendAgent(app: AgentHost, envelope: CommandEnvelope, signa
     app.requireModule("capture.review", "recording");
     media.captures = app.materials.freezeCaptures(input.captureSessionIds);
   }
+  const runtime = currentRuntime(app);
+  const agentSettings = readAgentSettings(app.store);
+  const disabledTools = new Set(agentSettings.disabledTools);
+  for (const commandId of input.allowCommands ?? []) {
+    if (AGENT_OPT_IN_COMMANDS.includes(commandId) && disabledTools.has(commandId)) {
+      throw toolDisabledError(commandId);
+    }
+  }
   if (input.allowCommands?.includes("metadata.search")) app.requireModule("metadata.search", "online metadata search");
   if (input.allowCommands?.includes("semantic.search")) app.requireModule("semantic.search", "semantic search");
   if (input.allowCommands?.includes("webpage.fetch")) {
     app.requireModule("webpage.fetch", "web page fetch");
     if (!projectId) throw new MangaError("FORBIDDEN", "webpage.fetch is only available in a project conversation", { details: { reason: "no-project" } });
   }
-  const runtime = currentRuntime(app);
-  const agentSettings = readAgentSettings(app.store);
   const connection = chatConnection(app, projectId ? app.projects.modelConnectionOf(projectId) : null, agentSettings.chat.connectionId);
   const choice: ChatChoice = { reasoningEffort: agentSettings.chat.reasoningEffort, contextWindow: agentSettings.chat.contextWindow };
   const connectionRow = connection ? app.store.sqlite.prepare("SELECT * FROM provider_connections WHERE id = ?").get(connection.id) as ConnectionRow | undefined : undefined;
@@ -542,7 +549,7 @@ export async function sendAgent(app: AgentHost, envelope: CommandEnvelope, signa
     contextText: frozen.contextText,
     media: publicMedia(frozen.media),
     ...(publicAttachments.length ? { attachments: publicAttachments } : {}),
-    allowedNetworkCommands: (input.allowCommands ?? []).filter((commandId) => AGENT_OPT_IN_COMMANDS.includes(commandId)),
+    allowedNetworkCommands: (input.allowCommands ?? []).filter((commandId) => AGENT_OPT_IN_COMMANDS.includes(commandId) && agentGrant.allowedCommands.includes(commandId)),
     messages: [{ role: "user", text: input.text }],
   };
 }
