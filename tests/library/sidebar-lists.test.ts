@@ -428,6 +428,26 @@ describe("what the shell keeps of the rail", () => {
     expect(readShell(ctx.app.store).window).toEqual({ closeToTray: true });
   });
 
+  it("persists and resets the dragged quick-note position in shell.layout without losing sibling shell settings", async () => {
+    const ctx = await boot();
+    expect(readShell(ctx.app.store).quickNote).toBeNull();
+    ok(await run(ctx, "settings.setShell", { quickNote: { x: 240, y: 128 } }));
+    expect(readShell(ctx.app.store).quickNote).toEqual({ x: 240, y: 128 });
+    // Unrelated shell patches keep the saved quick-note position untouched.
+    ok(await run(ctx, "settings.setShell", { rail: { view: "comic" } }));
+    expect(readShell(ctx.app.store).quickNote).toEqual({ x: 240, y: 128 });
+    // Explicit null clears back to default centered placement.
+    ok(await run(ctx, "settings.setShell", { quickNote: null }));
+    expect(readShell(ctx.app.store).quickNote).toBeNull();
+    // Invalid coordinates are rejected by the contract.
+    expect((await run(ctx, "settings.setShell", { quickNote: { x: -10, y: 20 } })).status).toBe("error");
+    expect((await run(ctx, "settings.setShell", { quickNote: { x: 10.5, y: 20 } })).status).toBe("error");
+    // Legacy v2 shell.layout JSON without quickNote parses cleanly with null.
+    const { quickNote: _quickNote, ...older } = DEFAULT_SHELL_PREFERENCE;
+    sql(ctx).prepare("UPDATE config SET value_json = ? WHERE key = 'shell.layout'").run(JSON.stringify(older));
+    expect(readShell(ctx.app.store).quickNote).toBeNull();
+  });
+
   it("reads a version 2 record saved before the rail was kept, with the defaults, and writes it back whole", async () => {
     const ctx = await boot();
     const { rail: _rail, ...older } = DEFAULT_SHELL_PREFERENCE;
