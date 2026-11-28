@@ -24,7 +24,8 @@
     "./danmaku": "./src/inputs-danmaku.ts",
     "./models": "./src/inputs-models.ts",
     "./recording": "./src/recording.ts",
-    "./bangumi-ref": "./src/bangumi-ref.ts"
+    "./bangumi-ref": "./src/bangumi-ref.ts",
+    "./bangumi-infobox": "./src/bangumi-infobox.ts"
   },
   "dependencies": {
     "zod": "4.6.7"

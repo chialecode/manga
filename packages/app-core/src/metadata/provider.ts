@@ -18,6 +18,7 @@ export type SearchHit = {
 
 export type RelatedItem = { relation: string; externalId: string; title: string; titleOriginal?: string; subjectType: number; imageUrl?: string };
 export type EpisodeItem = { ep: number | null; sort: number; type: number; title: string; titleOriginal?: string; airdate?: string };
+export type InfoboxItem = { key: string; value: string };
 
 export type CharacterItem = {
   externalId: string;
@@ -51,6 +52,8 @@ export type SubjectDetail = {
   sourceUrl: string;
   /** Other names the source lists for the entry. */
   aliases?: string[];
+  /** Cleaned key-value rows from the source's infobox (facts & staff credits). */
+  infobox?: InfoboxItem[];
   related: RelatedItem[];
   episodes: EpisodeItem[];
   apiVersion: string;
@@ -181,6 +184,7 @@ export class BangumiProvider implements OnlineProvider {
       images: normalized.images,
       sourceUrl: normalized.sourceUrl,
       ...(normalized.aliases.length ? { aliases: normalized.aliases } : {}),
+      ...(normalized.infobox.length ? { infobox: normalized.infobox } : {}),
       related: related.map((item) => ({
         relation: item.relation, externalId: String(item.id), title: item.name_cn.trim() || item.name, ...(item.name_cn.trim() && item.name !== item.name_cn ? { titleOriginal: item.name } : {}),
         subjectType: item.type, ...(item.images?.common || item.images?.small ? { imageUrl: item.images.common || item.images.small } : {}),

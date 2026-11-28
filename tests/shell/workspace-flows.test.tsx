@@ -263,11 +263,45 @@ describe("work home unified Bangumi layout", () => {
     ...patch,
   });
 
-  it("renders two tabs only, true titleOriginal subtitle, Bangumi rating card, compact infobox, synopsis collapse, episode grid with Bangumi titles, and eager credits/related", async () => {
+  it("renders episodes first on the right, moves Bangumi infobox facts and merged staff to the left sidebar, and keeps two tabs only", async () => {
     const openedResources: string[] = [];
     const openedExternal: string[] = [];
     const host = installHost({
-      "works.get": () => bangumiDetail(),
+      "works.get": () => bangumiDetail({
+        linkedSource: {
+          providerId: "bangumi",
+          externalId: "400602",
+          namespace: "bangumi:subject",
+          fetchedAt: "2026-10-01T00:00:00.000Z",
+          detached: false,
+          sourceUrl: "https://bgm.tv/subject/400602",
+          rating: { score: 8.8, total: 15230, rank: 12, scale: "bangumi-10" },
+          episodeCount: 28,
+          relatedCount: 10,
+          aliases: ["Frieren: Beyond Journey's End", "フリーレン"],
+          episodes: Array.from({ length: 10 }, (_, idx) => makeEpisode(idx + 1, `第${idx + 1}集标题`, `2023-10-${String(idx + 1).padStart(2, "0")}`)),
+          infobox: [
+            { key: "话数", value: "28" },
+            { key: "放送开始", value: "2023年9月29日" },
+            { key: "放送星期", value: "星期五" },
+            { key: "官方网站", value: `官网：https://frieren-anime.jp/、X：https://x.com/Anime_Frieren、凭证：${["https://", "demo:pw", "@evil.example/"].join("")}` },
+            { key: "播放电视台", value: "javascript:alert(1)" },
+            { key: "原作", value: "山田钟人" },
+            { key: "导演", value: "斋藤圭一郎" },
+            { key: "系列构成", value: "铃木智寻" },
+            { key: "脚本", value: "铃木智寻" },
+            { key: "分镜", value: "斋藤圭一郎、小岛庆祐" },
+            { key: "演出", value: "北川朋哉" },
+            { key: "人物设定", value: "长泽礼子" },
+            { key: "道具设计", value: "簑岛绫香" },
+            { key: "色彩设计", value: "大野春惠" },
+            { key: "美术监督", value: "高木佐和子" },
+            { key: "摄影监督", value: "伏原茜" },
+            { key: "剪辑", value: "木村佳史子" },
+            { key: "动画制作", value: "MADHOUSE" },
+          ],
+        },
+      }),
       "metadata.characters": () => ({
         source: { providerId: "bangumi", fetchedAt: "2026-10-01T00:00:00.000Z" },
         characters: Array.from({ length: 10 }, (_, idx) => ({
@@ -278,15 +312,15 @@ describe("work home unified Bangumi layout", () => {
           avatar: null,
           actors: [{ id: `a${idx + 1}`, name: `声优 ${idx + 1}` }],
         })),
-        persons: Array.from({ length: 12 }, (_, idx) => ({
-          id: `p${idx + 1}`,
-          name: `制作人 ${idx + 1}`,
-          relation: "导演",
-          career: ["director"],
-          episodes: "ep1-10",
-          avatar: null,
-        })),
-        avatarLimit: 20,
+        persons: [
+          // Synonym roles already covered by infobox ("监督" -> "导演", "角色设计" -> "人物设定") must NOT duplicate.
+          { id: "p_dup_dir", name: "重复监督", relation: "监督", career: ["director"], episodes: "1-28", avatar: null },
+          { id: "p_dup_cd", name: "重复人设", relation: "角色设计", career: ["artist"], episodes: "", avatar: null },
+          // Uncovered role ("音响监督") is appended with Bangumi `(episodes)` grouping.
+          { id: "p_snd1", name: "秦昌二", relation: "音响监督", career: ["artist"], episodes: "1-12", avatar: null },
+          { id: "p_snd2", name: "音效助理", relation: "音响监督", career: ["artist"], episodes: "13-28", avatar: null },
+        ],
+        avatarLimit: 8,
       }),
       "metadata.related": () => ({
         workId: "wv_bgm",
@@ -339,7 +373,16 @@ describe("work home unified Bangumi layout", () => {
     expect(screen.getByTestId("work-rating-rank").textContent).toContain("#12");
     expect(screen.getByTestId("work-rating-votes").textContent).toContain("15230");
 
-    // 3. Compact infobox: aliases + supplementary facts, no title/tags/summary/titleOriginal duplicate, single source footer.
+    // 3. Right column DOM order: detail-resources FIRST at very top -> work-summary -> detail-characters -> detail-related, NO Staff on the right.
+    const resourcesSection = screen.getByTestId("detail-resources");
+    const summarySection = screen.getByTestId("work-summary");
+    const charactersSection = screen.getByTestId("detail-characters");
+    const relatedSection = screen.getByTestId("detail-related");
+    expect(resourcesSection.compareDocumentPosition(summarySection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(summarySection.compareDocumentPosition(charactersSection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(charactersSection.compareDocumentPosition(relatedSection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // 4. Left sidebar infobox: core fields + supplementary non-staff Bangumi facts (safe URL link only) + single source footer.
     const infobox = screen.getByTestId("detail-fields");
     expect(within(infobox).getByTestId("field-aliases").textContent).toContain("Frieren: Beyond Journey's End");
     expect(within(infobox).getByTestId("field-studio").textContent).toContain("MADHOUSE");
@@ -348,18 +391,53 @@ describe("work home unified Bangumi layout", () => {
     expect(within(infobox).queryByTestId("field-summary")).toBeNull();
     expect(within(infobox).queryByTestId("field-titleOriginal")).toBeNull();
     expect(within(infobox).queryByTestId("field-source-studio")).toBeNull();
+    // Supplementary facts kept ("放送星期", "官方网站", "播放电视台"), core duplicates ("话数", "放送开始") omitted.
+    expect(within(infobox).getByTestId("infobox-extra-0").textContent).toContain("放送星期");
+    expect(within(infobox).getByTestId("infobox-extra-0").textContent).toContain("星期五");
+    expect(infobox.textContent).not.toContain("放送开始");
+    // Labeled & multi-URL safe https links render as clickable buttons; credentialed & javascript: URLs stay plain text.
+    fireEvent.click(within(infobox).getByTestId("infobox-url-1"));
+    fireEvent.click(within(infobox).getByTestId("infobox-url-1-1"));
+    expect(within(infobox).queryByTestId("infobox-url-1-2")).toBeNull();
+    expect(within(infobox).getByTestId("infobox-extra-1").textContent).toContain("evil.example");
+    expect(openedExternal).toEqual(["https://frieren-anime.jp/", "https://x.com/Anime_Frieren"]);
+    expect(within(infobox).queryByTestId("infobox-url-2")).toBeNull();
+    expect(within(infobox).getByTestId("infobox-extra-2").textContent).toContain("javascript:alert(1)");
     expect(within(infobox).getByTestId("detail-source-line").textContent).toContain("Bangumi");
     fireEvent.click(within(infobox).getByTestId("detail-open-page"));
-    expect(openedExternal).toEqual(["https://bgm.tv/subject/400602"]);
+    expect(openedExternal).toEqual(["https://frieren-anime.jp/", "https://x.com/Anime_Frieren", "https://bgm.tv/subject/400602"]);
 
-    // 4. Synopsis block with collapse/expand.
-    expect(screen.getByTestId("work-summary")).toBeTruthy();
+    // 5. Left sidebar Staff block (NOT duplicated on the right): merged infobox + grouped persons, synonym-deduplicated, folds at 10 rows.
+    await waitFor(() => expect(screen.getByTestId("credit-characters")).toBeTruthy());
+    expect(screen.getAllByTestId("detail-staff")).toHaveLength(1);
+    const staffSection = within(infobox).getByTestId("detail-staff");
+    const staffList = within(staffSection).getByTestId("credit-persons");
+    // 11 infobox staff roles minus "原作" (matches author) and "动画制作" (matches studio) = 11 kept infobox rows? Let's verify exact count:
+    // Infobox staff: 导演, 系列构成, 脚本, 分镜, 演出, 人物设定, 道具设计, 色彩设计, 美术监督, 摄影监督, 剪辑 (11) + uncovered person role 音响监督 (1) = 12 total -> folds at 10.
+    expect(within(staffList).getAllByRole("listitem")).toHaveLength(10);
+    expect(staffList.textContent).toContain("导演：");
+    expect(staffList.textContent).toContain("斋藤圭一郎");
+    expect(staffList.textContent).not.toContain("重复监督");
+    expect(staffList.textContent).not.toContain("重复人设");
+    expect(staffList.textContent).not.toContain("原作：");
+    expect(staffList.textContent).not.toContain("动画制作：");
+    expect(staffList.textContent).not.toContain("音响监督");
+    const staffToggle = within(staffSection).getByTestId("staff-toggle");
+    expect(staffToggle.textContent).toContain("更多制作人员（共 12 项）");
+    expect(staffToggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(staffToggle);
+    expect(staffToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(within(staffList).getAllByRole("listitem")).toHaveLength(12);
+    expect(staffList.textContent).toContain("音响监督：");
+    expect(staffList.textContent).toContain("秦昌二(1-12)、音效助理(13-28)");
+
+    // 6. Synopsis block with collapse/expand.
     const sumToggle = screen.getByTestId("summary-toggle");
     expect(sumToggle.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(sumToggle);
     expect(sumToggle.getAttribute("aria-expanded")).toBe("true");
 
-    // 5. Bangumi episode cell grid + resource list with Bangumi episode titles and fold/expand (> 8).
+    // 7. Bangumi episode cell grid + resource list with Bangumi episode titles and fold/expand (> 8).
     expect(screen.getByTestId("work-episode-grid")).toBeTruthy();
     expect(screen.getByTestId("episode-cell-res_1").getAttribute("data-state")).toBe("completed");
     expect(screen.getByTestId("episode-cell-res_1").getAttribute("title")).toContain("第1集标题");
@@ -374,21 +452,15 @@ describe("work home unified Bangumi layout", () => {
     fireEvent.click(screen.getByTestId("resources-toggle"));
     expect(screen.getByTestId("detail-resource-res_9")).toBeTruthy();
 
-    // 6. Eager characters & staff with fold/expand (> 8) and avatar limit note (10 + 12 = 22 > 20).
-    await waitFor(() => expect(screen.getByTestId("credit-characters")).toBeTruthy());
+    // 8. Eager characters with fold/expand (> 8) and avatar limit note (10 > 8).
     expect(host.of("metadata.characters")).toHaveLength(1);
     expect(screen.getByTestId("character-c1").textContent).toContain("声优 1");
     expect(screen.queryByTestId("character-c9")).toBeNull();
     fireEvent.click(screen.getByTestId("characters-toggle"));
     expect(screen.getByTestId("character-c9")).toBeTruthy();
+    expect(screen.getByTestId("credits-limit").textContent).toContain("8");
 
-    expect(screen.getByTestId("credit-persons")).toBeTruthy();
-    expect(screen.queryByTestId("person-p9")).toBeNull();
-    fireEvent.click(screen.getByTestId("staff-toggle"));
-    expect(screen.getByTestId("person-p9")).toBeTruthy();
-    expect(screen.getByTestId("credits-limit").textContent).toContain("20");
-
-    // 7. Related works with fold/expand (> 8) and no repeated per-row provider name matching the section source.
+    // 9. Related works with fold/expand (> 8) and no repeated per-row provider name matching the section source.
     await waitFor(() => expect(screen.getByTestId("related-relations")).toBeTruthy());
     expect(screen.getByTestId("related-relations").querySelectorAll("li")).toHaveLength(8);
     expect(screen.getByTestId("related-relations").textContent).not.toContain("Bangumi");
@@ -396,11 +468,126 @@ describe("work home unified Bangumi layout", () => {
     fireEvent.click(screen.getByTestId("related-toggle"));
     expect(screen.getByTestId("related-relations").querySelectorAll("li")).toHaveLength(10);
 
-    // 8. Keyboard switch to 我的记录 tab separates personal notes/recordings/work folder.
+    // 10. Keyboard switch to 我的记录 tab separates personal notes/recordings/work folder.
     fireEvent.keyDown(screen.getByTestId("detail-tab-overview"), { key: "ArrowRight" });
     await waitFor(() => expect(screen.getByTestId("detail-notes")).toBeTruthy());
     expect(screen.queryByTestId("work-bangumi-layout")).toBeNull();
     expect(screen.getByTestId("work-folder")).toBeTruthy();
+  });
+
+  it("renders grouped credits.persons with episode annotations in the left sidebar for legacy linked works without infobox", async () => {
+    installHost({
+      "works.get": () => bangumiDetail(),
+      "metadata.characters": () => ({
+        source: { providerId: "bangumi", fetchedAt: "2026-10-01T00:00:00.000Z" },
+        characters: [],
+        persons: [
+          { id: "p1", name: "龍輪直征", relation: "分镜", career: ["director"], episodes: "1-2", avatar: null },
+          { id: "p2", name: "高橋丈夫", relation: "分镜", career: ["director"], episodes: "3,5-6", avatar: null },
+          { id: "p3", name: "鈴木智尋", relation: "系列构成", career: ["writer"], episodes: "", avatar: null },
+        ],
+        avatarLimit: 20,
+      }),
+      "metadata.related": () => ({ workId: "wv_bgm", source: null, relations: [], similar: [] }),
+    });
+
+    render(
+      <WorkHome
+        t={t}
+        workId="wv_bgm"
+        facets={new Set(["library", "video", "metadata"])}
+        formatDate={i18n.formatDate}
+        onBack={() => undefined}
+        onOpenResource={() => undefined}
+        onOpenNote={() => undefined}
+        onOpenWork={() => undefined}
+        onChanged={() => undefined}
+        onError={() => undefined}
+        onNotice={() => undefined}
+      />,
+    );
+
+    const infobox = await waitFor(() => screen.getByTestId("detail-fields"));
+    const staffList = await waitFor(() => within(infobox).getByTestId("credit-persons"));
+    const rows = within(staffList).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.textContent).toBe("分镜：龍輪直征(1-2)、高橋丈夫(3,5-6)");
+    expect(rows[1]!.textContent).toBe("系列构成：鈴木智尋");
+  });
+
+  it("routes basic-fact relations from credits.persons to basic info without duplicating studio or staff on manga works", async () => {
+    installHost({
+      "works.get": () => bangumiDetail({
+        id: "wm_bgm",
+        title: "合成漫画",
+        mediaKind: "comic",
+        fields: {
+          title: field("合成漫画", "online", "provider"),
+          author: field("原作甲", "online", "provider"),
+          studio: field("集英社", "online", "provider"),
+          platform: field("漫画", "online", "provider"),
+        },
+        linkedSource: {
+          providerId: "bangumi",
+          externalId: "500100",
+          namespace: "bangumi:subject",
+          fetchedAt: "2026-10-01T00:00:00.000Z",
+          detached: false,
+          sourceUrl: "https://bgm.tv/subject/500100",
+          rating: null,
+          episodeCount: 0,
+          relatedCount: 0,
+          aliases: [],
+          episodes: [],
+          infobox: [
+            { key: "出版社", value: "集英社" },
+            { key: "连载杂志", value: "周刊少年Jump" },
+            { key: "制作", value: "制作甲" },
+            { key: "製作", value: "制作乙" },
+          ],
+        },
+        resources: [makeResource(1, { kind: "comic", ordinalLabel: "第 1 卷" })],
+      }),
+      "metadata.characters": () => ({
+        source: { providerId: "bangumi", fetchedAt: "2026-10-01T00:00:00.000Z" },
+        characters: [],
+        persons: [
+          { id: "p_pub", name: "集英社", relation: "出版社", career: ["publisher"], episodes: "", avatar: null },
+          { id: "p_mag", name: "周刊少年Jump", relation: "连载杂志", career: ["magazine"], episodes: "", avatar: null },
+          { id: "p_tv", name: "在线平台A", relation: "连载网站", career: [], episodes: "", avatar: null },
+          { id: "p_art", name: "作画乙", relation: "作画", career: ["mangaka"], episodes: "", avatar: null },
+        ],
+        avatarLimit: 20,
+      }),
+      "metadata.related": () => ({ workId: "wm_bgm", source: null, relations: [], similar: [] }),
+    });
+
+    render(
+      <WorkHome
+        t={t}
+        workId="wm_bgm"
+        facets={new Set(["library", "comic", "metadata"])}
+        formatDate={i18n.formatDate}
+        onBack={() => undefined}
+        onOpenResource={() => undefined}
+        onOpenNote={() => undefined}
+        onOpenWork={() => undefined}
+        onChanged={() => undefined}
+        onError={() => undefined}
+        onNotice={() => undefined}
+      />,
+    );
+
+    const infobox = await waitFor(() => screen.getByTestId("detail-fields"));
+    const staffList = await waitFor(() => within(infobox).getByTestId("credit-persons"));
+    // Basic facts: `连载杂志` (from infobox, not duplicated by persons) + `连载网站` (routed from persons); `出版社` deduplicated vs `studio`.
+    expect(within(infobox).getByTestId("field-studio").textContent).toContain("集英社");
+    expect(within(infobox).getByTestId("infobox-extra-0").textContent).toContain("连载杂志");
+    expect(within(infobox).getByTestId("infobox-extra-1").textContent).toContain("连载网站");
+    expect(within(infobox).getByTestId("infobox-extra-1").textContent).toContain("在线平台A");
+    // Staff: synonym infobox rows `制作` + `製作` merged cleanly; basic-fact persons (`出版社`, `连载杂志`, `连载网站`) never leak into staff.
+    const rows = within(staffList).getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual(["制作：制作甲、制作乙", "作画：作画乙"]);
   });
 
   it("shows a quiet infobox hint and hides empty credits sections for an unlinked work", async () => {

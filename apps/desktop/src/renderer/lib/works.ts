@@ -29,6 +29,8 @@ export type WorkEpisode = {
   airdate?: string;
 };
 
+export type WorkInfoboxItem = { key: string; value: string };
+
 export type WorkDetail = WorkSummary & {
   /** The versions of the title, this work among them (A-68); only the owner is given them. */
   versions?: WorkVersion[];
@@ -54,6 +56,7 @@ export type WorkDetail = WorkSummary & {
     relatedCount: number;
     aliases?: string[];
     episodes?: WorkEpisode[];
+    infobox?: WorkInfoboxItem[];
   } | null;
 };
 

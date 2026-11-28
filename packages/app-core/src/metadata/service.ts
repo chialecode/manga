@@ -9,7 +9,7 @@ import { Lane } from "../media/process-runner.ts";
 import type { MediaServices } from "../media/services.ts";
 import { writeFileAtomic } from "../shared/utils.ts";
 import type { CoverService } from "./covers.ts";
-import type { Credits, EpisodeItem, OnlineProvider, RelatedItem, SearchHit, SubjectDetail } from "./provider.ts";
+import type { Credits, EpisodeItem, InfoboxItem, OnlineProvider, RelatedItem, SearchHit, SubjectDetail } from "./provider.ts";
 import { REF_FAILURE_MESSAGES, parseBangumiRef } from "./ref.ts";
 import { LOCAL_PROVIDER, type ResourceExtras } from "./extras.ts";
 import type { LocalFields } from "./local-file.ts";
@@ -48,6 +48,7 @@ export type StoredSnapshot = {
   apiVersion: string;
   subjectType: number;
   aliases?: string[];
+  infobox?: InfoboxItem[];
 };
 
 /** What the renderer sees of a hit: the remote picture address stays in the main process, which fetches the picture itself. */
@@ -90,7 +91,19 @@ const failureOf = (providerId: string, error: unknown) => {
 };
 
 function snapshotOf(detail: SubjectDetail): StoredSnapshot {
-  return { version: 1, fields: detail.fields, rating: detail.rating, images: detail.images, related: detail.related, episodes: detail.episodes, sourceUrl: detail.sourceUrl, apiVersion: detail.apiVersion, subjectType: detail.subjectType, ...(detail.aliases?.length ? { aliases: detail.aliases } : {}) };
+  return {
+    version: 1,
+    fields: detail.fields,
+    rating: detail.rating,
+    images: detail.images,
+    related: detail.related,
+    episodes: detail.episodes,
+    sourceUrl: detail.sourceUrl,
+    apiVersion: detail.apiVersion,
+    subjectType: detail.subjectType,
+    ...(detail.aliases?.length ? { aliases: detail.aliases } : {}),
+    ...(detail.infobox?.length ? { infobox: detail.infobox } : {}),
+  };
 }
 
 export class MetadataService {
