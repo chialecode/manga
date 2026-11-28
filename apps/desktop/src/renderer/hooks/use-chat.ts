@@ -223,6 +223,31 @@ export function useChat(deps: ChatDeps) {
     void stream.reload();
   }
 
+  async function cleanVoice(sessionId: string): Promise<boolean> {
+    const result = await attempt("capture.retain", { sessionId, action: "discard" });
+    if (!result.ok) { deps.setError(result.error.message); return false; }
+    deps.setError(undefined);
+    deps.setNotice(t("chat.voice.cleanedDone"));
+    deps.bump();
+    void stream.reload();
+    return true;
+  }
+
+  async function deleteVoice(sessionId: string): Promise<boolean> {
+    const result = await attempt("capture.delete", { sessionId });
+    if (!result.ok) { deps.setError(result.error.message); return false; }
+    deps.updateComposer((current) => (
+      current.recordings.includes(sessionId)
+        ? { recordings: current.recordings.filter((id) => id !== sessionId) }
+        : {}
+    ));
+    deps.setError(undefined);
+    deps.setNotice(t("chat.voice.deleted"));
+    deps.bump();
+    void stream.reload();
+    return true;
+  }
+
   /** A bubble's own selection or region becomes a tag again, so a question can be asked about it. */
   function quoteNote(note: { resourceId: string | null; resourceRevisionId: string | null; locator: unknown; quote: string; pageNumber: number | null }): void {
     if (!note.resourceId || !note.resourceRevisionId || !note.locator) return;
@@ -241,7 +266,7 @@ export function useChat(deps: ChatDeps) {
   const bumpScroll = useCallback(() => setScrollSignal((n) => n + 1), []);
 
   return {
-    stream, mode, setMode, noteable, sending, send, sendNote, sendAsk, runQuick, editNote, deleteNote, quoteNote, saveAnswerAsNote, quick, tags, context,
+    stream, mode, setMode, noteable, sending, send, sendNote, sendAsk, runQuick, editNote, deleteNote, cleanVoice, deleteVoice, quoteNote, saveAnswerAsNote, quick, tags, context,
     scrollSignal, bumpScroll,
     mediaContextFor,
     removeTag: (id: string) => quoteTags.remove(id),

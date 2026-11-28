@@ -34,6 +34,79 @@
 .review-bar-segment[data-active] { outline: 2px solid var(--color-focus); outline-offset: 1px; }
 
 .review-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.voice-clean-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--color-warn-border);
+  background: var(--color-warn-soft);
+  color: var(--color-warn-text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.voice-clean-button:hover:not(:disabled) {
+  background: var(--color-warn-soft-hover);
+  border-color: var(--color-warn-text);
+}
+.voice-clean-button.voice-clean-confirm {
+  background: var(--color-warn-text);
+  border-color: var(--color-warn-text);
+  color: var(--color-surface);
+}
+.voice-clean-button.voice-clean-confirm:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.voice-delete-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--color-danger-text) 28%, var(--color-border));
+  background: var(--color-surface);
+  color: var(--color-danger-text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.voice-delete-button:hover:not(:disabled) {
+  background: var(--color-danger-soft);
+  border-color: var(--color-danger-text);
+}
+.voice-confirm-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  font-size: 12px;
+  color: var(--color-text);
+}
+.voice-confirm-bar[data-kind="danger"] {
+  border-color: color-mix(in srgb, var(--color-danger-text) 35%, var(--color-border));
+  background: var(--color-danger-soft);
+}
+.voice-confirm-bar[data-kind="clean"] {
+  border-color: var(--color-warn-border);
+  background: var(--color-warn-soft);
+}
+.voice-cleaned-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
 .review-items { display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0; }
 .review-gap { font-size: 12px; color: var(--color-subtle); padding: 2px 12px; border-left: 3px dashed var(--color-border); }
 .review-bubble { padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); display: flex; flex-direction: column; gap: 6px; }

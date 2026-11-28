@@ -14,6 +14,8 @@ import { VoicePipeline } from "./transcribe.ts";
 import { VadSegmenter, type SpeechSegment, type VadConfig } from "./vad-segmenter.ts";
 import type { VadEngine, VadStream } from "./vad-client.ts";
 import { readRecordingSettings } from "./settings.ts";
+import { relativeWithin } from "../library-locations.ts";
+import { escapeLike } from "../shared/utils.ts";
 import { WorkFolders } from "../work-folders.ts";
 
 export { VOICE_MODULE };
@@ -633,6 +635,164 @@ export class CaptureService {
       this.pipeline.removeAudio(sessionId, { everything: true });
     }
     return this.view(this.row(sessionId));
+  }
+
+  /**
+   * Deletes an audio file strictly inside the capture attachments or work-folders roots.
+   * Already-deleted files count as success; paths escaping those boundaries are never touched.
+   */
+  removeStoredFile(filePath: string): boolean {
+    const resolved = path.resolve(filePath);
+    const roots = [path.resolve(this.deps.store.attachmentsDir), path.resolve(this.deps.store.worksDir)];
+    const matchedRoot = roots.find((root) => {
+      const rel = relativeWithin(root, resolved);
+      return rel !== null && rel !== ".";
+    });
+    if (!matchedRoot) return false;
+    let stat: fs.Stats;
+    try {
+      stat = fs.lstatSync(resolved);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
+      return false;
+    }
+    if (stat.isDirectory()) return false;
+    try {
+      const realRoot = fs.existsSync(matchedRoot) ? fs.realpathSync(matchedRoot) : matchedRoot;
+      const realParent = fs.realpathSync(path.dirname(resolved));
+      const parentRel = relativeWithin(realRoot, realParent);
+      if (parentRel === null) return false;
+      if (stat.isSymbolicLink()) {
+        // Unlink only the symlink itself inside our storage root, never following outside.
+        fs.unlinkSync(resolved);
+        return !fs.existsSync(resolved);
+      }
+      fs.rmSync(resolved, { force: true });
+      return !fs.existsSync(resolved);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
+      return false;
+    }
+  }
+
+  /**
+   * Permanently delete a recording: refuses while actively recording, cancels in-flight transcription/organizing,
+   * atomically removes all DB records and project material references, and removes stored audio files inside
+   * the capture/work-folder storage boundaries.
+   */
+  async delete(sessionId: string): Promise<{ deleted: true; sessionId: string }> {
+    this.assertCurrent();
+    const initial = this.row(sessionId);
+    const isRecording = (row: SessionRow) =>
+      this.active?.id === sessionId ||
+      row.stage === "recording" ||
+      row.stage === "starting" ||
+      row.status === "recording" ||
+      row.status === "starting";
+    if (isRecording(initial)) {
+      throw new MangaError("VALIDATION_ERROR", "录音正在进行中，请先停止录音后再删除", { details: { reason: "recording" } });
+    }
+    this.deps.media.handles.revokeSubject(sessionId);
+    await this.pipeline.abortForDelete(sessionId);
+    await this.organizer.abortForDelete(sessionId);
+    this.assertCurrent();
+
+    const row = this.row(sessionId);
+    if (isRecording(row)) {
+      throw new MangaError("VALIDATION_ERROR", "录音正在进行中，请先停止录音后再删除", { details: { reason: "recording" } });
+    }
+
+    const fileTargets = new Set<string>();
+    const addTarget = (candidate: string | null | undefined) => {
+      if (candidate) fileTargets.add(path.resolve(candidate));
+    };
+    const staged = this.stagingPath(row);
+    addTarget(staged);
+    if (row.opus_name) {
+      const opus = path.join(this.deps.store.attachmentsDir, row.opus_name);
+      addTarget(opus);
+      addTarget(`${opus}.part`);
+    }
+
+    const workFileRows = (row.audio_file_id
+      ? this.db.prepare("SELECT id, folder_id, sub_dir, file_name FROM work_files WHERE id = ? OR (ref_kind = 'capture' AND ref_id = ?)").all(row.audio_file_id, sessionId)
+      : this.db.prepare("SELECT id, folder_id, sub_dir, file_name FROM work_files WHERE ref_kind = 'capture' AND ref_id = ?").all(sessionId)) as Array<{
+      id: string;
+      folder_id: string;
+      sub_dir: string;
+      file_name: string;
+    }>;
+    const workFileIds = workFileRows.map((wf) => wf.id);
+    const folderIds = new Set<string>();
+    const deletedWorkPaths: string[] = [];
+    for (const wf of workFileRows) {
+      folderIds.add(wf.folder_id);
+      const resolvedPath = this.files.pathOf(wf.id);
+      if (resolvedPath) {
+        addTarget(resolvedPath);
+        deletedWorkPaths.push(resolvedPath);
+      }
+      const folder = this.files.folder(wf.folder_id);
+      if (folder) {
+        const direct = path.join(this.files.absolute(folder), wf.sub_dir, wf.file_name);
+        addTarget(direct);
+        deletedWorkPaths.push(direct);
+      }
+    }
+
+    this.db.transaction(() => {
+      const stillThere = this.db.prepare("SELECT 1 FROM capture_sessions WHERE id = ?").get(sessionId);
+      if (!stillThere) throw new MangaError("NOT_FOUND", "recording not found");
+      const segmentIds = (this.db.prepare("SELECT id FROM transcript_segments WHERE session_id = ?").all(sessionId) as Array<{ id: string }>).map((item) => item.id);
+      if (segmentIds.length) {
+        for (let at = 0; at < segmentIds.length; at += 400) {
+          const part = segmentIds.slice(at, at + 400);
+          const marks = part.map(() => "?").join(",");
+          const chunkRows = this.db.prepare(`SELECT id, version_id FROM semantic_chunks WHERE source_kind = 'recording' AND source_id IN (${marks})`).all(...part) as Array<{ id: number; version_id: number }>;
+          if (chunkRows.length) {
+            const byVersion = new Map<number, number[]>();
+            for (const chunk of chunkRows) {
+              let ids = byVersion.get(chunk.version_id);
+              if (!ids) byVersion.set(chunk.version_id, ids = []);
+              ids.push(chunk.id);
+            }
+            for (const [versionId, ids] of byVersion) {
+              const idMarks = ids.map(() => "?").join(",");
+              try {
+                this.db.prepare(`DELETE FROM semantic_vec_${versionId} WHERE rowid IN (${idMarks})`).run(...ids.map((v) => BigInt(v)));
+              } catch { /* vec0 table may not exist or extension may not be loaded */ }
+              this.db.prepare(`DELETE FROM semantic_chunks WHERE id IN (${idMarks})`).run(...ids);
+            }
+          }
+        }
+      }
+      this.db.prepare("DELETE FROM capture_drafts WHERE session_id = ?").run(sessionId);
+      this.db.prepare("DELETE FROM transcript_segments WHERE session_id = ?").run(sessionId);
+      this.db.prepare("DELETE FROM capture_events WHERE session_id = ?").run(sessionId);
+      this.db.prepare("DELETE FROM project_materials WHERE kind = 'recording' AND target_id = ?").run(sessionId);
+      this.db.prepare("DELETE FROM project_material_exclusions WHERE kind = 'recording' AND target_id = ?").run(sessionId);
+      this.db.prepare("DELETE FROM project_snapshots WHERE kind = 'recording' AND target_id = ?").run(sessionId);
+      if (workFileIds.length) {
+        const marks = workFileIds.map(() => "?").join(",");
+        this.db.prepare(`DELETE FROM work_files WHERE id IN (${marks})`).run(...workFileIds);
+      }
+      this.db.prepare("DELETE FROM work_files WHERE ref_kind = 'capture' AND ref_id = ?").run(sessionId);
+      if (deletedWorkPaths.length) {
+        const marks = deletedWorkPaths.map(() => "?").join(",");
+        this.db.prepare(`DELETE FROM file_moves WHERE state = 'pending' AND kind IN ('work-move', 'recording-copy', 'recording-move') AND to_path IN (${marks})`).run(...deletedWorkPaths);
+      }
+      this.db.prepare("DELETE FROM command_requests WHERE command_id IN ('capture.append', 'capture.event') AND idempotency_key LIKE ? ESCAPE '\\'").run(`cap:${escapeLike(sessionId)}:%`);
+      this.db.prepare("DELETE FROM capture_sessions WHERE id = ?").run(sessionId);
+    })();
+
+    for (const file of fileTargets) {
+      this.removeStoredFile(file);
+    }
+    for (const folderId of folderIds) {
+      this.files.pruneIfEmpty(folderId);
+    }
+    this.deps.notify("capture.changed", { sessionId, deleted: true });
+    return { deleted: true, sessionId };
   }
 
   cancel(sessionId: string): { cancelled: boolean } {
