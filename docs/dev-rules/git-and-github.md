@@ -66,23 +66,23 @@ node scripts/verify.mjs
 
 应用工程建立后，先让开发者在本地运行真实命令，再把必要的快速检查纳入此工作流。当前 PR CI 已安装锁定依赖并做类型/依赖门禁；完整阶段门禁仍以开发机本地的 Windows 11 环境为准。
 
-### 2.1 每周发布工作流（`release.yml`，A-126）
+<a id="release-build-check"></a>
+### 2.1 每周正式版构建检查工作流（`release.yml`，A-126、A-142）
 
-[release.yml](../../.github/workflows/release.yml) 是上述 `ci.yml` 规则的有意例外，专门负责正式版的自动构建、升级演练与 GitHub Releases 发布；`ci.yml` 与必需检查 `repository-quality` 保持不变。
+[release.yml](../../.github/workflows/release.yml)（工作流名 `Release Build Check`）是上述 `ci.yml` 规则的有意例外，专门负责每周在 `main` 上执行正式版全套检查、构建、签名、升级演练与 7 天制品保留，**不创建标签、不自动发布 GitHub Release**；`ci.yml` 与必需检查 `repository-quality` 保持不变。
 
-- **触发与并发：** 每周一 `00:00 UTC`（北京时间 `08:00`，cron `0 0 * * 1`）定时运行，以及 `workflow_dispatch` 手动触发（输入 `dry_run`，默认 `true`：只构建与演练、不创建标签与 Release）；不响应 `push`、`pull_request` 或任何 fork 事件。`concurrency` 组为 `release` 且 `cancel-in-progress: false`，不中途取消正在进行的发布。
-- **四个阶段（按最小权限隔离）：**
-  1. `decide`（Ubuntu，`contents: read`，不安装依赖）：运行 `node scripts/stage/release-decide.mjs`，读取最高的 `v0.1.*` 标签与 `main` 在它之后的新提交（包括 Dependabot 等任何合并进 `main` 的 PR）。没有新合并时以“本周没有新的合并”成功结束，不启动后续 Windows 构建；没有任何 `v0.1.*` 标签时发布 `0.1.1`；有新合并时算出下一个 `0.1.x` 版本号并生成中文发布说明素材，随后在同一轻量 Ubuntu 任务中运行 `node scripts/tools/check-tool-links.mjs` 对全部锁定随包工具下载地址发 HTTP `HEAD` 预检（跟随重定向），失效时在分配昂贵的 `windows-2025` 运行器之前即快速失败并明确指出失效锁文件（A-127）。离线静态检查 `check-tool-links.mjs --pins` 随 `verify.mjs` 守护 FFmpeg 使用月末保留标签而非会被上游清理的每日标签、其余工具固定 40 位完整提交 SHA。
-  2. `check`（`windows-2025`，`contents: read`，**无任何 secret**）：按锁文件下载随包工具（FFmpeg、Silero VAD、字幕字体）、生成合成样本，依次运行 `node scripts/verify.mjs --skip-tests`、`node scripts/stage.mjs test --ci`、`node scripts/stage.mjs package --ci` 与 `node scripts/stage.mjs installer`（使用测试身份 `MANGA Test` / `MANGA Dev Test`）。共享运行器不跑性能基准，基准结论以本机最近一次门禁证据为准，并在 `release.json` 记录基准源码指纹与本次发布源码是否一致。任一步骤失败则停止，本周不发布。
-  3. `build`（`windows-2025`，`contents: read`，绑定受保护环境 `environment: release`）：在同一提交上构建正式版安装包、生成块图 `.blockmap`、`latest.yml`、Ed25519 分离签名 `.sig`、`SHA256SUMS` 与中文 `RELEASE-NOTES.md`，并执行从上一版到当前版本的升级演练与 1 字节篡改拒绝演练（`node scripts/stage.mjs release --ci`）。环境的两个 secret（`MANGA_PLUGIN_SIGNING_KEY_PEM` 与 `MANGA_UPDATE_SIGNING_KEY_PEM`）分别只映射给打包插件和签名发布包的那一个步骤，写入运行器临时目录后交给脚本，步骤结束即在 `finally` 中删除，绝不打印或进入日志与 artifact。产物通过 `actions/upload-artifact` 上传（保留 7 天）。
-  4. `publish`（Ubuntu，`contents: write`，**无 secret、不执行 `pnpm install`**，`if: inputs.dry_run != true`）：下载 artifact，运行 `node scripts/stage/release-publish-verify.mjs --publish` 用仓库内置公钥再次核对 `SHA256SUMS`、`latest.yml` 与 `.sig`，确认标签尚不存在后调用 `gh release create v0.1.x --target <SHA>` 发布正式版。
-- **静态检查守护：** `scripts/check-workflows.mjs` 随 `node scripts/verify.mjs` 自动运行，静态校验 `ci.yml` 与 `release.yml` 的触发器、顶层与各 job 权限、secret 只出现在 `build` 的指定步骤、所有 Action 固定 40 位完整 SHA 且在 `.github/actions-policy.json` 允许列表中、`publish` 不含任何依赖安装命令。
-- **长期不活动与失败排查：** 公开仓库连续 60 天无仓库活动时 GitHub 会自动停用定时 workflow，在 Actions 页面重新启用或手动触发一次即可恢复。如果某周定时运行失败，workflow 直接停止、不发布，不自动重跑或自动改代码；每周维护时执行一次 `gh run list --workflow release.yml --limit 3` 查看最近一次运行状态（[开发流程](development-workflow.md#weekly)），失败就建 `bug` issue 修复。
+- **触发与并发：** 每周一 `00:00 UTC`（北京时间 `08:00`，cron `0 0 * * 1`）定时运行，以及无参数 `workflow_dispatch` 手动触发（无任何 `inputs` / `dry_run`）；不响应 `push`、`pull_request` 或任何 fork 事件。`concurrency` 组为 `release-build-check` 且 `cancel-in-progress: false`，不中途取消正在进行的构建检查。
+- **三个阶段（全部限定 `github.ref == 'refs/heads/main'`、全部 `contents: read`，零 `contents: write`）：**
+  1. `decide`（Ubuntu，`contents: read`，不安装依赖）：运行 `node scripts/stage/release-decide.mjs --build-check`，按最高 `v0.1.*` 标签计算下一个 `0.1.x` 版本号与中文发布说明素材（即使最高标签后无新提交也始终输出有效版本号，无任何 `v0.1.*` 标签时输出 `0.1.1`），随后在同一轻量 Ubuntu 任务中无条件运行 `node scripts/tools/check-tool-links.mjs` 对全部锁定随包工具下载地址发 HTTP `HEAD` 预检（跟随重定向），失效时在分配昂贵的 `windows-2025` 运行器之前即快速失败并明确指出失效锁文件（A-127）。离线静态检查 `check-tool-links.mjs --pins` 随 `verify.mjs` 守护 FFmpeg 使用月末保留标签而非会被上游清理的每日标签、其余工具固定 40 位完整提交 SHA。
+  2. `check`（`windows-2025`，`needs: [decide]`，`contents: read`，**无任何 secret**）：每周一无条件在 `main` 上运行；按锁文件下载随包工具（FFmpeg、Silero VAD、GTCRN、门禁离线 ASR 模型、字幕字体）、生成合成样本，依次运行 `node scripts/verify.mjs --skip-tests`、`node scripts/stage.mjs test --ci`、`node scripts/stage.mjs package --ci` 与 `node scripts/stage.mjs installer`（使用测试身份 `MANGA Test` / `MANGA Dev Test`）。共享运行器不跑性能基准，基准结论以本机最近一次门禁证据为准，并在 `release.json` 记录基准源码指纹与本次构建源码是否一致。任一步骤失败则停止。
+  3. `build`（`windows-2025`，`needs: [decide, check]`，`contents: read`，绑定受保护环境 `environment: release`）：每周一无条件在同一 `main` 提交上构建正式版应用与安装包、生成块图 `.blockmap`、`latest.yml`、Ed25519 分离签名 `.sig`、`SHA256SUMS` 与中文 `RELEASE-NOTES.md`，并执行从上一版到当前版本的升级演练与 1 字节篡改拒绝演练（`node scripts/stage.mjs release --ci --version ...`）。环境的两个 secret（`MANGA_PLUGIN_SIGNING_KEY_PEM` 与 `MANGA_UPDATE_SIGNING_KEY_PEM`）分别只映射给 `package-release` 和 `stage-release` 两个步骤，写入运行器临时目录后交给脚本，步骤结束即在 `finally` 中删除，绝不打印或进入日志与 artifact。产物通过 `actions/upload-artifact` 上传并保留 7 天（`retention-days: 7`，`if-no-files-found: error`）供检查；工作流不含 `publish` job、不含 `actions/download-artifact`，也不调用 `gh release`。
+- **静态检查守护：** `scripts/check-workflows.mjs` 随 `node scripts/verify.mjs` 自动运行，静态校验 `ci.yml` 与 `release.yml` 的工作流名、并发组、触发器（禁止 `workflow_dispatch` inputs 与非授权事件）、顶层 `permissions: {}` 与全部 job 仅限 `contents: read`（零 `contents: write`）、仅含 `decide`/`check`/`build` 三个 job 且均带 `github.ref == 'refs/heads/main'`、`decide` 执行 `--build-check` 与无条件 `tool-links`、secret 只出现在 `build` 的指定步骤、`upload-artifact` 保留 7 天、禁止 `download-artifact` / `gh release` / `publish` job，以及所有 Action 固定 40 位完整 SHA 且在 `.github/actions-policy.json` 允许列表中。
+- **长期不活动与失败排查：** 公开仓库连续 60 天无仓库活动时 GitHub 会自动停用定时 workflow，在 Actions 页面重新启用或手动触发一次即可恢复。如果某周定时运行失败，workflow 直接停止，不自动重跑或自动改代码；每周维护时执行一次 `gh run list --workflow release.yml --limit 3` 查看最近一次运行状态（[开发流程](development-workflow.md#weekly)），失败就建 `bug` issue 修复。
 
 ### 2.2 本机发布、发布授权与更新密钥轮换（A-125）
 
 - **本机一键发布命令：** `node scripts/stage.mjs release` 在 `main` 分支、工作区干净、与 `origin/main` 同步且当前源码指纹的 `stage gate` 通过时运行，复用门禁打包产物生成 `dist/release/v0.1.x/` 下的 `manga-setup-0.1.x.exe`、`.blockmap`、`latest.yml`、`.sig`、`SHA256SUMS`、`RELEASE-NOTES.md` 与脱敏的 `release.json`，并在临时目录用测试安装身份完成升级演练与篡改拒绝演练。
-- **发布授权边界：** 正式发布默认由 2.1 的每周 workflow 自动执行；本机运行 `node scripts/stage.mjs release` 默认只生成文件并完成演练，**不创建 Git 标签、不调用 `gh release create`**，并在输出与 `release.json` 的 `requiresAuthorization` 中写出需用户当次明确授权才执行的发布命令。只有在用户当次明确授权本机发布、显式传入 `MANGA_RELEASE_PUBLISH=1` 与 `--publish` 时才创建标签并上传 Release。
+- **发布授权边界：** 2.1 的每周 workflow 只做正式版构建、签名、演练与 7 天制品留存，**不自动发布 GitHub Release**；本机运行 `node scripts/stage.mjs release` 默认同样只生成文件并完成演练，**不创建 Git 标签、不调用 `gh release create`**，并在输出与 `release.json` 的 `requiresAuthorization` 中写出需用户当次明确授权才执行的发布命令（`scripts/stage/release-publish-verify.mjs --publish`）。只有在用户当次明确授权对外发布、显式传入 `MANGA_RELEASE_PUBLISH=1` 与 `--publish`（或运行验证发布脚本）时才创建标签并上传 Release。
 - **Ed25519 更新签名密钥与轮换步骤：** 正式版更新使用独立于第一方插件密钥的 Ed25519 密钥对（私钥 `%APPDATA%\manga-release\update-signing.key` 不入库并存入 GitHub `release` 环境 secret `MANGA_UPDATE_SIGNING_KEY_PEM`，公钥 `%APPDATA%\manga-release\update-signing.pub` 内置在 `packages/app-core/src/update/signature.ts` 的 `RELEASE_UPDATE_PUBLIC_KEYS`）。需要轮换更新密钥时，必须分两步过渡，避免已安装的旧版本无法校验过渡版本：
   1. **发布过渡版本 `v0.1.N`：** 生成新密钥对，把新公钥追加到 `RELEASE_UPDATE_PUBLIC_KEYS`（同时保留旧公钥），用**旧私钥**为 `v0.1.N` 签名并发布，使已安装的旧版本能够验证并升级到同时信任新旧公钥的 `v0.1.N`；
   2. **切换新私钥并移除旧公钥：** 更新本机 `%APPDATA%\manga-release\update-signing.key` 与 GitHub `release` 环境 secret `MANGA_UPDATE_SIGNING_KEY_PEM` 为新私钥；待用户升级到 `v0.1.N` 后（或旧私钥因泄露需立即作废时），从 `RELEASE_UPDATE_PUBLIC_KEYS` 移除旧公钥并用新私钥签发后续版本。
@@ -114,7 +114,7 @@ node scripts/verify.mjs
 
 - Issues 只允许协作者创建（`issue_creation_policy=collaborators_only`），是需求、缺陷与需要用户事项的队列（[开发流程](development-workflow.md#issues)；A-138 取代 A-123 关闭 Issues 的做法）。外部反馈、缺陷和建议走 Discussions，由维护者整理成 issue。PR 同样仅协作者可创建（`pull_request_creation_policy=collaborators_only`）。文档集中在 Git 中，关闭 Wiki 和 Projects。来自 fork 的 PR 运行 workflow 前须维护者批准（所有外部贡献者）。
 - 只允许 squash 合并，使用 PR 标题和正文形成提交消息；允许自动合并与“更新分支”，启用合并后分支删除；网页上的提交要求签名（`web_commit_signoff_required`）。
-- Actions 默认令牌只读，不允许 Actions 创建/批准 PR；日常验证 workflow（`ci.yml`）不包含写权限或 secrets。发布工作流（`release.yml`）仅在 `publish` job 声明 `contents: write` 用于创建 GitHub Release，两把签名私钥仅存于只允许 `main` 分支部署的 `release` 环境 secrets（`MANGA_PLUGIN_SIGNING_KEY_PEM`、`MANGA_UPDATE_SIGNING_KEY_PEM`），不設仓库级全局 secret。
+- Actions 默认令牌只读，不允许 Actions 创建/批准 PR；日常验证 workflow（`ci.yml`）不包含写权限或 secrets。每周正式版构建检查工作流（`release.yml`，`Release Build Check`）所有 job 同样只声明 `contents: read`（零 `contents: write`、不创建标签或 GitHub Release），两把签名私钥仅存于只允许 `main` 分支部署的 `release` 环境 secrets（`MANGA_PLUGIN_SIGNING_KEY_PEM`、`MANGA_UPDATE_SIGNING_KEY_PEM`），不设仓库级全局 secret。
 - 保持 Secret scanning 和 Push protection 开启。忽略规则只是减少误提交，仍需人工核对暂存区；若秘密已经泄露，优先撤销或轮换凭据。
 - 使用 GitHub 私密漏洞报告作为安全入口，处理范围见 [SECURITY.md](../../SECURITY.md)。不编造邮箱、支持时限或不存在的发行版本。
 - 项目许可证已确认为 [Apache-2.0](../../LICENSE)；额外贡献权利安排、发布签名和安装包发布方式仍见 [Q-09](https://github.com/chialecode/manga/issues/48)。不擅自变更已确认许可；提交的 DCO 签名按第 1.2 节执行。
@@ -130,7 +130,7 @@ node scripts/verify.mjs
 - 两者都有 7 天冷却期（`cooldown.default-days: 7`，与 `minimumReleaseAge` 一致），关闭自动 rebase，不启用自动合并。
 - **版本更新 PR** 在[每周维护](development-workflow.md#weekly)时按风险分级处理：npm 同主版本更新组在 CI 与本机快速门禁通过后按低风险合并；主版本更新与 GitHub Actions 更新加 `risk:high`，由用户合并；不采用的写明原因关闭。
 
-Dependabot 告警与自动安全修复 PR 已打开（2026-11-14 用户授权，Agent 经 API 打开并核对）。安全修复 PR 不受冷却期与 PR 数量上限约束，不等每周维护，有就尽快评审，风险分级同上；它合并后照常计入每周发布。本地的漏洞检查是 `node scripts/deps.mjs --audit`，见[质量门禁](quality-gates.md)。
+Dependabot 告警与自动安全修复 PR 已打开（2026-11-14 用户授权，Agent 经 API 打开并核对）。安全修复 PR 不受冷却期与 PR 数量上限约束，不等每周维护，有就尽快评审，风险分级同上；它合并后照常纳入每周正式版构建检查。本地的漏洞检查是 `node scripts/deps.mjs --audit`，见[质量门禁](quality-gates.md)。
 
 自动 AI review、DCO、设计/模板检查等按 A-36 路线逐项核对当前远端状态和接入前提；不因参考配置存在就宣称本仓已安装或生效。接入前写清用途、权限、触发事件和最大消息量；stale、欢迎评论和自动标签目前无明确需求，不默认启用，不重复 GitHub 原生已有能力。
 
