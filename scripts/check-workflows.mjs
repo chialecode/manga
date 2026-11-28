@@ -4,19 +4,36 @@ import { fileURLToPath } from "node:url";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-/**
- * Whether the workflow input `name` has `default: true` among the lines indented under it. Read line by line:
- * the equivalent multi-line regex backtracks exponentially on crafted text.
- */
-function inputDefaultsToTrue(text, name) {
+function stripYamlComments(text) {
+  return text
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .filter((line) => !/^\s*#/.test(line))
+    .join("\n");
+}
+
+function extractOnBlock(yamlText) {
+  const lines = yamlText.replace(/\r\n/g, "\n").split("\n");
+  const onIdx = lines.findIndex((line) => /^on:\s*$/.test(line));
+  if (onIdx < 0) return "";
+  const out = [];
+  for (let i = onIdx + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (/^\S/.test(line) && !line.startsWith("#")) break;
+    out.push(line);
+  }
+  return out.join("\n");
+}
+
+function hasIndentedBlockAfter(text, keyName) {
   const lines = text.split("\n");
-  const at = lines.findIndex((line) => line.trim() === `${name}:`);
+  const at = lines.findIndex((line) => line.trim() === `${keyName}:`);
   if (at < 0) return false;
   const indent = lines[at].length - lines[at].trimStart().length;
   for (const line of lines.slice(at + 1)) {
-    if (!line.trim()) continue;
-    if (line.length - line.trimStart().length <= indent) return false;
-    if (/^default:[ \t]*true(?:[ \t]|#|$)/.test(line.trim())) return true;
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    return line.length - line.trimStart().length > indent;
   }
   return false;
 }
@@ -82,7 +99,7 @@ function extractStepsFromJobBlock(jobBlock) {
 
 /**
  * Validate `.github/workflows/ci.yml` and `.github/workflows/release.yml` against `.github/actions-policy.json`
- * and the release workflow's security boundaries (A-126, AT-163).
+ * and the weekly Release Build Check workflow's security boundaries (A-126, A-142, AT-163).
  */
 export function validateWorkflows({
   root = rootDir,
@@ -135,20 +152,26 @@ export function validateWorkflows({
     errors.push("ci.yml: must not use schedule trigger");
   }
 
-  // Validate release.yml triggers (only schedule and workflow_dispatch, never push or pull_request)
+  // Validate release.yml unified Release Build Check contract (A-142, AT-163)
   const normalizedRelease = releaseText.replace(/\r\n/g, "\n");
-  if (!/^\s*schedule:\s*\n\s*-\s*cron:\s*["']0 0 \* \* 1["']/m.test(normalizedRelease)) {
+  const releaseActiveText = stripYamlComments(normalizedRelease);
+  const onBlock = extractOnBlock(normalizedRelease);
+
+  if (!/^name:\s*Release Build Check\s*$/m.test(normalizedRelease)) {
+    errors.push("release.yml: workflow name must be 'Release Build Check'");
+  }
+  if (!/^\s*schedule:\s*\n\s*-\s*cron:\s*["']0 0 \* \* 1["']/m.test(onBlock)) {
     errors.push("release.yml: missing Monday 00:00 UTC schedule cron '0 0 * * 1'");
   }
-  if (!/^\s*workflow_dispatch:/m.test(normalizedRelease)) {
-    errors.push("release.yml: missing workflow_dispatch trigger");
+  if (!/^  workflow_dispatch:\s*$/m.test(onBlock)) {
+    errors.push("release.yml: missing bare workflow_dispatch trigger");
   }
-  if (!inputDefaultsToTrue(normalizedRelease, "dry_run")) {
-    errors.push("release.yml: workflow_dispatch.inputs.dry_run must default to true");
+  if (hasIndentedBlockAfter(onBlock, "workflow_dispatch") || /^\s+inputs:/m.test(onBlock) || /\binputs\.dry_run\b/.test(releaseActiveText)) {
+    errors.push("release.yml: workflow_dispatch must be bare without inputs or dry_run");
   }
-  for (const forbiddenTrigger of ["push", "pull_request", "pull_request_target", "issue_comment", "discussion"]) {
+  for (const forbiddenTrigger of ["push", "pull_request", "pull_request_target", "issue_comment", "discussion", "release", "workflow_run", "workflow_call"]) {
     const triggerRe = new RegExp(`^  ${forbiddenTrigger}:`, "m");
-    if (triggerRe.test(normalizedRelease)) {
+    if (triggerRe.test(onBlock)) {
       errors.push(`release.yml: forbidden trigger "${forbiddenTrigger}" present`);
     }
   }
@@ -157,16 +180,47 @@ export function validateWorkflows({
   if (!/^permissions:\s*\{\s*\}\s*$/m.test(normalizedRelease)) {
     errors.push("release.yml: top-level permissions must be {}");
   }
-  if (!/^concurrency:\s*\n\s+group:\s*release\s*\n\s+cancel-in-progress:\s*false\b/m.test(normalizedRelease)) {
-    errors.push("release.yml: concurrency must be group: release with cancel-in-progress: false");
+  if (!/^concurrency:\s*\n\s+group:\s*release-build-check\s*\n\s+cancel-in-progress:\s*false\b/m.test(normalizedRelease)) {
+    errors.push("release.yml: concurrency must be group: release-build-check with cancel-in-progress: false");
+  }
+
+  // Global no-publish / read-only security boundaries
+  if (/\bcontents:\s*write\b/.test(releaseActiveText)) {
+    errors.push("release.yml: contents: write is forbidden (build-check workflow must stay read-only)");
+  }
+  if (/actions\/download-artifact\b/.test(releaseActiveText)) {
+    errors.push("release.yml: actions/download-artifact is forbidden");
+  }
+  if (/\bgh\s+release\b/.test(releaseActiveText)) {
+    errors.push("release.yml: gh release is forbidden");
+  }
+  if (/release-publish-verify\.mjs\b/.test(releaseActiveText)) {
+    errors.push("release.yml: release-publish-verify.mjs is forbidden in build-check workflow");
   }
 
   const jobs = extractJobsBlocks(normalizedRelease);
-  // PowerShell does not stop on a native program's nonzero exit. Every command in
-  // a Windows release step must propagate it before the following command can run.
+  const expectedJobs = ["decide", "check", "build"];
+  for (const requiredJob of expectedJobs) {
+    if (!jobs[requiredJob]) {
+      errors.push(`release.yml: missing job "${requiredJob}"`);
+    }
+  }
+  for (const jobName of Object.keys(jobs)) {
+    if (!expectedJobs.includes(jobName)) {
+      errors.push(`release.yml: unexpected job "${jobName}" (only decide, check, build are allowed; publish job is forbidden)`);
+    }
+  }
+
+  // Every checkout step must disable credential persistence, and Windows PowerShell steps must propagate native exit codes.
   for (const [jobName, block] of Object.entries(jobs)) {
+    const steps = extractStepsFromJobBlock(block);
+    for (const step of steps) {
+      if (/uses:\s*actions\/checkout@/.test(step) && !/^\s+persist-credentials:\s*false\s*$/m.test(step)) {
+        errors.push(`release.yml: ${jobName} checkout step must set persist-credentials: false`);
+      }
+    }
     if (!/^    runs-on:\s*windows-/m.test(block)) continue;
-    for (const step of extractStepsFromJobBlock(block)) {
+    for (const step of steps) {
       const run = step.split(/^        run:\s*\|\s*$/m)[1];
       if (!run) continue;
       const lines = run.split("\n").map((line) => line.trim()).filter(Boolean);
@@ -177,16 +231,16 @@ export function validateWorkflows({
       }
     }
   }
-  for (const requiredJob of ["decide", "check", "build", "publish"]) {
-    if (!jobs[requiredJob]) {
-      errors.push(`release.yml: missing job "${requiredJob}"`);
-    }
-  }
+
+  const mainRefGuardRe = /^\s{4}if:\s*github\.ref\s*==\s*'refs\/heads\/main'\s*$/m;
 
   // Job `decide` checks
   if (jobs.decide) {
     if (!/^\s{4}runs-on:\s*ubuntu-24\.04\s*$/m.test(jobs.decide)) {
       errors.push("release.yml: job decide must run on ubuntu-24.04");
+    }
+    if (!mainRefGuardRe.test(jobs.decide)) {
+      errors.push("release.yml: job decide must enforce if: github.ref == 'refs/heads/main'");
     }
     if (!/^\s{4}permissions:\s*\n\s{6}contents:\s*read\s*$/m.test(jobs.decide)) {
       errors.push("release.yml: job decide must have permissions: { contents: read }");
@@ -200,13 +254,22 @@ export function validateWorkflows({
     if (/\b(?:pnpm|npm|yarn)\s+install\b/.test(jobs.decide)) {
       errors.push("release.yml: job decide must not install dependencies");
     }
-    // The tool addresses are checked on the cheap runner before a Windows runner is taken (A-127): after the decision,
-    // and only when a release will be cut.
-    const toolLinks = /^\s+- name:[^\n]*\n\s+id:\s*tool-links\s*\n\s+if:\s*steps\.decide\.outputs\.should_release\s*==\s*'true'\s*\n\s+run:\s*node scripts\/tools\/check-tool-links\.mjs\s*$/m;
-    if (!toolLinks.test(jobs.decide)) {
-      errors.push("release.yml: job decide must run node scripts/tools/check-tool-links.mjs (step id tool-links) when should_release is true");
-    } else if (jobs.decide.indexOf("id: tool-links") < jobs.decide.indexOf("id: decide")) {
-      errors.push("release.yml: job decide must check the tool links after the decide step");
+    const decideSteps = extractStepsFromJobBlock(jobs.decide);
+    const decideStepIdx = decideSteps.findIndex((s) => /^\s+id:\s*decide\s*$/m.test(s));
+    const toolLinksStepIdx = decideSteps.findIndex((s) => /^\s+id:\s*tool-links\s*$/m.test(s));
+    if (decideStepIdx < 0 || !/^\s+run:\s*node scripts\/stage\/release-decide\.mjs --build-check\s*$/m.test(decideSteps[decideStepIdx])) {
+      errors.push("release.yml: job decide step id 'decide' must run 'node scripts/stage/release-decide.mjs --build-check'");
+    }
+    // The tool addresses are checked unconditionally on the cheap runner before a Windows runner is taken (A-127, A-142).
+    if (toolLinksStepIdx < 0 || !/^\s+run:\s*node scripts\/tools\/check-tool-links\.mjs\s*$/m.test(decideSteps[toolLinksStepIdx])) {
+      errors.push("release.yml: job decide must run node scripts/tools/check-tool-links.mjs (step id tool-links)");
+    } else {
+      if (/^\s+if:/m.test(decideSteps[toolLinksStepIdx])) {
+        errors.push("release.yml: job decide step tool-links must run unconditionally (no if: gate)");
+      }
+      if (decideStepIdx >= 0 && toolLinksStepIdx < decideStepIdx) {
+        errors.push("release.yml: job decide must check the tool links after the decide step");
+      }
     }
   }
 
@@ -214,6 +277,15 @@ export function validateWorkflows({
   if (jobs.check) {
     if (!/^\s{4}runs-on:\s*windows-2025\s*$/m.test(jobs.check)) {
       errors.push("release.yml: job check must run on windows-2025 (never windows-latest)");
+    }
+    if (!/^\s{4}needs:\s*\[decide\]\s*$/m.test(jobs.check)) {
+      errors.push("release.yml: job check must depend on [decide]");
+    }
+    if (!mainRefGuardRe.test(jobs.check)) {
+      errors.push("release.yml: job check must enforce if: github.ref == 'refs/heads/main'");
+    }
+    if (/\bshould_release\b/.test(jobs.check)) {
+      errors.push("release.yml: job check must run unconditionally on main (no should_release skip gate)");
     }
     if (!/^\s{4}permissions:\s*\n\s{6}contents:\s*read\s*$/m.test(jobs.check)) {
       errors.push("release.yml: job check must have permissions: { contents: read }");
@@ -224,15 +296,18 @@ export function validateWorkflows({
     if (/\bsecrets\./.test(jobs.check)) {
       errors.push("release.yml: job check must not reference any secrets");
     }
-    if (!/^\s{4}if:\s*needs\.decide\.outputs\.should_release\s*==\s*'true'/m.test(jobs.check)) {
-      errors.push("release.yml: job check must be gated on needs.decide.outputs.should_release == 'true'");
-    }
   }
 
   // Job `build` checks
   if (jobs.build) {
     if (!/^\s{4}runs-on:\s*windows-2025\s*$/m.test(jobs.build)) {
       errors.push("release.yml: job build must run on windows-2025");
+    }
+    if (!mainRefGuardRe.test(jobs.build)) {
+      errors.push("release.yml: job build must enforce if: github.ref == 'refs/heads/main'");
+    }
+    if (/\bshould_release\b/.test(jobs.build)) {
+      errors.push("release.yml: job build must run unconditionally on main (no should_release skip gate)");
     }
     if (!/^\s{4}environment:\s*release\s*$/m.test(jobs.build)) {
       errors.push("release.yml: job build must declare environment: release");
@@ -267,27 +342,17 @@ export function validateWorkflows({
     if (!jobs.build.includes("secrets.MANGA_UPDATE_SIGNING_KEY_PEM")) {
       errors.push("release.yml: job build is missing MANGA_UPDATE_SIGNING_KEY_PEM in stage-release step");
     }
-  }
-
-  // Job `publish` checks
-  if (jobs.publish) {
-    if (!/^\s{4}runs-on:\s*ubuntu-24\.04\s*$/m.test(jobs.publish)) {
-      errors.push("release.yml: job publish must run on ubuntu-24.04");
-    }
-    if (!/^\s{4}permissions:\s*\n\s{6}contents:\s*write\s*$/m.test(jobs.publish)) {
-      errors.push("release.yml: job publish must have permissions: { contents: write }");
-    }
-    if (/^\s{4}environment:/m.test(jobs.publish)) {
-      errors.push("release.yml: job publish must not use an environment");
-    }
-    if (/\bsecrets\./.test(jobs.publish)) {
-      errors.push("release.yml: job publish must not reference any secrets");
-    }
-    if (/\b(?:pnpm|npm|yarn)\s+install\b|\bcorepack\b/.test(jobs.publish)) {
-      errors.push("release.yml: job publish must not install dependencies or enable corepack");
-    }
-    if (!jobs.publish.includes("inputs.dry_run")) {
-      errors.push("release.yml: job publish must skip when workflow_dispatch inputs.dry_run is true");
+    const uploadSteps = buildSteps.filter((stepText) => /uses:\s*actions\/upload-artifact@[0-9a-f]{40}\b/.test(stepText));
+    if (uploadSteps.length !== 1) {
+      errors.push("release.yml: job build must retain exactly one SHA-pinned actions/upload-artifact step");
+    } else {
+      const uploadStep = uploadSteps[0];
+      if (!/^\s+retention-days:\s*7\s*$/m.test(uploadStep)) {
+        errors.push("release.yml: build upload-artifact step must set retention-days: 7");
+      }
+      if (!/^\s+if-no-files-found:\s*error\s*$/m.test(uploadStep)) {
+        errors.push("release.yml: build upload-artifact step must set if-no-files-found: error");
+      }
     }
   }
 

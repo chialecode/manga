@@ -32,7 +32,7 @@
 | `scripts/desktop-assets.ts`、`desktop-paths.ts`、`dev-desktop.mjs`、`verify-electron-sqlite.mjs` | 打包资产暂存、生成物路径（正本）、开发启动、Electron SQLite ABI 校验 |
 | `scripts/deps.mjs`、`generate-bangumi-types.mjs`、`live-models.mjs`、`pack-plugin.mjs`、`desktop-plugins.ts` | 依赖盘点与升级检查、Bangumi OpenAPI 类型再生、模型有限真实短测、插件构建与签名 |
 | `.node-version` | CI 与本地 Node 版本 |
-| `.github/workflows/ci.yml`、`release.yml` | `ci.yml` 为 PR/手动检查（job 名 `repository-quality`）；`release.yml` 为每周一 00:00 UTC 定时与手动触发的正式版构建、演练与发布（`decide` → `check` → `build` → `publish`） |
+| `.github/workflows/ci.yml`、`release.yml` | `ci.yml` 为 PR/手动检查（job 名 `repository-quality`）；`release.yml`（`Release Build Check`）为每周一 00:00 UTC 定时与无参数手动触发的正式版构建、签名、演练与 7 天制品留存检查（`decide` → `check` → `build`，零 `contents: write`，不自动发布 GitHub Release） |
 | `.github/rulesets/`、`.github/*settings.json`、`.github/actions-policy.json`、`dependabot.yml` | 可审阅的远端期望配置 |
 | `.githooks/pre-push`、`.githooks/prepare-commit-msg`、`.gitattributes`、`.gitignore`、`.editorconfig` | 本地验证提醒、提交 DCO 签名与文本规范 |
 | `.gitbook.yaml`、`docs/SUMMARY.md` | GitBook 准备配置 |
@@ -61,7 +61,7 @@
 
 路径计算正本为 `scripts/desktop-paths.ts`。生成目录在 Git 忽略范围内；包含 Profile 的目录不是可随意自动删除的缓存。开发机本地的界面参考图放在 `dist/design-refs`，不进入仓库，文字正本见[交互设计 3.4](../design/interaction-and-workflows.md#34-三媒介界面2026-10-03-参考)。
 
-更新与发布脚本的职责：`scripts/stage/update-rehearsal.mjs` 驱动真实 Test 桌面、上游下载、NSIS 安装与重启；`release-previous.mjs` 下载、验证并提取上一版原发布包；`release-publish-verify.mjs` 独立核对完整发布清单后才允许发布。
+更新与发布脚本的职责：`scripts/stage/update-rehearsal.mjs` 驱动真实 Test 桌面、上游下载、NSIS 安装与重启；`release-previous.mjs` 下载、验证并提取上一版原发布包；`release-publish-verify.mjs` 独立核对完整发布清单后才允许经人工授权执行发布。
 
 ## 可运行命令
 
