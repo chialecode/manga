@@ -337,6 +337,7 @@ export const MediaCommandInputs = {
   "capture.editDraft": z.object({ draftId: id, editedText: z.string().max(200_000) }).strict(),
   "capture.acceptDraft": z.object({ draftId: id, editedText: z.string().max(200_000).optional(), title: z.string().min(1).max(256).optional() }).strict(),
   "capture.retain": z.object({ sessionId: id, action: z.enum(["keep", "discard"]) }).strict(),
+  "capture.delete": z.object({ sessionId: id }).strict(),
   "capture.review": z.object({ sessionId: id }).strict(),
   "capture.reviseSegment": z.object({ segmentId: id, text: z.string().max(20_000) }).strict(),
   "capture.calibrate": z.object({

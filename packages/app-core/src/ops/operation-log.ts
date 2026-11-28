@@ -60,7 +60,7 @@ export const LOGGED_COMMANDS: Readonly<Record<string, string>> = {
   "works.setOverride": "metadata", "covers.select": "metadata", "covers.lock": "metadata", "covers.fromImage": "metadata",
   "metadata.setProvider": "metadata", "metadata.link": "metadata", "metadata.unlink": "metadata", "metadata.refresh": "metadata", "metadata.findMissing": "metadata",
   "notes.create": "notes", "notes.delete": "notes", "notes.undelete": "notes", "notes.restore": "notes", "notes.undo": "notes",
-  "capture.start": "recording", "capture.stop": "recording", "capture.retain": "recording", "capture.transcribe": "recording", "capture.retry": "recording", "capture.cancel": "recording", "capture.organize": "recording", "capture.acceptDraft": "recording",
+  "capture.start": "recording", "capture.stop": "recording", "capture.retain": "recording", "capture.delete": "recording", "capture.transcribe": "recording", "capture.retry": "recording", "capture.cancel": "recording", "capture.organize": "recording", "capture.acceptDraft": "recording",
   "agent.send": "agent", "agent.cancel": "agent", "agent.retry": "agent",
   "settings.setModule": "settings", "settings.setRuntime": "settings", "settings.setRecording": "settings", "settings.setMedia": "settings", "settings.skipAi": "settings",
   "quickTasks.save": "settings", "quickTasks.delete": "settings", "quickTasks.reorder": "settings", "quickTasks.restore": "settings",

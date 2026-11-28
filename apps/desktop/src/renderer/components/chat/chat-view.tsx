@@ -73,6 +73,8 @@ export function useChatView(props: ChatViewProps) {
     onJumpVoice: (voice, source) => latestRef.current.props.onJumpVoice(voice, source),
     onEditNote: (note, text) => latestRef.current.chat.editNote(note.id, text),
     onDeleteNote: (note) => latestRef.current.chat.deleteNote(note.id),
+    onCleanVoice: (voice) => latestRef.current.chat.cleanVoice(voice.id),
+    onDeleteVoice: (voice) => latestRef.current.chat.deleteVoice(voice.id),
     onQuoteNote: (note) => latestRef.current.chat.quoteNote(note),
     onOpenRecording: (voice) => latestRef.current.props.onOpenRecording(voice),
     onRetry: (runId) => latestRef.current.props.onRetry(runId),

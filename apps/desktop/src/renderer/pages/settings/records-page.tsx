@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Mic, NotebookPen, RotateCcw, Trash2, Undo2 } from "lucide-react";
+import { Eraser, Mic, NotebookPen, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import type { MessageKey, Translator } from "@manga/i18n";
 import { CAPTURE_AUDIO_STATES, CAPTURE_STAGES } from "@manga/contracts/media";
 import { useAsyncGuard, useDebouncedSearch } from "../../hooks/use-async-guard.ts";
@@ -69,6 +69,7 @@ export function RecordsPage(props: {
   const [total, setTotal] = useState(0);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<{ id: string; kind: "clean" | "delete" } | null>(null);
   const guard = useAsyncGuard();
   const callbacksRef = useRef({ onError: props.onError, onNotice: props.onNotice });
   callbacksRef.current = { onError: props.onError, onNotice: props.onNotice };
@@ -116,6 +117,13 @@ export function RecordsPage(props: {
   }, [conversations, filter, offset, guard]);
 
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (conversations) return;
+    const off = window.manga?.onNotice?.((notice) => {
+      if (notice.topic === "capture.changed") void load();
+    });
+    return () => off?.();
+  }, [conversations, load]);
 
   const patch = (next: Partial<Filter>) => { setFilter((current) => ({ ...current, ...next })); setOffset(0); };
 
@@ -192,13 +200,46 @@ export function RecordsPage(props: {
                       <button type="button" className="link-button" data-testid={`record-delete-${item.id}`} disabled={busyId !== null} onClick={() => void act(item.id, "notes.delete", { objectId: item.id }, t("records.deletedDone"))}><Trash2 size={14} aria-hidden="true" />{t("records.delete")}</button>
                     </>
                   )
-                ) : (
-                  <>
-                    <button type="button" className="secondary-button" data-testid={`record-review-${item.id}`} onClick={() => props.onOpenRecording(item.id, item.workId)}>{t("records.review")}</button>
-                    {item.stage && RETRYABLE.includes(item.stage) ? <button type="button" className="secondary-button" data-testid={`record-retry-${item.id}`} disabled={busyId !== null} onClick={() => void act(item.id, "capture.retry", { sessionId: item.id }, t("records.retried"))}><RotateCcw size={14} aria-hidden="true" />{t("records.retry")}</button> : null}
-                    {item.audioState === "staged" ? <button type="button" className="link-button" data-testid={`record-clean-${item.id}`} disabled={busyId !== null} onClick={() => void act(item.id, "capture.retain", { sessionId: item.id, action: "discard" }, t("records.cleaned"))}>{t("records.clean")}</button> : null}
-                  </>
-                )}
+                ) : (() => {
+                  const isRecording = item.stage === "recording" || item.stage === "starting";
+                  const isProcessing = item.stage === "filtering" || item.stage === "transcribing";
+                  const canClean = !isRecording && (item.audioState === "retained" || item.audioState === "staged");
+                  const rowConfirm = confirm?.id === item.id ? confirm.kind : null;
+                  if (rowConfirm === "clean") {
+                    return (
+                      <div className="voice-confirm-bar" data-kind="clean" role="alertdialog" aria-label={t("records.cleanAsk")} data-testid={`record-clean-confirm-box-${item.id}`}>
+                        <span>{t("records.cleanAsk")}</span>
+                        <button type="button" className="voice-clean-button voice-clean-confirm" data-testid={`record-clean-confirm-${item.id}`} disabled={busyId !== null} onClick={() => { setConfirm(null); void act(item.id, "capture.retain", { sessionId: item.id, action: "discard" }, t("records.cleaned")); }}>{t("records.cleanConfirm")}</button>
+                        <button type="button" className="secondary-button" data-testid={`record-clean-cancel-${item.id}`} disabled={busyId !== null} onClick={() => setConfirm(null)}>{t("common.cancel")}</button>
+                      </div>
+                    );
+                  }
+                  if (rowConfirm === "delete") {
+                    return (
+                      <div className="voice-confirm-bar" data-kind="danger" role="alertdialog" aria-label={t("records.deleteRecordingAsk")} data-testid={`record-delete-confirm-box-${item.id}`}>
+                        <span>{t("records.deleteRecordingAsk")}</span>
+                        <button type="button" className="danger-button" data-testid={`record-delete-confirm-${item.id}`} disabled={busyId !== null} onClick={() => { setConfirm(null); void act(item.id, "capture.delete", { sessionId: item.id }, t("records.recordingDeleted")); }}>{t("records.deleteRecordingConfirm")}</button>
+                        <button type="button" className="secondary-button" data-testid={`record-delete-cancel-${item.id}`} disabled={busyId !== null} onClick={() => setConfirm(null)}>{t("common.cancel")}</button>
+                      </div>
+                    );
+                  }
+                  return (
+                    <>
+                      <button type="button" className="secondary-button" data-testid={`record-review-${item.id}`} onClick={() => props.onOpenRecording(item.id, item.workId)}>{t("records.review")}</button>
+                      {item.stage && RETRYABLE.includes(item.stage) ? <button type="button" className="secondary-button" data-testid={`record-retry-${item.id}`} disabled={busyId !== null} onClick={() => void act(item.id, "capture.retry", { sessionId: item.id }, t("records.retried"))}><RotateCcw size={14} aria-hidden="true" />{t("records.retry")}</button> : null}
+                      {canClean ? (
+                        <button type="button" className="voice-clean-button" data-testid={`record-clean-${item.id}`} disabled={busyId !== null || isProcessing} onClick={() => setConfirm({ id: item.id, kind: "clean" })}>
+                          <Eraser size={14} aria-hidden="true" />
+                          <span>{t("records.clean")}</span>
+                        </button>
+                      ) : null}
+                      <button type="button" className="voice-delete-button" data-testid={`record-delete-${item.id}`} disabled={busyId !== null || isRecording} onClick={() => setConfirm({ id: item.id, kind: "delete" })}>
+                        <Trash2 size={14} aria-hidden="true" />
+                        <span>{t("records.deleteRecording")}</span>
+                      </button>
+                    </>
+                  );
+                })()}
               </div>
             </li>
           );

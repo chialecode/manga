@@ -170,8 +170,8 @@ describe("recording commands", () => {
     const r = seedResource(ctx.app.store);
     const agent = { kind: "agent" as const, id: "agent:voice" };
     const grant = ctx.app.issueAgentGrant(ctx.grant, agent, { sessionId: "sess-voice", runId: "run-voice", readResourceIds: [r.resourceId] });
-    for (const commandId of ["capture.start", "capture.list", "capture.review", "settings.getRecording"]) {
-      const result = await ctx.app.call(agent, { commandId, idempotencyKey: `agent-${commandId}`, input: commandId === "capture.start" ? { mode: "hold" } : commandId === "capture.review" ? { sessionId: "x" } : {} }, grant.handle);
+    for (const commandId of ["capture.start", "capture.list", "capture.review", "capture.delete", "settings.getRecording"]) {
+      const result = await ctx.app.call(agent, { commandId, idempotencyKey: `agent-${commandId}`, input: commandId === "capture.start" ? { mode: "hold" } : (commandId === "capture.review" || commandId === "capture.delete") ? { sessionId: "x" } : {} }, grant.handle);
       expect(result.status, commandId).toBe("error");
     }
   });

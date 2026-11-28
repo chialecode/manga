@@ -334,6 +334,15 @@
       "noteContent": false
     },
     {
+      "commandId": "capture.delete",
+      "moduleId": "manga.voice",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
       "commandId": "capture.editDraft",
       "moduleId": "manga.voice",
       "owner": true,
