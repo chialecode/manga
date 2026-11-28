@@ -38,6 +38,8 @@ export type HostOptions = {
   workspaces?: Record<string, unknown>;
   /** The context the person was last in. */
   lastContext?: string | null;
+  /** Saved dragged position of QuickNoteModal in shell preference. */
+  quickNote?: ShellPreference["quickNote"];
   channel?: "release" | "development" | "test";
   appVersion?: string;
   buildInfo?: { version: string; channel: "release" | "development" | "test"; commit: string; builtAt: string; schemaVersion: number };
@@ -49,19 +51,21 @@ export type HostOptions = {
  * What the renderer needs to run: one video work and one comic work, their pages and the position that is saved when the player reports it.
  * The saved position and the saved tabs of each context live here, so a test can leave a resource and come back to what was kept.
  */
-export function contextHandlers(options: Pick<HostOptions, "facets" | "projects" | "workspaces" | "lastContext" | "items"> & { sessions?: SessionRow[] } = {}) {
+export function contextHandlers(options: Pick<HostOptions, "facets" | "projects" | "workspaces" | "lastContext" | "quickNote" | "items"> & { sessions?: SessionRow[] } = {}) {
   const state = {
     /** context id ("" for "recent") → the saved tabs and layout, as `workspace.saveContext` last got them. */
     workspaces: new Map<string, unknown>(Object.entries(options.workspaces ?? {})),
     lastContext: options.lastContext ?? null,
     /** What the shell kept of the rail (the icons out, the view, the groups open), as `settings.setShell` last got it. */
     rail: structuredClone(DEFAULT_RAIL_PREFERENCE) as RailPreference,
+    /** Saved viewport position of QuickNoteModal, as `settings.setShell` last got it. */
+    quickNote: (options.quickNote ?? null) as ShellPreference["quickNote"],
   };
   const sessions: SessionRow[] = options.sessions ?? [
     { sessionId: "ses_shared", title: "会话 1", kind: "shared", targetId: null, contextId: null, runCount: 0, activeRunId: null, activeRunStatus: null },
   ];
   const facets = options.facets ?? ["agent", "library", "settings", "comic", "video", "notes"];
-  const shellOf = (): ShellPreference => ({ ...DEFAULT_SHELL_PREFERENCE, lastContext: state.lastContext, rail: state.rail });
+  const shellOf = (): ShellPreference => ({ ...DEFAULT_SHELL_PREFERENCE, lastContext: state.lastContext, rail: state.rail, quickNote: state.quickNote });
   const contexts = (): ContextRow[] => [
     { contextId: null, kind: "recent", name: "最近", status: "active", conversationCount: sessions.filter((row) => row.contextId === null).length, tabCount: 0, lastActivityAt: null },
     ...(options.projects ?? []).map((project) => ({ contextId: project.id, kind: "project" as const, name: project.name, status: "active" as const, conversationCount: sessions.filter((row) => row.contextId === project.id).length, tabCount: 0, lastActivityAt: null })),
@@ -154,7 +158,11 @@ export function contextHandlers(options: Pick<HostOptions, "facets" | "projects"
     "workspace.saveContext": (input) => { state.workspaces.set(String(input.contextId ?? ""), input.state); return { contextId: input.contextId ?? null, trimmed: false, bytes: 0, updatedAt: "2026-01-01T00:00:00.000Z" }; },
     "workspace.setLastContext": (input) => { state.lastContext = (input.contextId as string | null) ?? null; return {}; },
     "conversation.current": (input) => ({ conversation: sessions.find((row) => row.kind === "shared" && row.contextId === (input.contextId ?? null)) ?? null }),
-    "settings.setShell": (input) => { state.rail = applyRailPatch(state.rail, input.rail as RailPatch | undefined); return {}; },
+    "settings.setShell": (input) => {
+      state.rail = applyRailPatch(state.rail, input.rail as RailPatch | undefined);
+      if ("quickNote" in input) state.quickNote = (input.quickNote as ShellPreference["quickNote"]) ?? null;
+      return {};
+    },
   };
   return { handlers, state, sessions };
 }

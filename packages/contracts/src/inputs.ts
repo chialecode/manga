@@ -19,7 +19,7 @@ import { UpdateCommandInputs } from "./update.ts";
 import { OrdinalSchema } from "./media.ts";
 import { PACKAGE_ROW_KINDS } from "./library-package.ts";
 import { LOCATION_PARTITIONS } from "./paths.ts";
-import { NoteBlockSchema, NOTE_TAG_MAX, ReadingStylePatchSchema, ShellPanelSchema, WindowPreferenceSchema } from "./reading.ts";
+import { NoteBlockSchema, NOTE_TAG_MAX, QuickNotePositionSchema, ReadingStylePatchSchema, ShellPanelSchema, WindowPreferenceSchema } from "./reading.ts";
 import { RailPatchSchema } from "./sidebar.ts";
 import { ContextIdSchema } from "./workspace-state.ts";
 
@@ -197,6 +197,7 @@ export const CommandInputs = {
     /** What is named is replaced; a view named in `open` takes the list it is given. */
     rail: RailPatchSchema.optional(),
     window: WindowPreferenceSchema.partial().optional(),
+    quickNote: QuickNotePositionSchema.nullable().optional(),
     reading: ReadingStylePatchSchema.optional(),
   }).strict(),
   "connections.list": z.object({}).strict(),

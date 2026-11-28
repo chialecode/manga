@@ -80,6 +80,7 @@ export const zhCNWorkspace = {
   "edge.dock": "临时打开对话栏",
   "edge.dockKey": "临时打开对话栏（{key}）",
   "quickNote.title": "快速记笔记",
+  "quickNote.dragHint": "拖动移动位置，双击居中",
   "quickNote.expand": "在对话栏展开",
   "quickNote.anchor": "记录位置",
   "quickNote.hint": "Enter 保存 · Shift+Enter 换行 · Esc 收起",

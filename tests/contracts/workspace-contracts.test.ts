@@ -214,11 +214,20 @@ describe("the layouts of the views (version 2)", () => {
 });
 
 describe("the shell preference", () => {
-  it("is version 2: a sidebar and a dock, the context to come back to, what the close button does, and no mode", () => {
+  it("is version 2: a sidebar and a dock, the context to come back to, what the close button does, quick-note position, and no mode", () => {
     expect(ShellPreferenceSchema.parse(DEFAULT_SHELL_PREFERENCE)).toEqual(DEFAULT_SHELL_PREFERENCE);
-    expect(Object.keys(DEFAULT_SHELL_PREFERENCE).sort()).toEqual(["dock", "lastContext", "rail", "reading", "sidebar", "spoilerGuard", "version", "window"]);
+    expect(Object.keys(DEFAULT_SHELL_PREFERENCE).sort()).toEqual(["dock", "lastContext", "quickNote", "rail", "reading", "sidebar", "spoilerGuard", "version", "window"]);
     expect(ShellPreferenceSchema.safeParse({ ...DEFAULT_SHELL_PREFERENCE, mode: "creator" }).success).toBe(false);
     expect(ShellPreferenceSchema.safeParse({ ...DEFAULT_SHELL_PREFERENCE, version: 1 }).success).toBe(false);
+    // Records saved before `quickNote` existed default cleanly to `null` (default centered placement).
+    const { quickNote: _ignored, ...withoutQuickNote } = DEFAULT_SHELL_PREFERENCE;
+    expect(ShellPreferenceSchema.parse(withoutQuickNote).quickNote).toBeNull();
+    expect(ShellPreferenceSchema.parse({ ...DEFAULT_SHELL_PREFERENCE, quickNote: { x: 140, y: 96 } }).quickNote).toEqual({ x: 140, y: 96 });
+    expect(() => validateCommandInput("settings.setShell", { quickNote: { x: 140, y: 96 } })).not.toThrow();
+    expect(() => validateCommandInput("settings.setShell", { quickNote: null })).not.toThrow();
+    for (const bad of [{ x: -1, y: 10 }, { x: 12.5, y: 10 }, { x: 10, y: 99_999 }, { x: 10, y: 10, extra: 1 }]) {
+      expect(() => validateCommandInput("settings.setShell", { quickNote: bad }), JSON.stringify(bad)).toThrow();
+    }
   });
 
   it("converts version 1 once: the columns of the entertainment mode, widths held inside the new limits", () => {

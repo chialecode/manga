@@ -48,6 +48,14 @@ export const WindowPreferenceSchema = z.object({
 
 export type WindowPreference = z.infer<typeof WindowPreferenceSchema>;
 
+/** Saved viewport position of the centered Quick-Note popup, in integer CSS pixels relative to the active viewport or fullscreen container. */
+export const QuickNotePositionSchema = z.object({
+  x: z.number().int().min(0).max(32768),
+  y: z.number().int().min(0).max(32768),
+}).strict();
+
+export type QuickNotePosition = z.infer<typeof QuickNotePositionSchema>;
+
 /**
  * The shell preference (A-94). One workspace, so one set of widths: the sidebar (projects and conversations) and the dock (the conversation on the right).
  * `lastContext` is where the person was working when the application was left: a project id, or null for "最近".
@@ -62,6 +70,8 @@ export const ShellPreferenceSchema = z.object({
   rail: RailPreferenceSchema.default(() => structuredClone(DEFAULT_RAIL_PREFERENCE)),
   /** The window's close button (A-136); a record saved before it reads with the default, into the tray. */
   window: WindowPreferenceSchema.default(() => ({ closeToTray: true })),
+  /** Saved dragged position of QuickNoteModal (`null` uses the default centered placement). */
+  quickNote: QuickNotePositionSchema.nullable().default(null),
   reading: ReadingPreferenceSchema,
 }).strict();
 
@@ -92,6 +102,7 @@ export function shellFromV1(old: ShellPreferenceV1, lastContext: string | null):
     lastContext,
     rail: structuredClone(DEFAULT_RAIL_PREFERENCE),
     window: { closeToTray: true },
+    quickNote: null,
     reading: old.reading,
   };
 }
@@ -183,6 +194,7 @@ export const DEFAULT_SHELL_PREFERENCE: ShellPreference = {
   lastContext: null,
   rail: structuredClone(DEFAULT_RAIL_PREFERENCE),
   window: { closeToTray: true },
+  quickNote: null,
   reading: { measurePx: 680, fontSizePx: 18, fontFamily: "sans", lineHeight: 1.7, marginPx: 24, paragraphSpacingPx: 0, theme: "white", pageMode: "single", pageRatio: "book", flow: "paged", panelPx: READER_PANEL_WIDTH.initial },
 };
 
