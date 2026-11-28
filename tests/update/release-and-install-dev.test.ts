@@ -515,28 +515,68 @@ describe("W9: GitHub Actions weekly release workflow, `decideWeeklyRelease`, and
     const withPrTrigger = releaseYaml.replace("on:\n", "on:\n  pull_request:\n");
     expect(validateWorkflows({ releaseYamlText: withPrTrigger }).ok).toBe(false);
 
-    // 2. Referencing a secret in `check` job must fail
+    // 2. Adding inputs / dry_run to workflow_dispatch must fail
+    const withDispatchInputs = releaseYaml.replace(
+      "  workflow_dispatch:\n",
+      "  workflow_dispatch:\n    inputs:\n      dry_run:\n        type: boolean\n        default: true\n",
+    );
+    expect(validateWorkflows({ releaseYamlText: withDispatchInputs }).ok).toBe(false);
+
+    // 3. Changing workflow name or concurrency group must fail
+    expect(validateWorkflows({ releaseYamlText: releaseYaml.replace("name: Release Build Check", "name: Release") }).ok).toBe(false);
+    expect(validateWorkflows({ releaseYamlText: releaseYaml.replace("group: release-build-check", "group: release") }).ok).toBe(false);
+
+    // 4. Referencing a secret in `check` job must fail
     const withCheckSecret = releaseYaml.replace(
       "node scripts/verify.mjs",
       "echo ${{ secrets.MANGA_UPDATE_SIGNING_KEY_PEM }}\n          node scripts/verify.mjs",
     );
     expect(validateWorkflows({ releaseYamlText: withCheckSecret }).ok).toBe(false);
 
-    // 3. Unpinned action tag must fail
+    // 5. Unpinned action tag must fail
     const withUnpinnedAction = releaseYaml.replace(
       "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
       "actions/upload-artifact@v7.0.2",
     );
     expect(validateWorkflows({ releaseYamlText: withUnpinnedAction }).ok).toBe(false);
 
-    // 4. Installing dependencies in `publish` job must fail
-    const withPublishInstall = releaseYaml.replace(
-      "node scripts/stage/release-publish-verify.mjs",
-      "pnpm install --frozen-lockfile\n          node scripts/stage/release-publish-verify.mjs",
-    );
-    expect(validateWorkflows({ releaseYamlText: withPublishInstall }).ok).toBe(false);
+    // 6. Re-introducing a `publish` job, `contents: write`, `download-artifact`, or `gh release` must fail
+    const withPublishJob = `${releaseYaml}\n  publish:\n    runs-on: ubuntu-24.04\n    permissions:\n      contents: write\n    steps:\n      - run: gh release create v0.1.1\n`;
+    const publishRes = validateWorkflows({ releaseYamlText: withPublishJob });
+    expect(publishRes.ok).toBe(false);
+    expect(publishRes.errors.join("\n")).toContain("publish");
+    expect(publishRes.errors.join("\n")).toContain("contents: write");
+    expect(publishRes.errors.join("\n")).toContain("gh release");
 
-    // A failing native command cannot be hidden by a successful later command in pwsh.
+    const withDownloadArtifact = releaseYaml.replace(
+      "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+    );
+    expect(validateWorkflows({ releaseYamlText: withDownloadArtifact }).ok).toBe(false);
+
+    // 7. Changing artifact retention-days away from 7 or dropping upload-artifact must fail
+    expect(validateWorkflows({ releaseYamlText: releaseYaml.replace("retention-days: 7", "retention-days: 30") }).ok).toBe(false);
+    const withoutUpload = releaseYaml.replace(/\n {6}- name: Upload signed release artifacts[\s\S]*$/, "\n");
+    expect(withoutUpload).not.toBe(releaseYaml);
+    expect(validateWorkflows({ releaseYamlText: withoutUpload }).ok).toBe(false);
+
+    // 8. Removing main-ref guard or re-adding should_release skip gate must fail
+    const withoutMainGuard = releaseYaml.replace("    if: github.ref == 'refs/heads/main'\n", "");
+    expect(validateWorkflows({ releaseYamlText: withoutMainGuard }).ok).toBe(false);
+    const withShouldReleaseGate = releaseYaml.replace(
+      "    needs: [decide]\n    if: github.ref == 'refs/heads/main'",
+      "    needs: [decide]\n    if: needs.decide.outputs.should_release == 'true'",
+    );
+    expect(validateWorkflows({ releaseYamlText: withShouldReleaseGate }).ok).toBe(false);
+
+    // 9. Dropping --build-check from decide must fail
+    const withoutBuildCheckFlag = releaseYaml.replace(
+      "run: node scripts/stage/release-decide.mjs --build-check",
+      "run: node scripts/stage/release-decide.mjs",
+    );
+    expect(validateWorkflows({ releaseYamlText: withoutBuildCheckFlag }).ok).toBe(false);
+
+    // 10. A failing native command cannot be hidden by a successful later command in pwsh.
     const withoutExitCheck = releaseYaml.replace(
       /(node scripts\/verify\.mjs[^\n]*\n)\s*if \(\$LASTEXITCODE -ne 0\) \{ exit \$LASTEXITCODE \}\n/,
       "$1",
@@ -544,12 +584,18 @@ describe("W9: GitHub Actions weekly release workflow, `decideWeeklyRelease`, and
     expect(withoutExitCheck).not.toBe(releaseYaml);
     expect(validateWorkflows({ releaseYamlText: withoutExitCheck }).ok).toBe(false);
 
-    // The tool addresses are checked in `decide` before the Windows runner is taken (AT-164).
+    // 11. The tool addresses are checked unconditionally in `decide` before the Windows runner is taken (AT-164).
     const withoutToolLinks = releaseYaml.replace(/\n {6}- name: Check that the pinned tool downloads still exist\n(?: {8}[^\n]*\n)+/, "\n");
     expect(withoutToolLinks).not.toBe(releaseYaml);
     const missing = validateWorkflows({ releaseYamlText: withoutToolLinks });
     expect(missing.ok).toBe(false);
     expect(missing.errors.join("\n")).toContain("check-tool-links");
+
+    const conditionalToolLinks = releaseYaml.replace(
+      "        id: tool-links\n        run: node scripts/tools/check-tool-links.mjs",
+      "        id: tool-links\n        if: steps.decide.outputs.should_release == 'true'\n        run: node scripts/tools/check-tool-links.mjs",
+    );
+    expect(validateWorkflows({ releaseYamlText: conditionalToolLinks }).ok).toBe(false);
   });
 
   it("accepts only month-end FFmpeg builds and commit-hash pins, and names the tool whose address is gone (AT-164)", async () => {
@@ -656,6 +702,45 @@ describe("W9: GitHub Actions weekly release workflow, `decideWeeklyRelease`, and
     expect(next.notesMarkdown).toContain("重要提示（资料库升级）");
     expect(next.notesMarkdown).toContain("[PR #10](https://github.com/chialecode/manga/pull/10)");
     expect(next.notesMarkdown).toContain("[PR #11](https://github.com/chialecode/manga/pull/11)");
+  });
+
+  it("always outputs a non-empty next version in build-check mode (`alwaysBuild: true`) even with 0 commits since tag (AT-163)", () => {
+    // 1. Highest tag v0.1.3 with 0 commits -> still produces 0.1.4 / v0.1.4
+    const zeroCommits = decideWeeklyRelease({
+      tags: ["v0.1.1", "v0.1.3", "v0.1.2"],
+      commitsSinceTag: [],
+      headSha: "c79f49a",
+      alwaysBuild: true,
+    });
+    expect(zeroCommits.shouldRelease).toBe(true);
+    expect(zeroCommits.version).toBe("0.1.4");
+    expect(zeroCommits.tag).toBe("v0.1.4");
+    expect(zeroCommits.previousTag).toBe("v0.1.3");
+    expect(zeroCommits.notesMarkdown).toContain("MANGA v0.1.4");
+
+    // 2. No v0.1.* tags yet with 0 commits -> produces 0.1.1 / v0.1.1
+    const noTags = decideWeeklyRelease({
+      tags: [],
+      commitsSinceTag: [],
+      headSha: "c79f49a",
+      alwaysBuild: true,
+    });
+    expect(noTags.shouldRelease).toBe(true);
+    expect(noTags.version).toBe("0.1.1");
+    expect(noTags.tag).toBe("v0.1.1");
+    expect(noTags.previousTag).toBeNull();
+
+    // 3. Tag v0.1.0 with 0 commits -> produces 0.1.1 / v0.1.1
+    const fromZero = decideWeeklyRelease({
+      tags: ["v0.1.0"],
+      commitsSinceTag: [],
+      headSha: "c79f49a",
+      alwaysBuild: true,
+    });
+    expect(fromZero.shouldRelease).toBe(true);
+    expect(fromZero.version).toBe("0.1.1");
+    expect(fromZero.tag).toBe("v0.1.1");
+    expect(fromZero.previousTag).toBe("v0.1.0");
   });
 
   it("fails immediately when `stage release --ci` runs without a signing key and leaves no unsigned package behind (AT-163)", async () => {
