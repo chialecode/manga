@@ -1,6 +1,7 @@
 import net from "node:net";
 import { z } from "zod";
 import { type DictionaryAliasKind, MangaError } from "@manga/contracts";
+import { isExcludedBangumiInfoboxKey, type BangumiInfoboxItem } from "@manga/contracts/bangumi-infobox";
 import { Lane } from "../media/process-runner.ts";
 import type { components } from "./bangumi-openapi.ts";
 
@@ -402,7 +403,64 @@ export type NormalizedSubject = {
   sourceUrl: string;
   /** Other names of the entry (the infobox's 别名), for the voice dictionary. */
   aliases: string[];
+  /** Cleaned key-value rows from Bangumi's wiki infobox (broadcast/publication facts & full staff credits). */
+  infobox: BangumiInfoboxItem[];
 };
+
+const INFOBOX_MAX_ITEMS = 80;
+const INFOBOX_MAX_KEY_LEN = 64;
+const INFOBOX_MAX_VALUE_LEN = 500;
+
+function cleanInfoboxText(raw: string): string {
+  return raw.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Normalizes Bangumi's subject `infobox` into bounded key-value rows: flattens `{ k?, v }` arrays,
+ * merges repeated keys without duplicate parts, strips noisy/internal keys, and caps entry/string sizes.
+ */
+export function normalizeInfobox(box: BangumiSubject["infobox"]): BangumiInfoboxItem[] {
+  if (!Array.isArray(box) || box.length === 0) return [];
+  const merged = new Map<string, { parts: string[]; seen: Set<string>; length: number }>();
+  for (const item of box) {
+    if (!item || typeof item.key !== "string") continue;
+    const key = cleanInfoboxText(item.key).slice(0, INFOBOX_MAX_KEY_LEN).trim();
+    if (!key || isExcludedBangumiInfoboxKey(key)) continue;
+    const parts: string[] = [];
+    if (typeof item.value === "string") {
+      const cleaned = cleanInfoboxText(item.value);
+      if (cleaned) parts.push(cleaned);
+    } else if (Array.isArray(item.value)) {
+      for (const entry of item.value) {
+        if (!entry || typeof entry.v !== "string") continue;
+        const value = cleanInfoboxText(entry.v);
+        if (!value) continue;
+        const subKey = typeof entry.k === "string" ? cleanInfoboxText(entry.k) : "";
+        parts.push(subKey ? `${subKey}：${value}` : value);
+      }
+    }
+    if (!parts.length) continue;
+    let bucket = merged.get(key);
+    if (!bucket) {
+      if (merged.size >= INFOBOX_MAX_ITEMS) continue;
+      bucket = { parts: [], seen: new Set(), length: 0 };
+      merged.set(key, bucket);
+    }
+    for (const part of parts) {
+      if (bucket.seen.has(part)) continue;
+      if (bucket.length >= INFOBOX_MAX_VALUE_LEN) break;
+      bucket.seen.add(part);
+      bucket.parts.push(part);
+      bucket.length += part.length + 1;
+    }
+  }
+  const out: BangumiInfoboxItem[] = [];
+  for (const [key, bucket] of merged) {
+    const value = bucket.parts.join("、").slice(0, INFOBOX_MAX_VALUE_LEN).trim().replace(/、+$/, "").trim();
+    if (value) out.push({ key, value });
+  }
+  return out;
+}
 
 function infoboxValues(box: BangumiSubject["infobox"], keys: string[]): string[] {
   if (!box) return [];
@@ -447,6 +505,7 @@ export function normalizeSubject(subject: BangumiSubject, pageOrigin = BANGUMI_P
     images,
     sourceUrl: `${pageOrigin}/subject/${subject.id}`,
     aliases: [...new Set(infoboxValues(subject.infobox, ["别名"]).map((name) => name.slice(0, 128)).filter(Boolean))].slice(0, 12),
+    infobox: normalizeInfobox(subject.infobox),
   };
 }
 

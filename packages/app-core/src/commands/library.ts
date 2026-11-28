@@ -184,6 +184,7 @@ export function libraryModule(app: LibraryHost): MangaModule {
             relatedCount: Array.isArray(linked.snapshot.related) ? linked.snapshot.related.length : 0,
             aliases: Array.isArray(linked.snapshot.aliases) ? linked.snapshot.aliases : [],
             episodes: Array.isArray(linked.snapshot.episodes) ? linked.snapshot.episodes : [],
+            infobox: Array.isArray(linked.snapshot.infobox) ? linked.snapshot.infobox : [],
           } : null,
         };
       });
