@@ -2,6 +2,7 @@ import fs from "node:fs";
 import zlib from "node:zlib";
 import { MangaError, createId, type PageRegion } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
+import { virtualCoordsForResource } from "./domain/virtual-entry.ts";
 import type { WorkFolders } from "./work-folders.ts";
 import { safeName } from "./work-folders.ts";
 
@@ -195,11 +196,12 @@ export class ScreenshotService {
     const embedded = embedPngText(png, TEXT_KEY, JSON.stringify({ id, version: 1, ...meta, resourceId: resource.id, resourceRevisionId: revision.id, positionMs: video?.positionMs ?? null, frame: video?.frame ?? null, pageId: comic?.pageId ?? null, region: comic?.region ?? null, subtitle: video?.subtitleText ?? null, width, height, capturedAt }));
     const fileName = `${safeName(`${work.title} ${resource.ordinal ?? resource.title}`)} ${safeName(label.replace(/:/g, "-"))}${comic?.region ? " 区域" : spread ? " 跨页" : ""}.png`;
     const put = this.files.put({ resourceId: resource.id }, { kind: "screenshot", fileName, bytes: embedded, resourceId: resource.id, refKind: "screenshot", refId: id });
+    const coords = virtualCoordsForResource(this.store, { resourceId: resource.id, resourceRevisionId: revision.id, pageId: comic?.pageId ?? null });
     try {
       this.store.commit({
         mutations: [{
-          sql: "INSERT INTO screenshots(id, title, file_id, resource_id, resource_revision_id, work_id, media_kind, position_ms, frame, page_id, page_label, spread, region_json, width, height, format, subtitle_text, meta_json, captured_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-          params: [id, title, put.fileId, resource.id, revision.id, resource.workId, resource.kind, video?.positionMs ?? null, video?.frame ?? null, comic?.pageId ?? null, comic?.pageLabel ?? null, spread ? 1 : 0, comic?.region ? JSON.stringify(comic.region) : null, width, height, "png", video?.subtitleText?.slice(0, 2000) ?? null, JSON.stringify(meta), capturedAt],
+          sql: "INSERT INTO screenshots(id, title, file_id, resource_id, resource_revision_id, work_id, media_kind, position_ms, frame, page_id, page_label, spread, region_json, width, height, format, subtitle_text, meta_json, captured_at, unit_kind, unit_type, unit_number, unit_label, source_duration_ms, source_page_index, source_page_count, source_page_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          params: [id, title, put.fileId, resource.id, revision.id, resource.workId, resource.kind, video?.positionMs ?? null, video?.frame ?? null, comic?.pageId ?? null, comic?.pageLabel ?? null, spread ? 1 : 0, comic?.region ? JSON.stringify(comic.region) : null, width, height, "png", video?.subtitleText?.slice(0, 2000) ?? null, JSON.stringify(meta), capturedAt, coords.unitKind, coords.unitType, coords.unitNumber, coords.unitLabel, coords.sourceDurationMs, coords.sourcePageIndex, coords.sourcePageCount, coords.sourcePageHash],
         }],
         events: [{ type: "screenshot.saved", payload: { screenshotId: id, resourceId: resource.id, workId: resource.workId } }],
       });

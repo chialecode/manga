@@ -255,6 +255,8 @@ export const CommandInputs = {
     captureSessionIds: z.array(id).max(3).optional(),
     /** Stills prepared with `material.region` / `material.frame`; at most four. */
     imageMaterialIds: z.array(id).max(4).optional(),
+    /** Saved screenshot ids attached to this turn; shares the 4-image cap with `imageMaterialIds` and degrades to text metadata when the model lacks vision. */
+    screenshotIds: z.array(id).max(4).optional(),
     /** Optional ad-hoc file attachments picked, pasted, or dropped in the composer (uploaded via provider Files API when supported). */
     fileAttachments: z.array(z.object({
       pathHandle: id,

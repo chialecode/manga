@@ -4,6 +4,7 @@ import {
   DEFAULT_ROUGHCUT_OPTIONS, MangaError, createId, type RoughcutActionInput, type RoughcutClipPlan, type RoughcutExportOptions, type RoughcutExportView, type RoughcutPlan, type RoughcutProblem, type RoughcutStreams,
 } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
+import { virtualCoordsForResource } from "../domain/virtual-entry.ts";
 import type { FfmpegService } from "../media/ffmpeg.ts";
 import type { VideoService } from "../video/service.ts";
 import type { WorkFolders } from "../work-folders.ts";
@@ -13,13 +14,32 @@ import { compareStreams, formatClock, outputExtension, planClipCut, primaryVideo
 import { KEY_LIMIT, evenKeys, isValidSortKey, keyBetween } from "./sort-key.ts";
 
 type CutRow = { id: string; project_id: string | null; title: string; created_at: string; updated_at: string };
-type ClipRow = { id: string; cut_id: string; resource_id: string; resource_revision_id: string; in_ms: number; out_ms: number; sort_key: string; label: string; created_at: string };
+type ClipRow = {
+  id: string;
+  cut_id: string;
+  resource_id: string;
+  resource_revision_id: string;
+  in_ms: number;
+  out_ms: number;
+  sort_key: string;
+  label: string;
+  created_at: string;
+  work_id: string | null;
+  unit_kind: string | null;
+  unit_type: string | null;
+  unit_number: number | null;
+  unit_label: string | null;
+  source_duration_ms: number | null;
+};
 
 export type CutSummary = { id: string; projectId: string | null; title: string; clips: number; totalMs: number; createdAt: string; updatedAt: string };
 export type ClipView = { id: string; resourceId: string; revisionId: string; title: string; label: string; inMs: number; outMs: number; sortKey: string; available: boolean; durationMs: number | null };
 export type CutDoc = { cut: { id: string; projectId: string | null; title: string; createdAt: string; updatedAt: string }; clips: ClipView[]; totalMs: number; ops: OpState; exporting: boolean };
 
-const CLIP_COLUMNS = ["id", "cut_id", "resource_id", "resource_revision_id", "in_ms", "out_ms", "sort_key", "label", "created_at"] as const;
+const CLIP_COLUMNS = [
+  "id", "cut_id", "resource_id", "resource_revision_id", "in_ms", "out_ms", "sort_key", "label", "created_at",
+  "work_id", "unit_kind", "unit_type", "unit_number", "unit_label", "source_duration_ms",
+] as const;
 const TABLES = { rough_cut_clips: CLIP_COLUMNS, rough_cuts: ["title", "updated_at"] } as const;
 const MAX_CLIPS = 200;
 const MAX_CUTS_PER_PROJECT = 100;
@@ -279,7 +299,11 @@ export class RoughcutService {
         const id = action.id ?? createId("rcc");
         if (draft.clips.has(id)) throw bad("a clip with that id is already in the sequence", "duplicate");
         const { revisionId } = this.checkRange(action.resourceId, action.resourceRevisionId, action.inMs, action.outMs);
-        draft.clips.set(id, { id, cut_id: draft.cutId, resource_id: action.resourceId, resource_revision_id: revisionId, in_ms: action.inMs, out_ms: action.outMs, sort_key: draft.keyAt(action.index), label: action.label ?? "", created_at: draft.now });
+        const coords = virtualCoordsForResource(this.o.store, { resourceId: action.resourceId, resourceRevisionId: revisionId });
+        draft.clips.set(id, {
+          id, cut_id: draft.cutId, resource_id: action.resourceId, resource_revision_id: revisionId, in_ms: action.inMs, out_ms: action.outMs, sort_key: draft.keyAt(action.index), label: action.label ?? "", created_at: draft.now,
+          work_id: coords.workId, unit_kind: coords.unitKind, unit_type: coords.unitType, unit_number: coords.unitNumber, unit_label: coords.unitLabel, source_duration_ms: coords.sourceDurationMs,
+        });
         created.push(id);
         return;
       }

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
 import { MangaError, type PageRegion, type ScopeGrant } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import type { ComicService } from "./comic/service.ts";
@@ -44,7 +45,8 @@ export type ImageMediaType = "image/jpeg" | "image/png" | "image/webp";
 
 export type ImageOrigin =
   | { kind: "comic_region"; resourceId: string; resourceRevisionId: string; pageId: string; region?: PageRegion }
-  | { kind: "video_frame"; resourceId: string; resourceRevisionId: string; timeMs: number };
+  | { kind: "video_frame"; resourceId: string; resourceRevisionId: string; timeMs: number }
+  | { kind: "screenshot"; screenshotId: string; resourceId: string; resourceRevisionId: string };
 
 export type PreparedImage = {
   mediaType: ImageMediaType;
@@ -114,12 +116,27 @@ export type FrozenCapture = {
 
 export type FrozenLibraryWork = { workId: string; title: string; author: string | null; mediaKind: string; shelf: string; progress: number; resourceCount: number; linked: boolean };
 
+export type FrozenScreenshotText = {
+  screenshotId: string;
+  title: string;
+  resourceId: string;
+  workId: string | null;
+  mediaKind: string;
+  positionMs: number | null;
+  pageLabel: string | null;
+  subtitleText: string | null;
+  width: number;
+  height: number;
+};
+
 export type FrozenMedia = {
   comic?: FrozenComic;
   video?: FrozenVideo;
   captures?: FrozenCapture[];
   library?: { total: number; works: FrozenLibraryWork[] };
   images?: FrozenImage[];
+  /** Text-only fallback metadata for attached screenshots when the active model lacks vision. */
+  screenshotTexts?: FrozenScreenshotText[];
   /** Whole PDFs sent as files (计划 4.5). */
   files?: FrozenFile[];
   /** The stretch of the video sent as a clip (计划 4.5). */
@@ -233,6 +250,7 @@ export type MaterialDeps = {
   videos: VideoService;
   voice: CaptureService;
   spoilerGuard: () => boolean;
+  screenshotPath?: (id: string) => string;
 };
 
 export class AgentMaterials {
@@ -288,6 +306,20 @@ export class AgentMaterials {
   /** The same still taken again from where it first came from (a retry after the retention period, 计划 4.4); it does not stay in the stash. */
   async extractAgain(origin: ImageOrigin, size: { width: number; height: number }, signal?: AbortSignal): Promise<PreparedImage> {
     const maxEdge = Math.max(size.width, size.height);
+    if (origin.kind === "screenshot") {
+      if (!this.deps.screenshotPath) throw new MangaError("NOT_FOUND", "screenshot source is unavailable");
+      const raw = fs.readFileSync(this.deps.screenshotPath(origin.screenshotId));
+      const fitted = await fitImage(raw, maxEdge, signal);
+      return {
+        mediaType: "image/jpeg",
+        base64: fitted.bytes.toString("base64"),
+        width: fitted.width,
+        height: fitted.height,
+        bytes: fitted.bytes.length,
+        origin,
+        extraction: `保存的截图（${origin.screenshotId}）`,
+      };
+    }
     const made = origin.kind === "comic_region"
       ? await this.comicRegion({ resourceId: origin.resourceId, resourceRevisionId: origin.resourceRevisionId, pageId: origin.pageId, region: origin.region, maxEdge }, signal)
       : await this.videoFrame({ resourceId: origin.resourceId, resourceRevisionId: origin.resourceRevisionId, timeMs: origin.timeMs, maxEdge }, signal);
@@ -563,6 +595,14 @@ export function renderMedia(media: FrozenMedia): string[] {
   for (const capture of media.captures ?? []) parts.push(renderCapture(capture));
   if (media.library) parts.push(renderLibrary(media.library));
   if (media.images?.length) parts.push(renderImages(media.images));
+  if (media.screenshotTexts?.length) {
+    const lines = media.screenshotTexts.map((shot, index) => {
+      const pos = shot.positionMs !== null ? `时间 ${clockOf(shot.positionMs)}` : (shot.pageLabel ? `页码 ${shot.pageLabel}` : "");
+      const sub = shot.subtitleText?.trim() ? `；画面字幕：「${shot.subtitleText.trim()}」` : "";
+      return `${index + 1}. ${shot.title}（${shot.mediaKind === "video" ? "视频截图" : "漫画截图"}${pos ? ` · ${pos}` : ""} · ${shot.width}×${shot.height}${sub}）`;
+    });
+    parts.push(`截图文本元数据（当前模型不支持图像输入，仅提供以下已验证的截图元信息与字幕，未附带画面像素，不要编造未提及的画面细节）：\n${lines.join("\n")}`);
+  }
   for (const file of media.files ?? []) parts.push(`原文件：《${file.filename}》（${file.pages} 页，${Math.round(file.bytes / 1024)} KB）作为 PDF 附在提问里，版面与插图以原文件为准。`);
   if (media.clip) parts.push(`视频片段：${clockOf(media.clip.startMs)} – ${clockOf(media.clip.endMs)}（${media.clip.seconds} 秒）作为视频附在提问里；片段之后的内容没有给出，不要推测。`);
   return parts;

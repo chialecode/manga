@@ -157,7 +157,32 @@ export function contextHandlers(options: Pick<HostOptions, "facets" | "projects"
     "workspace.loadContext": (input) => ({ contextId: input.contextId ?? null, state: state.workspaces.get(String(input.contextId ?? "")) ?? null, updatedAt: null, damaged: false }),
     "workspace.saveContext": (input) => { state.workspaces.set(String(input.contextId ?? ""), input.state); return { contextId: input.contextId ?? null, trimmed: false, bytes: 0, updatedAt: "2026-01-01T00:00:00.000Z" }; },
     "workspace.setLastContext": (input) => { state.lastContext = (input.contextId as string | null) ?? null; return {}; },
-    "conversation.current": (input) => ({ conversation: sessions.find((row) => (row.kind === "shared" || row.kind === "project") && row.contextId === (input.contextId ?? null)) ?? null }),
+    "conversation.current": (input) => {
+      const scope = input.scope as { kind: "global" | "project" | "work" | "resource"; id?: string } | undefined;
+      if (scope) {
+        if (scope.kind === "global") return { conversation: sessions.find((row) => row.kind === "shared" && (row.contextId ?? null) === null) ?? null };
+        if (scope.kind === "project") return { conversation: sessions.find((row) => row.kind === "project" && row.contextId === scope.id) ?? null };
+        return { conversation: sessions.find((row) => row.kind === scope.kind && row.targetId === scope.id && (row.contextId ?? null) === null) ?? null };
+      }
+      return { conversation: sessions.find((row) => (row.kind === "shared" || row.kind === "project") && row.contextId === (input.contextId ?? null)) ?? null };
+    },
+    "conversation.new": (input) => {
+      const scope = input.scope as { kind: "global" | "project" | "work" | "resource"; id?: string } | undefined;
+      const contextId = scope
+        ? (scope.kind === "project" ? scope.id! : null)
+        : ((input.contextId as string | null | undefined) ?? null);
+      const kind = scope ? (scope.kind === "global" ? "shared" : scope.kind) : (contextId ? "project" : "shared");
+      const targetId = scope ? (scope.kind === "global" ? null : scope.id!) : contextId;
+      const baseId = kind === "shared"
+        ? `ses_shared_${sessions.length + 1}`
+        : `ses_${contextId ?? "recent"}_${kind}_${String(targetId)}`;
+      const existing = sessions.find((row) => row.sessionId === baseId && Number(row.runCount ?? 0) === 0);
+      if (existing) return { sessionId: String(existing.sessionId), title: String(existing.title), kind, targetId, contextId, reused: true };
+      const id = sessions.some((row) => row.sessionId === baseId) ? `${baseId}_${sessions.length + 1}` : baseId;
+      const title = kind === "shared" ? `对话 ${sessions.length + 1}` : String(targetId);
+      sessions.push({ sessionId: id, title, kind, targetId, contextId, runCount: 0, activeRunId: null, activeRunStatus: null });
+      return { sessionId: id, title, kind, targetId, contextId, reused: false };
+    },
     "settings.setShell": (input) => {
       state.rail = applyRailPatch(state.rail, input.rail as RailPatch | undefined);
       if ("quickNote" in input) state.quickNote = (input.quickNote as ShellPreference["quickNote"]) ?? null;
@@ -177,7 +202,7 @@ export function installHost(options: HostOptions = {}) {
     channel,
     commit: "c79f49a",
     builtAt: "2026-11-08T08:00:00.000Z",
-    schemaVersion: 17,
+    schemaVersion: 18,
   };
   let updateSettings = { autoCheck: true, autoDownload: true };
   const context = contextHandlers(options);
@@ -249,6 +274,7 @@ export function installHost(options: HostOptions = {}) {
       return { id, kind: input.kind, targetId: input.targetId };
     },
     "session.stream": () => ({ items: [], hasMore: false, session: { id: "ses", kind: "work", targetId: null, workId: null, resourceId: null } }),
+    "scope.records": (input) => ({ scope: input.scope, items: [], total: 0, counts: { all: 0, note: 0, recording: 0, screenshot: 0 } }),
     "works.list": (input) => {
       const items = input.kind === "video" || !input.kind ? [work("wv", "video", "res_v1")] : input.kind === "comic" ? [work("wc", "comic", "res_c1")] : [];
       return { items, total: items.length, nextCursor: null };

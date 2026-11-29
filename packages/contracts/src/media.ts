@@ -99,6 +99,14 @@ export type CaptureEventReason = (typeof CAPTURE_EVENT_REASONS)[number];
 export const TRANSCRIPT_STATES = ["pending", "uploaded", "done", "failed", "no_speech"] as const;
 export type TranscriptState = (typeof TRANSCRIPT_STATES)[number];
 
+export const LogicalUnitSchema = z.object({
+  kind: z.enum(["ordinal", "sole"]),
+  type: z.string().min(1).max(64).nullable().optional(),
+  number: z.number().finite().nullable().optional(),
+  label: z.string().max(128).nullable().optional(),
+}).strict();
+export type LogicalUnitSpec = z.infer<typeof LogicalUnitSchema>;
+
 /** Which sources a mapped segment can carry. Video times are always on the original timeline. */
 export const SegmentAnchorSchema = z.object({
   startMs: z.number().int().nonnegative(),
@@ -106,6 +114,9 @@ export const SegmentAnchorSchema = z.object({
   resourceId: z.string().min(1).optional(),
   resourceRevisionId: z.string().min(1).optional(),
   locator: SourceLocatorSchema.optional(),
+  workId: z.string().min(1).optional(),
+  unit: LogicalUnitSchema.optional(),
+  sourceDurationMs: z.number().int().nonnegative().optional(),
 }).strict();
 export type SegmentAnchor = z.infer<typeof SegmentAnchorSchema>;
 

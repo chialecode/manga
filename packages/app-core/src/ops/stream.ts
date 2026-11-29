@@ -6,14 +6,18 @@ import type {
   AgentServerToolStep,
   AgentStopReason,
   AgentToolStep,
+  ConversationScope,
   ProposalCard,
+  SessionRefView,
   SourceLocator,
   StreamUserAttachment,
 } from "@manga/contracts";
 import { MangaError } from "@manga/contracts";
 import { aggregateServerToolSteps, classifyAgentError } from "@manga/model-protocol";
 import type { DrizzleStore } from "@manga/storage-drizzle";
+import { scopeOfSessionRow, type ConversationService } from "../conversations.ts";
 import { readLayout } from "../domain/revision-layout.ts";
+import { resolveWorkFamily } from "../domain/virtual-entry.ts";
 import { liveRunExtras, type LiveRunExtras } from "./live-extras.ts";
 import type { StreamAgent, StreamItem, VoiceSessionLike } from "./stream-types.ts";
 
@@ -22,7 +26,7 @@ export type { StreamItem } from "./stream-types.ts";
 /** The most messages a refresh from an earlier message returns; past it the newest are kept and "older messages" comes back (LOOP-07). */
 export const FROM_CAP = 5000;
 
-type SessionRow = { id: string; kind: string; target_id: string | null };
+type SessionRow = { id: string; kind: string; target_id: string | null; project_id: string | null };
 
 const parse = <T>(raw: string | null | undefined, fallback: T): T => { if (!raw) return fallback; try { return JSON.parse(raw) as T; } catch { return fallback; } };
 
@@ -171,11 +175,21 @@ export type ProposalStreamLike = {
 export function sessionStream(
   store: DrizzleStore,
   voice: VoiceSessionLike | null,
-  input: { sessionId: string; limit?: number; before?: string; from?: string },
+  input: { sessionId: string; limit?: number; before?: string; from?: string; includeRecords?: boolean },
   proposals?: ProposalStreamLike | null,
-): { items: StreamItem[]; hasMore: boolean; session: { id: string; kind: string; targetId: string | null; workId: string | null; resourceId: string | null } } {
-  const session = store.sqlite.prepare("SELECT id, kind, target_id FROM agent_sessions WHERE id = ?").get(input.sessionId) as SessionRow | undefined;
+  conversations?: Pick<ConversationService, "getRefs"> | null,
+): {
+  items: StreamItem[];
+  hasMore: boolean;
+  scope: ConversationScope;
+  refs: SessionRefView[];
+  session: { id: string; kind: string; targetId: string | null; workId: string | null; resourceId: string | null; scope: ConversationScope };
+} {
+  const session = store.sqlite.prepare("SELECT id, kind, target_id, project_id FROM agent_sessions WHERE id = ?").get(input.sessionId) as SessionRow | undefined;
   if (!session) throw new MangaError("NOT_FOUND", "session missing");
+  const scope = scopeOfSessionRow(session);
+  const refs = conversations ? conversations.getRefs(session.id) : [];
+  const includeRecords = input.includeRecords !== false;
   // `from` reads every message from that time to the newest, at most FROM_CAP of them (a refresh that keeps the pages already loaded).
   const from = input.from ?? "";
   const limit = input.from !== undefined ? FROM_CAP : Math.max(1, Math.min(1000, Math.floor(input.limit ?? 200)));
@@ -185,6 +199,7 @@ export function sessionStream(
   const workId = session.kind === "work" ? session.target_id : resourceId
     ? (store.sqlite.prepare("SELECT work_id FROM resources WHERE id = ?").get(resourceId) as { work_id: string | null } | undefined)?.work_id ?? null
     : null;
+  const workFamily = workId ? resolveWorkFamily(store, workId) : [];
   const items: StreamItem[] = [];
   const layouts = new Map<string, string[] | null>();
   const pageOf = (revisionId: string | null, locator: SourceLocator | null): number | null => {
@@ -194,16 +209,16 @@ export function sessionStream(
     return index >= 0 ? index + 1 : null;
   };
 
-  // Notes: those of this resource, or of the whole work for a work page. Each source is asked for one more than a page, so a source
-  // that holds more than a page is seen to hold more; asking for exactly a page would read a full page as "nothing older".
-  if (resourceId || (session.kind === "work" && workId)) {
+  // Notes: those of this resource, or of the whole virtual work family for a work scope (omitted when includeRecords === false).
+  if (includeRecords && (resourceId || (session.kind === "work" && workFamily.length > 0))) {
+    const familyMarks = workFamily.map(() => "?").join(",");
     const noteRows = (upper: string, lower: string, count: number) => resourceId
       ? store.sqlite.prepare(`SELECT o.id, o.title, o.revision, o.payload_json, o.tags_json, o.created_at FROM content_objects o
           WHERE o.type = 'notes.document' AND o.deleted_at IS NULL AND o.created_at < ? AND o.created_at >= ?
             AND (json_extract(o.scope_json, '$.resourceId') = ? OR EXISTS (SELECT 1 FROM refs f JOIN anchors a ON a.id = f.to_id WHERE f.from_object_id = o.id AND f.to_kind = 'anchor' AND a.resource_id = ?))
           ORDER BY o.created_at DESC LIMIT ?`).all(upper, lower, resourceId, resourceId, count)
       : store.sqlite.prepare(`SELECT o.id, o.title, o.revision, o.payload_json, o.tags_json, o.created_at FROM content_objects o
-          WHERE o.type = 'notes.document' AND o.deleted_at IS NULL AND o.created_at < ? AND o.created_at >= ? AND o.work_id = ? ORDER BY o.created_at DESC LIMIT ?`).all(upper, lower, workId, count);
+          WHERE o.type = 'notes.document' AND o.deleted_at IS NULL AND o.created_at < ? AND o.created_at >= ? AND o.work_id IN (${familyMarks}) ORDER BY o.created_at DESC LIMIT ?`).all(upper, lower, ...workFamily, count);
     const rows = noteRows(before, from, limit + 1) as Array<{ id: string; title: string; revision: number; payload_json: string; tags_json: string; created_at: string }>;
     if (from && noteRows(from, "", 1).length > 0) older = true;
     const parsedNotes = rows.map((row) => {
@@ -234,16 +249,22 @@ export function sessionStream(
     }
   }
 
-  // Voice bubbles: recordings made on this resource, or on any resource of the work.
-  if (voice && (resourceId || workId) && session.kind !== "shared") {
-    const voiceQuery = resourceId
-      ? { resourceId, ...(input.before ? { before: input.before } : {}), limit: Math.min(limit + 1, 100) }
-      : { workId: workId!, ...(input.before ? { before: input.before } : {}), limit: Math.min(limit + 1, 100) };
-    const sessions = voice.list(voiceQuery).sessions;
+  // Voice bubbles: recordings made on this resource, or on any resource of the work family (omitted when includeRecords === false).
+  if (includeRecords && voice && (resourceId || workFamily.length > 0) && session.kind !== "shared") {
+    const voiceSessions = resourceId
+      ? voice.list({ resourceId, ...(input.before ? { before: input.before } : {}), limit: Math.min(limit + 1, 100) }).sessions
+      : workFamily.flatMap((id) => voice.list({ workId: id, ...(input.before ? { before: input.before } : {}), limit: Math.min(limit + 1, 100) }).sessions);
+    const seenVoice = new Set<string>();
+    const sessions = voiceSessions.filter((view) => {
+      if (seenVoice.has(view.id)) return false;
+      seenVoice.add(view.id);
+      return true;
+    });
     if (from && !older) {
+      const familyMarks = workFamily.map(() => "?").join(",");
       const hasOlderVoice = resourceId
         ? store.sqlite.prepare("SELECT 1 FROM capture_sessions s WHERE s.created_at < ? AND s.id IN (SELECT DISTINCT session_id FROM capture_events WHERE resource_id = ?) LIMIT 1").get(from, resourceId)
-        : store.sqlite.prepare("SELECT 1 FROM capture_sessions WHERE work_id = ? AND created_at < ? LIMIT 1").get(workId, from);
+        : store.sqlite.prepare(`SELECT 1 FROM capture_sessions WHERE work_id IN (${familyMarks}) AND created_at < ? LIMIT 1`).get(...workFamily, from);
       if (hasOlderVoice) older = true;
     }
     const visibleSessions = sessions.filter((view) => {
@@ -397,7 +418,13 @@ export function sessionStream(
   ) {
     start += 1;
   }
-  return { items: start > 0 ? items.slice(start) : items, hasMore: start > 0 || older, session: { id: session.id, kind: session.kind, targetId: session.target_id, workId, resourceId } };
+  return {
+    items: start > 0 ? items.slice(start) : items,
+    hasMore: start > 0 || older,
+    scope,
+    refs,
+    session: { id: session.id, kind: session.kind, targetId: session.target_id, workId, resourceId, scope },
+  };
 }
 
 /** Assembles persisted and live thinking, server-side search/browse steps, and cited sources for a run. */

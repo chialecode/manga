@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import type { ContextId, ObjectListKind, SidebarOpen } from "@manga/contracts";
+import type { ContextId, ConversationScope, ObjectListKind, SidebarOpen } from "@manga/contracts";
 import type { ShellPreference } from "@manga/contracts/reading";
 import type { SegmentAnchor } from "@manga/contracts/media";
 import type { Translator } from "@manga/i18n";
@@ -62,7 +62,7 @@ export type Openers = {
   closeTab(): void;
   /** "最近" or a project becomes the context on screen. */
   switchContext(contextId: string | null): Promise<void>;
-  newConversation(): Promise<void>;
+  newConversation(scope?: ConversationScope): Promise<void>;
   newProject(): void;
 };
 

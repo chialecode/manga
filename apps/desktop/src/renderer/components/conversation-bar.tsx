@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { History, MessageSquarePlus } from "lucide-react";
+import type { ConversationScope } from "@manga/contracts";
 import type { Translator } from "@manga/i18n";
 import { asArray, attempt } from "../lib/api.ts";
 import { isImeEvent } from "../lib/ime.ts";
@@ -16,6 +17,8 @@ export function ConversationBar(props: {
   t: T;
   /** The context whose history the panel lists: a project id, null for "最近". */
   contextId: string | null;
+  /** Optional canonical scope when listing history for an implicit work/resource scope. */
+  scope?: ConversationScope;
   title: string;
   /** Changes whenever the conversations may have changed (a new one, a task that ended), so an open panel reads them again. */
   version: number;
@@ -33,16 +36,22 @@ export function ConversationBar(props: {
   const onErrorRef = useRef(props.onError);
   onErrorRef.current = props.onError;
 
+  const scopeKind = props.scope?.kind ?? "";
+  const scopeId = props.scope && props.scope.kind !== "global" ? props.scope.id : "";
   useEffect(() => {
     if (!open) return;
     let live = true;
-    void attempt<{ items: HistoryItem[] }>("conversation.history", { contextId: props.contextId, limit: 50 }).then((result) => {
+    void attempt<{ items: HistoryItem[] }>("conversation.history", {
+      ...(props.scope ? { scope: props.scope } : {}),
+      contextId: props.contextId,
+      limit: 50,
+    }).then((result) => {
       if (!live) return;
       if (result.ok) setItems(asArray<HistoryItem>(result.value.items));
       else onErrorRef.current(result.error.message);
     });
     return () => { live = false; };
-  }, [open, props.contextId, props.version]);
+  }, [open, props.contextId, scopeKind, scopeId, props.version]);
 
   useEffect(() => {
     if (!open) return;

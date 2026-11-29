@@ -57,6 +57,7 @@ export type AgentCommandHost = CoreCommandHost & Pick<
   | "requireModule"
   | "resolvePathFor"
   | "runAbort"
+  | "screenshotVisible"
   | "suggestedQuery"
   | "videos"
   | "voice"

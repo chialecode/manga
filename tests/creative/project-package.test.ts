@@ -71,7 +71,7 @@ describe("a project package: what it holds and how it is written (AT-25, AT-28)"
 
     const files = unzipSync(fs.readFileSync(out.file));
     const manifest = JSON.parse(strFromU8(files["manifest.json"]!)) as { format: string; formatVersion: number; dataVersion: number; projectId: string; entries: Array<{ path: string; sha256: string; bytes: number; kind: string }> };
-    expect(manifest).toMatchObject({ format: "manga-project-package-v1", formatVersion: 1, dataVersion: 12, projectId: made.projectId });
+    expect(manifest).toMatchObject({ format: "manga-project-package-v1", formatVersion: 1, dataVersion: 18, projectId: made.projectId });
     expect(new Set(manifest.entries.map((entry) => entry.path))).toEqual(new Set(Object.keys(files).filter((name) => name !== "manifest.json")));
     for (const entry of manifest.entries) {
       expect(createHash("sha256").update(files[entry.path]!).digest("hex")).toBe(entry.sha256);
@@ -349,7 +349,7 @@ describe("a package that cannot be trusted is refused before anything is written
       files["manifest.json"] = strToU8(JSON.stringify(manifest));
     }, false);
     expect(await attempt(ctx, withManifest((manifest) => { manifest.formatVersion = 2; }))).toMatchObject({ reason: "newer" });
-    expect(await attempt(ctx, withManifest((manifest) => { manifest.dataVersion = 13; }))).toMatchObject({ reason: "newer" });
+    expect(await attempt(ctx, withManifest((manifest) => { manifest.dataVersion = 19; }))).toMatchObject({ reason: "newer" });
     expect(await attempt(ctx, withManifest((manifest) => { manifest.formatVersion = 0; }))).toMatchObject({ reason: "format" });
     expect(await attempt(ctx, withManifest((manifest) => { manifest.format = "manga-library-package-v1"; }))).toMatchObject({ reason: "format" });
   });

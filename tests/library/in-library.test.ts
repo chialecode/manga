@@ -20,6 +20,7 @@ const LISTS: Array<{ file: string; fn: string }> = [
   { file: "packages/app-core/src/library-locations.ts", fn: "resourcesListed" },
   { file: "packages/app-core/src/commands/library-io.ts", fn: "libraryList" },
   { file: "packages/app-core/src/product-app.ts", fn: "workspace" },
+  { file: "packages/app-core/src/ops/scope-records.ts", fn: "scopeMentionCandidates" },
 ];
 
 /** The text of a function or method: from its name to the closing brace at its own indentation. */

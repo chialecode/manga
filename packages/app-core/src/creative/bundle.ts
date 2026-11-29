@@ -1,5 +1,6 @@
 import { EMBED_KINDS, MATERIAL_ORIGINS, MangaError, PROJECT_MATERIAL_KINDS, WorkspaceStateSchema, createId } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
+import { virtualCoordsForResource } from "../domain/virtual-entry.ts";
 import { describeObject, isObjectKind, type ObjectKind } from "./objects.ts";
 
 /**
@@ -10,7 +11,7 @@ import { describeObject, isObjectKind, type ObjectKind } from "./objects.ts";
  */
 
 /** A column's type: text, integer or real, each with `?` when it may be null, and `j` for text that holds JSON. */
-type Code = "t" | "t?" | "i" | "i?" | "r" | "j" | "j?";
+type Code = "t" | "t?" | "i" | "i?" | "r" | "r?" | "j" | "j?";
 type TableSpec = { key: string | readonly string[]; columns: Record<string, Code> };
 
 const SPECS = {
@@ -31,7 +32,13 @@ const SPECS = {
   excerpt_pages: { key: "id", columns: { id: "t", url: "t", title: "t", fetched_at: "t", content_hash: "t", body_text: "t", version: "i", previous_id: "t?", created_at: "t" } },
   excerpts: { key: "id", columns: { id: "t", project_id: "t?", page_id: "t", title: "t", text: "t", start_offset: "i", end_offset: "i", note: "t", created_at: "t" } },
   rough_cuts: { key: "id", columns: { id: "t", project_id: "t?", title: "t", created_at: "t", updated_at: "t" } },
-  rough_cut_clips: { key: "id", columns: { id: "t", cut_id: "t", resource_id: "t", resource_revision_id: "t", in_ms: "i", out_ms: "i", sort_key: "t", label: "t", created_at: "t" } },
+  rough_cut_clips: {
+    key: "id",
+    columns: {
+      id: "t", cut_id: "t", resource_id: "t", resource_revision_id: "t", in_ms: "i", out_ms: "i", sort_key: "t", label: "t", created_at: "t",
+      work_id: "t?", unit_kind: "t?", unit_type: "t?", unit_number: "r?", unit_label: "t?", source_duration_ms: "i?",
+    },
+  },
   embeds: {
     key: "id",
     columns: { id: "t", source_kind: "t", source_id: "t", slot: "t", target_kind: "t", target_id: "t", locator_json: "j", mode: "t", snapshot_json: "j?", snapshot_version: "t?", created_at: "t", updated_at: "t" },
@@ -58,7 +65,10 @@ const STATE_TABLES: readonly BundleTable[] = ["project_progress", "project_works
 /** Tables whose rows have an id of their own that a copy replaces; pages are decided separately. */
 const OWNED: BundleTable[] = ORDER.filter((table) => table !== "excerpt_pages" && !STATE_TABLES.includes(table));
 /** What a column holds in a package written before the column existed (the package keeps working; the row is read as if it said this). */
-const DEFAULTS: Partial<Record<BundleTable, Record<string, string | number | null>>> = { project_materials: { origin: "manual" } };
+const DEFAULTS: Partial<Record<BundleTable, Record<string, string | number | null>>> = {
+  project_materials: { origin: "manual" },
+  rough_cut_clips: { work_id: null, unit_kind: null, unit_type: null, unit_number: null, unit_label: null, source_duration_ms: null },
+};
 /** The prefix an id of each table starts with, kept when a copy makes new ids. */
 const PREFIX: Record<BundleTable, string> = {
   projects: "prj", project_materials: "pmt", project_terms: "ptm", whiteboards: "wb", whiteboard_nodes: "wbn", whiteboard_edges: "wbe", mindmaps: "mm", mindmap_nodes: "mmn",
@@ -74,6 +84,8 @@ export type ProjectBundle = {
   project: Row;
   tables: Record<Exclude<BundleTable, "projects">, Row[]>;
   snapshots: Snapshot[];
+  /** True when `rough_cut_clips` rows came from a pre-v18 package without virtual coordinate columns. */
+  legacyRoughCutClips?: boolean;
 };
 
 export const BUNDLE_LIMITS = { rowsPerTable: 100_000, text: 8 * 1024 * 1024, snapshotText: 4000, snapshots: 5000 } as const;
@@ -249,6 +261,9 @@ export function checkBundle(raw: unknown): ProjectBundle {
   if (!raw || typeof raw !== "object") throw bad("the package holds no project", "schema");
   const value = raw as { project?: unknown; tables?: Record<string, unknown>; snapshots?: unknown };
   const project = checkRows("projects", [value.project])[0]!;
+  const rawClips = value.tables?.rough_cut_clips;
+  const legacyRoughCutClips = Array.isArray(rawClips)
+    && rawClips.some((item) => Boolean(item && typeof item === "object" && !Array.isArray(item) && !("work_id" in item)));
   const tables = {} as ProjectBundle["tables"];
   for (const table of ORDER) {
     if (table === "projects") continue;
@@ -320,7 +335,7 @@ export function checkBundle(raw: unknown): ProjectBundle {
     const snap = item as Partial<Snapshot> | null;
     if (!snap || typeof snap.kind !== "string" || typeof snap.id !== "string" || typeof snap.label !== "string" || typeof snap.text !== "string" || typeof snap.takenAt !== "string" || snap.text.length > SNAPSHOT_TEXT + 1) throw bad("a snapshot is not well formed", "schema");
   }
-  return { project, tables, snapshots: snapshots as Snapshot[] };
+  return { project, tables, snapshots: snapshots as Snapshot[], ...(legacyRoughCutClips ? { legacyRoughCutClips: true } : {}) };
 }
 
 // ---------------------------------------------------------------------------------------------------------- applying
@@ -451,11 +466,24 @@ export function applyBundle(store: DrizzleStore, bundle: ProjectBundle, hooks: B
         case "draft_versions": parent("draft_id"); break;
         case "draft_suggestions": parent("draft_id"); json("sources_json"); break;
         case "excerpts": row.project_id = projectId; row.page_id = pageIds.get(String(source.page_id)) ?? String(source.page_id); break;
-        case "rough_cut_clips":
+        case "rough_cut_clips": {
           parent("cut_id");
-          row.resource_id = mapRef("resource", String(source.resource_id));
-          row.resource_revision_id = hooks.mapTarget?.("revision", String(source.resource_revision_id)) ?? String(source.resource_revision_id);
+          const resourceId = mapRef("resource", String(source.resource_id));
+          const revisionId = hooks.mapTarget?.("revision", String(source.resource_revision_id)) ?? String(source.resource_revision_id);
+          row.resource_id = resourceId;
+          row.resource_revision_id = revisionId;
+          row.work_id = typeof source.work_id === "string" ? mapRef("work", source.work_id) : null;
+          if (bundle.legacyRoughCutClips) {
+            const coords = virtualCoordsForResource(store, { resourceId, resourceRevisionId: revisionId });
+            row.work_id ??= coords.workId;
+            row.unit_kind ??= coords.unitKind;
+            row.unit_type ??= coords.unitType;
+            row.unit_number ??= coords.unitNumber;
+            row.unit_label ??= coords.unitLabel;
+            row.source_duration_ms ??= coords.sourceDurationMs;
+          }
           break;
+        }
         case "embeds": {
           row.source_id = mapId(String(source.source_id));
           row.target_id = mapRef(String(source.target_kind), String(source.target_id));

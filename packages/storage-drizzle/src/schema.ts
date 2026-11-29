@@ -135,3 +135,29 @@ export const bangumiDetails = sqliteTable("bangumi_details", {
   payloadJson: text("payload_json").notNull(),
   fetchedAt: text("fetched_at").notNull(),
 });
+
+export const entryPreferences = sqliteTable("entry_preferences", {
+  entryKey: text("entry_key").primaryKey(),
+  preferredWorkId: text("preferred_work_id").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const versionTimeOffsets = sqliteTable("version_time_offsets", {
+  fromKey: text("from_key").notNull(),
+  toKey: text("to_key").notNull(),
+  offsetMs: integer("offset_ms").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const agentSessionRefs = sqliteTable("agent_session_refs", {
+  id: text("id").primaryKey(),
+  sessionId: text("session_id").notNull(),
+  kind: text("kind").notNull(),
+  targetId: text("target_id").notNull(),
+  workId: text("work_id"),
+  unitKind: text("unit_kind"),
+  ordinalType: text("ordinal_type"),
+  ordinalNumber: real("ordinal_number"),
+  ordinalLabel: text("ordinal_label"),
+  addedAt: text("added_at").notNull(),
+});

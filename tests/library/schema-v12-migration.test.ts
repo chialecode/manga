@@ -37,9 +37,9 @@ describe("schema v12 migration (one workspace: conversations, positions, tabs an
     before.close();
     const store = new DrizzleStore({ profileDir: seeded.data, worksDir: seeded.works, hostId: "migrate-v12" });
     try {
-      expect(PRODUCT_SCHEMA_VERSION).toBe(17);
-      expect(store.getMeta("schemaVersion")).toBe("17");
-      expect(store.migration).toMatchObject({ from: 11, to: 17, workspace: { convertedToShared: 2, fromDeletedProjects: 0, contexts: 2, tabs: 2, lastContext: "proj-a" } });
+      expect(PRODUCT_SCHEMA_VERSION).toBe(18);
+      expect(store.getMeta("schemaVersion")).toBe("18");
+      expect(store.migration).toMatchObject({ from: 11, to: 18, workspace: { convertedToShared: 2, fromDeletedProjects: 0, contexts: 2, tabs: 2, lastContext: "proj-a" } });
 
       // The backup is v11, untouched: the old progress key, the mark of closed conversations, the old shell preference.
       expect(fs.readdirSync(seeded.data).filter((name) => name.includes("premigrate"))).toEqual(["manga.sqlite.premigrate-v11"]);
@@ -61,14 +61,11 @@ describe("schema v12 migration (one workspace: conversations, positions, tabs an
       expect(names(store.sqlite, "project_materials")).toContain("origin");
       expect(store.sqlite.prepare("SELECT origin FROM project_materials WHERE id = 'pm-1'").get()).toEqual({ origin: "manual" });
 
-      // Conversations: nothing is deleted, the runs stay with their sessions; projects own their conversations, everything else is "最近".
-      expect((store.sqlite.prepare("SELECT COUNT(*) AS n FROM agent_sessions").get() as { n: number }).n).toBe(wasSessionCount);
+      // Conversations: runs and project/shared conversations stay intact; v18 cleans the 4 zero-run legacy bound sessions (`ses-ent-res`, `ses-closed-res`, `ses-work-cre`, `ses-note`).
+      expect((store.sqlite.prepare("SELECT COUNT(*) AS n FROM agent_sessions").get() as { n: number }).n).toBe(wasSessionCount - 4);
       expect(store.sqlite.prepare("SELECT id, kind, target_id, project_id FROM agent_sessions WHERE id IN ('ses-proj-a', 'ses-proj-b', 'ses-ent-res', 'ses-work-cre', 'ses-note') ORDER BY id").all()).toEqual([
-        { id: "ses-ent-res", kind: "resource", target_id: seeded.ids.resource, project_id: null },
-        { id: "ses-note", kind: "note", target_id: "note-x", project_id: null },
         { id: "ses-proj-a", kind: "project", target_id: "proj-a", project_id: "proj-a" },
         { id: "ses-proj-b", kind: "project", target_id: "proj-b", project_id: "proj-b" },
-        { id: "ses-work-cre", kind: "work", target_id: seeded.ids.work, project_id: null },
       ]);
       // Of the two conversations one target had in the two modes the newer stays, the older becomes a general conversation that says where it came from.
       expect(store.sqlite.prepare("SELECT kind, target_id, title, project_id FROM agent_sessions WHERE id = 'ses-cre-res'").get()).toEqual({ kind: "shared", target_id: null, title: "书（工作）（原工作模式）", project_id: null });
@@ -116,7 +113,7 @@ describe("schema v12 migration (one workspace: conversations, positions, tabs an
     db.close();
     const store = new DrizzleStore({ profileDir: seeded.data, worksDir: seeded.works, hostId: "orphan-v12" });
     try {
-      expect(store.migration).toMatchObject({ from: 11, to: 17, workspace: { convertedToShared: 2, fromDeletedProjects: 1 } });
+      expect(store.migration).toMatchObject({ from: 11, to: 18, workspace: { convertedToShared: 2, fromDeletedProjects: 1 } });
       expect(store.sqlite.prepare("SELECT kind, target_id, title, project_id FROM agent_sessions WHERE id = 'ses-proj-gone'").get()).toEqual({ kind: "shared", target_id: null, title: "已删除的项目", project_id: null });
       expect(store.sqlite.prepare("SELECT COUNT(*) AS n FROM agent_sessions WHERE kind = 'project' AND project_id NOT IN (SELECT id FROM projects)").get()).toEqual({ n: 0 });
       expect(store.getMeta("conversation.current.project.proj-gone")).toBeUndefined();
@@ -169,7 +166,7 @@ describe("schema v12 migration (one workspace: conversations, positions, tabs an
     const reference = seedV11();
     const direct = new DrizzleStore({ profileDir: reference.data, worksDir: reference.works, hostId: "direct-v12" });
     try {
-      expect(retried.getMeta("schemaVersion")).toBe("17");
+      expect(retried.getMeta("schemaVersion")).toBe("18");
       expect(fs.readdirSync(seeded.data).filter((name) => name.includes("premigrate"))).toEqual(["manga.sqlite.premigrate-v11"]);
       // Contexts are saved with fresh tab ids, so the comparison is on everything but those.
       const strip = (state: ReturnType<typeof dumpState>) => ({ ...state, contexts: state.contexts.map((row) => ({ context_id: (row as { context_id: string }).context_id })), shell: { revision: (state.shell as { revision: number }).revision } });
@@ -190,7 +187,7 @@ describe("schema v12 migration (one workspace: conversations, positions, tabs an
     fs.rmSync(path.join(seeded.data, "manga.sqlite.premigrate-v11"));
     const again = new DrizzleStore({ profileDir: seeded.data, worksDir: seeded.works, hostId: "restore-again" });
     try {
-      expect(again.migration).toMatchObject({ from: 11, to: 17 });
+      expect(again.migration).toMatchObject({ from: 11, to: 18 });
       const strip = (state: ReturnType<typeof dumpState>) => ({ ...state, contexts: state.contexts.map((row) => ({ context_id: (row as { context_id: string }).context_id })) });
       expect(strip(dumpState(again.sqlite))).toEqual(strip(once));
     } finally {
@@ -215,7 +212,7 @@ describe("schema v12 migration (one workspace: conversations, positions, tabs an
     const { dir } = makeLegacyProfile(10);
     const chained = new DrizzleStore({ profileDir: dir, hostId: "chain-v12" });
     try {
-      expect(chained.migration).toMatchObject({ from: 10, to: 17, workspace: { convertedToShared: 0, contexts: 0, tabs: 0, lastContext: null } });
+      expect(chained.migration).toMatchObject({ from: 10, to: 18, workspace: { convertedToShared: 0, contexts: 0, tabs: 0, lastContext: null } });
       expect(fs.readdirSync(dir).filter((name) => name.includes("premigrate"))).toEqual(["manga.sqlite.premigrate-v10"]);
       expect(names(chained.sqlite, "progress")).toContain("context_id");
       expect(chained.sqlite.prepare("SELECT context_id FROM progress").all()).toEqual([{ context_id: "" }]);
@@ -225,7 +222,7 @@ describe("schema v12 migration (one workspace: conversations, positions, tabs an
     }
     const fresh = new DrizzleStore({ profileDir: fs.mkdtempSync(path.join(os.tmpdir(), "manga-v12-fresh-")), hostId: "fresh-v12" });
     try {
-      expect(fresh.getMeta("schemaVersion")).toBe("17");
+      expect(fresh.getMeta("schemaVersion")).toBe("18");
       expect(fresh.migration).toBeNull();
       expect(tablesOf(fresh.sqlite)).toEqual(expect.arrayContaining(["workspace_contexts", "project_material_exclusions", "progress_latest"]));
       expect(tablesOf(fresh.sqlite)).not.toContain("closed_sessions");

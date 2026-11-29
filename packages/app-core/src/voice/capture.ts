@@ -15,6 +15,7 @@ import { VadSegmenter, type SpeechSegment, type VadConfig } from "./vad-segmente
 import type { VadEngine, VadStream } from "./vad-client.ts";
 import { readRecordingSettings } from "./settings.ts";
 import { relativeWithin } from "../library-locations.ts";
+import { virtualCoordsForResource } from "../domain/virtual-entry.ts";
 import { escapeLike } from "../shared/utils.ts";
 import { WorkFolders } from "../work-folders.ts";
 
@@ -216,8 +217,32 @@ export class CaptureService {
     });
   }
 
+  private enrichSegmentAnchor(anchor: SegmentAnchor): SegmentAnchor {
+    if (!anchor.resourceId) return anchor;
+    const coords = virtualCoordsForResource(this.deps.store, {
+      resourceId: anchor.resourceId,
+      resourceRevisionId: anchor.resourceRevisionId ?? null,
+      locator: anchor.locator ?? null,
+    });
+    return {
+      ...anchor,
+      ...(coords.workId ? { workId: coords.workId } : {}),
+      ...(coords.unitKind
+        ? {
+          unit: {
+            kind: coords.unitKind,
+            ...(coords.unitType !== null ? { type: coords.unitType } : {}),
+            ...(coords.unitNumber !== null ? { number: coords.unitNumber } : {}),
+            ...(coords.unitLabel !== null ? { label: coords.unitLabel } : {}),
+          },
+        }
+        : {}),
+      ...(coords.sourceDurationMs !== null ? { sourceDurationMs: coords.sourceDurationMs } : {}),
+    };
+  }
+
   anchorsFor(id: string, startMs: number, endMs: number, events?: PositionEvent[]): SegmentAnchor[] {
-    return mapInterval(events ?? this.events(id), startMs, endMs);
+    return mapInterval(events ?? this.events(id), startMs, endMs).map((anchor) => this.enrichSegmentAnchor(anchor));
   }
 
   vad(id: string): VadSummary | null {
@@ -379,8 +404,15 @@ export class CaptureService {
 
   private insertEvent(sessionId: string, event: { offsetMs: number; reason: CaptureEventReason; resourceId?: string; resourceRevisionId?: string; locator?: SourceLocator; playing?: boolean; playbackRate?: number }): void {
     const payload = { clockDomainId: "capture", ...(event.locator ? { locator: event.locator } : {}), ...(event.playing !== undefined ? { playing: event.playing } : {}), ...(event.playbackRate !== undefined ? { playbackRate: event.playbackRate } : {}) };
-    this.db.prepare("INSERT INTO capture_events(session_id, payload_json, offset_ms, reason, resource_id, resource_revision_id) VALUES (?,?,?,?,?,?)").run(
+    const coords = virtualCoordsForResource(this.deps.store, {
+      resourceId: event.resourceId ?? null,
+      resourceRevisionId: event.resourceRevisionId ?? null,
+      locator: event.locator ?? null,
+    });
+    const sessionWorkId = coords.workId ?? ((this.db.prepare("SELECT work_id FROM capture_sessions WHERE id = ?").get(sessionId) as { work_id: string | null } | undefined)?.work_id ?? null);
+    this.db.prepare("INSERT INTO capture_events(session_id, payload_json, offset_ms, reason, resource_id, resource_revision_id, work_id, unit_kind, unit_type, unit_number, unit_label, source_duration_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)").run(
       sessionId, JSON.stringify(payload), Math.max(0, Math.round(event.offsetMs)), event.reason, event.resourceId ?? null, event.resourceRevisionId ?? null,
+      sessionWorkId, coords.unitKind, coords.unitType, coords.unitNumber, coords.unitLabel, coords.sourceDurationMs,
     );
   }
 
@@ -585,7 +617,7 @@ export class CaptureService {
     const revision = this.db.prepare("SELECT id FROM resource_revisions WHERE id = ? AND resource_id = ?").get(input.resourceRevisionId, input.resourceId);
     if (!revision) throw new MangaError("NOT_FOUND", "resource revision does not belong to this resource");
     if (input.locator.kind !== "text") this.deps.validateLocator?.(input.resourceRevisionId, input.locator);
-    const anchors: SegmentAnchor[] = [{ startMs: row.start_ms, endMs: row.end_ms, resourceId: input.resourceId, resourceRevisionId: input.resourceRevisionId, locator: input.locator }];
+    const anchors: SegmentAnchor[] = [this.enrichSegmentAnchor({ startMs: row.start_ms, endMs: row.end_ms, resourceId: input.resourceId, resourceRevisionId: input.resourceRevisionId, locator: input.locator })];
     this.db.prepare("UPDATE transcript_segments SET anchors_json = ?, calibrated = 1, precision = 'manual', updated_at = ? WHERE id = ?").run(JSON.stringify(anchors), new Date().toISOString(), input.segmentId);
     return { segmentId: input.segmentId, anchors };
   }
