@@ -63,14 +63,15 @@ type Tip = { item: SidebarItem; left: number; top: number };
 
 const str = (value: unknown) => (typeof value === "string" ? value : "");
 /** Whether a tab shows a thing of the sidebar: the row of what is in front of the main area is marked (A-107). A work of "最近" is shown by any of its resources. */
-export function tabShows(tab: Pick<WorkspaceTab, "kind" | "target"> | undefined, item: SidebarItem): boolean {
+export function tabShows(tab: Pick<WorkspaceTab, "kind" | "target"> | undefined, item: SidebarItem, currentContext?: ContextId): boolean {
   if (!tab) return false;
+  if (currentContext !== undefined && contextKey(item.contextId) !== contextKey(currentContext)) return false;
   const target = tab.target ?? {};
   const { open } = item;
   switch (open.kind) {
     case "conversation": return tab.kind === "conversation" && str(target.sessionId) === open.id;
     case "resource": return tab.kind === "reader" && (str(target.resourceId) === open.id || (item.key.startsWith("work:") && Boolean(open.workId) && str(target.workId) === open.workId));
-    case "work": return (tab.kind === "library" && str(target.page) === "work" && str(target.workId) === open.id) || (tab.kind === "reader" && str(target.workId) === open.id);
+    case "work": return tab.kind === "library" && str(target.page) === "work" && str(target.workId) === open.id;
     case "note": return tab.kind === "note" && str(target.objectId) === open.id;
     case "download": case "project": return false;
     default: return tab.kind === open.kind && str(target.objectId) === open.id;
@@ -90,13 +91,13 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
   const { data, status, more, loadMore, collapse, reload } = useSidebarData(view);
   const display = isCoverView(view) ? (rail.display[view] ?? "cover") : "list";
   const focusedTab = useWorkspaceValue((c) => c.focusedTab());
-  const shows = (item: SidebarItem) => tabShows(focusedTab, item);
+  const current = s.currentContext;
+  const currentKey = contextKey(current);
+  const shows = (item: SidebarItem) => contextKey(item.contextId) === currentKey && tabShows(focusedTab, item, current);
   const coverIds = display === "cover" ? (data?.groups ?? []).flatMap((group) => group.sections.flatMap((section) => shownOf(section, more[sectionKey(view, group.contextId, section.type)]).items.map((item) => item.coverId))) : [];
   const cover = useCovers(coverIds, "grid");
   const coverRatio = display === "cover" ? portraitCoverRatio(coverIds, "grid", 4 / 3) : 4 / 3;
   const coverStyle = coverRatio !== 4 / 3 ? { aspectRatio: `1 / ${coverRatio}` } : undefined;
-  const current = s.currentContext;
-  const currentKey = contextKey(current);
   const own = itemTypeOfView(view);
   const [menu, setMenu] = useState<{ x: number; y: number; target: Target } | null>(null);
   const [chooser, setChooser] = useState<{ x: number; y: number; kind: ObjectListKind } | null>(null);
