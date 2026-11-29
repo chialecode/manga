@@ -216,8 +216,10 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
     setAsking(null);
     if (!result.ok) { s.setError(result.error.message); return; }
     if (objectKind) { s.changedProjects(); return; }
-    const value = result.value as { removed: string[] };
-    s.setNotice(value.removed.length ? t("records.conv.done", { count: value.removed.length }) : t("records.conv.skipped", { count: 1 }));
+    const value = result.value as { removed: string[]; skipped?: Array<{ reason?: string }> };
+    const running = (value.skipped ?? []).filter((entry) => entry.reason === "running").length;
+    if (value.removed.length) s.setNotice(t("records.conv.done", { count: value.removed.length }));
+    else if (running) s.setNotice(t("records.conv.skipped", { count: running }));
     s.conversationsChanged();
   }
 

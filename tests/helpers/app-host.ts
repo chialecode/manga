@@ -157,7 +157,7 @@ export function contextHandlers(options: Pick<HostOptions, "facets" | "projects"
     "workspace.loadContext": (input) => ({ contextId: input.contextId ?? null, state: state.workspaces.get(String(input.contextId ?? "")) ?? null, updatedAt: null, damaged: false }),
     "workspace.saveContext": (input) => { state.workspaces.set(String(input.contextId ?? ""), input.state); return { contextId: input.contextId ?? null, trimmed: false, bytes: 0, updatedAt: "2026-01-01T00:00:00.000Z" }; },
     "workspace.setLastContext": (input) => { state.lastContext = (input.contextId as string | null) ?? null; return {}; },
-    "conversation.current": (input) => ({ conversation: sessions.find((row) => row.kind === "shared" && row.contextId === (input.contextId ?? null)) ?? null }),
+    "conversation.current": (input) => ({ conversation: sessions.find((row) => (row.kind === "shared" || row.kind === "project") && row.contextId === (input.contextId ?? null)) ?? null }),
     "settings.setShell": (input) => {
       state.rail = applyRailPatch(state.rail, input.rail as RailPatch | undefined);
       if ("quickNote" in input) state.quickNote = (input.quickNote as ShellPreference["quickNote"]) ?? null;

@@ -245,10 +245,10 @@ export class ConversationService {
    * Deletes conversations with everything that belongs to them (A-89): the runs, the messages, the tool events, the record of what was sent to the
    * models, the checkpoints and the frozen material that live in the run, and the authorization each run was given.
    * What the agent wrote into the library (notes, boards, drafts) is not part of a conversation and stays. A conversation with a task in progress
-   * is left alone and reported: a task that is still writing would bring its rows back. If the current conversation of "最近" goes, a new one takes
-   * its place, so the person is never left with none there; a project that loses its current one falls back to its newest.
+   * is left alone and reported: a task that is still writing would bring its rows back. When a context ("最近" or a project) loses its current
+   * general conversation, its current pointer is cleared so it falls back to the newest remaining one or stays empty until the user starts/sends one.
    */
-  remove(sessionIds: string[], grantHandle: string, isLive: LiveRun = () => false): ConversationRemoval {
+  remove(sessionIds: string[], _grantHandle: string, isLive: LiveRun = () => false): ConversationRemoval {
     const unique = [...new Set(sessionIds)];
     const sqlite = this.store.sqlite;
     const exists = sqlite.prepare("SELECT id, kind, project_id FROM agent_sessions WHERE id = ?");
@@ -283,9 +283,6 @@ export class ConversationService {
         const recorded = this.store.getMeta(currentKey(contextId));
         if (!recorded || exists.get(recorded)) continue;
         this.store.setMeta(currentKey(contextId), "");
-        if (contextId) continue;
-        const started = this.start(contextId, grantHandle);
-        replaced.recent = { sessionId: started.sessionId, title: started.title, contextId, kind: started.kind, createdAt: started.createdAt, updatedAt: started.updatedAt, runCount: 0 };
       }
     })();
     return { removed: found.map((item) => item.id), skipped, counts, replaced };
@@ -317,7 +314,7 @@ export type ConversationRemoval = {
   removed: string[];
   skipped: Array<{ sessionId: string; reason: "missing" | "running" }>;
   counts: { sessions: number; runs: number; messages: number; toolEvents: number; requests: number; grants: number };
-  /** The new conversation that took the place of a deleted current one. Only "最近" is given one (key `recent`); a project falls back to its newest. */
+  /** Kept for notice/return shape compatibility; deleting a current conversation no longer spawns an empty replacement. */
   replaced: { recent?: ConversationView };
 };
 /** Whether a run is being carried out by this process right now. */

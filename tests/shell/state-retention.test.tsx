@@ -282,10 +282,11 @@ describe("AT-87 AT-112 two contexts are two workspaces", () => {
     await waitFor(() => expect(screen.getByTestId("conversation-title").textContent).toContain("合成动画"));
     const opened = host.of("session.open").filter((call) => call.input.contextId === "prj_1");
     expect(opened.map((call) => call.input.kind)).toContain("resource");
-    // The project's own page has the project's conversation beside it.
+    // The project's own page reads the project's current conversation without eagerly spawning an empty session.
     await showTab("合集解说");
     await waitFor(() => expect(screen.getByTestId("conversation-title").textContent).toContain("合集解说"));
-    expect(host.of("session.open").filter((call) => call.input.contextId === "prj_1").map((call) => call.input.kind)).toContain("project");
+    await waitFor(() => expect(host.of("conversation.current").map((call) => call.input.contextId)).toContain("prj_1"));
+    expect(host.of("session.open").filter((call) => call.input.contextId === "prj_1").map((call) => call.input.kind)).not.toContain("project");
     // The progress is the one the resource has: it opens where 最近 left it.
     const mine = element();
     expect(mine).not.toBe(player);

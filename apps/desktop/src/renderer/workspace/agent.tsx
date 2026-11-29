@@ -58,7 +58,8 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     if (sessionId) drafts.adoptIfEmpty(shown.draftKey, `session:${sessionId}`);
   }, [sessionId, shown.draftKey, drafts]);
 
-  // The conversation of the surface: a subject's own session is opened (and made once), the context's current one is read.
+  // The conversation of the surface: a subject's own session is opened (and made once), while a context's general conversation
+  // ("最近" or a project tab) is read via conversation.current so deleting the last conversation never respawns an empty one.
   const subject = `${shown.contextId ?? ""}|${shown.open?.kind ?? ""}|${shown.open?.targetId ?? ""}|${shown.sessionId ?? ""}`;
   const subjectRef = useRef(subject);
   subjectRef.current = subject;
@@ -70,14 +71,15 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     if (current.sessionId) { setSessionId(current.sessionId); return; }
     let cancelled = false;
     void (async () => {
-      if (current.open) {
+      if (current.open && current.open.kind !== "project") {
         const opened = await attempt<{ id?: string }>("session.open", { kind: current.open.kind, targetId: current.open.targetId, contextId: current.contextId });
         if (cancelled) return;
         if (!opened.ok) { sRef.current.setError(opened.error.message); setSessionId(undefined); return; }
         setSessionId(String(opened.value.id ?? "") || undefined);
         return;
       }
-      const res = await attempt<{ conversation: { sessionId: string } | null }>("conversation.current", { contextId: current.contextId });
+      const contextId = current.open?.kind === "project" ? current.open.targetId : current.contextId;
+      const res = await attempt<{ conversation: { sessionId: string } | null }>("conversation.current", { contextId });
       if (!cancelled) setSessionId(res.ok ? res.value.conversation?.sessionId : undefined);
     })();
     return () => { cancelled = true; };
@@ -160,10 +162,11 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
   const ensureSession = useCallback(async (origin = surfaceRef.current): Promise<string | undefined> => {
     if (origin.sessionId) return origin.sessionId;
     if (origin.open) {
-      const opened = await attempt<{ id?: string }>("session.open", { kind: origin.open.kind, targetId: origin.open.targetId, contextId: origin.contextId });
+      const opened = await attempt<{ id?: string; reused?: boolean }>("session.open", { kind: origin.open.kind, targetId: origin.open.targetId, contextId: origin.contextId });
       if (!opened.ok) { sRef.current.setError(opened.error.message); return undefined; }
       const id = String(opened.value.id ?? "") || undefined;
       if (id && surfaceRef.current.draftKey === origin.draftKey) setSessionId(id);
+      if (origin.open.kind === "project" && opened.value.reused === false) sRef.current.conversationsChanged();
       return id;
     }
     if (sessionId) return sessionId;
