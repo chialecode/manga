@@ -43,3 +43,4 @@ export * from "./update.ts";
 export * from "./provider.ts";
 export * from "./recording.ts";
 export * from "./bangumi-ref.ts";
+export * from "./scope.ts";

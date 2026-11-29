@@ -1,6 +1,6 @@
 import type { Translator } from "@manga/i18n";
 import type { SegmentAnchor } from "@manga/contracts/media";
-import { viewOfTab, type ContextId, type ObjectListKind } from "@manga/contracts";
+import { viewOfTab, type ContextId, type ConversationScope, type ObjectListKind } from "@manga/contracts";
 import type { OpenBlock } from "../pages/open-blocked-dialog.tsx";
 import { attempt } from "../lib/api.ts";
 import { OBJECT_SPEC } from "../lib/object-kinds.ts";
@@ -240,9 +240,9 @@ export function createOpeners(get: () => OpenerDeps): Openers {
     },
 
     /** "开启新对话": the conversation that is current moves into the history and a new one takes its place (an empty one is reused). */
-    async newConversation() {
+    async newConversation(scope?: ConversationScope) {
       const contextId = c().activeContextId;
-      const created = await attempt<{ sessionId: string; reused: boolean }>("conversation.new", { contextId });
+      const created = await attempt<{ sessionId: string; reused: boolean }>("conversation.new", { ...(scope ? { scope } : {}), contextId });
       if (!created.ok) { get().setError(created.error.message); return; }
       get().conversationsChanged();
       c().open({ kind: "conversation", target: { sessionId: created.value.sessionId }, title: t("tab.conversation") });

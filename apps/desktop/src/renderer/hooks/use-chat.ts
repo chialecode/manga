@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { StreamAgent } from "@manga/contracts";
+import type { ConversationScope, StreamAgent } from "@manga/contracts";
 import type { Translator } from "@manga/i18n";
 import type { QuickTask } from "@manga/contracts/quick-tasks";
 import { asArray, attempt, call, messageOf } from "../lib/api.ts";
@@ -22,6 +22,8 @@ const writeMode = (mode: ChatMode) => { try { window.localStorage.setItem(MODE_K
 export type ChatTarget = {
   /** The session whose messages are shown and which a send is bound to. */
   sessionId: string | undefined;
+  /** Conversation scope for read-only record display when no session exists yet. */
+  scope?: ConversationScope;
   resourceId?: string;
   revisionId?: string;
   workId?: string | null;
@@ -74,7 +76,7 @@ export function useChat(deps: ChatDeps) {
   const [quickTasks, setQuickTasks] = useState<QuickTask[]>([]);
   const context = useReaderContext();
   const tags = useQuoteTags(target.resourceId);
-  const stream = useSessionStream(target.sessionId, { version: deps.version, running: deps.running, onTitle: deps.onTitle });
+  const stream = useSessionStream(target.sessionId, { scope: target.scope, version: deps.version, running: deps.running, onTitle: deps.onTitle });
   const setMode = useCallback((next: ChatMode) => { if (!noteable) return; setModeState(next); writeMode(next); }, [noteable]);
 
   const readDraft = () => (deps.getDraft ? deps.getDraft() : composer.draft);
@@ -106,7 +108,6 @@ export function useChat(deps: ChatDeps) {
     sendingRef.current = true;
     setSending(true);
     try {
-      if (!target.sessionId) await deps.ensureTargetSession();
       const place = live && live.resourceId === target.resourceId ? live : null;
       const anchor = tag
         ? anchorFromTag(tag, t)

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { LibraryPackageManifestSchema, MangaError, PackageAttachmentNameSchema, createId, type LibraryPackageManifest, type PackageConflict, type PackageImportStrategy, type PackageRowKind } from "@manga/contracts";
-import type { DrizzleStore } from "@manga/storage-drizzle";
+import { backfillV18VirtualColumns, type DrizzleStore } from "@manga/storage-drizzle";
 import { applyCreative, checkCreative, collectCreative, creativeIsEmpty, type CreativeHooks, type CreativeSection } from "../creative/library-section.ts";
 import { placeInLibrary } from "../library-locations.ts";
 import { sha256File, writeFileAtomic } from "../shared/utils.ts";
@@ -292,7 +292,7 @@ function* exportSteps(store: DrizzleStore, destDir: string, options: PackageExpo
     covers: [...(options.includeCovers === false ? [] : query("SELECT id, work_id, source, provider_id, external_id, content_hash, media_type, width, height, bytes, area, file_name, created_at FROM covers WHERE area = 'attachments'")), ...imageCovers],
     characters,
     persons,
-    captureEvents: query("SELECT session_id, offset_ms, reason, resource_id, resource_revision_id, payload_json FROM capture_events ORDER BY id"),
+    captureEvents: query("SELECT session_id, offset_ms, reason, resource_id, resource_revision_id, payload_json, work_id, unit_kind, unit_type, unit_number, unit_label, source_duration_ms FROM capture_events ORDER BY id"),
     transcriptSegments: query("SELECT id, session_id, seq, chunk_key, start_ms, end_ms, text, revised_text, state, precision, calibrated, anchors_json, attempts, error_json, created_at, updated_at FROM transcript_segments"),
     captureDrafts: query("SELECT id, session_id, state, text, edited_text, note_object_id, error_json, created_at, updated_at FROM capture_drafts"),
     dictionary: (() => {
@@ -311,7 +311,7 @@ function* exportSteps(store: DrizzleStore, destDir: string, options: PackageExpo
     noteScopes: query("SELECT object_id AS objectId, resource_id AS resourceId FROM text_fragments WHERE kind='note' AND object_id IS NOT NULL GROUP BY object_id, resource_id"),
     fileLocations: query("SELECT id, resource_revision_id, relative_path, fingerprint, available, hosted FROM file_locations"),
     // Reading bookmarks travel with the package so a restore keeps the reader's own marks.
-    bookmarks: query("SELECT id, resource_id, resource_revision_id, label, locator_json, created_at FROM bookmarks"),
+    bookmarks: query("SELECT id, resource_id, resource_revision_id, label, locator_json, created_at, work_id, unit_kind, unit_type, unit_number, unit_label, source_duration_ms, source_page_index, source_page_count FROM bookmarks"),
     ...(creativeIsEmpty(creative) ? {} : { creative }),
     assets,
     attachments,
@@ -794,8 +794,13 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
         if (!write) continue;
         // A locator keeps a representation id, which must follow a remapped revision.
         const locator = remapLocator(row.locator_json, revisionIds);
-        if (write.action === "replace") run("INSERT OR REPLACE INTO anchors(id, resource_id, resource_revision_id, locator_json, preview_json, created_at) VALUES (?,?,?,?,?,?)", write.target, write.resource, write.revision, locator, row.preview_json, row.created_at);
-        else run("INSERT INTO anchors(id, resource_id, resource_revision_id, locator_json, preview_json, created_at) VALUES (?,?,?,?,?,?)", write.target, write.resource, write.revision, locator, row.preview_json, row.created_at);
+        const workId = row.work_id ? (workIds.get(row.work_id) ?? row.work_id) : null;
+        const sql = write.action === "replace"
+          ? "INSERT OR REPLACE INTO anchors(id, resource_id, resource_revision_id, locator_json, preview_json, created_at, work_id, unit_kind, unit_type, unit_number, unit_label, source_duration_ms, source_page_index, source_page_count, source_page_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+          : "INSERT INTO anchors(id, resource_id, resource_revision_id, locator_json, preview_json, created_at, work_id, unit_kind, unit_type, unit_number, unit_label, source_duration_ms, source_page_index, source_page_count, source_page_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+        run(sql, write.target, write.resource, write.revision, locator, row.preview_json, row.created_at,
+          workId, row.unit_kind ?? null, row.unit_type ?? null, row.unit_number ?? null, row.unit_label ?? null,
+          row.source_duration_ms ?? null, row.source_page_index ?? null, row.source_page_count ?? null, row.source_page_hash ?? null);
       }
       for (const row of manifest.refs) {
         if (skippedObject.has(row.from_object_id)) continue;
@@ -862,7 +867,11 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
         const resourceId = revisionOwnerResource(row.resource_revision_id, row.resource_id);
         const revisionId = revisionIds.get(row.resource_revision_id) ?? row.resource_revision_id;
         const bookmarkId = action === "replace" ? row.id : (bookmarkIds.get(row.id) ?? row.id);
-        run("INSERT OR REPLACE INTO bookmarks(id, resource_id, resource_revision_id, label, locator_json, created_at) VALUES (?,?,?,?,?,?)", bookmarkId, resourceId, revisionId, row.label, remapLocator(row.locator_json, revisionIds), row.created_at);
+        const workId = row.work_id ? (workIds.get(row.work_id) ?? row.work_id) : null;
+        run("INSERT OR REPLACE INTO bookmarks(id, resource_id, resource_revision_id, label, locator_json, created_at, work_id, unit_kind, unit_type, unit_number, unit_label, source_duration_ms, source_page_index, source_page_count) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          bookmarkId, resourceId, revisionId, row.label, remapLocator(row.locator_json, revisionIds), row.created_at,
+          workId, row.unit_kind ?? null, row.unit_type ?? null, row.unit_number ?? null, row.unit_label ?? null,
+          row.source_duration_ms ?? null, row.source_page_index ?? null, row.source_page_count ?? null);
       }
       const skippedCapture = new Set<string>();
       for (const row of manifest.captures) {
@@ -889,17 +898,19 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
       const targetSession = (id: string) => captureIds.get(id) ?? id;
       for (const row of manifest.captureEvents ?? []) {
         if (skippedCapture.has(row.session_id)) continue;
-        run("INSERT INTO capture_events(session_id, payload_json, offset_ms, reason, resource_id, resource_revision_id) VALUES (?,?,?,?,?,?)",
+        const workId = row.work_id ? (workIds.get(row.work_id) ?? row.work_id) : null;
+        run("INSERT INTO capture_events(session_id, payload_json, offset_ms, reason, resource_id, resource_revision_id, work_id, unit_kind, unit_type, unit_number, unit_label, source_duration_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
           targetSession(row.session_id), remapEventPayload(row.payload_json, resourceIds, revisionIds), row.offset_ms, row.reason,
           row.resource_id ? (resourceIds.get(row.resource_id) ?? row.resource_id) : null,
-          row.resource_revision_id ? (revisionIds.get(row.resource_revision_id) ?? row.resource_revision_id) : null);
+          row.resource_revision_id ? (revisionIds.get(row.resource_revision_id) ?? row.resource_revision_id) : null,
+          workId, row.unit_kind ?? null, row.unit_type ?? null, row.unit_number ?? null, row.unit_label ?? null, row.source_duration_ms ?? null);
       }
       for (const row of manifest.transcriptSegments ?? []) {
         if (skippedCapture.has(row.session_id)) continue;
         const target = actionOr("capture", row.session_id) === "replace" || !hasRow(store, "transcript_segments", row.id) ? row.id : createId("seg");
         run("INSERT OR REPLACE INTO transcript_segments(id, session_id, seq, chunk_key, start_ms, end_ms, text, revised_text, state, precision, calibrated, anchors_json, attempts, error_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
           target, targetSession(row.session_id), row.seq, row.chunk_key, row.start_ms, row.end_ms, row.text, row.revised_text, row.state, row.precision, row.calibrated,
-          remapAnchors(row.anchors_json, resourceIds, revisionIds), row.attempts, row.error_json, row.created_at, row.updated_at);
+          remapAnchors(row.anchors_json, resourceIds, revisionIds, workIds), row.attempts, row.error_json, row.created_at, row.updated_at);
       }
       for (const row of manifest.captureDrafts ?? []) {
         if (skippedCapture.has(row.session_id)) continue;
@@ -979,6 +990,13 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
       for (const row of manifest.mediaProbes ?? []) {
         if (!writtenRevisions.has(row.resource_revision_id)) continue;
         run("INSERT OR REPLACE INTO media_probes(resource_revision_id, probe_json, tool_version, created_at) VALUES (?,?,?,?)", revisionIds.get(row.resource_revision_id) ?? row.resource_revision_id, row.probe_json, row.tool_version, row.created_at);
+      }
+      // Backfill virtual-entry coordinates only when importing legacy packages written before v18.
+      const hasLegacyVirtualRows = manifest.anchors.some((r) => r.work_id === undefined)
+        || (manifest.bookmarks ?? []).some((r) => r.work_id === undefined)
+        || (manifest.captureEvents ?? []).some((r) => r.work_id === undefined);
+      if (hasLegacyVirtualRows) {
+        backfillV18VirtualColumns(store.sqlite);
       }
       // A cover belongs to the work it was saved with. One the work already holds (same image) is reused, never doubled.
       const coverTargets = new Map<string, string>();
@@ -1206,23 +1224,24 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
 }
 
 /** Resource and revision ids inside a recorded position event follow the same remapping as the rows they name. */
-function remapEventPayload(payloadJson: string, resources: Map<string, string>, revisions: Map<string, string>): string {
+function remapEventPayload(payloadJson: string, resources: Map<string, string>, revisions: Map<string, string>, works?: Map<string, string>): string {
   let payload: unknown;
   try { payload = JSON.parse(payloadJson); } catch { return payloadJson; }
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return payloadJson;
-  const event = payload as { resourceId?: string; resourceRevisionId?: string; locator?: unknown };
+  const event = payload as { resourceId?: string; resourceRevisionId?: string; workId?: string; locator?: unknown };
   if (typeof event.resourceId === "string") event.resourceId = resources.get(event.resourceId) ?? event.resourceId;
   if (typeof event.resourceRevisionId === "string") event.resourceRevisionId = revisions.get(event.resourceRevisionId) ?? event.resourceRevisionId;
+  if (works && typeof event.workId === "string") event.workId = works.get(event.workId) ?? event.workId;
   if (event.locator) event.locator = JSON.parse(remapLocator(JSON.stringify(event.locator), revisions));
   return JSON.stringify(event);
 }
 
 /** A transcript segment carries one anchor per stretch of source it covered; each follows the remapped resource and revision. */
-function remapAnchors(anchorsJson: string, resources: Map<string, string>, revisions: Map<string, string>): string {
+function remapAnchors(anchorsJson: string, resources: Map<string, string>, revisions: Map<string, string>, works?: Map<string, string>): string {
   let anchors: unknown;
   try { anchors = JSON.parse(anchorsJson); } catch { return anchorsJson; }
   if (!Array.isArray(anchors)) return anchorsJson;
-  return JSON.stringify(anchors.map((anchor) => (anchor && typeof anchor === "object" ? JSON.parse(remapEventPayload(JSON.stringify(anchor), resources, revisions)) : anchor)));
+  return JSON.stringify(anchors.map((anchor) => (anchor && typeof anchor === "object" ? JSON.parse(remapEventPayload(JSON.stringify(anchor), resources, revisions, works)) : anchor)));
 }
 
 /** Revision ids remapped by the `duplicate` action, shared by every dependent row in one import. */

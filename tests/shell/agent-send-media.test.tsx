@@ -99,7 +99,7 @@ describe("tasks sent from the comic and video pages", () => {
     await waitFor(() => expect(host.of("agent.send")).toHaveLength(1));
     const sent = host.of("agent.send")[0]!.input;
     expect(sent).toMatchObject({
-      sessionId: "ses_recent_resource_res_c1", text: "这一页写了什么？",
+      sessionId: "ses_recent_work_wc", text: "这一页写了什么？",
       mediaContext: { comic: { resourceId: "res_c1", resourceRevisionId: "rev_res_c1", pageId: "p0" } },
       imageMaterialIds: ["mat_page"],
     });
@@ -109,10 +109,10 @@ describe("tasks sent from the comic and video pages", () => {
 
   it("lets a picture be attached while a task runs, keeps it out of that task, and sends it with the next one", async () => {
     let status = "running";
-    const run = () => ({ runId: "run_1", id: "run_1", status, sessionId: "ses_recent_resource_res_c1", inputText: "第一问", messages: [] });
+    const run = () => ({ runId: "run_1", id: "run_1", status, sessionId: "ses_recent_work_wc", inputText: "第一问", messages: [] });
     let sent = false;
     const host = installHost({
-      "workspace.get": () => ({ uiFacets: FACETS, sessions: [], runs: sent ? [{ id: "run_1", sessionId: "ses_recent_resource_res_c1", status }] : [], notes: [], resources: [], shell: DEFAULT_SHELL_PREFERENCE }),
+      "workspace.get": () => ({ uiFacets: FACETS, sessions: [], runs: sent ? [{ id: "run_1", sessionId: "ses_recent_work_wc", status }] : [], notes: [], resources: [], shell: DEFAULT_SHELL_PREFERENCE }),
       "agent.send": () => { sent = true; return run(); },
       "agent.getRun": () => run(),
     });

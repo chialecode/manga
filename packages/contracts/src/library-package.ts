@@ -24,7 +24,15 @@ const rows = {
   objects: z.object({id, type:id, owner_module_id:id, scope_json:json, schema_version:z.number().int().positive(), revision:z.number().int().positive(), title:z.string(), payload_json:json, attachment_ids_json:json, preview_json:json, ...created, updated_at:z.string(), deleted_at:z.string().nullable(), /** Note tags. Optional so packages written before note tags existed still import. */ tags_json: json.optional(),
     /** The work a note belongs to. Optional so earlier packages still import. */ work_id: id.nullable().optional() }),
   objectRevisions: z.object({object_id:id, revision:z.number().int().positive(), payload_json:json, ...created}),
-  anchors: z.object({id, resource_id:id, resource_revision_id:id, locator_json:json, preview_json:json.nullable(), ...created}),
+  anchors: z.object({
+    id, resource_id:id, resource_revision_id:id, locator_json:json, preview_json:json.nullable(), ...created,
+    work_id: id.nullable().optional(), unit_kind: z.string().nullable().optional(), unit_type: z.string().nullable().optional(),
+    unit_number: z.number().nullable().optional(), unit_label: z.string().nullable().optional(),
+    source_duration_ms: z.number().int().nonnegative().nullable().optional(),
+    source_page_index: z.number().int().nonnegative().nullable().optional(),
+    source_page_count: z.number().int().nonnegative().nullable().optional(),
+    source_page_hash: z.string().nullable().optional(),
+  }),
   refs: z.object({id, from_object_id:id, from_block_id:id.nullable(), to_kind:id, to_id:id, mode:id, instance_layout_json:json.nullable(), ...created}),
   progress: z.object({/** The project this position was kept for; "" or left out is "最近". Optional so packages written before contexts still import (their positions go to "最近"). */ context_id: z.string().optional(), resource_id:id, resource_revision_id:id, last_locator_json:json.nullable(), consumed_ranges_json:json, completion_state:id, last_interaction_at:z.string(), percent: z.number().optional()}),
   captures: z.object({
@@ -93,6 +101,9 @@ export const LibraryPackageManifestSchema = z.object({
   captureEvents: z.array(z.object({
     session_id: id, offset_ms: z.number().int().nonnegative().nullable(), reason: z.string().nullable(), resource_id: z.string().nullable(),
     resource_revision_id: z.string().nullable(), payload_json: json,
+    work_id: id.nullable().optional(), unit_kind: z.string().nullable().optional(), unit_type: z.string().nullable().optional(),
+    unit_number: z.number().nullable().optional(), unit_label: z.string().nullable().optional(),
+    source_duration_ms: z.number().int().nonnegative().nullable().optional(),
   }).strict()).max(2_000_000).optional(),
   transcriptSegments: z.array(z.object({
     id, session_id: id, seq: z.number().int().nonnegative(), chunk_key: id, start_ms: z.number().int().nonnegative(), end_ms: z.number().int().nonnegative(),
@@ -130,6 +141,14 @@ export const LibraryPackageManifestSchema = z.object({
     label: z.string().max(160),
     locator_json: json,
     created_at: z.string(),
+    work_id: id.nullable().optional(),
+    unit_kind: z.string().nullable().optional(),
+    unit_type: z.string().nullable().optional(),
+    unit_number: z.number().nullable().optional(),
+    unit_label: z.string().nullable().optional(),
+    source_duration_ms: z.number().int().nonnegative().nullable().optional(),
+    source_page_index: z.number().int().nonnegative().nullable().optional(),
+    source_page_count: z.number().int().nonnegative().nullable().optional(),
   }).strict()).max(250000).optional(),
   /** Host-specific file locations. Optional so packages written before they were recorded still import. */
   fileLocations: z.array(z.object({

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MetadataProviderIdSchema } from "./media.ts";
 import { QuickTaskDraftSchema, QUICK_PAGES } from "./quick-tasks.ts";
+import { ConversationScopeSchema, ScopeRecordsFilterSchema, VirtualMediaTargetInputSchema } from "./scope.ts";
 import { FIND_PER_TYPE_MAX, FIND_QUERY_MAX, OBJECT_KINDS, RailViewSchema, SIDEBAR_PAGE_MAX, SidebarItemTypeSchema, itemTypeOfView } from "./sidebar.ts";
 import { ContextIdSchema, WorkspaceStateSchema } from "./workspace-state.ts";
 
@@ -119,7 +120,13 @@ export const WorkspaceCommandInputs = {
   "notes.delete": z.object({ objectId: id }).strict(),
   "notes.undelete": z.object({ objectId: id }).strict(),
   // `from`: every message from this time to the newest (at most 5000), for a refresh that keeps the pages already loaded (LOOP-07).
-  "session.stream": z.object({ sessionId: id, limit: z.number().int().positive().max(1000).optional(), before: iso.optional(), from: iso.optional() }).strict(),
+  "session.stream": z.object({ sessionId: id, limit: z.number().int().positive().max(1000).optional(), before: iso.optional(), from: iso.optional(), includeRecords: z.boolean().optional() }).strict(),
+  /** Records (notes, recordings, screenshots) in the current conversation scope, with work/unit/resource filtering. Owner only. */
+  "scope.records": z.object({ scope: ConversationScopeSchema, filter: ScopeRecordsFilterSchema.optional() }).strict(),
+  /** Mentionable assets (`@` candidates) in the current scope and optional library search. Owner only. */
+  "scope.mentionCandidates": z.object({ scope: ConversationScopeSchema, q: z.string().max(200).optional(), limit: z.number().int().positive().max(100).optional() }).strict(),
+  /** Resolves a logical or exact virtual media target across versions and fansub swaps. Owner only. */
+  "library.resolveTarget": VirtualMediaTargetInputSchema,
   "debug.context": z.object({
     sessionId: id.optional(),
     resourceId: id.optional(),

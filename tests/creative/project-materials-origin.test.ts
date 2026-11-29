@@ -99,8 +99,8 @@ describe("references that opening something adds to a project (Q-33)", () => {
     // Opening an episode of the same work skips adding a redundant flat resource row.
     expect(ok(await run(ctx, "project.addMaterial", { projectId: project.id, kind: "resource", targetId: versionA.resourceId, origin: "auto" }))).toEqual({ skipped: "covered" });
     expect(await materials(ctx, project.id)).toHaveLength(1);
-    // Project scope stays bounded strictly to works/resources explicitly in the project (no silent cross-version Agent scope widening).
-    expect(ctx.app.projects.scopeResourceIds(project.id)).toEqual([versionA.resourceId]);
+    // Virtual-work project scope covers Bangumi sibling versions sharing the same virtual entry (PR 3 risk:high).
+    expect(new Set(ctx.app.projects.scopeResourceIds(project.id))).toEqual(new Set([versionA.resourceId, versionB.resourceId]));
 
     // Opening an episode of a Bangumi sibling work not in the project still auto-adds that resource so project chat can read it cleanly.
     const siblingAuto = ok<Material>(await run(ctx, "project.addMaterial", { projectId: project.id, kind: "resource", targetId: versionB.resourceId, origin: "auto" }));

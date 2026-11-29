@@ -280,8 +280,9 @@ describe("AT-87 AT-112 two contexts are two workspaces", () => {
     act(() => media.loaded(element(), 120));
     await waitFor(() => expect(shown(element())).toBe(true));
     await waitFor(() => expect(screen.getByTestId("conversation-title").textContent).toContain("合成动画"));
-    const opened = host.of("session.open").filter((call) => call.input.contextId === "prj_1");
-    expect(opened.map((call) => call.input.kind)).toContain("resource");
+    // Two-layer scope model: any tab inside a project reads the project's conversation lazily without eagerly calling session.open.
+    await waitFor(() => expect(host.of("conversation.current").some((call) => call.input.contextId === "prj_1" && (call.input.scope as { kind?: string; id?: string } | undefined)?.kind === "project")).toBe(true));
+    expect(host.of("session.open").filter((call) => call.input.contextId === "prj_1")).toHaveLength(0);
     // The project's own page reads the project's current conversation without eagerly spawning an empty session.
     await showTab("合集解说");
     await waitFor(() => expect(screen.getByTestId("conversation-title").textContent).toContain("合集解说"));
