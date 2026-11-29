@@ -248,6 +248,7 @@ describe("typography tokens and tabular numerals", () => {
   it("defines --font-sans and --font-mono with Chinese UI fallbacks and uses them across renderer stylesheets", () => {
     const rendererDir = new URL("../../apps/desktop/src/renderer/", import.meta.url);
     const css = readFileSync(new URL("styles.css", rendererDir), "utf8").replace(/\r\n/g, "\n");
+    const noteCss = readFileSync(new URL("styles-note.css", rendererDir), "utf8").replace(/\r\n/g, "\n");
     const workspaceCss = readFileSync(new URL("styles-workspace.css", rendererDir), "utf8").replace(/\r\n/g, "\n");
     const pluginsCss = readFileSync(new URL("styles-plugins.css", rendererDir), "utf8").replace(/\r\n/g, "\n");
 
@@ -257,7 +258,7 @@ describe("typography tokens and tabular numerals", () => {
     expect(css).toMatch(/\.about-facts dd\s*\{[^}]*font-variant-numeric:\s*tabular-nums;/);
 
     // Every monospace surface in the renderer stylesheets uses var(--font-mono) rather than bare monospace or ad-hoc stacks without CJK fallback.
-    expect(css).toMatch(/\.tiptap \[data-block-type="code"\],\s*\.tiptap \[data-block-type="plaintext"\]\s*\{[^}]*font-family:\s*var\(--font-mono\);/);
+    expect(noteCss).toMatch(/\.tiptap \[data-block-type="code"\],\s*\.tiptap \[data-block-type="plaintext"\]\s*\{[^}]*font-family:\s*var\(--font-mono\);/);
     for (const selector of [".bubble-markdown code", ".settings-path", ".debug-list dd", ".debug-events"]) {
       const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       expect(workspaceCss, selector).toMatch(new RegExp(`${escaped}\\s*\\{[^}]*font-family:\\s*var\\(--font-mono\\);`));
@@ -265,7 +266,7 @@ describe("typography tokens and tabular numerals", () => {
     expect(pluginsCss).toMatch(/\.plugin-fingerprint\s*\{[^}]*font-family:\s*var\(--font-mono\);/);
 
     const withoutTheme = css.replace(/@theme\s*\{[\s\S]*?\}/, "");
-    for (const [name, sheet] of [["styles.css", withoutTheme], ["styles-workspace.css", workspaceCss], ["styles-plugins.css", pluginsCss]] as const) {
+    for (const [name, sheet] of [["styles.css", withoutTheme], ["styles-note.css", noteCss], ["styles-workspace.css", workspaceCss], ["styles-plugins.css", pluginsCss]] as const) {
       expect(sheet, name).not.toMatch(/font-family:\s*monospace\b|Consolas|Cascadia Mono|ui-monospace/);
     }
   });

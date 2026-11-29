@@ -163,7 +163,9 @@ describe("embed blocks in a note (AT-28)", () => {
     // The first block is the one the toolbar acts on until the caret is somewhere else.
     const view = setup({ blocks: [embedBlock("e1", "whiteboard", "wb-1"), { id: "p1", type: "paragraph", text: "正文" }], items: { e1: item("e1", {}) } });
     await cardsShown();
+    fireEvent.click(screen.getByTestId("note-more-menu"));
     fireEvent.click(screen.getByTestId("note-block-merge"));
+    fireEvent.click(screen.getByTestId("note-type-menu"));
     fireEvent.click(screen.getByTestId("note-set-quote"));
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(view.onSave).not.toHaveBeenCalled();
