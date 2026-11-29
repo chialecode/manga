@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "../../apps/desktop/src/renderer/App.tsx";
+import { tabShows } from "../../apps/desktop/src/renderer/sidebar.tsx";
+import type { SidebarItem } from "@manga/contracts";
 import { attempt } from "../../apps/desktop/src/renderer/lib/api.ts";
 import { resetCovers } from "../../apps/desktop/src/renderer/lib/covers.ts";
 import { LISTS_CHANGED_WAIT_MS, resetListsChanged } from "../../apps/desktop/src/renderer/lib/lists-changed.ts";
@@ -457,5 +459,242 @@ describe("AT-128 the keys on a tab (LOOP-24 3)", () => {
     box.dispatchEvent(typed);
     expect(typed.defaultPrevented).toBe(false);
     box.remove();
+  });
+});
+
+describe("sidebar active row highlight: single-context and 1-to-1 work vs resource", () => {
+  const mkItem = (patch: Partial<SidebarItem> & Pick<SidebarItem, "key" | "type" | "title" | "open">): SidebarItem => ({
+    detail: null,
+    contextId: null,
+    contextName: null,
+    updatedAt: "2026-01-02T00:00:00.000Z",
+    running: false,
+    materialId: null,
+    coverId: null,
+    progress: null,
+    ...patch,
+  });
+
+  const markedIn = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>('[data-opens][aria-current="true"]')];
+
+  it("tabShows matches work rows only to Work Home tabs, keeps 最近 merged-work matching episodes, and rejects inactive contexts", () => {
+    const projectWork = mkItem({
+      key: "work:wv", type: "video", title: "合成动画", contextId: "prj_a", contextName: "合集解说", materialId: "mat_w",
+      open: { kind: "work", id: "wv", mediaKind: "video" },
+    });
+    const projectEp1 = mkItem({
+      key: "resource:res_v1", type: "video", title: "开场", contextId: "prj_a", contextName: "合集解说", materialId: "mat_r1",
+      open: { kind: "resource", id: "res_v1", workId: "wv", mediaKind: "video" },
+    });
+    const projectEp2 = mkItem({
+      key: "resource:res_v2", type: "video", title: "后续", contextId: "prj_a", contextName: "合集解说", materialId: "mat_r2",
+      open: { kind: "resource", id: "res_v2", workId: "wv", mediaKind: "video" },
+    });
+    const recentMergedWork = mkItem({
+      key: "work:wv", type: "video", title: "合成动画", contextId: null, contextName: null,
+      open: { kind: "resource", id: "res_v1", workId: "wv", mediaKind: "video" },
+    });
+    const noteA = mkItem({
+      key: "note:n1", type: "note", title: "共享笔记", contextId: "prj_a", contextName: "合集解说", materialId: "mat_na",
+      open: { kind: "note", id: "n1" },
+    });
+    const noteB = mkItem({
+      key: "note:n1", type: "note", title: "共享笔记", contextId: "prj_b", contextName: "第二个项目", materialId: "mat_nb",
+      open: { kind: "note", id: "n1" },
+    });
+
+    const readerEp1 = { kind: "reader" as const, target: { resourceId: "res_v1", workId: "wv", mediaKind: "video" } };
+    const readerEp2 = { kind: "reader" as const, target: { resourceId: "res_v2", workId: "wv", mediaKind: "video" } };
+    const workHome = { kind: "library" as const, target: { page: "work", workId: "wv" } };
+    const noteTab = { kind: "note" as const, target: { objectId: "n1" } };
+
+    // Project reader tab highlights only the matching resource row, never the work row or another episode.
+    expect(tabShows(readerEp1, projectEp1, "prj_a")).toBe(true);
+    expect(tabShows(readerEp1, projectWork, "prj_a")).toBe(false);
+    expect(tabShows(readerEp1, projectEp2, "prj_a")).toBe(false);
+    // Project Work Home tab highlights only the work row, never the resource row.
+    expect(tabShows(workHome, projectWork, "prj_a")).toBe(true);
+    expect(tabShows(workHome, projectEp1, "prj_a")).toBe(false);
+    // 最近 merged-work row matches any episode of the work while 最近 (null) is active.
+    expect(tabShows(readerEp1, recentMergedWork, null)).toBe(true);
+    expect(tabShows(readerEp2, recentMergedWork, null)).toBe(true);
+    // Cross-context checks reject items from inactive contexts.
+    expect(tabShows(readerEp1, recentMergedWork, "prj_a")).toBe(false);
+    expect(tabShows(readerEp1, projectEp1, null)).toBe(false);
+    expect(tabShows(readerEp1, projectEp1, "prj_b")).toBe(false);
+    expect(tabShows(workHome, projectWork, null)).toBe(false);
+    expect(tabShows(noteTab, noteA, "prj_a")).toBe(true);
+    expect(tabShows(noteTab, noteB, "prj_a")).toBe(false);
+    expect(tabShows(noteTab, noteA, "prj_b")).toBe(false);
+    expect(tabShows(noteTab, noteB, "prj_b")).toBe(true);
+  });
+
+  it("highlights only the resource row when reading and only the work row on Work Home inside a project (video, comic, novel)", async () => {
+    const projectItems: SidebarItem[] = [
+      mkItem({ key: "work:wv", type: "video", title: "合成动画", contextId: "prj_a", contextName: "合集解说", materialId: "mat_wv", open: { kind: "work", id: "wv", mediaKind: "video" } }),
+      mkItem({ key: "resource:res_v1", type: "video", title: "开场", contextId: "prj_a", contextName: "合集解说", materialId: "mat_v1", open: { kind: "resource", id: "res_v1", workId: "wv", mediaKind: "video" } }),
+      mkItem({ key: "work:wc", type: "comic", title: "合成漫画", contextId: "prj_a", contextName: "合集解说", materialId: "mat_wc", open: { kind: "work", id: "wc", mediaKind: "comic" } }),
+      mkItem({ key: "resource:res_c1", type: "comic", title: "漫画一", contextId: "prj_a", contextName: "合集解说", materialId: "mat_c1", open: { kind: "resource", id: "res_c1", workId: "wc", mediaKind: "comic" } }),
+      mkItem({ key: "work:wn", type: "novel", title: "合成小说", contextId: "prj_a", contextName: "合集解说", materialId: "mat_wn", open: { kind: "work", id: "wn", mediaKind: "novel" } }),
+      mkItem({ key: "resource:res_n1", type: "novel", title: "小说正文", contextId: "prj_a", contextName: "合集解说", materialId: "mat_n1", open: { kind: "resource", id: "res_n1", workId: "wn", mediaKind: "novel" } }),
+    ];
+    start({
+      overrides: {
+        "workspace.sidebar": (input) => ({
+          view: String(input.view),
+          groups: [
+            { contextId: "prj_a", kind: "project", name: "合集解说", sections: [{ type: "all", total: projectItems.length, items: projectItems, loaded: true, nextCursor: null }] },
+            { contextId: null, kind: "recent", name: "最近", sections: [{ type: "all", total: 0, items: [], loaded: true, nextCursor: null }] },
+          ],
+          downloads: null,
+        }),
+        "works.open": (input) => ({
+          workId: input.resourceId === "res_c1" ? "wc" : input.resourceId === "res_n1" ? "wn" : "wv",
+          shelf: "reading",
+          promoted: false,
+        }),
+        "library.read": (input) => ({
+          resourceId: String(input.resourceId),
+          revisionId: "rev_res_n1",
+          title: "合成小说",
+          format: "txt",
+          warnings: [],
+          toc: [],
+          parts: [{ id: "body", kind: "body", length: 11, textLayer: true }],
+          slice: { partId: "body", text: "这是一段合成小说正文。", start: 0, end: 11, kind: "text", textLayer: true },
+          source: { available: true },
+        }),
+      },
+    });
+
+    const sidebar = await screen.findByTestId("sidebar");
+    fireEvent.click(await screen.findByTestId("context-toggle-prj_a"));
+    const groupA = await screen.findByTestId("context-prj_a");
+    await waitFor(() => expect(within(groupA).getByTestId("sidebar-item-resource-res_v1")).toBeTruthy());
+
+    // Opening the video resource highlights ONLY the resource row (not the work row).
+    fireEvent.click(within(groupA).getByTestId("sidebar-item-resource-res_v1"));
+    await waitFor(() => expect(within(groupA).getByTestId("sidebar-item-resource-res_v1").getAttribute("aria-current")).toBe("true"));
+    expect(within(groupA).getByTestId("sidebar-item-work-wv").getAttribute("aria-current")).toBeNull();
+    expect(markedIn(sidebar)).toHaveLength(1);
+
+    // Opening Work Home highlights ONLY the work row (not the resource row).
+    fireEvent.click(within(groupA).getByTestId("sidebar-item-work-wv"));
+    await waitFor(() => expect(within(groupA).getByTestId("sidebar-item-work-wv").getAttribute("aria-current")).toBe("true"));
+    expect(within(groupA).getByTestId("sidebar-item-resource-res_v1").getAttribute("aria-current")).toBeNull();
+    expect(markedIn(sidebar)).toHaveLength(1);
+
+    // Same 1-to-1 highlight for comic and novel resources inside the project.
+    fireEvent.click(within(groupA).getByTestId("sidebar-item-resource-res_c1"));
+    await waitFor(() => expect(within(groupA).getByTestId("sidebar-item-resource-res_c1").getAttribute("aria-current")).toBe("true"));
+    expect(within(groupA).getByTestId("sidebar-item-work-wc").getAttribute("aria-current")).toBeNull();
+    expect(markedIn(sidebar)).toHaveLength(1);
+
+    fireEvent.click(within(groupA).getByTestId("sidebar-item-resource-res_n1"));
+    await waitFor(() => expect(within(groupA).getByTestId("sidebar-item-resource-res_n1").getAttribute("aria-current")).toBe("true"));
+    expect(within(groupA).getByTestId("sidebar-item-work-wn").getAttribute("aria-current")).toBeNull();
+    expect(markedIn(sidebar)).toHaveLength(1);
+  });
+
+  it("highlights only the active context's row when 最近 and multiple projects are expanded with shared items", async () => {
+    const recentItems: SidebarItem[] = [
+      mkItem({ key: "work:wv", type: "video", title: "合成动画", contextId: null, contextName: null, open: { kind: "resource", id: "res_v1", workId: "wv", mediaKind: "video" } }),
+    ];
+    const itemsA: SidebarItem[] = [
+      mkItem({ key: "work:wv", type: "video", title: "合成动画", contextId: "prj_a", contextName: "合集解说", materialId: "mat_wa", open: { kind: "work", id: "wv", mediaKind: "video" } }),
+      mkItem({ key: "resource:res_v1", type: "video", title: "开场", contextId: "prj_a", contextName: "合集解说", materialId: "mat_ra", open: { kind: "resource", id: "res_v1", workId: "wv", mediaKind: "video" } }),
+      mkItem({ key: "note:n1", type: "note", title: "共享笔记", contextId: "prj_a", contextName: "合集解说", materialId: "mat_na", open: { kind: "note", id: "n1" } }),
+    ];
+    const itemsB: SidebarItem[] = [
+      mkItem({ key: "resource:res_v1", type: "video", title: "开场", contextId: "prj_b", contextName: "第二个项目", materialId: "mat_rb", open: { kind: "resource", id: "res_v1", workId: "wv", mediaKind: "video" } }),
+      mkItem({ key: "note:n1", type: "note", title: "共享笔记", contextId: "prj_b", contextName: "第二个项目", materialId: "mat_nb", open: { kind: "note", id: "n1" } }),
+    ];
+    start({
+      overrides: {
+        "workspace.sidebar": (input) => ({
+          view: String(input.view),
+          groups: [
+            { contextId: "prj_a", kind: "project", name: "合集解说", sections: [{ type: "all", total: itemsA.length, items: itemsA, loaded: true, nextCursor: null }] },
+            { contextId: "prj_b", kind: "project", name: "第二个项目", sections: [{ type: "all", total: itemsB.length, items: itemsB, loaded: true, nextCursor: null }] },
+            { contextId: null, kind: "recent", name: "最近", sections: [{ type: "all", total: recentItems.length, items: recentItems, loaded: true, nextCursor: null }] },
+          ],
+          downloads: null,
+        }),
+        "notes.get": () => ({ objectId: "n1", revision: 1, title: "共享笔记", tags: [], blocks: [] }),
+      },
+    });
+
+    const sidebar = await screen.findByTestId("sidebar");
+    // Expand both projects alongside 最近.
+    fireEvent.click(await screen.findByTestId("context-toggle-prj_a"));
+    fireEvent.click(await screen.findByTestId("context-toggle-prj_b"));
+    const groupA = await screen.findByTestId("context-prj_a");
+    const groupB = await screen.findByTestId("context-prj_b");
+    const groupRecent = await screen.findByTestId("context-recent");
+    await waitFor(() => expect(within(groupA).getByTestId("sidebar-item-resource-res_v1")).toBeTruthy());
+    await waitFor(() => expect(within(groupB).getByTestId("sidebar-item-resource-res_v1")).toBeTruthy());
+
+    // Open the video inside prj_a: only prj_a's resource row is highlighted (not prj_a's work row, not prj_b, not 最近).
+    fireEvent.click(within(groupA).getByTestId("sidebar-item-resource-res_v1"));
+    await waitFor(() => expect(within(groupA).getByTestId("sidebar-item-resource-res_v1").getAttribute("aria-current")).toBe("true"));
+    expect(within(groupA).getByTestId("sidebar-item-work-wv").getAttribute("aria-current")).toBeNull();
+    expect(within(groupB).getByTestId("sidebar-item-resource-res_v1").getAttribute("aria-current")).toBeNull();
+    expect(within(groupRecent).getByTestId("sidebar-item-resource-res_v1").getAttribute("aria-current")).toBeNull();
+    expect(markedIn(sidebar)).toHaveLength(1);
+
+    // Open the shared note inside prj_a, then inside prj_b: only the active project's note row is highlighted.
+    fireEvent.click(within(groupA).getByTestId("sidebar-item-note-n1"));
+    await waitFor(() => expect(within(groupA).getByTestId("sidebar-item-note-n1").getAttribute("aria-current")).toBe("true"));
+    expect(within(groupB).getByTestId("sidebar-item-note-n1").getAttribute("aria-current")).toBeNull();
+    expect(markedIn(sidebar)).toHaveLength(1);
+
+    fireEvent.click(within(groupB).getByTestId("sidebar-item-note-n1"));
+    await waitFor(() => expect(within(groupB).getByTestId("sidebar-item-note-n1").getAttribute("aria-current")).toBe("true"));
+    expect(within(groupA).getByTestId("sidebar-item-note-n1").getAttribute("aria-current")).toBeNull();
+    expect(markedIn(sidebar)).toHaveLength(1);
+  });
+
+  it("keeps the merged 最近 work row highlighted when switching episodes while 最近 is active", async () => {
+    const recentItems: SidebarItem[] = [
+      mkItem({ key: "work:wv", type: "video", title: "合成动画", contextId: null, contextName: null, open: { kind: "resource", id: "res_v1", workId: "wv", mediaKind: "video" } }),
+    ];
+    const itemsA: SidebarItem[] = [
+      mkItem({ key: "work:wv", type: "video", title: "合成动画", contextId: "prj_a", contextName: "合集解说", materialId: "mat_wa", open: { kind: "work", id: "wv", mediaKind: "video" } }),
+      mkItem({ key: "resource:res_v1", type: "video", title: "开场", contextId: "prj_a", contextName: "合集解说", materialId: "mat_ra", open: { kind: "resource", id: "res_v1", workId: "wv", mediaKind: "video" } }),
+    ];
+    start({
+      overrides: {
+        "workspace.sidebar": (input) => ({
+          view: String(input.view),
+          groups: [
+            { contextId: "prj_a", kind: "project", name: "合集解说", sections: [{ type: "all", total: itemsA.length, items: itemsA, loaded: true, nextCursor: null }] },
+            { contextId: null, kind: "recent", name: "最近", sections: [{ type: "all", total: recentItems.length, items: recentItems, loaded: true, nextCursor: null }] },
+          ],
+          downloads: null,
+        }),
+      },
+    });
+
+    const sidebar = await screen.findByTestId("sidebar");
+    fireEvent.click(await screen.findByTestId("context-toggle-prj_a"));
+    const groupRecent = await screen.findByTestId("context-recent");
+    const groupA = await screen.findByTestId("context-prj_a");
+    await waitFor(() => expect(within(groupRecent).getByTestId("sidebar-item-resource-res_v1")).toBeTruthy());
+
+    // Open episode 1 in 最近: only 最近's merged work row highlights.
+    fireEvent.click(within(groupRecent).getByTestId("sidebar-item-resource-res_v1"));
+    await waitFor(() => expect(screen.getByTestId("video-reader")).toBeTruthy());
+    await waitFor(() => expect(within(groupRecent).getByTestId("sidebar-item-resource-res_v1").getAttribute("aria-current")).toBe("true"));
+    expect(within(groupA).getByTestId("sidebar-item-resource-res_v1").getAttribute("aria-current")).toBeNull();
+    expect(within(groupA).getByTestId("sidebar-item-work-wv").getAttribute("aria-current")).toBeNull();
+    expect(markedIn(sidebar)).toHaveLength(1);
+
+    // Switch to episode 2 inside 最近: the same merged 最近 work row remains highlighted.
+    fireEvent.click(screen.getByTestId("video-more"));
+    fireEvent.click(screen.getByTestId("video-episodes"));
+    fireEvent.click(screen.getByTestId("video-episodes-res_v2"));
+    await waitFor(() => expect(focusedTitle()).toContain("第 2 话"));
+    expect(within(groupRecent).getByTestId("sidebar-item-resource-res_v1").getAttribute("aria-current")).toBe("true");
+    expect(markedIn(sidebar)).toHaveLength(1);
   });
 });
