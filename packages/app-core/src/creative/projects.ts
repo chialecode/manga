@@ -1,5 +1,6 @@
 import { MangaError, PROJECT_MATERIAL_KINDS, createId, type MaterialOrigin, type ProjectMaterialKind } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
+import { resolveWorkFamily } from "../domain/virtual-entry.ts";
 import { describeObject, featureOfKind, resourcesOf, type ObjectKind, type ObjectOpens } from "./objects.ts";
 
 type ProjectRow = { id: string; name: string; goal: string; status: "active" | "archived"; model_connection_id: string | null; created_at: string; updated_at: string };
@@ -252,10 +253,11 @@ export class ProjectService {
 
   /**
    * Adds a reference. `origin: "auto"` is what opening or making something inside the project does (Q-33): it adds nothing the person has taken out of the
-   * project before (the answer is then `{ skipped: "excluded" }`), and a reference that is there already is left as it is. An addition by the person
-   * (the default) works even for something they removed earlier, and lifts that mark.
+   * project before (the answer is then `{ skipped: "excluded" }`), skips a resource whose work (or Bangumi sibling version) is already in the project
+   * (`{ skipped: "covered" }`), and a reference that is there already is left as it is. An addition by the person (the default) works even for something
+   * they removed earlier, and lifts that mark.
    */
-  addMaterial(input: { projectId: string; kind: ProjectMaterialKind; targetId: string; label?: string; origin?: MaterialOrigin }): ProjectMaterial | { skipped: "excluded" | "limit" } {
+  addMaterial(input: { projectId: string; kind: ProjectMaterialKind; targetId: string; label?: string; origin?: MaterialOrigin }): ProjectMaterial | { skipped: "excluded" | "limit" | "covered" } {
     this.row(input.projectId);
     if (!(PROJECT_MATERIAL_KINDS as readonly string[]).includes(input.kind)) throw new MangaError("VALIDATION_ERROR", "that kind of material cannot be added to a project");
     const origin: MaterialOrigin = input.origin ?? "manual";
@@ -267,6 +269,17 @@ export class ProjectService {
     if (!materialId) {
       const excluded = this.store.sqlite.prepare("SELECT 1 FROM project_material_exclusions WHERE project_id = ? AND kind = ? AND target_id = ?").get(input.projectId, input.kind, input.targetId);
       if (origin === "auto" && excluded) return { skipped: "excluded" };
+      if (origin === "auto" && input.kind === "resource") {
+        const owner = this.store.sqlite.prepare("SELECT work_id AS workId FROM resources WHERE id = ?").get(input.targetId) as { workId: string | null } | undefined;
+        if (owner?.workId) {
+          const family = resolveWorkFamily(this.store, owner.workId);
+          const marks = family.map(() => "?").join(",");
+          const covered = this.store.sqlite.prepare(
+            `SELECT 1 FROM project_materials WHERE project_id = ? AND kind = 'work' AND target_id IN (${marks}) LIMIT 1`,
+          ).get(input.projectId, ...family);
+          if (covered) return { skipped: "covered" };
+        }
+      }
       if (this.count("SELECT COUNT(*) AS n FROM project_materials WHERE project_id = ?", input.projectId) >= MAX_MATERIALS) {
         if (origin === "auto") return { skipped: "limit" };
         throw new MangaError("VALIDATION_ERROR", "this project already holds too many materials", { details: { reason: "limit" } });

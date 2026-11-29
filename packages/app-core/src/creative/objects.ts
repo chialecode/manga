@@ -1,4 +1,5 @@
 import type { DrizzleStore } from "@manga/storage-drizzle";
+import { resolveWorkFamily } from "../domain/virtual-entry.ts";
 
 /**
  * Everything a project, an embed or a package can point at, in one place: whether it exists, what to call it, and which feature owns it
@@ -60,7 +61,10 @@ export function resourcesOf(store: DrizzleStore, kind: ObjectKind, id: string): 
   const column = (sql: string, ...params: unknown[]): string[] => (store.sqlite.prepare(sql).all(...params) as Array<{ id: string | null }>).map((row) => row.id).filter((value): value is string => Boolean(value));
   switch (kind) {
     case "resource": return column("SELECT id FROM resources WHERE id = ?", id);
-    case "work": return column("SELECT id FROM resources WHERE work_id = ?", id);
+    case "work": {
+      const family = resolveWorkFamily(store, id);
+      return column(`SELECT id FROM resources WHERE work_id IN (${family.map(() => "?").join(",")})`, ...family);
+    }
     case "anchor": return column("SELECT resource_id AS id FROM anchors WHERE id = ?", id);
     case "note": return column("SELECT DISTINCT a.resource_id AS id FROM refs r JOIN anchors a ON a.id = r.to_id WHERE r.from_object_id = ? AND r.to_kind = 'anchor'", id);
     case "screenshot": return column("SELECT resource_id AS id FROM screenshots WHERE id = ?", id);

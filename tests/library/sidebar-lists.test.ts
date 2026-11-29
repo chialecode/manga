@@ -168,6 +168,86 @@ describe("a view of one kind", () => {
     expect(recent.total).toBe(2);
   });
 
+  it("collapses auto-added episode rows covered by a project's work (or Bangumi sibling work) while keeping manual episodes, solo files, and readable episode labels", async () => {
+    const ctx = await boot();
+    const p = await project(ctx, "番剧解说");
+    const longFile = "[SweetSub] Seihantai na Kimi to Boku - 01 [1080p].mkv";
+    const sibFile = "[ANi] Seihantai na Kimi to Boku - 02 [1080p].mkv";
+    const manualFile = "[SweetSub] Seihantai na Kimi to Boku - 03 [1080p].mkv";
+    const workA = seedVideo(ctx.app, { title: "相反的你和我" });
+    const workB = seedVideo(ctx.app, { title: "相反的你和我 [ANi]" });
+    const solo = seedVideo(ctx.app, { title: "孤立单集素材" });
+    // Link workA and workB to the same Bangumi virtual entry.
+    for (const workId of [workA.workId, workB.workId]) {
+      sql(ctx).prepare(
+        "INSERT INTO work_links(work_id, provider_id, external_id, snapshot_json, confirmed_at, namespace, link_state) VALUES (?,?,?,?,?,?,?)",
+      ).run(workId, "bangumi", "540321", "{}", "2026-10-01T00:00:00.000Z", "bangumi:subject", "linked");
+    }
+    // Give workA an extra manual episode and realistic long fansub titles + ordinal labels.
+    sql(ctx).prepare("UPDATE resources SET title = ?, ordinal_label = ? WHERE id = ?").run(longFile, "第 1 集", workA.resourceId);
+    sql(ctx).prepare("UPDATE resources SET title = ?, ordinal_label = ? WHERE id = ?").run(sibFile, "第 2 集", workB.resourceId);
+    const manualEp = seedVideo(ctx.app, { title: manualFile });
+    sql(ctx).prepare("UPDATE resources SET work_id = ?, ordinal_label = ? WHERE id = ?").run(workA.workId, "第 3 集", manualEp.resourceId);
+    // Make solo an ungrouped resource with no parent work.
+    sql(ctx).prepare("UPDATE resources SET work_id = NULL WHERE id = ?").run(solo.resourceId);
+
+    // Pre-existing legacy auto-added episode rows (inserted before workA was added, simulating older projects).
+    ok(await run(ctx, "project.addMaterial", { projectId: p, kind: "resource", targetId: workA.resourceId, origin: "auto" }));
+    ok(await run(ctx, "project.addMaterial", { projectId: p, kind: "resource", targetId: workB.resourceId, origin: "auto" }));
+    // Explicitly pinned single episode (origin: "manual") and ungrouped solo file (origin: "auto").
+    await material(ctx, p, "resource", manualEp.resourceId);
+    ok(await run(ctx, "project.addMaterial", { projectId: p, kind: "resource", targetId: solo.resourceId, origin: "auto" }));
+    // Adding whole workA now collapses both auto-added episodes of workA and Bangumi sibling workB.
+    await material(ctx, p, "work", workA.workId);
+
+    const videoSection = group(await sidebar(ctx, "video"), p).sections[0]!;
+    expect(videoSection.total).toBe(3);
+    expect(new Set(videoSection.items.map((item) => item.key))).toEqual(new Set([
+      `resource:${manualEp.resourceId}`,
+      `resource:${solo.resourceId}`,
+      `work:${workA.workId}`,
+    ]));
+    // The surviving manual episode uses `作品名 · 第 N 集` and preserves the raw fansub filename in `detail`.
+    const manualItem = videoSection.items.find((item) => item.key === `resource:${manualEp.resourceId}`)!;
+    expect(manualItem.title).toBe("相反的你和我 · 第 3 集");
+    expect(manualItem.detail).toBe(manualFile);
+    // The ungrouped solo file has no ordinal label and keeps its title verbatim with no dangling separator.
+    const soloItem = videoSection.items.find((item) => item.key === `resource:${solo.resourceId}`)!;
+    expect(soloItem.title).toBe("孤立单集素材");
+    expect(soloItem.detail).toBeNull();
+    // Home mixed view agrees on the exact collapsed count and items.
+    const homeSection = group(await sidebar(ctx, "home"), p).sections[0]!;
+    expect(homeSection.total).toBe(3);
+    expect(homeSection.items.some((item) => item.key === `resource:${workA.resourceId}` || item.key === `resource:${workB.resourceId}`)).toBe(false);
+
+    // Resource-bound conversations and workspace.find also format episode titles with raw filename in `detail`.
+    const epSession = await openResourceSession(ctx, workA.resourceId, p, { ran: true });
+    const convSection = group(await sidebar(ctx, "conversation"), p).sections[0]!;
+    expect(convSection.items.find((item) => item.open.id === epSession)).toMatchObject({
+      title: "相反的你和我 · 第 1 集",
+      detail: longFile,
+    });
+    const foundByOrdinal = ok<{ groups: FindGroup[] }>(await run(ctx, "workspace.find", { q: "第 1 集" })).groups;
+    expect(foundByOrdinal.find((g) => g.type === "video")?.items.find((item) => item.open.id === workA.resourceId)).toMatchObject({
+      title: "相反的你和我 · 第 1 集",
+      detail: longFile,
+    });
+    expect(foundByOrdinal.find((g) => g.type === "conversation")?.items.find((item) => item.open.id === epSession)).toMatchObject({
+      title: "相反的你和我 · 第 1 集",
+      detail: longFile,
+    });
+
+    // When a resource's work moves to `removed_works`, its formatted title falls back to `removed_works.title`.
+    const removedRes = seedVideo(ctx.app, { title: "[Sub] Removed - 02.mkv" });
+    sql(ctx).prepare("INSERT INTO removed_works(id, title, media_kind, removed_at) VALUES (?,?,?,?)")
+      .run("work-removed-1", "旧归档番剧", "video", "2026-10-08T00:00:00.000Z");
+    sql(ctx).prepare("UPDATE resources SET work_id = ?, ordinal_label = ? WHERE id = ?").run("work-removed-1", "第 2 集", removedRes.resourceId);
+    const pRemoved = await project(ctx, "归档引用项目");
+    await material(ctx, pRemoved, "resource", removedRes.resourceId);
+    const removedItem = group(await sidebar(ctx, "video"), pRemoved).sections[0]!.items[0]!;
+    expect(removedItem).toMatchObject({ title: "旧归档番剧 · 第 2 集", detail: "[Sub] Removed - 02.mkv" });
+  });
+
   it("notes: the notes in a project's materials, and in 最近 the ones that are in no project, newest first", async () => {
     const ctx = await boot();
     const a = await project(ctx, "项目甲");
