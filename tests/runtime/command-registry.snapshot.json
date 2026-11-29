@@ -631,6 +631,15 @@
       "noteContent": false
     },
     {
+      "commandId": "conversation.setRefs",
+      "moduleId": "manga.agent",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
       "commandId": "covers.fromImage",
       "moduleId": "manga.library",
       "owner": true,
@@ -1496,6 +1505,15 @@
     },
     {
       "commandId": "library.repairSource",
+      "moduleId": "manga.library",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
+      "commandId": "library.resolveTarget",
       "moduleId": "manga.library",
       "owner": true,
       "agent": false,
@@ -2667,6 +2685,24 @@
     {
       "commandId": "roughcut.undo",
       "moduleId": "manga.roughcut",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
+      "commandId": "scope.mentionCandidates",
+      "moduleId": "manga.agent",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
+      "commandId": "scope.records",
+      "moduleId": "manga.agent",
       "owner": true,
       "agent": false,
       "agentProject": false,

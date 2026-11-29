@@ -347,6 +347,13 @@ describe("the dock after its conversation was deleted", () => {
         if (input.contextId === "prj_1") return { conversation: projectCurrent ? { sessionId: projectCurrent, title: "合成项目" } : null };
         return { conversation: null };
       },
+      "conversation.new": (input) => {
+        if (input.contextId === "prj_1" || (input.scope as { kind?: string; id?: string } | undefined)?.kind === "project") {
+          projectCurrent = "ses-prj-lazy";
+          return { sessionId: "ses-prj-lazy", title: "合成项目", kind: "project", targetId: "prj_1", contextId: "prj_1", reused: false };
+        }
+        return { sessionId: "ses_new", title: "新对话", kind: "shared", targetId: null, contextId: null, reused: false };
+      },
       "session.open": (input) => {
         if (input.kind === "project") {
           projectCurrent = "ses-prj-lazy";
@@ -376,7 +383,8 @@ describe("the dock after its conversation was deleted", () => {
     const composer = within(screen.getByTestId("shell-dock")).getByTestId("agent-composer");
     await userEvent.type(composer, "项目里的新问题");
     await userEvent.click(within(screen.getByTestId("shell-dock")).getByTestId("agent-send"));
-    await waitFor(() => expect(host.of("session.open").filter((call) => call.input.kind === "project")).toHaveLength(1));
+    await waitFor(() => expect(host.of("conversation.new").filter((call) => call.input.contextId === "prj_1" || (call.input.scope as { kind?: string } | undefined)?.kind === "project")).toHaveLength(1));
+    expect(host.of("session.open")).toHaveLength(0);
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ sessionId: "ses-prj-lazy", text: "项目里的新问题" });
   });

@@ -306,6 +306,11 @@ const voiceBubble = () => ({
   segments: { total: 1, done: 1, failed: 0, pending: 0 }, sources: [{ startMs: 61_000, locator: { kind: "temporal", startMs: 61_000, endMs: 64_000 }, resourceId: "res_v1" }], resourceId: "res_v1",
 });
 
+const voiceScopeRecord = () => ({
+  kind: "recording" as const, id: "cap_1", title: "这里的配乐很好", preview: "这里的配乐很好", at: "2026-10-01T08:00:00.000Z",
+  workId: "wv", resourceId: "res_v1", stage: "done", audioState: "retained", durationMs: 20_000, positionMs: 61_000,
+});
+
 describe("recording in the app", () => {
   it("has no microphone in the dock, the player or the top row while the voice module is off", async () => {
     host();
@@ -322,6 +327,7 @@ describe("recording in the app", () => {
       "capture.list": () => ({ sessions: [captureSession()] }),
       "capture.review": voiceReview,
       "session.stream": () => ({ items: [voiceBubble()], hasMore: false, session: { id: "ses", kind: "resource", targetId: "res_v1", workId: "wv", resourceId: "res_v1" } }),
+      "scope.records": (input) => ({ scope: input.scope, items: [voiceScopeRecord()], total: 1, counts: { all: 1, note: 0, recording: 1, screenshot: 0 } }),
     }, voiceFacets);
     await openVideo();
     const pane = () => within(screen.getByTestId("shell-dock"));
@@ -363,6 +369,7 @@ describe("recording in the app", () => {
       "capture.list": () => ({ sessions: [captureSession()] }),
       "capture.review": voiceReview,
       "session.stream": () => ({ items: [voiceBubble()], hasMore: false, session: { id: "ses", kind: "shared", targetId: null, workId: null, resourceId: null } }),
+      "scope.records": (input) => ({ scope: input.scope, items: [voiceScopeRecord()], total: 1, counts: { all: 1, note: 0, recording: 1, screenshot: 0 } }),
     }, voiceFacets);
     render(<App />);
     await waitFor(() => expect(screen.getByTestId("shell-dock")).toBeTruthy());

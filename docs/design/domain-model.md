@@ -526,6 +526,16 @@ interface CapturePositionEvent {
 
 迁移的用例（`tests/library/schema-v17-migration.test.ts`，合成 v16 资料含手动添加的连接与它们的密钥）：迁移前有 `manga.sqlite.premigrate-v16` 备份、迁移后新增列、两张表与索引齐全、连接与密钥一条不少、中断后再次启动完成、第二次启动不再改动、新建资料与迁移结果结构一致、只认识 v16 的版本拒绝打开。
 
+**库结构增量（版本 17 → 18，A-143）。** 一次迁移完成，迁移前按同样规则生成已剔除 `agent_requests` 与 `dictation_history` 的备份 `manga.sqlite.premigrate-v17`，单事务执行、中断可重做、失败回滚，拒绝打开 v19 及以上的资料：
+
+| 分组 | 新增或改动 | 说明 |
+| --- | --- | --- |
+| 虚拟条目与逻辑单元坐标 | `anchors` 增 `work_id`、`unit_kind`、`unit_type`、`unit_number`、`unit_label`、`source_duration_ms`、`source_page_index`、`source_page_count`、`source_page_hash`；`bookmarks` 增前 8 列（不含 `source_page_hash`）；`screenshots` 增 `unit_kind`、`unit_type`、`unit_number`、`unit_label`、`source_duration_ms`、`source_page_index`、`source_page_count`、`source_page_hash`；`capture_events` 与 `rough_cut_clips` 各增 `work_id`、`unit_kind`、`unit_type`、`unit_number`、`unit_label`、`source_duration_ms`；五张表均建 `(work_id, unit_kind, unit_type, unit_number)` 索引 | 迁移在同一事务内按既有 `resources` / `resource_revisions` / `media_probes` 幂等回填（有话/卷序号时 `unit_kind='ordinal'`，单文件作品无序号时 `unit_kind='sole'`）；新建锚点、书签、截图、录音定位事件（及 `SegmentAnchor` JSON）与粗剪片段双写虚拟坐标。资料包与项目包（`PROJECT_PACKAGE_DATA_VERSION = 18`）兼容旧包导入并自动回填虚拟坐标 |
+| 版本偏好与时间偏移 | `entry_preferences(entry_key TEXT PRIMARY KEY, preferred_work_id TEXT NOT NULL, updated_at TEXT NOT NULL)`；`version_time_offsets(from_key TEXT NOT NULL, to_key TEXT NOT NULL, offset_ms INTEGER NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (from_key, to_key))` | 记录虚拟条目（`bgm:<mediaKind>:<externalId>`、`work:<workId>`、`solo:<resourceId>`）的用户偏好版本，以及跨版本视频时间轴校准偏移（绝不做线性比例缩放） |
+| 显式会话引用与两层范围迁移 | `agent_session_refs(id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES agent_sessions(id) ON DELETE CASCADE, kind TEXT NOT NULL, target_id TEXT NOT NULL, work_id TEXT, unit_kind TEXT, ordinal_type TEXT, ordinal_number REAL, ordinal_label TEXT, added_at TEXT NOT NULL)`，索引 `idx_agent_session_refs_session`；迁移清理 0 轮旧绑定会话（`kind IN ('resource','work','note')` 且无 `agent_runs`），将有历史轮次的旧绑定会话无损转为规范范围（`project` / `work` / `resource` / `shared`）并按原目标写入 `agent_session_refs` | 统一会话模型：项目上下文下所有标签归项目范围，项目外按隐式虚拟作品（经 `resolveWorkFamily` 聚合 Bangumi 同条目兄弟版本）或单文件/全局范围惰性建会话；`@` 引用以逻辑单元或对象身份持久化，随会话删除级联清理 |
+
+迁移与虚拟解析用例（`tests/library/schema-v18-migration.test.ts`、`tests/library/virtual-entry-resolver.test.ts`）：验证 `premigrate-v17` 备份与敏感表脱敏、五张表坐标回填、0 轮绑定会话清理、非空旧会话无损转换与 `agent_session_refs` 种子、中断重试幂等、失败回滚、v19 拒绝打开、旧版资料包与项目包导入回填，以及同目录换字幕组、Bangumi 跨目录换版本、已删旧作保留在家族、单文件 `sole` 配对、视频时间偏移（不线性缩放）、漫画页哈希/比例投影、小说引文精确与前后文消歧、粗剪 `exact` 模式拒绝静默替换并返回重连候选。
+
 创作对象的规范载荷初期可以保存在 content_object 的版本化 JSON 中，附件另存文件；文本块和检索关系建立派生投影。以后迁移为规范化子表时，保持公共对象和导出格式兼容。
 
 reference 是权威关系表，载荷仅保存关联 ID。对象修订和关系变化在统一事务内提交。列表查询只读取摘要，不加载所有大载荷。

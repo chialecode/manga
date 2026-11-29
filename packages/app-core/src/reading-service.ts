@@ -21,6 +21,7 @@ import { findQuoteMatches, resolveTextLocator } from "./domain/anchors.ts";
 import { projectedValue, type WorkProjection } from "./domain/metadata-projection.ts";
 import { formatResourceDisplayName } from "./domain/resource-label.ts";
 import { layoutFromPayload } from "./domain/revision-layout.ts";
+import { virtualCoordsForResource } from "./domain/virtual-entry.ts";
 import { relinkByFingerprint } from "./domain/relink.ts";
 import { assertOpenable, insertLocation, keepInManagedLibrary, moveLocation, requireInLibrary, resolveLocation, resolveResourceLocations, type PlacedPath } from "./library-locations.ts";
 import { resolveMediaLocator } from "./domain/media-anchors.ts";
@@ -959,10 +960,23 @@ export function setBookmark(store: DrizzleStore, input: { bookmarkId?: string; r
   if (!revision) throw new MangaError("NOT_FOUND", "resource revision does not belong to this resource");
   const id = input.bookmarkId ?? createId("bm");
   const now = new Date().toISOString();
+  const coords = virtualCoordsForResource(store, { resourceId: input.resourceId, resourceRevisionId: input.resourceRevisionId, locator: input.locator });
   store.commit({
     mutations: [{
-      sql: "INSERT INTO bookmarks(id, resource_id, resource_revision_id, label, locator_json, created_at) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET label = excluded.label, locator_json = excluded.locator_json",
-      params: [id, input.resourceId, input.resourceRevisionId, input.label, JSON.stringify(input.locator), now],
+      sql: `INSERT INTO bookmarks(id, resource_id, resource_revision_id, label, locator_json, created_at, work_id, unit_kind, unit_type, unit_number, unit_label, source_duration_ms, source_page_index, source_page_count)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET
+              label = excluded.label,
+              locator_json = excluded.locator_json,
+              work_id = excluded.work_id,
+              unit_kind = excluded.unit_kind,
+              unit_type = excluded.unit_type,
+              unit_number = excluded.unit_number,
+              unit_label = excluded.unit_label,
+              source_duration_ms = excluded.source_duration_ms,
+              source_page_index = excluded.source_page_index,
+              source_page_count = excluded.source_page_count`,
+      params: [id, input.resourceId, input.resourceRevisionId, input.label, JSON.stringify(input.locator), now, coords.workId, coords.unitKind, coords.unitType, coords.unitNumber, coords.unitLabel, coords.sourceDurationMs, coords.sourcePageIndex, coords.sourcePageCount],
     }],
     events: [{ type: "reading.bookmarkSet", payload: { bookmarkId: id, resourceId: input.resourceId } }],
     idempotencyKey: input.idempotencyKey,

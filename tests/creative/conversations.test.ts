@@ -88,9 +88,13 @@ describe("the general conversation of 最近 (AT-75)", () => {
     const history = async (contextId: string | null) => ok<{ items: Array<{ sessionId: string }> }>(await run(ctx, "conversation.history", { contextId })).items.map((item) => item.sessionId);
     expect(await history(null)).toEqual([recent.sessionId]);
     expect(await history(project.id)).toEqual([]);
-    // Only a general conversation (one of 最近, or a project's own) can be continued from the history; one bound to a note, a work or a resource cannot.
-    const bound = ok<{ id: string }>(await run(ctx, "agent.createSession", { kind: "work", targetId: "work-none", title: "作品的对话" }));
-    expect((await run(ctx, "conversation.resume", { sessionId: bound.id })).status).toBe("error");
+    // Legacy note-bound sessions are non-topic and cannot be resumed from conversation history; topic conversations (global, project, work) can.
+    const now = new Date().toISOString();
+    ctx.app.store.sqlite.prepare("INSERT INTO agent_sessions(id, title, grant_handle, kind, target_id, mode, project_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
+      .run("ses-legacy-note-1", "旧笔记对话", ctx.grant.handle, "note", "note-none", null, null, now, now);
+    expect((await run(ctx, "conversation.resume", { sessionId: "ses-legacy-note-1" })).status).toBe("error");
+    const workTopic = ok<{ id: string }>(await run(ctx, "agent.createSession", { kind: "work", targetId: "work-topic-1", title: "作品的对话" }));
+    expect(ok<{ conversation: View }>(await run(ctx, "conversation.resume", { sessionId: workTopic.id })).conversation).toMatchObject({ sessionId: workTopic.id, contextId: null });
     expect(ok<{ conversation: View }>(await run(ctx, "conversation.resume", { sessionId: inProject.sessionId })).conversation).toMatchObject({ sessionId: inProject.sessionId, contextId: project.id });
     expect((await current(ctx, project.id))?.sessionId).toBe(inProject.sessionId);
     expect((await run(ctx, "conversation.resume", { sessionId: "ses-none" })).error?.code).toBe("NOT_FOUND");
@@ -143,9 +147,14 @@ describe("renaming and moving a conversation (the sidebar)", () => {
     expect(ok<{ items: Array<{ sessionId: string }> }>(await run(ctx, "conversation.history", { contextId: null })).items.map((item) => item.sessionId)).toContain(first.sessionId);
     expect((await run(ctx, "conversation.move", { sessionId: first.sessionId, contextId: "prj-none" })).error?.code).toBe("NOT_FOUND");
 
-    const bound = ok<{ id: string }>(await run(ctx, "agent.createSession", { kind: "work", targetId: "work-none", title: "作品的对话" }));
-    expect((await run(ctx, "conversation.move", { sessionId: bound.id, contextId: project.id })).status).toBe("error");
-    expect(ok<{ conversation: View }>(await run(ctx, "conversation.rename", { sessionId: bound.id, title: "改名的作品对话" })).conversation.title).toBe("改名的作品对话");
+    const now = new Date().toISOString();
+    ctx.app.store.sqlite.prepare("INSERT INTO agent_sessions(id, title, grant_handle, kind, target_id, mode, project_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
+      .run("ses-legacy-note-2", "旧笔记的对话", ctx.grant.handle, "note", "note-none", null, null, now, now);
+    expect((await run(ctx, "conversation.move", { sessionId: "ses-legacy-note-2", contextId: project.id })).status).toBe("error");
+    expect(ok<{ conversation: View }>(await run(ctx, "conversation.rename", { sessionId: "ses-legacy-note-2", title: "改名的笔记对话" })).conversation.title).toBe("改名的笔记对话");
+
+    const workTopic = ok<{ id: string }>(await run(ctx, "agent.createSession", { kind: "work", targetId: "work-move-1", title: "作品的对话" }));
+    expect(ok<{ conversation: View }>(await run(ctx, "conversation.move", { sessionId: workTopic.id, contextId: project.id })).conversation).toMatchObject({ sessionId: workTopic.id, contextId: project.id });
   });
 });
 

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DictionaryAliasInputSchema, DictionaryCategorySchema } from "./dictation.ts";
+import { ConversationScopeSchema, SessionRefInputSchema } from "./scope.ts";
 import { ContextIdSchema, MATERIAL_ORIGINS } from "./workspace-state.ts";
 
 const id = z.string().min(1).max(256);
@@ -59,15 +60,21 @@ export const CreativeCommandInputs = {
   "project.packagePreview": z.object({ pathHandle: id }).strict(),
   "project.importPackage": z.object({ pathHandle: id }).strict(),
 
-  /** The current general conversation of a context: "最近" has a shared one, a project has its current project conversation. */
-  "conversation.current": z.object({ contextId: ContextIdSchema }).strict(),
-  "conversation.new": z.object({ contextId: ContextIdSchema }).strict(),
-  "conversation.history": z.object({ contextId: ContextIdSchema, limit: z.number().int().positive().max(100).optional() }).strict(),
+  /** The current conversation of a scope or context: a project, an implicit work/resource topic, or "最近" (global). */
+  "conversation.current": z.object({ contextId: ContextIdSchema.optional(), scope: ConversationScopeSchema.optional() }).strict()
+    .refine((value) => value.contextId !== undefined || value.scope !== undefined, { message: "provide either scope or contextId" }),
+  "conversation.new": z.object({ contextId: ContextIdSchema.optional(), scope: ConversationScopeSchema.optional() }).strict()
+    .refine((value) => value.contextId !== undefined || value.scope !== undefined, { message: "provide either scope or contextId" }),
+  "conversation.history": z.object({ contextId: ContextIdSchema.optional(), scope: ConversationScopeSchema.optional(), limit: z.number().int().positive().max(100).optional() }).strict()
+    .refine((value) => value.contextId !== undefined || value.scope !== undefined, { message: "provide either scope or contextId" }),
   "conversation.resume": z.object({ sessionId: id }).strict(),
   /** A new name for a conversation (the sidebar). */
   "conversation.rename": z.object({ sessionId: id, title: z.string().min(1).max(200) }).strict(),
-  /** Moves a general conversation to a project, or to "最近" (`contextId` null). A conversation bound to a resource, work or note is not moved. */
-  "conversation.move": z.object({ sessionId: id, contextId: ContextIdSchema }).strict(),
+  /** Moves any topic conversation to another scope/context; leaving a project marks its pending proposals stale. */
+  "conversation.move": z.object({ sessionId: id, contextId: ContextIdSchema.optional(), scope: ConversationScopeSchema.optional() }).strict()
+    .refine((value) => value.contextId !== undefined || value.scope !== undefined, { message: "provide either scope or contextId" }),
+  /** Sets the explicit `@` reference chips persisted for a conversation session. Owner only. */
+  "conversation.setRefs": z.object({ sessionId: id, refs: z.array(SessionRefInputSchema).max(50) }).strict(),
   /** Every conversation of every kind, for the records tab ("对话管理", A-89). Owner only. */
   "conversation.list": z.object({ ...conversationFilter, limit: z.number().int().positive().max(100).optional(), offset: z.number().int().nonnegative().optional() }).strict(),
   /** Deletes the conversations named, with what belongs to them. A conversation with a task in progress is not deleted. */

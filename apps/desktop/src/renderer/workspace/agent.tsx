@@ -58,12 +58,13 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     if (sessionId) drafts.adoptIfEmpty(shown.draftKey, `session:${sessionId}`);
   }, [sessionId, shown.draftKey, drafts]);
 
-  // The conversation of the surface: a subject's own session is opened (and made once), while a context's general conversation
-  // ("最近" or a project tab) is read via conversation.current so deleting the last conversation never respawns an empty one.
-  const subject = `${shown.contextId ?? ""}|${shown.open?.kind ?? ""}|${shown.open?.targetId ?? ""}|${shown.sessionId ?? ""}`;
+  // The conversation of the surface is always read lazily via read-only `conversation.current({ scope })`.
+  // Mounting or focusing a work, episode, note, or project NEVER eagerly calls `session.open` or creates empty sessions.
+  const scopeId = shown.scope.kind === "global" ? "" : shown.scope.id;
+  const subject = `${shown.contextId ?? ""}|${shown.scope.kind}|${scopeId}|${shown.sessionId ?? ""}`;
   const subjectRef = useRef(subject);
   subjectRef.current = subject;
-  // Read again when the conversations change: the current one moved, or the conversation shown was deleted and its subject needs a new one.
+  // Read again when conversations change (moved, resumed, or deleted).
   const currentVersion = s.conversationVersion;
   useEffect(() => {
     if (!active) { setSessionId(undefined); return; }
@@ -71,15 +72,10 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     if (current.sessionId) { setSessionId(current.sessionId); return; }
     let cancelled = false;
     void (async () => {
-      if (current.open && current.open.kind !== "project") {
-        const opened = await attempt<{ id?: string }>("session.open", { kind: current.open.kind, targetId: current.open.targetId, contextId: current.contextId });
-        if (cancelled) return;
-        if (!opened.ok) { sRef.current.setError(opened.error.message); setSessionId(undefined); return; }
-        setSessionId(String(opened.value.id ?? "") || undefined);
-        return;
-      }
-      const contextId = current.open?.kind === "project" ? current.open.targetId : current.contextId;
-      const res = await attempt<{ conversation: { sessionId: string } | null }>("conversation.current", { contextId });
+      const res = await attempt<{ conversation: { sessionId: string } | null }>("conversation.current", {
+        scope: current.scope,
+        contextId: current.contextId,
+      });
       if (!cancelled) setSessionId(res.ok ? res.value.conversation?.sessionId : undefined);
     })();
     return () => { cancelled = true; };
@@ -158,24 +154,19 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     lastRunState.current = { sessionId, status: visibleStatus };
   }, [sessionId, visibleStatus]);
 
-  /** The session a send or a note goes to; the context's current conversation is made when there is none. */
+  /** Lazily creates a conversation only when sending a message (or explicit `+ 新对话`) — never on tab open or note save. */
   const ensureSession = useCallback(async (origin = surfaceRef.current): Promise<string | undefined> => {
     if (origin.sessionId) return origin.sessionId;
-    if (origin.open) {
-      const opened = await attempt<{ id?: string; reused?: boolean }>("session.open", { kind: origin.open.kind, targetId: origin.open.targetId, contextId: origin.contextId });
-      if (!opened.ok) { sRef.current.setError(opened.error.message); return undefined; }
-      const id = String(opened.value.id ?? "") || undefined;
-      if (id && surfaceRef.current.draftKey === origin.draftKey) setSessionId(id);
-      if (origin.open.kind === "project" && opened.value.reused === false) sRef.current.conversationsChanged();
-      return id;
-    }
-    if (sessionId) return sessionId;
-    const created = await attempt<{ sessionId: string }>("conversation.new", { contextId: origin.contextId });
+    if (sessionIdRef.current && surfaceRef.current.draftKey === origin.draftKey) return sessionIdRef.current;
+    const created = await attempt<{ sessionId: string }>("conversation.new", {
+      scope: origin.scope,
+      contextId: origin.contextId,
+    });
     if (!created.ok) { sRef.current.setError(created.error.message); return undefined; }
     if (surfaceRef.current.draftKey === origin.draftKey) setSessionId(created.value.sessionId);
     sRef.current.conversationsChanged();
     return created.value.sessionId;
-  }, [sessionId]);
+  }, []);
 
   /** A picture of the page, the framed region or the moment on screen, prepared for the next task. The bytes stay in the main process. */
   async function prepareImage(live: ReaderContext, region?: { pageId: string; region: { x: number; y: number; width: number; height: number } }): Promise<AttachedImage | null> {
@@ -466,6 +457,7 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     page: shown.page,
     target: {
       sessionId,
+      scope: shown.scope,
       resourceId: shown.resourceId,
       revisionId: shown.resourceRevisionId ?? (reader && reader.resourceId === shown.resourceId ? reader.revisionId : undefined),
       workId: shown.workId,
@@ -526,11 +518,12 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
       <ConversationBar
         t={t}
         contextId={shown.contextId}
+        scope={shown.scope}
         title={shown.label || liveTitle || ""}
         version={s.conversationVersion}
         formatDate={i18n.formatDate}
         compact={!options.wide}
-        onNew={() => s.open.newConversation()}
+        onNew={() => s.open.newConversation(shown.scope)}
         onResume={(id) => s.open.resumeConversation(id)}
         onError={s.setError}
       />

@@ -68,9 +68,11 @@ class Scan {
     return known;
   }
 
-  /** The conversations that are listed: the general ones, and the others once something was asked in them. */
-  listedSession(row: { id: string; kind: string }): boolean {
-    return row.kind === "shared" || row.kind === "project" || this.runs().has(row.id);
+  /** The conversations that are listed: topic conversations (project, global, and `最近` work/resource topics), plus legacy bound ones once spoken in. */
+  listedSession(row: { id: string; kind: string; projectId?: string | null }): boolean {
+    if (row.kind === "shared" || row.kind === "project") return true;
+    if ((row.projectId ?? null) === null && (row.kind === "work" || row.kind === "resource")) return true;
+    return this.runs().has(row.id);
   }
 }
 
@@ -179,20 +181,32 @@ export class SidebarService {
         const place = places.get(String(row.k));
         const id = String(row.id);
         const kind = String(row.kind);
-        if (!place || !scan.listedSession({ id, kind })) continue;
+        const projectId = row.k ? String(row.k) : null;
+        if (!place || !scan.listedSession({ id, kind, projectId })) continue;
         if (kind === "resource" && row.targetId && !scan.openable(String(row.targetId))) continue;
+        const isTopic = kind === "shared" || kind === "project" || (projectId === null && (kind === "work" || kind === "resource"));
         let title = String(row.title);
         let detail: string | null = null;
         if (row.resourceTitle) {
           const raw = String(row.resourceTitle);
           const parent = row.resourceWorkTitle ? workTitle(row.resourceWorkTitle, row.resourceWorkProjection) : null;
           const ordinal = row.resourceOrdinal ? String(row.resourceOrdinal) : null;
-          title = formatResourceDisplayName({ resourceTitle: raw, workTitle: parent, ordinalLabel: ordinal });
-          detail = resourceDetail(raw, title, parent, ordinal);
+          const formatted = formatResourceDisplayName({ resourceTitle: raw, workTitle: parent, ordinalLabel: ordinal });
+          if (projectId === null && title !== raw && title !== formatted) {
+            detail = formatted;
+          } else {
+            title = formatted;
+            detail = resourceDetail(raw, title, parent, ordinal);
+          }
         } else if (row.workTitle) {
-          title = workTitle(row.workTitle, row.workProjection);
+          const wTitle = workTitle(row.workTitle, row.workProjection);
+          if (projectId === null && title !== wTitle) {
+            detail = wTitle;
+          } else {
+            title = wTitle;
+          }
         }
-        add(place.key, this.item(place, { key: `conversation:${id}`, type, title, detail, open: { kind: "conversation", id, general: kind === "shared" || kind === "project" }, updatedAt: String(row.updatedAt), running: scan.active().has(id) }), String(row.updatedAt));
+        add(place.key, this.item(place, { key: `conversation:${id}`, type, title, detail, open: { kind: "conversation", id, general: isTopic }, updatedAt: String(row.updatedAt), running: scan.active().has(id) }), String(row.updatedAt));
       }
     } else if (isMedia(type)) {
       const recent = places.get("");
@@ -454,21 +468,33 @@ export class SidebarService {
       const made: FindItem[] = [];
       for (const row of rows) {
         if (made.length >= limit) break;
-        if (!scan.listedSession({ id: String(row.id), kind: String(row.kind) })) continue;
-        if (row.kind === "resource" && row.targetId && !scan.openable(String(row.targetId))) continue;
-        const general = row.kind === "shared" || row.kind === "project";
+        const kind = String(row.kind);
+        const projectId = row.projectId ? String(row.projectId) : null;
+        if (!scan.listedSession({ id: String(row.id), kind, projectId })) continue;
+        if (kind === "resource" && row.targetId && !scan.openable(String(row.targetId))) continue;
+        const general = kind === "shared" || kind === "project" || (projectId === null && (kind === "work" || kind === "resource"));
         let title = String(row.title);
         let detail: string | null = null;
         if (row.resourceTitle) {
           const raw = String(row.resourceTitle);
           const parent = row.resourceWorkTitle ? workTitle(row.resourceWorkTitle, row.resourceWorkProjection) : null;
           const ordinal = row.resourceOrdinal ? String(row.resourceOrdinal) : null;
-          title = formatResourceDisplayName({ resourceTitle: raw, workTitle: parent, ordinalLabel: ordinal });
-          detail = resourceDetail(raw, title, parent, ordinal);
+          const formatted = formatResourceDisplayName({ resourceTitle: raw, workTitle: parent, ordinalLabel: ordinal });
+          if (projectId === null && title !== raw && title !== formatted) {
+            detail = formatted;
+          } else {
+            title = formatted;
+            detail = resourceDetail(raw, title, parent, ordinal);
+          }
         } else if (row.workTitle) {
-          title = workTitle(row.workTitle, row.workProjection);
+          const wTitle = workTitle(row.workTitle, row.workProjection);
+          if (projectId === null && title !== wTitle) {
+            detail = wTitle;
+          } else {
+            title = wTitle;
+          }
         }
-        made.push({ key: `conversation:${row.id}`, type: "conversation", title, detail, open: { kind: "conversation", id: String(row.id), general }, ...named(row.projectId ? String(row.projectId) : null, row.projectName ? String(row.projectName) : null), updatedAt: String(row.updatedAt), running: scan.active().has(String(row.id)), materialId: null, coverId: null, progress: null });
+        made.push({ key: `conversation:${row.id}`, type: "conversation", title, detail, open: { kind: "conversation", id: String(row.id), general }, ...named(projectId, row.projectName ? String(row.projectName) : null), updatedAt: String(row.updatedAt), running: scan.active().has(String(row.id)), materialId: null, coverId: null, progress: null });
       }
       push("conversation", made);
     }
