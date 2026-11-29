@@ -514,4 +514,153 @@ describe("two-layer scope model, scope.records, @ refs & screenshots", () => {
     const mediaRows = visEnv.ctx.app.store.sqlite.prepare("SELECT COUNT(*) AS n FROM agent_run_media WHERE run_id = ?").get(visRun.runId);
     expect(mediaRows).toEqual({ n: 1 });
   });
+
+  it("tolerates deactivated voice module and deleted @recording/@screenshot targets on persisted refs, and hides recordings in scope.records when voice is off", async () => {
+    const visEnv = await bootWithModel({ vision: true });
+    const comic = seedComic(visEnv.ctx.app, { title: "容错漫画", pageCount: 4 });
+    const shotKeep = visEnv.ctx.app.screenshots.save({
+      resourceId: comic.resourceId,
+      resourceRevisionId: comic.revisionId,
+      comic: { pageId: comic.pageIds[0]!, pageIndex: 0, pageLabel: "P1" },
+      data: PNG_1X1,
+    });
+    const shotMissingFile = visEnv.ctx.app.screenshots.save({
+      resourceId: comic.resourceId,
+      resourceRevisionId: comic.revisionId,
+      comic: { pageId: comic.pageIds[1]!, pageIndex: 1, pageLabel: "P2" },
+      data: PNG_1X1,
+    });
+    const shotExtra1 = visEnv.ctx.app.screenshots.save({
+      resourceId: comic.resourceId,
+      resourceRevisionId: comic.revisionId,
+      comic: { pageId: comic.pageIds[2]!, pageIndex: 2, pageLabel: "P3" },
+      data: PNG_1X1,
+    });
+    const shotExtra2 = visEnv.ctx.app.screenshots.save({
+      resourceId: comic.resourceId,
+      resourceRevisionId: comic.revisionId,
+      comic: { pageId: comic.pageIds[3]!, pageIndex: 3, pageLabel: "P4" },
+      data: PNG_1X1,
+    });
+    const cap = ok<{ sessionId: string }>(await run(visEnv.ctx, "capture.start", {
+      mode: "hold",
+      resourceId: comic.resourceId,
+      resourceRevisionId: comic.revisionId,
+      locator: { kind: "image", pageId: comic.pageIds[0]! },
+    }));
+
+    const conv = ok<{ sessionId: string }>(await run(visEnv.ctx, "conversation.new", { scope: { kind: "work", id: comic.workId } }));
+    // Persist recording ref + file-missing screenshot ref + 2 non-existent screenshot refs (deleted rows)
+    ok(await run(visEnv.ctx, "conversation.setRefs", {
+      sessionId: conv.sessionId,
+      refs: [
+        { kind: "recording", targetId: cap.sessionId },
+        { kind: "screenshot", targetId: shotMissingFile.id },
+        { kind: "screenshot", targetId: "shot_deleted_row_1" },
+        { kind: "screenshot", targetId: "shot_deleted_row_2" },
+      ],
+    }));
+
+    // 1. Deactivate voice module -> scope.records & scope.mentionCandidates omit recordings, persisted @recording ref does NOT brick agent.send,
+    //    while explicit per-turn captureSessionIds STILL fails with CAPABILITY_UNAVAILABLE!
+    ok(await run(visEnv.ctx, "settings.setModule", { featureId: "voice", enabled: false }));
+    const recsVoiceOff = ok<{ items: Array<{ kind: string }>; counts: { recording: number } }>(
+      await run(visEnv.ctx, "scope.records", { scope: { kind: "work", id: comic.workId } }),
+    );
+    expect(recsVoiceOff.counts.recording).toBe(0);
+    expect(recsVoiceOff.items.some((item) => item.kind === "recording")).toBe(false);
+
+    const mentionVoiceOff = ok<{ items: Array<{ kind: string }> }>(
+      await run(visEnv.ctx, "scope.mentionCandidates", { scope: { kind: "work", id: comic.workId } }),
+    );
+    expect(mentionVoiceOff.items.some((item) => item.kind === "recording")).toBe(false);
+
+    const explicitVoiceOff = await run(visEnv.ctx, "agent.send", {
+      sessionId: conv.sessionId,
+      text: "显式附带录音应报错",
+      captureSessionIds: [cap.sessionId],
+    });
+    expect(explicitVoiceOff.status).toBe("error");
+    expect(explicitVoiceOff.error?.code).toBe("CAPABILITY_UNAVAILABLE");
+
+    // Normal send with persisted @recording ref succeeds cleanly while voice is off!
+    await sendAndWait(visEnv.ctx, { sessionId: conv.sessionId, text: "停用语音后普通发送" });
+
+    // 2. Re-enable voice, delete capture_session row, and remove PNG file of shotMissingFile on disk:
+    //    sending 3 fresh explicit screenshots (total 4 live shots; 2 deleted DB refs must NOT trigger false 4-image budget error!) succeeds,
+    //    and shotMissingFile degrades cleanly to screenshotTexts without crashing pathOf/readFileSync!
+    ok(await run(visEnv.ctx, "settings.setModule", { featureId: "voice", enabled: true }));
+    visEnv.ctx.app.store.sqlite.prepare("DELETE FROM capture_events WHERE session_id = ?").run(cap.sessionId);
+    visEnv.ctx.app.store.sqlite.prepare("DELETE FROM capture_sessions WHERE id = ?").run(cap.sessionId);
+    fs.rmSync(visEnv.ctx.app.screenshots.pathOf(shotMissingFile.id), { force: true });
+
+    const resilientRun = await sendAndWait(visEnv.ctx, {
+      sessionId: conv.sessionId,
+      text: "容错发送三张新截图",
+      screenshotIds: [shotKeep.id, shotExtra1.id, shotExtra2.id],
+    });
+    const resilientSnap = JSON.parse(
+      (visEnv.ctx.app.store.sqlite.prepare("SELECT snapshot_json FROM agent_runs WHERE id = ?").get(resilientRun.runId) as { snapshot_json: string }).snapshot_json,
+    ) as { media?: { images?: Array<{ id: string }>; screenshotTexts?: Array<{ screenshotId: string }>; captures?: unknown } };
+    expect(resilientSnap.media?.captures).toBeUndefined();
+    expect(resilientSnap.media?.images?.map((i) => i.id)).toEqual([shotKeep.id, shotExtra1.id, shotExtra2.id]);
+    expect(resilientSnap.media?.screenshotTexts?.map((s) => s.screenshotId)).toEqual([shotMissingFile.id]);
+  });
+
+  it("keeps out-of-library sibling works and resources excluded from project scope, Agent readResourceIds, and @ mention candidates", async () => {
+    const { ctx } = await bootWithModel();
+    const mediaDir = makeTempDir("outside-iso");
+
+    const inLib = seedVideo(ctx.app, {
+      title: "InLib Show 01.mkv",
+      durationMs: 1_440_000,
+      ordinal: { type: "episode", number: 1, label: "第 1 集" },
+      file: seedMediaFile(mediaDir, "inlib/01.mkv"),
+    });
+    const outLib = seedVideo(ctx.app, {
+      title: "OutLib Show 01.mkv",
+      durationMs: 1_440_000,
+      ordinal: { type: "episode", number: 1, label: "第 1 集" },
+      file: seedMediaFile(mediaDir, "outlib/01.mkv"),
+    });
+    const soloOut = seedVideo(ctx.app, {
+      title: "Solo Outside Video.mkv",
+      durationMs: 600_000,
+      file: seedMediaFile(mediaDir, "solo-out/movie.mkv"),
+    });
+    // Mark outLib & soloOut as outside every library path (library_path_id = NULL)
+    ctx.app.store.sqlite.prepare("UPDATE file_locations SET library_path_id = NULL, legacy_path = '/outside/01.mkv' WHERE resource_revision_id IN (?, ?)")
+      .run(outLib.revisionId, soloOut.revisionId);
+    ctx.app.store.sqlite.prepare("UPDATE resources SET work_id = NULL WHERE id = ?").run(soloOut.resourceId);
+
+    // Link inLib and outLib to the same Bangumi entry
+    linkBangumi(ctx, inLib.workId, "777888");
+    linkBangumi(ctx, outLib.workId, "777888");
+
+    // 1. Project linked to inLib must NOT pull outLib's outside resource into scopeResourceIds!
+    const prj = ok<{ id: string }>(await run(ctx, "project.create", { name: "库内隔离项目" }));
+    ok(await run(ctx, "project.addMaterial", { projectId: prj.id, kind: "work", targetId: inLib.workId }));
+    expect(ctx.app.projects.scopeResourceIds(prj.id)).toEqual([inLib.resourceId]);
+
+    // 2. Work scope & @ refs (@work(outLib), @resource(soloOut)) must NOT put out-of-library resources into run snapshot materials!
+    const workConv = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { scope: { kind: "work", id: inLib.workId } }));
+    ok(await run(ctx, "conversation.setRefs", {
+      sessionId: workConv.sessionId,
+      refs: [
+        { kind: "work", targetId: outLib.workId },
+        { kind: "resource", targetId: soloOut.resourceId },
+      ],
+    }));
+    const workRun = await sendAndWait(ctx, { sessionId: workConv.sessionId, text: "库内检查" });
+    const workSnap = JSON.parse(
+      (ctx.app.store.sqlite.prepare("SELECT snapshot_json FROM agent_runs WHERE id = ?").get(workRun.runId) as { snapshot_json: string }).snapshot_json,
+    ) as { materials: Array<{ resourceId: string }> };
+    expect(workSnap.materials.map((m) => m.resourceId)).toEqual([inLib.resourceId]);
+
+    // 3. scope.mentionCandidates must NOT expose outLib work/resource or soloOut resource!
+    const mentionRes = ok<{ items: Array<{ kind: string; targetId: string }> }>(
+      await run(ctx, "scope.mentionCandidates", { scope: { kind: "work", id: inLib.workId }, q: "Out" }),
+    );
+    expect(mentionRes.items.some((item) => item.targetId === outLib.workId || item.targetId === outLib.resourceId || item.targetId === soloOut.resourceId)).toBe(false);
+  });
 });

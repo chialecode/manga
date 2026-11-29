@@ -900,7 +900,7 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
         if (skippedCapture.has(row.session_id)) continue;
         const workId = row.work_id ? (workIds.get(row.work_id) ?? row.work_id) : null;
         run("INSERT INTO capture_events(session_id, payload_json, offset_ms, reason, resource_id, resource_revision_id, work_id, unit_kind, unit_type, unit_number, unit_label, source_duration_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-          targetSession(row.session_id), remapEventPayload(row.payload_json, resourceIds, revisionIds), row.offset_ms, row.reason,
+          targetSession(row.session_id), remapEventPayload(row.payload_json, resourceIds, revisionIds, workIds), row.offset_ms, row.reason,
           row.resource_id ? (resourceIds.get(row.resource_id) ?? row.resource_id) : null,
           row.resource_revision_id ? (revisionIds.get(row.resource_revision_id) ?? row.resource_revision_id) : null,
           workId, row.unit_kind ?? null, row.unit_type ?? null, row.unit_number ?? null, row.unit_label ?? null, row.source_duration_ms ?? null);

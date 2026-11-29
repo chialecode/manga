@@ -1,6 +1,8 @@
+import fs from "node:fs";
+import path from "node:path";
 import type { SourceLocator, TextLocator } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
-import { checkOpenable, resolveLocation, resolveResourceLocations, type OpenFailure } from "../library-locations.ts";
+import { checkOpenable, libraryRoots, resolveLocation, resolveResourceLocations, type OpenFailure } from "../library-locations.ts";
 import { bangumiEntrySql } from "../works-versions.ts";
 import { codePointLength, codePoints, findQuoteMatches, sliceCodePoints } from "./text.ts";
 
@@ -353,17 +355,19 @@ function checkResourceAvailable(store: DrizzleStore, resourceId: string): { open
   if (!exists) return { open: false, block: null };
   const newest = resolveResourceLocations(store, resourceId)[0];
   if (newest && !newest.available) {
+    if (newest.outside) {
+      return { open: false, block: { state: "outside", folder: newest.legacyPath ? path.dirname(newest.legacyPath) : null } };
+    }
+    const root = libraryRoots(store).find((item) => item.id === newest.libraryPathId);
     return {
       open: false,
-      block: newest.outside
-        ? { state: "outside", folder: null }
-        : {
-          state: "missing",
-          libraryPathId: newest.libraryPathId ?? "",
-          libraryPath: "",
-          relativePath: newest.relativePath,
-          rootReachable: true,
-        },
+      block: {
+        state: "missing",
+        libraryPathId: newest.libraryPathId ?? "",
+        libraryPath: root?.root ?? "",
+        relativePath: newest.relativePath,
+        rootReachable: Boolean(root && fs.existsSync(root.root)),
+      },
     };
   }
   const checked = checkOpenable(store, resourceId);
@@ -375,18 +379,28 @@ function checkRevisionAvailable(store: DrizzleStore, resourceId: string, revisio
   const rev = store.sqlite.prepare("SELECT id FROM resource_revisions WHERE id = ? AND resource_id = ?").get(revisionId, resourceId);
   if (!rev) return { open: false, block: null };
   const loc = resolveLocation(store, revisionId);
+  // A revision with no file location (pasted text / synthetic resource) is openable directly.
   if (!loc) return { open: true, block: null };
-  if (!loc.available) {
+  if (loc.outside) {
     return {
       open: false,
-      block: loc.outside
-        ? { state: "outside", folder: null }
-        : { state: "missing", libraryPathId: loc.libraryPathId ?? "", libraryPath: "", relativePath: loc.relativePath, rootReachable: true },
+      block: { state: "outside", folder: loc.legacyPath ? path.dirname(loc.legacyPath) : null },
     };
   }
-  const checked = checkOpenable(store, resourceId);
-  if (checked.state === "open") return { open: true, block: null };
-  return { open: false, block: checked };
+  if (loc.available && loc.path !== null && fs.existsSync(loc.path)) {
+    return { open: true, block: null };
+  }
+  const root = libraryRoots(store).find((item) => item.id === loc.libraryPathId);
+  return {
+    open: false,
+    block: {
+      state: "missing",
+      libraryPathId: loc.libraryPathId ?? "",
+      libraryPath: root?.root ?? "",
+      relativePath: loc.relativePath,
+      rootReachable: Boolean(root && fs.existsSync(root.root)),
+    },
+  };
 }
 
 const normalizeLabel = (value: string | null | undefined): string =>

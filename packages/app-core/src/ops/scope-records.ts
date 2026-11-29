@@ -7,6 +7,7 @@ import {
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import { formatResourceDisplayName } from "../domain/resource-label.ts";
 import { logicalUnitOfResource, resolveWorkFamily } from "../domain/virtual-entry.ts";
+import { inLibrarySql } from "../library-locations.ts";
 import type { ScreenshotService } from "../screenshots.ts";
 import type { VoiceSessionLike } from "./stream-types.ts";
 
@@ -247,7 +248,7 @@ function expandScopeSets(store: DrizzleStore, scope: ConversationScope): ScopeSe
  */
 export function scopeRecords(
   store: DrizzleStore,
-  _voice: VoiceSessionLike | null,
+  voice: VoiceSessionLike | null,
   _screenshots: ScreenshotService | null,
   input: { scope: ConversationScope; filter?: ScopeRecordsFilter },
 ): ScopeRecordsResult {
@@ -400,123 +401,125 @@ export function scopeRecords(
     });
   }
 
-  // 2. Recordings (capture_sessions + capture_events virtual coords)
-  const eventsBySession = new Map<string, Array<{
-    resourceId: string | null;
-    workId: string | null;
-    unitKind: string | null;
-    unitType: string | null;
-    unitNumber: number | null;
-    unitLabel: string | null;
-  }>>();
-  for (const row of store.sqlite.prepare(
-    "SELECT session_id, resource_id, work_id, unit_kind, unit_type, unit_number, unit_label FROM capture_events ORDER BY offset_ms, id",
-  ).all() as Array<{
-    session_id: string;
-    resource_id: string | null;
-    work_id: string | null;
-    unit_kind: string | null;
-    unit_type: string | null;
-    unit_number: number | null;
-    unit_label: string | null;
-  }>) {
-    let list = eventsBySession.get(row.session_id);
-    if (!list) eventsBySession.set(row.session_id, list = []);
-    list.push({
-      resourceId: row.resource_id,
-      workId: row.work_id,
-      unitKind: row.unit_kind,
-      unitType: row.unit_type,
-      unitNumber: row.unit_number,
-      unitLabel: row.unit_label,
-    });
-  }
-
-  const firstTranscriptStmt = store.sqlite.prepare(
-    "SELECT COALESCE(revised_text, text) AS text FROM transcript_segments WHERE session_id = ? AND state = 'done' ORDER BY start_ms, seq LIMIT 1",
-  );
-
-  for (const row of store.sqlite.prepare(
-    "SELECT id, work_id, stage, audio_state, duration_ms, created_at FROM capture_sessions ORDER BY created_at DESC, rowid DESC",
-  ).all() as Array<{
-    id: string;
-    work_id: string | null;
-    stage: string;
-    audio_state: string;
-    duration_ms: number;
-    created_at: string;
-  }>) {
-    const evs = eventsBySession.get(row.id) ?? [];
-    const primaryEv = evs.find((e) => e.resourceId !== null) ?? evs[0];
-    const primaryResId = primaryEv?.resourceId ?? null;
-    const resMeta = primaryResId ? resources.get(primaryResId) : undefined;
-    const primaryWorkId = row.work_id ?? primaryEv?.workId ?? resMeta?.workId ?? null;
-
-    if (!scopeSets.isGlobal) {
-      const inScope = scopeSets.recordingIds.has(row.id)
-        || (primaryWorkId !== null && scopeSets.workIds.has(primaryWorkId))
-        || (primaryResId !== null && scopeSets.resourceIds.has(primaryResId))
-        || evs.some((e) => (e.workId !== null && scopeSets.workIds.has(e.workId)) || (e.resourceId !== null && scopeSets.resourceIds.has(e.resourceId)));
-      if (!inScope) continue;
+  // 2. Recordings (capture_sessions + capture_events virtual coords; gated on active voice module, matching sessionStream)
+  if (voice) {
+    const eventsBySession = new Map<string, Array<{
+      resourceId: string | null;
+      workId: string | null;
+      unitKind: string | null;
+      unitType: string | null;
+      unitNumber: number | null;
+      unitLabel: string | null;
+    }>>();
+    for (const row of store.sqlite.prepare(
+      "SELECT session_id, resource_id, work_id, unit_kind, unit_type, unit_number, unit_label FROM capture_events ORDER BY offset_ms, id",
+    ).all() as Array<{
+      session_id: string;
+      resource_id: string | null;
+      work_id: string | null;
+      unit_kind: string | null;
+      unit_type: string | null;
+      unit_number: number | null;
+      unit_label: string | null;
+    }>) {
+      let list = eventsBySession.get(row.session_id);
+      if (!list) eventsBySession.set(row.session_id, list = []);
+      list.push({
+        resourceId: row.resource_id,
+        workId: row.work_id,
+        unitKind: row.unit_kind,
+        unitType: row.unit_type,
+        unitNumber: row.unit_number,
+        unitLabel: row.unit_label,
+      });
     }
 
-    if (filterWorkFamily) {
-      const matchesWork = (primaryWorkId !== null && filterWorkFamily.has(primaryWorkId))
-        || evs.some((e) => e.workId !== null && filterWorkFamily.has(e.workId));
-      if (!matchesWork) continue;
-    } else if (filterResourceId) {
-      const matchesRes = primaryResId === filterResourceId || evs.some((e) => e.resourceId === filterResourceId);
-      if (!matchesRes) continue;
-    } else if (unitSpec) {
-      if (!evs.some((e) => coordsMatchUnit(e, unitSpec))) continue;
-    }
+    const firstTranscriptStmt = store.sqlite.prepare(
+      "SELECT COALESCE(revised_text, text) AS text FROM transcript_segments WHERE session_id = ? AND state = 'done' ORDER BY start_ms, seq LIMIT 1",
+    );
 
-    if (filter.state) {
-      if ((CAPTURE_STAGES as readonly string[]).includes(filter.state)) {
-        if (row.stage !== filter.state) continue;
-      } else if (AUDIO_STATES.has(filter.state)) {
-        if (row.audio_state !== filter.state) continue;
+    for (const row of store.sqlite.prepare(
+      "SELECT id, work_id, stage, audio_state, duration_ms, created_at FROM capture_sessions ORDER BY created_at DESC, rowid DESC",
+    ).all() as Array<{
+      id: string;
+      work_id: string | null;
+      stage: string;
+      audio_state: string;
+      duration_ms: number;
+      created_at: string;
+    }>) {
+      const evs = eventsBySession.get(row.id) ?? [];
+      const primaryEv = evs.find((e) => e.resourceId !== null) ?? evs[0];
+      const primaryResId = primaryEv?.resourceId ?? null;
+      const resMeta = primaryResId ? resources.get(primaryResId) : undefined;
+      const primaryWorkId = row.work_id ?? primaryEv?.workId ?? resMeta?.workId ?? null;
+
+      if (!scopeSets.isGlobal) {
+        const inScope = scopeSets.recordingIds.has(row.id)
+          || (primaryWorkId !== null && scopeSets.workIds.has(primaryWorkId))
+          || (primaryResId !== null && scopeSets.resourceIds.has(primaryResId))
+          || evs.some((e) => (e.workId !== null && scopeSets.workIds.has(e.workId)) || (e.resourceId !== null && scopeSets.resourceIds.has(e.resourceId)));
+        if (!inScope) continue;
       }
+
+      if (filterWorkFamily) {
+        const matchesWork = (primaryWorkId !== null && filterWorkFamily.has(primaryWorkId))
+          || evs.some((e) => e.workId !== null && filterWorkFamily.has(e.workId));
+        if (!matchesWork) continue;
+      } else if (filterResourceId) {
+        const matchesRes = primaryResId === filterResourceId || evs.some((e) => e.resourceId === filterResourceId);
+        if (!matchesRes) continue;
+      } else if (unitSpec) {
+        if (!evs.some((e) => coordsMatchUnit(e, unitSpec))) continue;
+      }
+
+      if (filter.state) {
+        if ((CAPTURE_STAGES as readonly string[]).includes(filter.state)) {
+          if (row.stage !== filter.state) continue;
+        } else if (AUDIO_STATES.has(filter.state)) {
+          if (row.audio_state !== filter.state) continue;
+        }
+      }
+
+      const preview = ((firstTranscriptStmt.get(row.id) as { text?: string } | undefined)?.text ?? "").trim();
+      const workInfo = primaryWorkId ? works.get(primaryWorkId) : undefined;
+      const resourceLabel = resMeta?.label ?? primaryEv?.unitLabel ?? null;
+      const title = [workInfo?.title, resourceLabel].filter(Boolean).join(" · ") || "语音记录";
+
+      if (needle) {
+        const hay = `${title}\n${preview}\n${workInfo?.title ?? ""}\n${resourceLabel ?? ""}`.toLowerCase();
+        if (!hay.includes(needle)) continue;
+      }
+
+      const unitKindRaw = primaryEv?.unitKind ?? resMeta?.unitKind ?? null;
+      items.push({
+        kind: "recording",
+        id: row.id,
+        title,
+        preview: preview.slice(0, 160),
+        at: row.created_at,
+        workId: primaryWorkId,
+        workTitle: workInfo?.title ?? null,
+        mediaKind: workInfo?.mediaKind ?? resMeta?.kind ?? null,
+        resourceId: primaryResId,
+        resourceLabel,
+        unitKind: unitKindRaw === "ordinal" || unitKindRaw === "sole" ? unitKindRaw : null,
+        unitType: primaryEv?.unitType ?? resMeta?.unitType ?? null,
+        unitNumber: primaryEv?.unitNumber ?? resMeta?.unitNumber ?? null,
+        unitLabel: primaryEv?.unitLabel ?? resMeta?.unitLabel ?? null,
+        tags: [],
+        stage: row.stage,
+        audioState: row.audio_state,
+        durationMs: row.duration_ms,
+        positionMs: null,
+        pageId: null,
+        pageLabel: null,
+        subtitleText: null,
+        width: null,
+        height: null,
+        hasSource: primaryResId !== null,
+      });
     }
-
-    const preview = ((firstTranscriptStmt.get(row.id) as { text?: string } | undefined)?.text ?? "").trim();
-    const workInfo = primaryWorkId ? works.get(primaryWorkId) : undefined;
-    const resourceLabel = resMeta?.label ?? primaryEv?.unitLabel ?? null;
-    const title = [workInfo?.title, resourceLabel].filter(Boolean).join(" · ") || "语音记录";
-
-    if (needle) {
-      const hay = `${title}\n${preview}\n${workInfo?.title ?? ""}\n${resourceLabel ?? ""}`.toLowerCase();
-      if (!hay.includes(needle)) continue;
-    }
-
-    const unitKindRaw = primaryEv?.unitKind ?? resMeta?.unitKind ?? null;
-    items.push({
-      kind: "recording",
-      id: row.id,
-      title,
-      preview: preview.slice(0, 160),
-      at: row.created_at,
-      workId: primaryWorkId,
-      workTitle: workInfo?.title ?? null,
-      mediaKind: workInfo?.mediaKind ?? resMeta?.kind ?? null,
-      resourceId: primaryResId,
-      resourceLabel,
-      unitKind: unitKindRaw === "ordinal" || unitKindRaw === "sole" ? unitKindRaw : null,
-      unitType: primaryEv?.unitType ?? resMeta?.unitType ?? null,
-      unitNumber: primaryEv?.unitNumber ?? resMeta?.unitNumber ?? null,
-      unitLabel: primaryEv?.unitLabel ?? resMeta?.unitLabel ?? null,
-      tags: [],
-      stage: row.stage,
-      audioState: row.audio_state,
-      durationMs: row.duration_ms,
-      positionMs: null,
-      pageId: null,
-      pageLabel: null,
-      subtitleText: null,
-      width: null,
-      height: null,
-      hasSource: primaryResId !== null,
-    });
   }
 
   // 3. Screenshots
@@ -674,8 +677,13 @@ export function scopeMentionCandidates(
     });
   }
 
-  // Works (in-scope first, then all works)
-  const allWorks = store.sqlite.prepare("SELECT id, title, media_kind FROM works ORDER BY COALESCE(last_opened_at, '') DESC, updated_at DESC, id LIMIT 100").all() as Array<{
+  // Works with at least one in-library resource (A-113: never surface outside-only works in @ candidates)
+  const allWorks = store.sqlite.prepare(
+    `SELECT w.id, w.title, w.media_kind
+     FROM works w
+     WHERE EXISTS (SELECT 1 FROM resources rr WHERE rr.work_id = w.id AND ${inLibrarySql("rr")})
+     ORDER BY COALESCE(w.last_opened_at, '') DESC, w.updated_at DESC, w.id LIMIT 100`,
+  ).all() as Array<{
     id: string;
     title: string;
     media_kind: string;
@@ -696,9 +704,13 @@ export function scopeMentionCandidates(
     });
   }
 
-  // Logical units / resources of in-scope works (or matching resources)
+  // Logical units / resources of in-library resources only (A-113)
+  const inLibraryResourceIds = new Set(
+    (store.sqlite.prepare(`SELECT r.id FROM resources r WHERE ${inLibrarySql("r")}`).all() as Array<{ id: string }>).map((row) => row.id),
+  );
   const unitDedupe = new Set<string>();
   for (const res of resources.values()) {
+    if (!inLibraryResourceIds.has(res.id)) continue;
     const inScope = scopeSets.isGlobal || scopeSets.resourceIds.has(res.id) || (res.workId !== null && scopeSets.workIds.has(res.workId));
     if (!inScope && !needle) continue;
     const workTitle = res.workId ? (works.get(res.workId)?.title ?? null) : null;

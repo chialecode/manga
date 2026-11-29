@@ -546,6 +546,65 @@ describe("virtual-entry resolver & dual-write", () => {
     expect(logical.resourceId).toBe(epNew.resourceId);
   });
 
+  it("checks the requested revision's own location in multi-revision resources (missing or outside old revision refuses exact and projects logical to latest)", async () => {
+    const ctx = await boot();
+    const mediaDir = makeTempDir("multi-rev");
+
+    // Seed rev1 on disk, then add a newer rev2 for the SAME resourceId
+    const fileRev1 = seedMediaFile(mediaDir, "multi/v1.mkv");
+    const vid = seedVideo(ctx.app, {
+      title: "MultiRev 01.mkv",
+      durationMs: 1_440_000,
+      ordinal: { type: "episode", number: 1, label: "第 1 集" },
+      probe: true,
+      file: fileRev1,
+    });
+    const fileRev2 = seedMediaFile(mediaDir, "multi/v2.mkv");
+    const rev2Id = createId("rev");
+    const later = "2026-12-01T00:00:00.000Z";
+    const db = ctx.app.store.sqlite;
+    const libRow = db.prepare("SELECT id, path FROM library_paths WHERE managed = 0").get() as { id: string; path: string };
+    db.prepare("INSERT INTO resource_revisions(id, resource_id, fingerprint, parser_version, payload_json, created_at) VALUES (?,?,?,?,?,?)")
+      .run(rev2Id, vid.resourceId, createHash("sha256").update(fileRev2).digest("hex"), "video-probe-v1", JSON.stringify({ id: rev2Id, format: "video", parserId: "video-probe-v1", video: { durationMs: 1_450_000, container: "matroska", startMs: 0, hasSubtitles: false }, parts: [], warnings: [] }), later);
+    db.prepare("INSERT INTO media_probes(resource_revision_id, probe_json, tool_version, created_at) VALUES (?,?,?,?)")
+      .run(rev2Id, JSON.stringify({ container: "mov", formatNames: ["mp4"], durationMs: 1_450_000, startMs: 0, keyframesMs: [], keyframesTruncated: true, variableFrameRate: false, externalSubtitles: [], chapters: [], tool: { name: "ffprobe", version: "test" }, streams: [] }), "ffprobe test", later);
+    db.prepare("INSERT INTO file_locations(id, resource_revision_id, library_path_id, relative_path, fingerprint, available, hosted) VALUES (?,?,?,?,?,1,0)")
+      .run(createId("loc"), rev2Id, libRow.id, path.relative(libRow.path, fileRev2).split(path.sep).join("/"), createHash("sha256").update(fileRev2).digest("hex"));
+
+    // Case A: rev1 file is deleted on disk BEFORE scan updates file_locations.available (still 1), while rev2 is openable!
+    fs.rmSync(fileRev1);
+    const exactMissing = resolveVirtualMediaTarget(ctx.app.store, {
+      resourceId: vid.resourceId,
+      resourceRevisionId: vid.revisionId,
+      locator: { kind: "temporal", startMs: 30_000 },
+      sourceDurationMs: 1_440_000,
+    }, { mode: "exact" });
+    expect(exactMissing.status).toBe("unavailable");
+    expect(exactMissing.openBlock?.state).toBe("missing");
+
+    // In logical mode, missing rev1 must NOT return resolved_exact on rev1; it projects onto rev2 (+10s delta -> resolved_virtual_offset)!
+    const logicalProjected = resolveVirtualMediaTarget(ctx.app.store, {
+      resourceId: vid.resourceId,
+      resourceRevisionId: vid.revisionId,
+      locator: { kind: "temporal", startMs: 30_000 },
+      sourceDurationMs: 1_440_000,
+    }, { mode: "logical" });
+    expect(logicalProjected.status).toBe("resolved_virtual_offset");
+    expect(logicalProjected.revisionId).toBe(rev2Id);
+    expect(logicalProjected.durationDeltaMs).toBe(10_000);
+
+    // Case B: rev1 location is outside every library path (library_path_id = NULL, available = 1) while rev2 is in-library!
+    db.prepare("UPDATE file_locations SET library_path_id = NULL, legacy_path = ?, available = 1 WHERE resource_revision_id = ?")
+      .run(fileRev1, vid.revisionId);
+    const exactOutside = resolveVirtualMediaTarget(ctx.app.store, {
+      resourceId: vid.resourceId,
+      resourceRevisionId: vid.revisionId,
+      locator: { kind: "temporal", startMs: 30_000 },
+    }, { mode: "exact" });
+    expect(exactOutside.status).toBe("unavailable");
+    expect(exactOutside.openBlock?.state).toBe("outside");
+  });
+
   it("dual-writes virtual coordinates when creating anchors, bookmarks, screenshots, capture_events, and rough_cut_clips", async () => {
     const ctx = await boot();
     const mediaDir = makeTempDir("dual-write");

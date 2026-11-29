@@ -1,5 +1,6 @@
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import { resolveWorkFamily } from "../domain/virtual-entry.ts";
+import { inLibrarySql } from "../library-locations.ts";
 
 /**
  * Everything a project, an embed or a package can point at, in one place: whether it exists, what to call it, and which feature owns it
@@ -60,11 +61,11 @@ export function describeObject(store: DrizzleStore, kind: ObjectKind, id: string
 export function resourcesOf(store: DrizzleStore, kind: ObjectKind, id: string): string[] {
   const column = (sql: string, ...params: unknown[]): string[] => (store.sqlite.prepare(sql).all(...params) as Array<{ id: string | null }>).map((row) => row.id).filter((value): value is string => Boolean(value));
   switch (kind) {
-    case "resource": return column("SELECT id FROM resources WHERE id = ?", id);
+    case "resource": return column(`SELECT r.id FROM resources r WHERE r.id = ? AND ${inLibrarySql("r")}`, id);
     case "work": {
       const family = resolveWorkFamily(store, id);
       const marks = family.map(() => "?").join(",");
-      return column(`SELECT id FROM resources WHERE work_id IN (${marks})`, ...family);
+      return column(`SELECT r.id FROM resources r WHERE r.work_id IN (${marks}) AND ${inLibrarySql("r")}`, ...family);
     }
     case "anchor": return column("SELECT resource_id AS id FROM anchors WHERE id = ?", id);
     case "note": return column("SELECT DISTINCT a.resource_id AS id FROM refs r JOIN anchors a ON a.id = r.to_id WHERE r.from_object_id = ? AND r.to_kind = 'anchor'", id);

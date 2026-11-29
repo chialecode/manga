@@ -20,6 +20,8 @@ import { defineModule, type MangaModule } from "@manga/plugin-sdk";
 import { classifyAgentError, DEEPSEEK_FILE_LIMITS, type AiRuntimeId, type ChatMessage } from "@manga/model-protocol";
 import { sliceCodePoints } from "../domain/text.ts";
 import { resolveVirtualMediaTarget, resolveWorkFamily, type LogicalUnit } from "../domain/virtual-entry.ts";
+import { inLibrarySql, resourcesListed } from "../library-locations.ts";
+import type { ScreenshotView } from "../screenshots.ts";
 import { readNote, readShell, selectionQuote } from "../reading-service.ts";
 import { listWorks } from "../works-service.ts";
 import { DEFAULT_MODEL_PROFILE } from "@manga/contracts/models";
@@ -325,11 +327,13 @@ export function openSession(app: AgentHost, envelope: CommandEnvelope, input: { 
 
 export function sessionTargetResources(app: AgentHost, session: { kind?: string; target_id?: string | null }): string[] {
   if (!session.target_id) return [];
-  if (session.kind === "resource") return [session.target_id];
+  if (session.kind === "resource") {
+    return resourcesListed(app.store, [session.target_id]).has(session.target_id) ? [session.target_id] : [];
+  }
   if (session.kind === "work") {
     const family = resolveWorkFamily(app.store, session.target_id);
     const marks = family.map(() => "?").join(",");
-    return (app.store.sqlite.prepare(`SELECT id FROM resources WHERE work_id IN (${marks})`).all(...family) as Array<{ id: string }>).map((row) => row.id);
+    return (app.store.sqlite.prepare(`SELECT r.id FROM resources r WHERE r.work_id IN (${marks}) AND ${inLibrarySql("r")}`).all(...family) as Array<{ id: string }>).map((row) => row.id);
   }
   if (session.kind === "note") {
     try { return (readNote(app.store, session.target_id).sources as Array<{ resourceId: string }>).map((source) => source.resourceId); } catch { return []; }
@@ -445,11 +449,13 @@ export async function sendAgent(app: AgentHost, envelope: CommandEnvelope, signa
       }, { mode: "logical" });
       if (resolved.resourceId) explicitRefResourceIds.add(resolved.resourceId);
     } else if (ref.kind === "resource") {
-      explicitRefResourceIds.add(ref.target_id);
+      if (resourcesListed(app.store, [ref.target_id]).has(ref.target_id)) {
+        explicitRefResourceIds.add(ref.target_id);
+      }
     } else if (ref.kind === "work") {
       const family = resolveWorkFamily(app.store, ref.target_id);
       const marks = family.map(() => "?").join(",");
-      for (const row of app.store.sqlite.prepare(`SELECT id FROM resources WHERE work_id IN (${marks})`).all(...family) as Array<{ id: string }>) {
+      for (const row of app.store.sqlite.prepare(`SELECT r.id FROM resources r WHERE r.work_id IN (${marks}) AND ${inLibrarySql("r")}`).all(...family) as Array<{ id: string }>) {
         explicitRefResourceIds.add(row.id);
       }
     } else if (ref.kind === "note") {
@@ -533,9 +539,19 @@ export async function sendAgent(app: AgentHost, envelope: CommandEnvelope, signa
     app.requireModule("video.probe", "video playback");
     media.video = await app.materials.freezeVideo(owner, mediaInput.video, signal);
   }
-  const mergedCaptureIds = [...new Set([...(input.captureSessionIds ?? []), ...explicitRefCaptureIds])].slice(0, CAPTURE_BUDGET.maxSessions);
+  const explicitCaptureIds = input.captureSessionIds ?? [];
+  if (explicitCaptureIds.length) app.requireModule("capture.review", "recording");
+  let persistedCaptureIds: string[] = [];
+  if (explicitRefCaptureIds.size && app.runtime.gateway.has("capture.review")) {
+    const ids = [...explicitRefCaptureIds];
+    const marks = ids.map(() => "?").join(",");
+    const existing = new Set(
+      (app.store.sqlite.prepare(`SELECT id FROM capture_sessions WHERE id IN (${marks})`).all(...ids) as Array<{ id: string }>).map((row) => row.id),
+    );
+    persistedCaptureIds = ids.filter((id) => existing.has(id));
+  }
+  const mergedCaptureIds = [...new Set([...explicitCaptureIds, ...persistedCaptureIds])].slice(0, CAPTURE_BUDGET.maxSessions);
   if (mergedCaptureIds.length) {
-    app.requireModule("capture.review", "recording");
     media.captures = app.materials.freezeCaptures(mergedCaptureIds);
   }
   if (input.allowCommands?.includes("metadata.search")) app.requireModule("metadata.search", "online metadata search");
@@ -552,8 +568,25 @@ export async function sendAgent(app: AgentHost, envelope: CommandEnvelope, signa
   const route = visionRoute(app, connectionRow);
 
   const explicitShotSet = new Set(input.screenshotIds ?? []);
-  const mergedScreenshotIds = [...new Set([...(input.screenshotIds ?? []), ...explicitRefScreenshotIds])];
-  if ((input.imageMaterialIds?.length ?? 0) + mergedScreenshotIds.length > IMAGE_BUDGET.maxImages) {
+  const orderedShotIds = [...new Set([...(input.screenshotIds ?? []), ...explicitRefScreenshotIds])];
+  const validShots: Array<{ shot: ScreenshotView; explicit: boolean }> = [];
+  for (const shotId of orderedShotIds) {
+    const explicit = explicitShotSet.has(shotId);
+    const shot = app.screenshots.get(shotId);
+    if (!shot) {
+      if (explicit) throw new MangaError("NOT_FOUND", "screenshot missing");
+      continue;
+    }
+    if (!app.grants.canRead(owner, shot.resourceId)) {
+      if (explicit) throw new MangaError("SCOPE_DENIED", "screenshot resource is outside the authorized set");
+      continue;
+    }
+    if (!app.screenshotVisible(shot)) {
+      throw new MangaError("SCOPE_DENIED", "that screenshot is beyond what has been read or watched", { details: { reason: "spoiler-guard", screenshotId: shot.id } });
+    }
+    validShots.push({ shot, explicit });
+  }
+  if ((input.imageMaterialIds?.length ?? 0) + validShots.length > IMAGE_BUDGET.maxImages) {
     throw new MangaError("BUDGET_EXCEEDED", `a task takes at most ${IMAGE_BUDGET.maxImages} images or screenshots`, { details: { reason: "image-limit", limit: IMAGE_BUDGET.maxImages } });
   }
 
@@ -567,68 +600,63 @@ export async function sendAgent(app: AgentHost, envelope: CommandEnvelope, signa
     media.images = images.map(({ base64: _bytes, ...image }, ordinal) => ({ ...image, hash: keepMedia[ordinal]!.hash, stamp: sourceStamp(app.store, image.origin.resourceRevisionId) }));
   }
 
-  if (mergedScreenshotIds.length) {
-    const validShots = [];
-    for (const shotId of mergedScreenshotIds) {
-      const shot = app.screenshots.get(shotId);
-      if (!shot) {
-        if (explicitShotSet.has(shotId)) throw new MangaError("NOT_FOUND", "screenshot missing");
-        continue;
-      }
-      if (!app.grants.canRead(owner, shot.resourceId)) {
-        throw new MangaError("SCOPE_DENIED", "screenshot resource is outside the authorized set");
-      }
-      if (!app.screenshotVisible(shot)) {
-        throw new MangaError("SCOPE_DENIED", "that screenshot is beyond what has been read or watched", { details: { reason: "spoiler-guard", screenshotId: shot.id } });
-      }
-      validShots.push(shot);
-    }
-
-    if (validShots.length) {
-      if (route.kind !== "none") {
-        const frozenImages = media.images ? [...media.images] : [];
-        let totalImageBytes = keepMedia.reduce((sum, item) => sum + item.bytes.byteLength, 0);
-        for (const shot of validShots) {
-          const raw = fs.readFileSync(app.screenshots.pathOf(shot.id));
-          const fitted = await fitImage(raw, IMAGE_BUDGET.defaultEdge, signal);
-          totalImageBytes += fitted.bytes.byteLength;
-          if (totalImageBytes > IMAGE_BUDGET.maxBytesTotal) {
-            throw new MangaError("BUDGET_EXCEEDED", "the attached images are larger than a task may carry");
-          }
-          const ordinal = keepMedia.length;
-          const hash = sha256(fitted.bytes);
-          keepMedia.push({ bytes: fitted.bytes, hash, mime: "image/jpeg", width: fitted.width, height: fitted.height, ordinal });
-          const sub = shot.subtitleText?.trim() ? `；字幕「${shot.subtitleText.trim().slice(0, 120)}」` : "";
-          frozenImages.push({
-            id: shot.id,
-            mediaType: "image/jpeg",
-            width: fitted.width,
-            height: fitted.height,
-            bytes: fitted.bytes.byteLength,
-            origin: { kind: "screenshot", screenshotId: shot.id, resourceId: shot.resourceId, resourceRevisionId: shot.resourceRevisionId },
-            extraction: `保存的截图《${shot.title}》${sub}`,
-            hash,
-            stamp: sourceStamp(app.store, shot.resourceRevisionId),
-          });
+  if (validShots.length) {
+    const toTextShot = (shot: ScreenshotView): FrozenScreenshotText => ({
+      screenshotId: shot.id,
+      title: shot.title,
+      resourceId: shot.resourceId,
+      workId: shot.workId,
+      mediaKind: shot.mediaKind,
+      positionMs: shot.positionMs,
+      pageLabel: shot.pageLabel,
+      subtitleText: shot.subtitleText,
+      width: shot.width,
+      height: shot.height,
+    });
+    if (route.kind !== "none") {
+      const frozenImages = media.images ? [...media.images] : [];
+      const fallbackTexts: FrozenScreenshotText[] = [];
+      let totalImageBytes = keepMedia.reduce((sum, item) => sum + item.bytes.byteLength, 0);
+      for (const { shot, explicit } of validShots) {
+        if (!shot.available && !explicit) {
+          fallbackTexts.push(toTextShot(shot));
+          continue;
         }
-        media.images = frozenImages;
-      } else {
-        // Text-only model: degrade screenshots cleanly to verified text metadata & subtitle text instead of failing.
-        const textShots: FrozenScreenshotText[] = validShots.map((shot) => ({
-          screenshotId: shot.id,
-          title: shot.title,
-          resourceId: shot.resourceId,
-          workId: shot.workId,
-          mediaKind: shot.mediaKind,
-          positionMs: shot.positionMs,
-          pageLabel: shot.pageLabel,
-          subtitleText: shot.subtitleText,
-          width: shot.width,
-          height: shot.height,
-        }));
-        media.screenshotTexts = textShots;
-        delivery.push({ kind: "text", reason: "no-vision" });
+        let raw: Buffer;
+        try {
+          raw = fs.readFileSync(app.screenshots.pathOf(shot.id));
+        } catch (error) {
+          if (explicit) throw error;
+          fallbackTexts.push(toTextShot(shot));
+          continue;
+        }
+        const fitted = await fitImage(raw, IMAGE_BUDGET.defaultEdge, signal);
+        totalImageBytes += fitted.bytes.byteLength;
+        if (totalImageBytes > IMAGE_BUDGET.maxBytesTotal) {
+          throw new MangaError("BUDGET_EXCEEDED", "the attached images are larger than a task may carry");
+        }
+        const ordinal = keepMedia.length;
+        const hash = sha256(fitted.bytes);
+        keepMedia.push({ bytes: fitted.bytes, hash, mime: "image/jpeg", width: fitted.width, height: fitted.height, ordinal });
+        const sub = shot.subtitleText?.trim() ? `；字幕「${shot.subtitleText.trim().slice(0, 120)}」` : "";
+        frozenImages.push({
+          id: shot.id,
+          mediaType: "image/jpeg",
+          width: fitted.width,
+          height: fitted.height,
+          bytes: fitted.bytes.byteLength,
+          origin: { kind: "screenshot", screenshotId: shot.id, resourceId: shot.resourceId, resourceRevisionId: shot.resourceRevisionId },
+          extraction: `保存的截图《${shot.title}》${sub}`,
+          hash,
+          stamp: sourceStamp(app.store, shot.resourceRevisionId),
+        });
       }
+      if (frozenImages.length) media.images = frozenImages;
+      if (fallbackTexts.length) media.screenshotTexts = [...(media.screenshotTexts ?? []), ...fallbackTexts];
+    } else {
+      // Text-only model: degrade screenshots cleanly to verified text metadata & subtitle text instead of failing.
+      media.screenshotTexts = validShots.map(({ shot }) => toTextShot(shot));
+      delivery.push({ kind: "text", reason: "no-vision" });
     }
   }
 
