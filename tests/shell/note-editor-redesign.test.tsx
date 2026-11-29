@@ -343,30 +343,76 @@ describe("NoteEditor Markdown shortcuts, slash menu, BubbleMenu, gutter, and inl
     expect(screen.queryByTestId("note-slash-menu")).toBeNull();
   });
 
-  it("shows floating BubbleMenu on non-empty text selection and converts block type, while staying hidden on empty selection or IME", async () => {
+  it("closes stale `/` slash menu on undo and source-panel open without throwing or freezing autosave", async () => {
+    const { editor, surface, onSave } = renderEditor([{ id: "b1", type: "paragraph", text: "" }]);
+    act(() => { editor.commands.insertContent("/daima"); });
+    await screen.findByTestId("note-slash-menu");
+
+    // Undo while slash menu is open closes the popup cleanly instead of keeping stale positions.
+    fireEvent.click(screen.getByTestId("note-undo"));
+    await waitFor(() => expect(screen.queryByTestId("note-slash-menu")).toBeNull());
+    expect(editor.getText()).toBe("");
+
+    // Subsequent edits still propagate through onUpdate and reach onSave (applying ref never freezes).
+    act(() => { editor.commands.insertContent("继续输入"); });
+    fireEvent.keyDown(surface, { key: "s", ctrlKey: true });
+    await waitFor(() => {
+      expect(onSave).toHaveBeenCalledWith(
+        expect.arrayContaining([expect.objectContaining({ id: "b1", text: "继续输入" })]),
+        expect.any(Number),
+      );
+    });
+
+    // Opening the raw source editor while slash menu is open also dismisses the slash popup.
+    act(() => {
+      editor.commands.setContent("");
+      editor.commands.insertContent("/yinyong");
+    });
+    await screen.findByTestId("note-slash-menu");
+    fireEvent.click(screen.getByTestId("note-source-toggle"));
+    await waitFor(() => expect(screen.queryByTestId("note-slash-menu")).toBeNull());
+  });
+
+  it("shows floating BubbleMenu with accessible labels on non-empty selection, hides immediately on IME compositionstart, and converts block type", async () => {
     const { editor, surface } = renderEditor([{ id: "b1", type: "paragraph", text: "选中这段文字" }]);
     // Before a non-empty text selection, BubbleMenu is not shown in the document.
     expect(document.querySelector('[data-testid="note-bubble-menu"]')).toBeNull();
 
-    // Non-empty text selection mounts & shows BubbleMenu controls and lets the user convert block type.
+    // Non-empty text selection mounts & shows BubbleMenu controls with accessible labels/pressed states.
     act(() => {
       editor.commands.focus();
       editor.commands.setTextSelection({ from: 1, to: 5 });
     });
     const quoteBtn = await screen.findByTestId("note-bubble-quote");
-    fireEvent.click(quoteBtn);
-    expect(editor.getJSON().content?.[0]?.attrs).toMatchObject({ blockType: "quote" });
+    const bubble = screen.getByTestId("note-bubble-menu");
+    await waitFor(() => expect(bubble.style.visibility).toBe("visible"));
+    expect(quoteBtn.getAttribute("aria-label")).toBe(fullLabels.typeQuote);
+    expect(quoteBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByTestId("note-bubble-paragraph").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("note-bubble-split").getAttribute("aria-label")).toBe(i18n.t("notes.split"));
 
-    // During IME composition, BubbleMenu hides.
+    // Starting IME composition while BubbleMenu is visible hides it immediately even when view.composing is true.
+    Object.defineProperty(editor.view, "composing", { value: true, configurable: true });
     fireEvent.compositionStart(surface);
-    act(() => { editor.commands.setTextSelection({ from: 1, to: 3 }); });
     await waitFor(() => {
-      const bubble = document.querySelector<HTMLElement>('[data-testid="note-bubble-menu"]');
-      expect(!bubble || bubble.style.visibility === "hidden").toBe(true);
+      const currentBubble = document.querySelector<HTMLElement>('[data-testid="note-bubble-menu"]');
+      expect(!currentBubble || currentBubble.style.visibility === "hidden").toBe(true);
     });
+
+    // Ending IME composition and re-selecting text lets the user convert the block to quote.
+    Object.defineProperty(editor.view, "composing", { value: false, configurable: true });
+    fireEvent.compositionEnd(surface);
+    act(() => {
+      editor.commands.focus();
+      editor.commands.setTextSelection({ from: 1, to: 4 });
+    });
+    const quoteBtnAfter = await screen.findByTestId("note-bubble-quote");
+    await waitFor(() => expect(screen.getByTestId("note-bubble-menu").style.visibility).toBe("visible"));
+    fireEvent.click(quoteBtnAfter);
+    expect(editor.getJSON().content?.[0]?.attrs).toMatchObject({ blockType: "quote" });
   });
 
-  it("inserts a block via left gutter `+` and opens block actions menu via `⋮⋮`, and renders enriched inline source/timestamp pills", async () => {
+  it("inserts a block via left gutter `+`, opens block actions via `⋮⋮`, falls back cleanly when deleting the hovered block, and renders enriched inline source pills", async () => {
     const opened = vi.fn();
     const sources: NoteSourceMeta[] = [{
       blockId: "q1",
@@ -399,16 +445,55 @@ describe("NoteEditor Markdown shortcuts, slash menu, BubbleMenu, gutter, and inl
     const blockMenu = await screen.findByTestId("note-block-menu");
     fireEvent.click(within(blockMenu).getByTestId("note-block-menu-copy"));
     expect(editor.getJSON().content).toHaveLength(3);
+
+    // Hovering a non-first block and deleting it resets the gutter target to a live block id (never stale).
+    cleanup();
+    const { editor: twoEditor } = renderEditor([
+      { id: "b1", type: "paragraph", text: "第一段" },
+      { id: "b2", type: "paragraph", text: "第二段" },
+    ]);
+    const block2 = screen.getByTestId("block-b2");
+    fireEvent.mouseMove(block2);
+    expect(screen.getByTestId("note-gutter").getAttribute("data-gutter-block-id")).toBe("b2");
+    expect(screen.getByTestId("note-gutter").hasAttribute("data-block-id")).toBe(false);
+
+    fireEvent.click(screen.getByTestId("note-gutter-menu"));
+    const menu2 = await screen.findByTestId("note-block-menu");
+    fireEvent.click(within(menu2).getByTestId("note-block-menu-remove"));
+    expect(twoEditor.getJSON().content).toHaveLength(1);
+    expect(screen.getByTestId("note-gutter").getAttribute("data-gutter-block-id")).toBe("b1");
+
+    // Subsequent gutter action acts on live block b1 rather than deleted b2.
+    fireEvent.click(screen.getByTestId("note-gutter-menu"));
+    const menu1 = await screen.findByTestId("note-block-menu");
+    fireEvent.click(within(menu1).getByTestId("note-block-menu-to-quote"));
+    expect(twoEditor.getJSON().content?.[0]?.attrs).toMatchObject({ blockId: "b1", blockType: "quote" });
   });
 
-  it("styles-note.css uses semantic tokens only (zero literal colors, never var(--color-danger) for text, real CSS counter-increment)", () => {
+  it("styles-note.css uses semantic tokens only, reserves anchored quote/code top spacing, preserves narrow pill padding, and resets ordered counters across atoms", () => {
     const css = readFileSync("apps/desktop/src/renderer/styles-note.css", "utf8");
     // No hex, rgb(), rgba(), or hsl() color literals.
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b|\brgba?\s*\(|\bhsla?\s*\(/);
     // Danger text uses --color-danger-text, never --color-danger.
     expect(css).not.toMatch(/color:\s*var\(--color-danger\)/);
-    // Real CSS counter-increment for ordered list items.
+    // Real CSS counter-increment for ordered list items, and counter resets on any non-ordered child (including embed/screenshot atoms).
     expect(css).toMatch(/counter-increment:\s*note-ol/);
     expect(css).toMatch(/content:\s*counter\(note-ol\)/);
+    expect(css).toMatch(/\.tiptap\s*>\s*:not\(\[data-ordered="true"\]\)\s*\{\s*counter-reset:\s*note-ol;/);
+
+    // Anchored-block top padding rule appears AFTER quote and code/plaintext padding shorthands with higher specificity.
+    const quoteIdx = css.indexOf('.tiptap [data-block-type="quote"]');
+    const codeIdx = css.indexOf('.tiptap [data-block-type="code"]');
+    const hasSourceIdx = css.indexOf('.tiptap [data-block-id][data-has-source="true"]');
+    expect(quoteIdx).toBeGreaterThan(-1);
+    expect(codeIdx).toBeGreaterThan(-1);
+    expect(hasSourceIdx).toBeGreaterThan(quoteIdx);
+    expect(hasSourceIdx).toBeGreaterThan(codeIdx);
+
+    // Narrow-viewport @media rule shifts `.note-source-pill` left without zeroing its internal pill padding.
+    const mediaIdx = css.indexOf("@media (max-width: 640px)");
+    expect(mediaIdx).toBeGreaterThan(-1);
+    const mediaBlock = css.slice(mediaIdx);
+    expect(mediaBlock).not.toMatch(/\.note-source-pill[^{]*\{[^}]*padding-left:\s*0/);
   });
 });

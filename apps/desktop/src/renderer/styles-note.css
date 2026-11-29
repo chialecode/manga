@@ -361,17 +361,13 @@
   counter-reset: note-ol;
 }
 
-.tiptap > [data-block-type]:not([data-ordered="true"]) {
+.tiptap > :not([data-ordered="true"]) {
   counter-reset: note-ol;
 }
 
 .tiptap > [data-block-id] {
   position: relative;
   border-radius: 6px;
-}
-
-.tiptap [data-has-source="true"] {
-  padding-top: 26px;
 }
 
 .tiptap [data-block-type="heading"] {
@@ -429,6 +425,11 @@
   border: 1px solid var(--color-border);
   border-radius: 8px;
   background: var(--color-code-bg);
+}
+
+/* Declared after quote/code padding shorthands with higher specificity so anchored blocks always reserve space for `.note-source-pill`. */
+.tiptap [data-block-id][data-has-source="true"] {
+  padding-top: 28px;
 }
 
 .tiptap > div + div {
@@ -627,10 +628,11 @@
     padding-left: 36px;
   }
   .note-source-pill,
-  .note-slash-anchor,
-  .note-canvas-hint {
+  .note-slash-anchor {
     left: 40px;
-    padding-left: 0;
+  }
+  .note-canvas-hint {
+    padding-left: 40px;
   }
 }
 

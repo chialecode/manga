@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
+import { PluginKey } from "@tiptap/pm/state";
 import Text from "@tiptap/extension-text";
 import {
   ChevronDown, Code2, Copy, FileCode2, GripVertical, Heading1, Heading2, Heading3, ImagePlus, Layers,
@@ -110,6 +111,7 @@ export function NoteEditor(props: {
   const rootRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const slashAnchorRef = useRef<HTMLDivElement>(null);
+  const bubblePluginKey = useRef(new PluginKey("noteBubbleMenu")).current;
   const [blocks, setBlocks] = useState(props.document.blocks);
   // The open document already matches its stored revision, so the editor starts at "已保存" instead of
   // claiming there is unsaved work the moment a note is recorded or reopened.
@@ -308,7 +310,15 @@ export function NoteEditor(props: {
   useEffect(() => {
     const dom = editor?.view.dom;
     if (!dom) return;
-    const start = () => { composing.current = true; setSlash(null); setState("idle"); window.clearTimeout(timer.current); };
+    const start = () => {
+      composing.current = true;
+      setSlash(null);
+      setState("idle");
+      window.clearTimeout(timer.current);
+      if (!editor.isDestroyed) {
+        editor.view.dispatch(editor.state.tr.setMeta(bubblePluginKey, "hide"));
+      }
+    };
     const end = () => {
       composing.current = false;
       // Some IMEs commit before compositionend and emit no later input event.
@@ -331,7 +341,7 @@ export function NoteEditor(props: {
       window.clearTimeout(timer.current);
       void flush();
     };
-  }, [editor, flush, schedule]);
+  }, [bubblePluginKey, editor, flush, schedule]);
 
   // Closing the window or leaving the page flushes synchronously enough to keep the draft and await any in-flight/dirty save.
   useEffect(() => {
@@ -351,13 +361,13 @@ export function NoteEditor(props: {
     };
   }, [flush]);
 
-  // Measure [data-block-id] geometry relative to `.note-canvas-wrap` for left hover gutter, inline source pills, and code source buttons.
+  // Measure `.tiptap [data-block-id]` geometry relative to `.note-canvas-wrap` for left hover gutter, inline source pills, and code source buttons.
   const measureBlocks = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const base = canvas.getBoundingClientRect();
     const next: Record<string, BlockRect> = {};
-    for (const node of canvas.querySelectorAll<HTMLElement>("[data-block-id]")) {
+    for (const node of canvas.querySelectorAll<HTMLElement>(".tiptap [data-block-id]")) {
       const id = node.getAttribute("data-block-id");
       if (!id) continue;
       const rect = node.getBoundingClientRect();
@@ -377,19 +387,23 @@ export function NoteEditor(props: {
 
   /** Push the in-memory blocks into Tiptap, so a source edit and the rich view never diverge. */
   function applyToEditor(next: NoteBlock[], focusBlockId?: string) {
+    setSlash(null);
     if (!editor || editor.isDestroyed) return;
     applying.current = true;
-    // The whole document is replaced, so the caret is restored into the target (or same) block afterwards.
-    const caretBlock = focusBlockId ?? (editor ? caretLocation(editor)?.blockId : undefined);
-    editor.commands.setContent(contentFrom(next), { emitUpdate: false });
-    if (caretBlock) {
-      let target: number | null = null;
-      editor.state.doc.forEach((node, pos) => {
-        if (String(node.attrs.blockId ?? "") === caretBlock && target === null) target = pos + 1;
-      });
-      if (target !== null) editor.commands.setTextSelection(Math.min(target, editor.state.doc.content.size));
+    try {
+      // The whole document is replaced, so the caret is restored into the target (or same) block afterwards.
+      const caretBlock = focusBlockId ?? (editor ? caretLocation(editor)?.blockId : undefined);
+      editor.commands.setContent(contentFrom(next), { emitUpdate: false });
+      if (caretBlock) {
+        let target: number | null = null;
+        editor.state.doc.forEach((node, pos) => {
+          if (String(node.attrs.blockId ?? "") === caretBlock && target === null) target = pos + 1;
+        });
+        if (target !== null) editor.commands.setTextSelection(Math.min(target, editor.state.doc.content.size));
+      }
+    } finally {
+      applying.current = false;
     }
-    applying.current = false;
   }
 
   /**
@@ -418,6 +432,7 @@ export function NoteEditor(props: {
   recordRef.current = record;
 
   function undo() {
+    setSlash(null);
     const entry = history.current.past.pop();
     if (!entry) return;
     history.current.future.push(current.current);
@@ -430,6 +445,7 @@ export function NoteEditor(props: {
   }
 
   function redo() {
+    setSlash(null);
     const next = history.current.future.pop();
     if (!next) return;
     history.current.past.push({ blocks: current.current, at: Date.now() });
@@ -540,13 +556,24 @@ export function NoteEditor(props: {
     record(current.current.map((block) => block.id === blockId ? { id: block.id, type: "quote", text } : block));
   }
 
+  function openSourceBlock(id: string | null) {
+    if (id) setSlash(null);
+    setSourceId(id);
+  }
+
   function removeBlock(blockId?: string) {
     if (blocks.length <= 1) return;
     const index = indexOf(blockId);
     const removed = blocks[index];
     const next = blocks.filter((_, position) => position !== index);
-    if (removed && sourceId === removed.id) setSourceId(null);
-    record(next);
+    const fallbackId = next[Math.min(index, next.length - 1)]?.id ?? null;
+    if (removed) {
+      if (sourceId === removed.id) setSourceId(null);
+      if (hoveredId === removed.id) setHoveredId(null);
+      if (selectedId === removed.id) setSelectedId(fallbackId);
+      if (gutterMenu?.blockId === removed.id) setGutterMenu(null);
+    }
+    record(next, undefined, { focusBlockId: fallbackId ?? undefined });
   }
 
   /** Merging keeps the first block's identity (and its source anchor) and drops the second one. */
@@ -559,6 +586,9 @@ export function NoteEditor(props: {
       .map((item, position) => position === index ? { ...item, text: item.text + following.text } : item)
       .filter((_, position) => position !== index + 1);
     if (sourceId === following.id) setSourceId(block.id);
+    if (hoveredId === following.id) setHoveredId(block.id);
+    if (selectedId === following.id) setSelectedId(block.id);
+    if (gutterMenu?.blockId === following.id) setGutterMenu(null);
     record(next);
   }
 
@@ -598,13 +628,18 @@ export function NoteEditor(props: {
   }
 
   function applySlashCommand(cmd: SlashCommand) {
-    if (!editor || !slash) return;
+    if (!editor || editor.isDestroyed || !slash) return;
     const { from, to, blockId } = slash;
     setSlash(null);
+    const maxPos = editor.state.doc.content.size;
+    if (from < 0 || to < from || to > maxPos) return;
     // Remove the `/query` trigger text first through ProseMirror, then apply the chosen block command.
     applying.current = true;
-    editor.view.dispatch(editor.state.tr.delete(from, to));
-    applying.current = false;
+    try {
+      editor.view.dispatch(editor.state.tr.delete(from, to));
+    } finally {
+      applying.current = false;
+    }
     const cleaned = blocksFromEditor(editor);
     const targetIdx = cleaned.findIndex((b) => b.id === blockId);
     const target = cleaned[targetIdx];
@@ -733,7 +768,10 @@ export function NoteEditor(props: {
     { id: "remove", testId: "note-block-remove", label: labels.blockRemove, danger: true, disabled: blocks.length <= 1, onSelect: () => removeBlock() },
   ];
 
-  const gutterBlockId = hoveredId ?? selectedId ?? blocks[0]?.id ?? null;
+  const liveIds = useMemo(() => new Set(blocks.map((block) => block.id)), [blocks]);
+  const gutterBlockId = (hoveredId && liveIds.has(hoveredId) ? hoveredId : null)
+    ?? (selectedId && liveIds.has(selectedId) ? selectedId : null)
+    ?? blocks[0]?.id ?? null;
   const gutterTop = gutterBlockId && blockRects[gutterBlockId] ? blockRects[gutterBlockId]!.top : 0;
   const slashTop = slash && blockRects[slash.blockId] ? blockRects[slash.blockId]!.top + (blockRects[slash.blockId]!.height || 28) : 28;
 
@@ -751,7 +789,7 @@ export function NoteEditor(props: {
       { id: "split", label: props.splitLabel, disabled: atom, onSelect: () => splitAtCursor(targetId) },
       { id: "merge", label: labels.blockMerge, disabled: blocks.length <= 1 || atom, onSelect: () => mergeBlock(targetId) },
       { id: "copy", label: labels.blockCopy, onSelect: () => copyBlock(targetId) },
-      { id: "source", label: labels.sourceEdit, disabled: atom, onSelect: () => setSourceId(targetId) },
+      { id: "source", label: labels.sourceEdit, disabled: atom, onSelect: () => openSourceBlock(targetId) },
       { id: "remove", label: labels.blockRemove, danger: true, separatorBefore: true, disabled: blocks.length <= 1, onSelect: () => removeBlock(targetId) },
     ];
   };
@@ -806,7 +844,7 @@ export function NoteEditor(props: {
         {props.screenshots ? <button type="button" className="note-tb-btn" data-testid="note-insert-screenshot" aria-label={props.screenshots.t("screenshot.block.insert")} title={props.screenshots.t("screenshot.block.insert")} onMouseDown={(e) => e.preventDefault()} onClick={() => setPickingShot(true)}><ImagePlus size={15} aria-hidden="true" /></button> : null}
         {props.embeds ? <button type="button" className="note-tb-btn" data-testid="note-insert-embed" aria-label={props.embeds.t("embed.insert")} title={props.embeds.t("embed.insert")} onMouseDown={(e) => e.preventDefault()} onClick={() => setPicking(true)}><Layers size={15} aria-hidden="true" /></button> : null}
         <span className="note-tb-sep" aria-hidden="true" />
-        <button type="button" className="note-tb-btn" data-testid="note-source-toggle" aria-label={labels.sourceEdit} title={labels.sourceEdit} aria-pressed={Boolean(sourceId)} onMouseDown={(e) => e.preventDefault()} onClick={() => setSourceId(sourceId || isAtomAt(currentIdx) ? null : blocks[currentIdx]?.id ?? null)}><FileCode2 size={15} aria-hidden="true" /></button>
+        <button type="button" className="note-tb-btn" data-testid="note-source-toggle" aria-label={labels.sourceEdit} title={labels.sourceEdit} aria-pressed={Boolean(sourceId)} onMouseDown={(e) => e.preventDefault()} onClick={() => openSourceBlock(sourceId || isAtomAt(currentIdx) ? null : blocks[currentIdx]?.id ?? null)}><FileCode2 size={15} aria-hidden="true" /></button>
         <Menu
           testId="note-more-menu"
           label={labels.moreActions}
@@ -877,7 +915,7 @@ export function NoteEditor(props: {
         }}
       >
         {gutterBlockId ? (
-          <div className="note-gutter" data-testid="note-gutter" data-block-id={gutterBlockId} style={{ top: gutterTop }}>
+          <div className="note-gutter" data-testid="note-gutter" data-gutter-block-id={gutterBlockId} style={{ top: gutterTop }}>
             <button
               type="button"
               className="note-gutter-btn"
@@ -948,7 +986,7 @@ export function NoteEditor(props: {
                   data-testid={`source-${block.id}`}
                   style={rect ? { top: rect.top + 6 } : undefined}
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => setSourceId(block.id)}
+                  onClick={() => openSourceBlock(block.id)}
                 >
                   <FileCode2 size={12} aria-hidden="true" />
                   <span>{props.sourceLabel}</span>
@@ -1003,6 +1041,7 @@ export function NoteEditor(props: {
         {editor ? (
           <BubbleMenu
             editor={editor}
+            pluginKey={bubblePluginKey}
             updateDelay={80}
             shouldShow={shouldShowBubble}
             options={BUBBLE_MENU_OPTIONS}
@@ -1011,19 +1050,19 @@ export function NoteEditor(props: {
             aria-label={labels.bubbleMenu}
             data-testid="note-bubble-menu"
           >
-            <button type="button" className={`selection-bubble-btn${activeBlock?.type === "paragraph" ? " selection-bubble-btn-accent" : ""}`} data-testid="note-bubble-paragraph" title={labels.typeParagraph} onMouseDown={(e) => e.preventDefault()} onClick={() => setBlockType("paragraph")}><Pilcrow size={14} aria-hidden="true" /></button>
-            <button type="button" className={`selection-bubble-btn${activeBlock?.type === "heading" ? " selection-bubble-btn-accent" : ""}`} data-testid="note-bubble-heading" title={labels.typeHeading2} onMouseDown={(e) => e.preventDefault()} onClick={() => setBlockType("heading", { level: 2 })}><Heading2 size={14} aria-hidden="true" /></button>
-            <button type="button" className={`selection-bubble-btn${activeBlock?.type === "list" ? " selection-bubble-btn-accent" : ""}`} data-testid="note-bubble-list" title={labels.typeBulletList} onMouseDown={(e) => e.preventDefault()} onClick={() => setBlockType("list", { ordered: false })}><List size={14} aria-hidden="true" /></button>
-            <button type="button" className={`selection-bubble-btn${activeBlock?.type === "quote" ? " selection-bubble-btn-accent" : ""}`} data-testid="note-bubble-quote" title={labels.typeQuote} onMouseDown={(e) => e.preventDefault()} onClick={() => setBlockType("quote")}><Quote size={14} aria-hidden="true" /></button>
-            <button type="button" className={`selection-bubble-btn${activeBlock?.type === "code" ? " selection-bubble-btn-accent" : ""}`} data-testid="note-bubble-code" title={labels.typeCode} onMouseDown={(e) => e.preventDefault()} onClick={() => setBlockType("code")}><Code2 size={14} aria-hidden="true" /></button>
+            <button type="button" className={`selection-bubble-btn${activeBlock?.type === "paragraph" ? " selection-bubble-btn-accent" : ""}`} data-testid="note-bubble-paragraph" aria-label={labels.typeParagraph} aria-pressed={activeBlock?.type === "paragraph"} title={labels.typeParagraph} onMouseDown={(e) => e.preventDefault()} onClick={() => setBlockType("paragraph")}><Pilcrow size={14} aria-hidden="true" /></button>
+            <button type="button" className={`selection-bubble-btn${activeBlock?.type === "heading" ? " selection-bubble-btn-accent" : ""}`} data-testid="note-bubble-heading" aria-label={labels.typeHeading2} aria-pressed={activeBlock?.type === "heading"} title={labels.typeHeading2} onMouseDown={(e) => e.preventDefault()} onClick={() => setBlockType("heading", { level: 2 })}><Heading2 size={14} aria-hidden="true" /></button>
+            <button type="button" className={`selection-bubble-btn${activeBlock?.type === "list" ? " selection-bubble-btn-accent" : ""}`} data-testid="note-bubble-list" aria-label={labels.typeBulletList} aria-pressed={activeBlock?.type === "list" && !activeBlock.ordered} title={labels.typeBulletList} onMouseDown={(e) => e.preventDefault()} onClick={() => setBlockType("list", { ordered: false })}><List size={14} aria-hidden="true" /></button>
+            <button type="button" className={`selection-bubble-btn${activeBlock?.type === "quote" ? " selection-bubble-btn-accent" : ""}`} data-testid="note-bubble-quote" aria-label={labels.typeQuote} aria-pressed={activeBlock?.type === "quote"} title={labels.typeQuote} onMouseDown={(e) => e.preventDefault()} onClick={() => setBlockType("quote")}><Quote size={14} aria-hidden="true" /></button>
+            <button type="button" className={`selection-bubble-btn${activeBlock?.type === "code" ? " selection-bubble-btn-accent" : ""}`} data-testid="note-bubble-code" aria-label={labels.typeCode} aria-pressed={activeBlock?.type === "code"} title={labels.typeCode} onMouseDown={(e) => e.preventDefault()} onClick={() => setBlockType("code")}><Code2 size={14} aria-hidden="true" /></button>
             <span className="note-tb-sep" aria-hidden="true" />
-            <button type="button" className="selection-bubble-btn" data-testid="note-bubble-split" title={props.splitLabel} onMouseDown={(e) => e.preventDefault()} onClick={() => splitAtCursor()}><Scissors size={14} aria-hidden="true" /></button>
-            <button type="button" className="selection-bubble-btn" data-testid="note-bubble-copy" title={labels.blockCopy} onMouseDown={(e) => e.preventDefault()} onClick={() => copyBlock()}><Copy size={14} aria-hidden="true" /></button>
+            <button type="button" className="selection-bubble-btn" data-testid="note-bubble-split" aria-label={props.splitLabel} title={props.splitLabel} onMouseDown={(e) => e.preventDefault()} onClick={() => splitAtCursor()}><Scissors size={14} aria-hidden="true" /></button>
+            <button type="button" className="selection-bubble-btn" data-testid="note-bubble-copy" aria-label={labels.blockCopy} title={labels.blockCopy} onMouseDown={(e) => e.preventDefault()} onClick={() => copyBlock()}><Copy size={14} aria-hidden="true" /></button>
             {activeBlock && (activeBlock.type === "code" || activeBlock.type === "plaintext") ? (
-              <button type="button" className="selection-bubble-btn" data-testid="note-bubble-source" title={labels.sourceEdit} onMouseDown={(e) => e.preventDefault()} onClick={() => setSourceId(activeBlock.id)}><FileCode2 size={14} aria-hidden="true" /></button>
+              <button type="button" className="selection-bubble-btn" data-testid="note-bubble-source" aria-label={labels.sourceEdit} title={labels.sourceEdit} onMouseDown={(e) => e.preventDefault()} onClick={() => openSourceBlock(activeBlock.id)}><FileCode2 size={14} aria-hidden="true" /></button>
             ) : null}
             {blocks.length > 1 ? (
-              <button type="button" className="selection-bubble-btn" data-testid="note-bubble-remove" title={labels.blockRemove} onMouseDown={(e) => e.preventDefault()} onClick={() => removeBlock()}><Trash2 size={14} aria-hidden="true" /></button>
+              <button type="button" className="selection-bubble-btn" data-testid="note-bubble-remove" aria-label={labels.blockRemove} title={labels.blockRemove} onMouseDown={(e) => e.preventDefault()} onClick={() => removeBlock()}><Trash2 size={14} aria-hidden="true" /></button>
             ) : null}
           </BubbleMenu>
         ) : null}
