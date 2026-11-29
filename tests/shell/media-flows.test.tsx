@@ -170,6 +170,35 @@ describe("media pages in the app", () => {
     await waitFor(() => expect(screen.getByTestId("notes-page")).toBeTruthy());
   });
 
+  it("clears the note source timeline highlight after leaving the interval while keeping the return-to-note banner intact", async () => {
+    host({
+      "records.list": () => ({ total: 1, items: [{ kind: "note", id: "n1", title: "时间笔记", preview: "", at: "2026-01-01T00:00:00.000Z", deleted: false, workId: "wv", workTitle: "合成动画", mediaKind: "video", resourceId: "res_v1", resourceTitle: "开场", tags: [], stage: null, audioState: null, durationMs: null, hasSource: true }] }),
+      "notes.get": () => ({ objectId: "n1", revision: 1, title: "时间笔记", tags: [], blocks: [] }),
+      "notes.openSource": () => ({
+        resourceId: "res_v1", resourceRevisionId: "rev_res_v1", status: "resolved", anchorId: "a1",
+        locator: { kind: "temporal", startMs: 30_000, endMs: 40_000 }, card: { status: "resolved", title: "合成动画", quote: "0:30 – 0:40" },
+      }),
+    });
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId("nav-note")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("nav-note"));
+    fireEvent.click(await screen.findByTestId("sidebar-manage"));
+    await waitFor(() => expect(screen.getByTestId("record-source-n1")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("record-source-n1"));
+    await waitFor(() => expect(screen.getByTestId("video-reader")).toBeTruthy());
+    await waitFor(() => expect(element().getAttribute("src")).toBeTruthy());
+    act(() => media.loaded(element(), 120));
+    await waitFor(() => expect(media.state(element()).seeks).toContain(30));
+    expect(screen.getByTestId("video-source-card")).toBeTruthy();
+    expect(screen.getByTestId("video-marker-source")).toBeTruthy();
+    // Advancing past the note interval clears the timeline highlight but keeps the return-to-note banner.
+    act(() => { media.state(element()).time = 42; media.advance(element(), 0); });
+    await waitFor(() => expect(screen.queryByTestId("video-marker-source")).toBeNull());
+    expect(screen.getByTestId("video-source-card")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("video-source-back"));
+    await waitFor(() => expect(screen.getByTestId("notes-page")).toBeTruthy());
+  });
+
   it("turns a marked interval into a tag in the dock, and a note typed there into a time-located note, without leaving the player", async () => {
     const calls = host({ "notes.create": () => ({ objectId: "n9" }) });
     await openVideo();
@@ -326,6 +355,43 @@ describe("recording in the app", () => {
     act(() => media.loaded(element(), 120));
     await waitFor(() => expect(media.state(element()).seeks).toContain(61));
     expect(screen.queryByTestId("review-drawer")).toBeNull();
+  });
+
+  it("shows the voice-jump timeline highlight on landing and clears it on leaving the range or pressing Escape", async () => {
+    host({
+      "settings.getRecording": () => ({}),
+      "capture.list": () => ({ sessions: [captureSession()] }),
+      "capture.review": voiceReview,
+      "session.stream": () => ({ items: [voiceBubble()], hasMore: false, session: { id: "ses", kind: "shared", targetId: null, workId: null, resourceId: null } }),
+    }, voiceFacets);
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId("shell-dock")).toBeTruthy());
+    const pane = () => within(screen.getByTestId("shell-dock"));
+    await waitFor(() => expect(pane().getByTestId("bubble-voice-open-cap_1")).toBeTruthy());
+    fireEvent.click(pane().getByTestId("bubble-voice-open-cap_1"));
+    await waitFor(() => expect(screen.getByTestId("review-jump-seg_1-0")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("review-jump-seg_1-0"));
+    await waitFor(() => expect(screen.getByTestId("video-reader")).toBeTruthy());
+    await waitFor(() => expect(element().getAttribute("src")).toBeTruthy());
+    act(() => media.loaded(element(), 120));
+    await waitFor(() => expect(media.state(element()).seeks).toContain(61));
+    expect(screen.getByTestId("video-marker-source")).toBeTruthy();
+    // Stays highlighted while inside [61s, 64s].
+    act(() => { media.state(element()).time = 62.5; media.advance(element(), 0); });
+    expect(screen.getByTestId("video-marker-source")).toBeTruthy();
+    // Auto-clears once playback advances past 64s + tolerance.
+    act(() => { media.state(element()).time = 65; media.advance(element(), 0); });
+    await waitFor(() => expect(screen.queryByTestId("video-marker-source")).toBeNull());
+
+    // Jumping again on the already-open player restores the highlight, and Escape dismisses it inside the range.
+    await waitFor(() => expect(pane().getByTestId("bubble-voice-open-cap_1")).toBeTruthy());
+    fireEvent.click(pane().getByTestId("bubble-voice-open-cap_1"));
+    await waitFor(() => expect(screen.getByTestId("review-jump-seg_1-0")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("review-jump-seg_1-0"));
+    await waitFor(() => expect(screen.getByTestId("video-marker-source")).toBeTruthy());
+    expect(media.state(element()).time).toBe(61);
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("video-marker-source")).toBeNull());
   });
 
   it("opens one recording of a work from the work's records tab", async () => {

@@ -196,6 +196,25 @@ describe("a reader mounted again starts where the viewer is, not where the resou
     expect(result.current.focus?.startMs).toBe(10_000);
   });
 
+  it("video: clearFocus clears only matching focus nonce and keeps sourceCard intact", async () => {
+    installHost();
+    const { result } = renderHook(() => { const viewRequest = useRef(0); return useVideo({ ...deps(), viewRequest }); });
+    await act(async () => {
+      await result.current.openFromNote(
+        { resourceId: "res_v1", resourceRevisionId: "rev_res_v1", locator: { kind: "temporal", startMs: 30_000, endMs: 40_000 }, card: { status: "resolved", title: "合成动画" } },
+        "n1",
+      );
+    });
+    const nonce = result.current.focus!.nonce;
+    // Mismatched nonce is ignored.
+    act(() => result.current.clearFocus(nonce + 99));
+    expect(result.current.focus?.nonce).toBe(nonce);
+    // Matching nonce clears focus while keeping the note's sourceCard usable.
+    act(() => result.current.clearFocus(nonce));
+    expect(result.current.focus).toBeNull();
+    expect(result.current.sourceCard).toEqual({ status: "resolved", title: "合成动画" });
+  });
+
   it("comic: the last page the reader recorded is the page the next reader starts at", async () => {
     installHost();
     const { result, rerender } = renderHook(() => { const viewRequest = useRef(0); return useComic({ ...deps(), viewRequest }); });
