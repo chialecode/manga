@@ -99,6 +99,21 @@ export const emptyForm = (): ConnectionForm => ({
   profileBefore: profileForm(DEFAULT_MODEL_PROFILE),
 });
 
-export type NoteDoc = { objectId: string; revision: number; title: string; tags: string[]; blocks: NoteBlock[]; sourceStatus?: string; resourceId?: string | null };
+export type NoteSourceMeta = {
+  blockId: string | null;
+  anchorId: string;
+  resourceId: string;
+  revisionId: string;
+  locator: string;
+  workId?: string | null;
+  workTitle?: string | null;
+  resourceTitle?: string | null;
+  ordinalLabel?: string | null;
+  mediaKind?: string | null;
+  pageNumber?: number | null;
+  createdAt?: string | null;
+};
+
+export type NoteDoc = { objectId: string; revision: number; title: string; tags: string[]; blocks: NoteBlock[]; sourceStatus?: string; resourceId?: string | null; sources?: NoteSourceMeta[] };
 
 export type NoteRevision = { revision: number; createdAt: string; blockCount: number; preview: string };
