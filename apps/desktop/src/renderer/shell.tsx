@@ -154,7 +154,8 @@ export function ShellFrame(props: {
     if (nextAt === null) return;
     const delay = Math.max(0, nextAt - Date.now());
     const timer = window.setTimeout(() => {
-      // A card or an overlay with the focus in it stays. The focus in a docked column holds nothing back: a card can still come out of the rail.
+      // A card or an overlay with the focus in it — or a dialog opened from it (e.g. delete confirm) — stays.
+      if (document.querySelector('[role="dialog"]')) return;
       const holds = (panel: HTMLElement | null) => panel?.getAttribute("data-shell-state") === "overlay" && panel.contains(document.activeElement);
       if (holds(sidebarPanel.current) || holds(dockPanel.current)) return;
       // Clamp to nextAt so 1ms OS timer jitter or clock skew cannot leave the transition permanently stalled.
