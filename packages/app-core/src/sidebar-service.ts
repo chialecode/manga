@@ -31,9 +31,9 @@ const workTitle = (title: unknown, projection: unknown): string => displayTitle(
 const resourceDetail = (rawTitle: string, formattedTitle: string, parentWorkTitle: string | null, ordinalLabel: string | null): string | null => {
   const raw = rawTitle.trim();
   const ordinal = ordinalLabel?.trim() ?? "";
-  if (raw && raw !== formattedTitle && raw !== ordinal) return raw;
-  if (parentWorkTitle && parentWorkTitle !== formattedTitle) return parentWorkTitle;
-  return null;
+  if (ordinal) return raw && raw !== formattedTitle && raw !== ordinal ? raw : null;
+  if (raw && raw !== formattedTitle) return raw;
+  return parentWorkTitle && parentWorkTitle !== formattedTitle ? parentWorkTitle : null;
 };
 
 /** What one command works out once and shares between its lists: which conversations hold a task, which files can be opened. */

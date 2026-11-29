@@ -246,6 +246,13 @@ describe("a view of one kind", () => {
     await material(ctx, pRemoved, "resource", removedRes.resourceId);
     const removedItem = group(await sidebar(ctx, "video"), pRemoved).sections[0]!.items[0]!;
     expect(removedItem).toMatchObject({ title: "旧归档番剧 · 第 2 集", detail: "[Sub] Removed - 02.mkv" });
+
+    // When raw resource title already equals its ordinal label, detail stays null instead of repeating the work title.
+    const plainOrdinal = seedVideo(ctx.app, { title: "第 4 集" });
+    sql(ctx).prepare("UPDATE resources SET work_id = ?, ordinal_label = ? WHERE id = ?").run(workA.workId, "第 4 集", plainOrdinal.resourceId);
+    await material(ctx, pRemoved, "resource", plainOrdinal.resourceId);
+    const plainItem = group(await sidebar(ctx, "video"), pRemoved).sections[0]!.items.find((item) => item.key === `resource:${plainOrdinal.resourceId}`)!;
+    expect(plainItem).toMatchObject({ title: "相反的你和我 · 第 4 集", detail: null });
   });
 
   it("notes: the notes in a project's materials, and in 最近 the ones that are in no project, newest first", async () => {
