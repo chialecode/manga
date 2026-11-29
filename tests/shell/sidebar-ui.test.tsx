@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "../../apps/desktop/src/renderer/App.tsx";
-import { tabShows } from "../../apps/desktop/src/renderer/sidebar.tsx";
+import { sidebarPillKey, tabShows } from "../../apps/desktop/src/renderer/sidebar.tsx";
 import type { SidebarItem } from "@manga/contracts";
 import { attempt } from "../../apps/desktop/src/renderer/lib/api.ts";
 import { resetCovers } from "../../apps/desktop/src/renderer/lib/covers.ts";
@@ -769,5 +769,126 @@ describe("sidebar active row highlight: single-context and 1-to-1 work vs resour
     fireEvent.click(screen.getByTestId("sidebar-delete-ok"));
     await waitFor(() => expect(screen.queryByTestId("sidebar-delete-confirm")).toBeNull());
     expect(document.body.textContent).not.toContain("任务还在进行");
+  });
+
+  it("distinguishes Home mixed-list pills for works (动漫/漫画/小说) vs standalone episodes (剧集/单话/分卷)", async () => {
+    const projectItems: SidebarItem[] = [
+      mkItem({ key: "work:wv", type: "video", title: "相反的你和我", contextId: "prj_a", contextName: "合集解说", materialId: "mat_wv", open: { kind: "work", id: "wv", mediaKind: "video" } }),
+      mkItem({ key: "resource:res_v1", type: "video", title: "相反的你和我 · 第 1 集", detail: "[SweetSub] Ep 01.mkv", contextId: "prj_a", contextName: "合集解说", materialId: "mat_rv1", open: { kind: "resource", id: "res_v1", workId: "wv", mediaKind: "video" } }),
+      mkItem({ key: "work:wc", type: "comic", title: "合成漫画", contextId: "prj_a", contextName: "合集解说", materialId: "mat_wc", open: { kind: "work", id: "wc", mediaKind: "comic" } }),
+      mkItem({ key: "resource:res_c1", type: "comic", title: "合成漫画 · 第 1 话", contextId: "prj_a", contextName: "合集解说", materialId: "mat_rc1", open: { kind: "resource", id: "res_c1", workId: "wc", mediaKind: "comic" } }),
+      mkItem({ key: "work:wn", type: "novel", title: "合成小说", contextId: "prj_a", contextName: "合集解说", materialId: "mat_wn", open: { kind: "work", id: "wn", mediaKind: "novel" } }),
+      mkItem({ key: "resource:res_n1", type: "novel", title: "合成小说 · 第 1 卷", contextId: "prj_a", contextName: "合集解说", materialId: "mat_rn1", open: { kind: "resource", id: "res_n1", workId: "wn", mediaKind: "novel" } }),
+    ];
+    const recentItems: SidebarItem[] = [
+      mkItem({ key: "work:wv", type: "video", title: "相反的你和我", contextId: null, contextName: null, open: { kind: "resource", id: "res_v1", workId: "wv", mediaKind: "video" } }),
+      mkItem({ key: "resource:res_solo", type: "video", title: "孤立单集", contextId: null, contextName: null, open: { kind: "resource", id: "res_solo", workId: null, mediaKind: "video" } }),
+    ];
+
+    expect(sidebarPillKey(projectItems[0]!)).toBe("nav.video");
+    expect(sidebarPillKey(projectItems[1]!)).toBe("sidebar.pill.episode.video");
+    expect(sidebarPillKey(projectItems[3]!)).toBe("sidebar.pill.episode.comic");
+    expect(sidebarPillKey(projectItems[5]!)).toBe("sidebar.pill.episode.novel");
+    expect(sidebarPillKey(recentItems[0]!)).toBe("nav.video");
+    expect(sidebarPillKey(recentItems[1]!)).toBe("sidebar.pill.episode.video");
+
+    start({
+      overrides: {
+        "workspace.sidebar": (input) => ({
+          view: String(input.view),
+          groups: [
+            { contextId: "prj_a", kind: "project", name: "合集解说", sections: [{ type: "all", total: projectItems.length, items: projectItems, loaded: true, nextCursor: null }] },
+            { contextId: null, kind: "recent", name: "最近", sections: [{ type: "all", total: recentItems.length, items: recentItems, loaded: true, nextCursor: null }] },
+          ],
+          downloads: null,
+        }),
+      },
+    });
+
+    fireEvent.click(await screen.findByTestId("context-toggle-prj_a"));
+    const groupA = await screen.findByTestId("context-prj_a");
+    const groupRecent = await screen.findByTestId("context-recent");
+    await waitFor(() => expect(within(groupA).getByTestId("sidebar-item-work-wv")).toBeTruthy());
+
+    expect(within(within(groupA).getByTestId("sidebar-item-work-wv")).getByTestId("sidebar-pill").textContent).toBe("动漫");
+    expect(within(within(groupA).getByTestId("sidebar-item-resource-res_v1")).getByTestId("sidebar-pill").textContent).toBe("剧集");
+    expect(within(within(groupA).getByTestId("sidebar-item-work-wc")).getByTestId("sidebar-pill").textContent).toBe("漫画");
+    expect(within(within(groupA).getByTestId("sidebar-item-resource-res_c1")).getByTestId("sidebar-pill").textContent).toBe("单话");
+    expect(within(within(groupA).getByTestId("sidebar-item-work-wn")).getByTestId("sidebar-pill").textContent).toBe("小说");
+    expect(within(within(groupA).getByTestId("sidebar-item-resource-res_n1")).getByTestId("sidebar-pill").textContent).toBe("分卷");
+    // Merged work in 最近 keeps 动漫, while ungrouped solo file in 最近 shows 剧集.
+    expect(within(within(groupRecent).getByTestId("sidebar-item-resource-res_v1")).getByTestId("sidebar-pill").textContent).toBe("动漫");
+    expect(within(within(groupRecent).getByTestId("sidebar-item-resource-res_solo")).getByTestId("sidebar-pill").textContent).toBe("剧集");
+  });
+
+  it("highlights a collapsed project work row while reading its episode, and keeps strict single highlight when an explicit resource row exists", async () => {
+    const projectWork = mkItem({
+      key: "work:wv", type: "video", title: "合成动画", contextId: "prj_a", contextName: "合集解说", materialId: "mat_wa",
+      open: { kind: "work", id: "wv", mediaKind: "video" },
+    });
+    const readerEp1 = { kind: "reader" as const, target: { resourceId: "res_v1", workId: "wv", mediaKind: "video" } };
+    expect(tabShows(readerEp1, projectWork, "prj_a", { hasExplicitResource: false })).toBe(true);
+    expect(tabShows(readerEp1, projectWork, "prj_a", { hasExplicitResource: true })).toBe(false);
+    expect(tabShows(readerEp1, projectWork, "prj_b", { hasExplicitResource: false })).toBe(false);
+
+    // prj_a holds ONLY the collapsed work row (no explicit resource:res_v1); prj_b holds BOTH work:wv and explicit resource:res_v1; 最近 has merged work:wv.
+    const itemsA: SidebarItem[] = [projectWork];
+    const itemsB: SidebarItem[] = [
+      mkItem({ key: "work:wv", type: "video", title: "合成动画", contextId: "prj_b", contextName: "第二个项目", materialId: "mat_wb", open: { kind: "work", id: "wv", mediaKind: "video" } }),
+      mkItem({ key: "resource:res_v1", type: "video", title: "合成动画 · 第 1 话", contextId: "prj_b", contextName: "第二个项目", materialId: "mat_rb1", open: { kind: "resource", id: "res_v1", workId: "wv", mediaKind: "video" } }),
+    ];
+    const recentItems: SidebarItem[] = [
+      mkItem({ key: "work:wv", type: "video", title: "合成动画", contextId: null, contextName: null, open: { kind: "resource", id: "res_v1", workId: "wv", mediaKind: "video" } }),
+    ];
+    start({
+      overrides: {
+        "workspace.sidebar": (input) => ({
+          view: String(input.view),
+          groups: [
+            { contextId: "prj_a", kind: "project", name: "合集解说", sections: [{ type: "all", total: itemsA.length, items: itemsA, loaded: true, nextCursor: null }] },
+            { contextId: "prj_b", kind: "project", name: "第二个项目", sections: [{ type: "all", total: itemsB.length, items: itemsB, loaded: true, nextCursor: null }] },
+            { contextId: null, kind: "recent", name: "最近", sections: [{ type: "all", total: recentItems.length, items: recentItems, loaded: true, nextCursor: null }] },
+          ],
+          downloads: null,
+        }),
+      },
+    });
+
+    const sidebar = await screen.findByTestId("sidebar");
+    fireEvent.click(await screen.findByTestId("context-toggle-prj_a"));
+    fireEvent.click(await screen.findByTestId("context-toggle-prj_b"));
+    const groupA = await screen.findByTestId("context-prj_a");
+    const groupB = await screen.findByTestId("context-prj_b");
+    const groupRecent = await screen.findByTestId("context-recent");
+    await waitFor(() => expect(within(groupA).getByTestId("sidebar-item-work-wv")).toBeTruthy());
+
+    // Open Work Home in prj_a, then launch episode 1 inside prj_a: collapsed work row stays highlighted alone (count === 1).
+    fireEvent.click(within(groupA).getByTestId("sidebar-item-work-wv"));
+    await waitFor(() => expect(screen.getByTestId("work-read")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("work-read"));
+    await waitFor(() => expect(screen.getByTestId("video-reader")).toBeTruthy());
+    await waitFor(() => expect(within(groupA).getByTestId("sidebar-item-work-wv").getAttribute("aria-current")).toBe("true"));
+    expect(within(groupB).getByTestId("sidebar-item-work-wv").getAttribute("aria-current")).toBeNull();
+    expect(within(groupB).getByTestId("sidebar-item-resource-res_v1").getAttribute("aria-current")).toBeNull();
+    expect(within(groupRecent).getByTestId("sidebar-item-resource-res_v1").getAttribute("aria-current")).toBeNull();
+    expect(markedIn(sidebar)).toHaveLength(1);
+
+    // Switch to prj_b where explicit resource:res_v1 IS present: only resource:res_v1 highlights (never work:wv too).
+    fireEvent.click(within(groupB).getByTestId("sidebar-item-resource-res_v1"));
+    await waitFor(() => expect(within(groupB).getByTestId("sidebar-item-resource-res_v1").getAttribute("aria-current")).toBe("true"));
+    expect(within(groupB).getByTestId("sidebar-item-work-wv").getAttribute("aria-current")).toBeNull();
+    expect(within(groupA).getByTestId("sidebar-item-work-wv").getAttribute("aria-current")).toBeNull();
+    expect(markedIn(sidebar)).toHaveLength(1);
+
+    // Switch to episode 2 inside prj_b (no explicit resource:res_v2 row): highlight falls back cleanly to prj_b's work:wv row alone (count === 1).
+    const visibleTestId = (id: string) => screen.queryAllByTestId(id).find((node) => !node.closest('[data-hidden-layer="true"]'));
+    await waitFor(() => expect(visibleTestId("video-more")).toBeTruthy());
+    fireEvent.click(visibleTestId("video-more")!);
+    fireEvent.click(visibleTestId("video-episodes")!);
+    fireEvent.click(visibleTestId("video-episodes-res_v2")!);
+    await waitFor(() => expect(focusedTitle()).toContain("第 2 话"));
+    await waitFor(() => expect(within(groupB).getByTestId("sidebar-item-work-wv").getAttribute("aria-current")).toBe("true"));
+    expect(within(groupB).getByTestId("sidebar-item-resource-res_v1").getAttribute("aria-current")).toBeNull();
+    expect(markedIn(sidebar)).toHaveLength(1);
   });
 });
