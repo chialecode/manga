@@ -152,16 +152,34 @@ export function ShellFrame(props: {
       ? Math.min(hover.openAt, hover.closeAt)
       : (hover.openAt ?? hover.closeAt);
     if (nextAt === null) return;
+    let observer: MutationObserver | null = null;
     const delay = Math.max(0, nextAt - Date.now());
     const timer = window.setTimeout(() => {
-      // A card or an overlay with the focus in it — or a dialog opened from it (e.g. delete confirm) — stays.
-      if (document.querySelector('[role="dialog"]')) return;
+      // A card or an overlay with a dialog opened from it (e.g. delete confirm) stays until the dialog closes,
+      // then re-checks so an unpinned hover card is never left trapped open.
+      if (document.querySelector('[role="dialog"]')) {
+        if (typeof MutationObserver === "function" && document.body) {
+          observer = new MutationObserver(() => {
+            if (!document.querySelector('[role="dialog"]')) {
+              observer?.disconnect();
+              observer = null;
+              setFocusTick((count) => count + 1);
+            }
+          });
+          observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["role"] });
+        }
+        return;
+      }
+      // A card or an overlay with the focus in it stays. The focus in a docked column holds nothing back: a card can still come out of the rail.
       const holds = (panel: HTMLElement | null) => panel?.getAttribute("data-shell-state") === "overlay" && panel.contains(document.activeElement);
       if (holds(sidebarPanel.current) || holds(dockPanel.current)) return;
       // Clamp to nextAt so 1ms OS timer jitter or clock skew cannot leave the transition permanently stalled.
       setHover((state) => reduceHover(state, { type: "tick", now: Math.max(Date.now(), nextAt) }, HOVER_MS));
     }, delay);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      observer?.disconnect();
+    };
   }, [hover.openAt, hover.closeAt, hover.pending, focusTick]);
 
   const onOverlayBlur = useCallback((event: FocusEvent<HTMLElement>) => {

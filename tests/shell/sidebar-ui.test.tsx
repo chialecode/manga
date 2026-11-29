@@ -727,9 +727,28 @@ describe("sidebar active row highlight: single-context and 1-to-1 work vs resour
     await new Promise((resolve) => setTimeout(resolve, 260));
     expect(screen.getByTestId("sidebar-delete-confirm")).toBeTruthy();
 
+    // Cancelling the modal allows the unpinned hover card to close cleanly instead of staying trapped open.
+    fireEvent.click(screen.getByTestId("sidebar-delete-cancel"));
+    await waitFor(() => expect(screen.queryByTestId("sidebar-delete-confirm")).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId("shell-sidebar")).toBeNull());
+    expect(deleted).toEqual([]);
+
+    // Re-open hover card, trigger delete modal again, leave past 180 ms, confirm deletion, and verify the hover card closes afterward.
+    fireEvent.mouseEnter(screen.getByTestId("shell-sidebar-toggle"));
+    await waitFor(() => expect(screen.getByTestId("shell-sidebar").getAttribute("data-shell-state")).toBe("overlay"));
+    await waitFor(() => expect(screen.getByTestId("session-open-ses_old")).toBeTruthy());
+    fireEvent.contextMenu(screen.getByTestId("session-open-ses_old"));
+    fireEvent.click(within(screen.getByTestId("sidebar-menu")).getByRole("menuitem", { name: "删除对话…" }));
+    await waitFor(() => expect(screen.getByTestId("sidebar-delete-confirm")).toBeTruthy());
+    fireEvent.mouseLeave(screen.getByTestId("shell-sidebar"));
+    await new Promise((resolve) => setTimeout(resolve, 260));
+    expect(screen.getByTestId("sidebar-delete-confirm")).toBeTruthy();
+
     fireEvent.click(screen.getByTestId("sidebar-delete-ok"));
     await waitFor(() => expect(deleted).toEqual([["ses_old"]]));
     expect(host.of("conversation.delete")).toHaveLength(1);
+    await waitFor(() => expect(screen.queryByTestId("sidebar-delete-confirm")).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId("shell-sidebar")).toBeNull());
   });
 
   it("does not show the running-task toast when conversation.delete skips a missing session", async () => {
