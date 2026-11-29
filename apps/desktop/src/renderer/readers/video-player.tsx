@@ -27,7 +27,7 @@ import type { ScreenshotPort } from "../hooks/use-screenshots.tsx";
 import { useVideoPlayback, type ProgressReport } from "./use-video-playback.ts";
 import { useVideoSource } from "./use-video-source.ts";
 import {
-  clampRate, displayFrame, DUCK_FACTOR, formatClock, intervalOf, parseClock, stepRate, videoKeyAction,
+  clampRate, displayFrame, DUCK_FACTOR, focusMarkerRange, formatClock, intervalOf, isTimeInFocusRange, parseClock, stepRate, videoKeyAction,
   type TimeRange,
 } from "./video-model.ts";
 import { createArrowKeys, type ArrowSide } from "./video-keys.ts";
@@ -88,6 +88,7 @@ export function VideoPlayer(props: {
   startMs?: number;
   focus?: VideoFocus | null;
   onFocusApplied?: (nonce: number) => void;
+  onFocusClear?: (nonce: number) => void;
   sourceCard?: SourceCard | null;
   /** The next episode, used only when "play the next one when this ends" is on; there is no button for it. */
   next?: { resourceId: string; title: string } | null;
@@ -279,16 +280,45 @@ export function VideoPlayer(props: {
 
   // ---- a note's source: go there (and play it when asked) ----
   const applied = useRef(0);
+  const focusSettledNonce = useRef(0);
+  const [dismissedFocusNonce, setDismissedFocusNonce] = useState<number | null>(null);
   const focus = props.focus ?? null;
+  const activeFocus = focus && dismissedFocusNonce !== focus.nonce ? focus : null;
   const onFocusAppliedRef = useRef(props.onFocusApplied);
   onFocusAppliedRef.current = props.onFocusApplied;
+  const onFocusClearRef = useRef(props.onFocusClear);
+  onFocusClearRef.current = props.onFocusClear;
+  const dismissFocus = useCallback((nonce: number) => {
+    setDismissedFocusNonce(nonce);
+    onFocusClearRef.current?.(nonce);
+  }, []);
   useEffect(() => {
-    if (!focus || focus.applied || !playback.ready || applied.current === focus.nonce) return;
-    applied.current = focus.nonce;
-    if (focus.play && focus.endMs !== undefined) playbackRef.current.playRange(focus.startMs, focus.endMs);
-    else playbackRef.current.seekTo(focus.startMs);
-    onFocusAppliedRef.current?.(focus.nonce);
-  }, [focus, playback.ready]);
+    if (!focus) {
+      applied.current = 0;
+      focusSettledNonce.current = 0;
+      setDismissedFocusNonce(null);
+    }
+  }, [focus]);
+  useEffect(() => {
+    if (!activeFocus || activeFocus.applied || !playback.ready || applied.current === activeFocus.nonce) return;
+    applied.current = activeFocus.nonce;
+    if (activeFocus.play && activeFocus.endMs !== undefined) playbackRef.current.playRange(activeFocus.startMs, activeFocus.endMs);
+    else playbackRef.current.seekTo(activeFocus.startMs);
+    onFocusAppliedRef.current?.(activeFocus.nonce);
+  }, [activeFocus, playback.ready]);
+  useEffect(() => {
+    if (!activeFocus || !playback.ready) return;
+    const appliedHere = applied.current === activeFocus.nonce;
+    const appliedBeforeMount = activeFocus.applied === true && !appliedHere;
+    if (!appliedHere && !appliedBeforeMount) return;
+    if (isTimeInFocusRange(playback.currentMs, activeFocus, duration)) {
+      focusSettledNonce.current = activeFocus.nonce;
+      return;
+    }
+    if (focusSettledNonce.current === activeFocus.nonce || appliedBeforeMount) {
+      dismissFocus(activeFocus.nonce);
+    }
+  }, [activeFocus, playback.ready, playback.currentMs, duration, dismissFocus]);
 
   const defaultAudio = doc.audio.find((track) => track.default) ?? doc.audio[0];
 
@@ -356,11 +386,11 @@ export function VideoPlayer(props: {
 
   const actState = useRef({
     keys, settings, rate, playback, onSettings: props.onSettings, toggleFullscreen,
-    volumeOpen, danmakuOpen, more, menuAt, fullscreen, markA, markB, takeScreenshot, danmakuOn, toggleDanmaku,
+    volumeOpen, danmakuOpen, more, menuAt, fullscreen, markA, markB, activeFocus, dismissFocus, takeScreenshot, danmakuOn, toggleDanmaku,
   });
   actState.current = {
     keys, settings, rate, playback, onSettings: props.onSettings, toggleFullscreen,
-    volumeOpen, danmakuOpen, more, menuAt, fullscreen, markA, markB, takeScreenshot, danmakuOn, toggleDanmaku,
+    volumeOpen, danmakuOpen, more, menuAt, fullscreen, markA, markB, activeFocus, dismissFocus, takeScreenshot, danmakuOn, toggleDanmaku,
   };
 
   // Stable key action handler (reads volatile playback/UI state via ref so 10 Hz clock updates never re-bind window.keydown).
@@ -393,6 +423,7 @@ export function VideoPlayer(props: {
         else if (s.menuAt) setMenuAt(null);
         else if (s.fullscreen) s.toggleFullscreen();
         else if (s.markA !== null || s.markB !== null) { setMarkA(null); setMarkB(null); }
+        else if (s.activeFocus) s.dismissFocus(s.activeFocus.nonce);
         else return false;
         break;
     }
@@ -496,7 +527,7 @@ export function VideoPlayer(props: {
   // ---- the timeline's markers ----
   const markers: SeekMarker[] = [
     ...(props.markers ?? []).map((marker) => ({ ...marker, kind: "recording" as const })),
-    ...(focus ? [{ id: "source", kind: "source" as const, startMs: focus.startMs, endMs: focus.endMs ?? focus.startMs + 500 }] : []),
+    ...(activeFocus ? [{ id: "source", kind: "source" as const, ...focusMarkerRange(activeFocus, duration) }] : []),
     ...(interval ? [{ id: "interval", kind: "mark" as const, ...interval }] : markA !== null ? [{ id: "mark-a", kind: "mark" as const, startMs: markA, endMs: markA + 300 }] : markB !== null ? [{ id: "mark-b", kind: "mark" as const, startMs: markB, endMs: markB + 300 }] : []),
   ];
 
