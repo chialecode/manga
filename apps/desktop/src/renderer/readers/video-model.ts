@@ -181,6 +181,35 @@ export function intervalOf(a: number | null, b: number | null): TimeRange | null
 
 export const percentOf = (ms: number, durationMs: number): number => (durationMs > 0 ? Math.min(100, Math.max(0, (ms / durationMs) * 100)) : 0);
 
+// ---- source focus range ------------------------------------------------------
+
+/** Tolerance around a jumped source range so seek/keyframe landing jitter does not falsely clear the highlight. */
+export const FOCUS_RANGE_TOLERANCE_MS = 250;
+const FOCUS_POINT_SPAN_MS = 500;
+
+/**
+ * The timeline span of a jumped source focus, clamped to the video's duration when known.
+ * A point jump (missing or non-positive span) gets a short fallback span so the marker remains visible on the bar.
+ */
+export function focusMarkerRange(focus: { startMs: number; endMs?: number }, durationMs: number): TimeRange {
+  const hasDuration = Number.isFinite(durationMs) && durationMs > 0;
+  const rawStart = Number.isFinite(focus.startMs) ? Math.max(0, focus.startMs) : 0;
+  const startMs = hasDuration ? Math.min(rawStart, durationMs) : rawStart;
+  const rawEnd = focus.endMs !== undefined && Number.isFinite(focus.endMs) && focus.endMs > startMs
+    ? focus.endMs
+    : startMs + FOCUS_POINT_SPAN_MS;
+  const endMs = hasDuration ? Math.min(Math.max(startMs, rawEnd), durationMs) : rawEnd;
+  return { startMs, endMs };
+}
+
+/** Whether the playhead is still inside the jumped source range, allowing a small landing tolerance on both edges. */
+export function isTimeInFocusRange(currentMs: number, focus: { startMs: number; endMs?: number }, durationMs: number): boolean {
+  if (!Number.isFinite(currentMs)) return false;
+  const range = focusMarkerRange(focus, durationMs);
+  return currentMs >= Math.max(0, range.startMs - FOCUS_RANGE_TOLERANCE_MS)
+    && currentMs <= range.endMs + FOCUS_RANGE_TOLERANCE_MS;
+}
+
 // ---- keys ------------------------------------------------------------------
 
 export type VideoKeyAction =

@@ -245,6 +245,7 @@ function VideoBody({ env }: { env: TabEnv }) {
         startMs={video.startMs}
         focus={video.focus}
         onFocusApplied={video.focusApplied}
+        onFocusClear={video.clearFocus}
         sourceCard={video.sourceCard}
         next={video.next}
         onMatch={onMatch}

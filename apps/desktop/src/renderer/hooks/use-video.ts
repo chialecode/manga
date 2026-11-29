@@ -206,6 +206,11 @@ export function useVideo(deps: VideoDeps) {
     setFocus((current) => (current && current.nonce === focusNonce && !current.applied ? { ...current, applied: true } : current));
   }
 
+  /** Clears the timeline source highlight when playback leaves the stretch or the user dismisses it; note return state stays intact. */
+  function clearFocus(focusNonce?: number) {
+    setFocus((current) => (!current || (focusNonce !== undefined && current.nonce !== focusNonce) ? current : null));
+  }
+
   async function backToNote() {
     if (returnTo?.objectId) await openNote(returnTo.objectId, returnTo.blockId ?? undefined);
     setSourceCard(null);
@@ -252,5 +257,5 @@ export function useVideo(deps: VideoDeps) {
 
   const resumeMs = reached.current && doc && reached.current.resourceId === doc.resourceId ? reached.current.ms : startMs;
 
-  return { doc, status, elsewhere, dismissElsewhere: () => setElsewhere(null), startMs: resumeMs, focusApplied, settings, next, focus, sourceCard, visible: doc !== null, open, openFromNote, playRange, close, backToNote, repair, changeSettings, recordProgress, settled };
+  return { doc, status, elsewhere, dismissElsewhere: () => setElsewhere(null), startMs: resumeMs, focusApplied, clearFocus, settings, next, focus, sourceCard, visible: doc !== null, open, openFromNote, playRange, close, backToNote, repair, changeSettings, recordProgress, settled };
 }

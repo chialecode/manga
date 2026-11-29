@@ -760,6 +760,123 @@ describe("video player: marks and notes", () => {
     fireEvent.click(screen.getByTestId("video-marker-rec1"));
     expect(media.state(element()).time).toBe(60);
   });
+
+  it("keeps the source highlight while inside the range (including tolerance) and clears it when playback advances past the end", async () => {
+    const onFocusClear = vi.fn();
+    await ready({ focus: { startMs: 30_000, endMs: 40_000, nonce: 1 }, onFocusClear });
+    await waitFor(() => expect(media.state(element()).seeks).toContain(30));
+    expect(screen.getByTestId("video-marker-source")).toBeTruthy();
+    // Moving inside the range and within the ±250ms landing tolerance keeps the highlight.
+    for (const sec of [29.8, 35, 40.2]) {
+      act(() => { media.state(element()).time = sec; media.advance(element(), 0); });
+      expect(screen.getByTestId("video-marker-source")).toBeTruthy();
+    }
+    expect(onFocusClear).not.toHaveBeenCalled();
+    // Advancing past endMs + tolerance auto-clears the highlight and notifies the owner.
+    act(() => { media.state(element()).time = 40.4; media.advance(element(), 0); });
+    await waitFor(() => expect(screen.queryByTestId("video-marker-source")).toBeNull());
+    expect(onFocusClear).toHaveBeenCalledTimes(1);
+    expect(onFocusClear).toHaveBeenCalledWith(1);
+  });
+
+  it("clears the source highlight when seeking outside the range via slider, arrow keys, or typed time", async () => {
+    // Slider seek before startMs.
+    const onClearSlider = vi.fn();
+    await ready({ focus: { startMs: 30_000, endMs: 40_000, nonce: 1 }, onFocusClear: onClearSlider });
+    await waitFor(() => expect(screen.getByTestId("video-marker-source")).toBeTruthy());
+    fireEvent.change(screen.getByTestId("video-seek-input"), { target: { value: "10000" } });
+    await waitFor(() => expect(screen.queryByTestId("video-marker-source")).toBeNull());
+    expect(onClearSlider).toHaveBeenCalledWith(1);
+
+    // Arrow key seek before startMs.
+    cleanup();
+    media.restore();
+    media = installMediaElement();
+    const onClearArrow = vi.fn();
+    await ready({ focus: { startMs: 30_000, endMs: 40_000, nonce: 2 }, onFocusClear: onClearArrow });
+    await waitFor(() => expect(screen.getByTestId("video-marker-source")).toBeTruthy());
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    fireEvent.keyUp(window, { key: "ArrowLeft" });
+    await waitFor(() => expect(screen.queryByTestId("video-marker-source")).toBeNull());
+    expect(onClearArrow).toHaveBeenCalledWith(2);
+
+    // Typed gotoTime after endMs.
+    cleanup();
+    media.restore();
+    media = installMediaElement();
+    const onClearGoto = vi.fn();
+    await ready({ focus: { startMs: 30_000, endMs: 40_000, nonce: 3 }, onFocusClear: onClearGoto });
+    await waitFor(() => expect(screen.getByTestId("video-marker-source")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("video-time"));
+    fireEvent.change(screen.getByTestId("video-time-input"), { target: { value: "1:10" } });
+    fireEvent.keyDown(screen.getByTestId("video-time-input"), { key: "Enter" });
+    await waitFor(() => expect(screen.queryByTestId("video-marker-source")).toBeNull());
+    expect(onClearGoto).toHaveBeenCalledWith(3);
+  });
+
+  it("dismisses the source highlight with Escape inside the range, after clearing any A–B marks first", async () => {
+    const onFocusClear = vi.fn();
+    await ready({ focus: { startMs: 30_000, endMs: 40_000, nonce: 1 }, onFocusClear });
+    await waitFor(() => expect(screen.getByTestId("video-marker-source")).toBeTruthy());
+    // Set A–B marks while inside the focus range.
+    fireEvent.keyDown(window, { key: "i" });
+    act(() => { media.state(element()).time = 35; media.advance(element(), 0); });
+    fireEvent.keyDown(window, { key: "o" });
+    await waitFor(() => expect(screen.getByTestId("selection-bubble-clear")).toBeTruthy());
+    // First Esc clears A–B marks and preserves the source highlight.
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("selection-bubble-clear")).toBeNull());
+    expect(screen.getByTestId("video-marker-source")).toBeTruthy();
+    expect(onFocusClear).not.toHaveBeenCalled();
+    // Second Esc dismisses the source highlight.
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("video-marker-source")).toBeNull());
+    expect(onFocusClear).toHaveBeenCalledTimes(1);
+    expect(onFocusClear).toHaveBeenCalledWith(1);
+  });
+
+  it("handles re-jumping on an already-loaded player without prematurely clearing from the previous position", async () => {
+    const onFocusClear = vi.fn();
+    const view = await ready({ onFocusClear });
+    // Move to 10s before jumping to a later range.
+    act(() => { media.state(element()).time = 10; media.advance(element(), 0); });
+    view.rerender(
+      <VideoPlayer
+        t={i18n.t}
+        doc={baseDoc}
+        settings={baseSettings}
+        {...view.handlers}
+        focus={{ startMs: 61_000, endMs: 64_000, nonce: 2 }}
+        onFocusClear={onFocusClear}
+      />,
+    );
+    await waitFor(() => expect(media.state(element()).seeks).toContain(61));
+    expect(screen.getByTestId("video-marker-source")).toBeTruthy();
+    expect(onFocusClear).not.toHaveBeenCalled();
+    // Leaving the newly jumped range clears it.
+    act(() => { media.state(element()).time = 65; media.advance(element(), 0); });
+    await waitFor(() => expect(screen.queryByTestId("video-marker-source")).toBeNull());
+    expect(onFocusClear).toHaveBeenCalledTimes(1);
+    expect(onFocusClear).toHaveBeenCalledWith(2);
+  });
+
+  it("on remount with an already-applied focus, keeps the highlight when resuming inside and clears it when resuming outside", async () => {
+    const onKeepClear = vi.fn();
+    await ready({ startMs: 35_000, focus: { startMs: 30_000, endMs: 40_000, nonce: 1, applied: true }, onFocusClear: onKeepClear });
+    expect(screen.getByTestId("video-marker-source")).toBeTruthy();
+    expect(onKeepClear).not.toHaveBeenCalled();
+    act(() => { media.state(element()).time = 45; media.advance(element(), 0); });
+    await waitFor(() => expect(screen.queryByTestId("video-marker-source")).toBeNull());
+    expect(onKeepClear).toHaveBeenCalledWith(1);
+
+    cleanup();
+    media.restore();
+    media = installMediaElement();
+    const onOutsideClear = vi.fn();
+    await ready({ startMs: 80_000, focus: { startMs: 30_000, endMs: 40_000, nonce: 2, applied: true }, onFocusClear: onOutsideClear });
+    await waitFor(() => expect(screen.queryByTestId("video-marker-source")).toBeNull());
+    expect(onOutsideClear).toHaveBeenCalledWith(2);
+  });
 });
 
 describe("video player: progress", () => {
