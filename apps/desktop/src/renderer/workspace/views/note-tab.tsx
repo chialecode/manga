@@ -52,6 +52,7 @@ export function NoteTab() {
       history={notes.history}
       showHistory={notes.showHistory}
       onHistory={() => void notes.loadHistory()}
+      onCloseHistory={() => notes.setShowHistory(false)}
       onRestore={(revision) => void notes.restore(revision)}
       epoch={notes.epoch}
       focusBlock={notes.focusBlock}

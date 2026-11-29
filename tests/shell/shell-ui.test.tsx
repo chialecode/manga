@@ -187,11 +187,13 @@ describe("AT-60 AT-61 AT-62 AT-111 shell", () => {
     // An open document that matches its stored revision reads as saved, not as unsaved work.
     expect(screen.getByTestId("note-editor").getAttribute("data-save-state")).toBe("saved");
     act(() => { surface.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    fireEvent.click(screen.getByTestId("note-more-menu"));
     fireEvent.click(screen.getByTestId("note-split"));
     // Reading starts at the stored revision, so composition must not turn it into a pending save.
     expect(screen.getByTestId("note-editor").getAttribute("data-save-state")).not.toBe("saving");
     expect(saved).toEqual([]);
     act(() => { surface.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
+    fireEvent.click(screen.getByTestId("note-more-menu"));
     fireEvent.click(screen.getByTestId("note-split"));
     expect(await screen.findByText("正在保存")).toBeTruthy();
     fireEvent.click(screen.getByTestId("source-code1"));
@@ -499,6 +501,7 @@ describe("editor regressions", () => {
   it("splits the selected second paragraph and the shared undo restores text and identity", () => {
     const editor = note(async () => 2);
     act(() => { editor.commands.setTextSelection(8); });
+    fireEvent.click(screen.getByTestId("note-more-menu"));
     fireEvent.click(screen.getByTestId("note-split"));
     const nodes = editor.getJSON().content!;
     expect(nodes.map((node) => node.content?.map((child) => child.text ?? "").join(""))).toEqual(["第一段", "甲乙", "丙丁"]);
@@ -554,11 +557,13 @@ describe("editor regressions", () => {
     const saved: NoteBlock[][] = [];
     const editor = note(async (blocks) => { saved.push(blocks); return 2; });
     for (const type of ["heading", "list", "quote", "code", "plaintext"]) {
+      fireEvent.click(screen.getByTestId("note-insert-menu"));
       fireEvent.click(screen.getByTestId(`note-insert-${type}`));
       await waitFor(() => expect(editor.getJSON().content?.some((node) => node.attrs?.blockType === type)).toBe(true));
     }
     // Switching the current block changes its type without losing the block identity.
     act(() => { editor.commands.setTextSelection(2); });
+    fireEvent.click(screen.getByTestId("note-type-menu"));
     fireEvent.click(screen.getByTestId("note-set-heading"));
     await waitFor(() => expect(saved.length).toBeGreaterThan(0));
     const last = saved.at(-1)!;
@@ -601,6 +606,7 @@ describe("editor regressions", () => {
     const saved: NoteBlock[][] = [];
     const editor = note(async (blocks) => { saved.push(blocks); return 2; });
     // Only code/plaintext blocks expose the source editor, so create one first.
+    fireEvent.click(screen.getByTestId("note-insert-menu"));
     fireEvent.click(screen.getByTestId("note-insert-code"));
     await waitFor(() => expect(screen.queryByTestId(/^source-/)).toBeTruthy());
     const sourceButton = screen.getByTestId(/^source-/);
@@ -608,6 +614,7 @@ describe("editor regressions", () => {
     fireEvent.click(sourceButton);
     const source = screen.getByTestId("note-source");
     expect(source.getAttribute("data-block-id")).toBe(sourceBlockId);
+    fireEvent.click(screen.getByTestId("note-more-menu"));
     fireEvent.click(screen.getByTestId("note-block-copy"));
     await waitFor(() => expect(saved.length).toBeGreaterThan(0));
     const blocks = saved.at(-1)!;
