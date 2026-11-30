@@ -431,6 +431,8 @@ export async function sendAgent(app: AgentHost, envelope: CommandEnvelope, signa
     ordinal_label: string | null;
   }>;
   const explicitRefResourceIds = new Set<string>();
+  /** Files and episodes cited one by one with `@`: each goes to the model as a whole material, as a chosen one would (A-146). A cited work does not. */
+  const citedWholeResourceIds = new Set<string>();
   const explicitRefNoteIds = new Set<string>();
   const explicitRefCaptureIds = new Set<string>();
   const explicitRefScreenshotIds = new Set<string>();
@@ -447,10 +449,14 @@ export async function sendAgent(app: AgentHost, envelope: CommandEnvelope, signa
         workId: ref.work_id,
         unit,
       }, { mode: "logical" });
-      if (resolved.resourceId) explicitRefResourceIds.add(resolved.resourceId);
+      if (resolved.resourceId) {
+        explicitRefResourceIds.add(resolved.resourceId);
+        citedWholeResourceIds.add(resolved.resourceId);
+      }
     } else if (ref.kind === "resource") {
       if (resourcesListed(app.store, [ref.target_id]).has(ref.target_id)) {
         explicitRefResourceIds.add(ref.target_id);
+        citedWholeResourceIds.add(ref.target_id);
       }
     } else if (ref.kind === "work") {
       const family = resolveWorkFamily(app.store, ref.target_id);
@@ -681,7 +687,7 @@ export async function sendAgent(app: AgentHost, envelope: CommandEnvelope, signa
       contextTokens: model.contextTokens, spoilerGuard: readShell(app.store).spoilerGuard, signal,
     };
     const used = { tokens: 0 };
-    const chosen = captureMaterials(app, (input.readResourceIds ?? []).filter((resourceId) => requested.includes(resourceId)));
+    const chosen = captureMaterials(app, [...new Set([...(input.readResourceIds ?? []), ...citedWholeResourceIds])].filter((resourceId) => requested.includes(resourceId)));
     const partial = new Set([input.selection?.resourceId, input.mediaContext?.comic?.resourceId].filter((value): value is string => Boolean(value)));
     const pdfs = await decidePdfs(native, chosen, partial, used);
     delivery.push(...pdfs.delivery);

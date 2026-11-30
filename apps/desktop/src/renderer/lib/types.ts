@@ -39,24 +39,14 @@ export type Bookmark = { id: string; label: string; resourceRevisionId?: string;
 /** One agent composer per session, so switching sessions never carries another target's draft or scope. */
 export type ComposerState = {
   draft: string;
-  materials: string[];
-  noteMaterials: string[];
   /** Pictures prepared for the next task; the main process holds the bytes, this holds a thumbnail and the facts. */
   images: AttachedImage[];
   /** Files or images picked, dropped, or pasted in the composer for upload with the next task. */
   files?: ComposerFileAttachment[];
-  /** Recordings whose transcripts go with the next task. */
-  recordings: string[];
-  /** The user turned online metadata search on for the next task only. */
-  allowOnline: boolean;
   /** The user turned semantic search on for the next task only. */
   allowSemantic: boolean;
-  /** The user turned webpage fetching on for the next task only. */
-  allowWebpage: boolean;
-  /** The user turned "联网搜索" on for the next task only (计划 4.4). */
-  allowWebSearch?: boolean;
-  /** How many minutes past the spoiler limit the next task may read subtitles; 0 keeps the default limit. */
-  subtitleAheadMin: number;
+  /** The 联网 switch is on for the next task only (A-146): web search, reading web pages and Bangumi, whichever can be reached. */
+  allowNetwork?: boolean;
   /** Pending `@` references queued before a conversation session is lazily created. */
   pendingRefs?: SessionRefView[];
 };
@@ -85,7 +75,7 @@ export type ComposerFileAttachment = {
   purpose?: "user_data" | "text_recognition" | "rich_layout_recognition";
 };
 
-export const emptyComposer = (): ComposerState => ({ draft: "", materials: [], noteMaterials: [], images: [], files: [], recordings: [], allowOnline: false, allowSemantic: false, allowWebpage: false, allowWebSearch: false, subtitleAheadMin: 0, pendingRefs: [] });
+export const emptyComposer = (): ComposerState => ({ draft: "", images: [], files: [], allowSemantic: false, allowNetwork: false, pendingRefs: [] });
 
 export type AgentSelection = { resourceId: string; resourceRevisionId: string; partId?: string; start: number; end: number; quote: string };
 

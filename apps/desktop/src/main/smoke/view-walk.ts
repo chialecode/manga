@@ -103,7 +103,7 @@ async function walkLinkage(env: ViewEnv): Promise<void> {
   await js(view, `(() => { const v = ${HOST}.querySelector('[data-testid="view-dock"][data-view="video"] video'); v.__viewMark = "linkage"; v.__loads = 0; v.__emptied = 0; v.addEventListener("loadstart", () => { v.__loads += 1; }); v.addEventListener("emptied", () => { v.__emptied += 1; }); v.muted = true; return v.play().then(() => true, () => false); })()`);
   await waitUntil(view, `(() => { const v = ${HOST}?.querySelector('[data-testid="view-dock"][data-view="video"] video'); return Boolean(v) && !v.paused && v.currentTime > 0.25 && document.querySelector('[data-testid="sidebar"] [data-opens][aria-current="true"]'); })()`, 5000);
   const marked = await sidebarMarked(view);
-  const episodeWatching = await js<string>(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-watching-chip"]')?.textContent ?? ""`);
+  const episodeWatching = await js<string>(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="chat-context"]')?.getAttribute("title") ?? ""`);
   detail.open = { boardOpen, videoReady, marked, episodeWatching };
   if (!boardOpen) problems.push("the whiteboard did not open in the whiteboard view");
   if (!videoReady) problems.push("the episode did not open in the video view");
@@ -134,8 +134,8 @@ async function walkLinkage(env: ViewEnv): Promise<void> {
   await showView(view, "video");
   await waitUntil(view, `${HOST}?.querySelector('[data-testid="view-dock"]')?.getAttribute("data-view") === "video"`, 3000);
   await clickTestId(view, "dock-tab-chat", 2000);
-  await waitUntil(view, `Boolean(document.querySelector('[data-testid="shell-dock"] [data-testid="dock-watching-chip"]'))`, 3000);
-  const back = { main: await mainView(view), video: await video(), dock: await dockTitle(view), scope: await js<string>(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-scope-header"]')?.textContent ?? ""`), watching: await js<string>(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-watching-chip"]')?.textContent ?? ""`) };
+  await waitUntil(view, `Boolean(document.querySelector('[data-testid="shell-dock"] [data-testid="chat-context"]'))`, 3000);
+  const back = { main: await mainView(view), video: await video(), dock: await dockTitle(view), scope: await js<string>(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-scope-header"]')?.textContent ?? ""`), watching: await js<string>(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="chat-context"]')?.getAttribute("title") ?? ""`) };
   detail.back = { ...back, left, episodeDock };
   if (back.main !== "video") problems.push(`back in the video view the main area is ${back.main}`);
   if (!back.video?.same) problems.push("back in the video view the episode is another element");

@@ -189,27 +189,26 @@ describe("tasks sent from the comic and video pages", () => {
     expect(String(host.of("agent.send")[0]!.input.text)).toContain("《合成漫画》");
   });
 
-  it("sends the video position, the explicit subtitle widening and the online-search choice for this send only", async () => {
+  it("sends the video position and the 联网 choice for this send only, and never subtitles past the position (A-146)", async () => {
     const host = installHost();
     await openVideo();
-    fireEvent.click(plusItem("ahead-3"));
-    fireEvent.click(plusItem("online"));
+    fireEvent.click(pane().getByTestId("chat-pill-search"));
     fireEvent.change(pane().getByTestId("agent-composer"), { target: { value: "刚才这句是什么意思？" } });
     fireEvent.click(pane().getByTestId("agent-send"));
     await waitFor(() => expect(host.of("agent.send")).toHaveLength(1));
     const sent = host.of("agent.send")[0]!.input;
-    expect(sent.mediaContext.video).toMatchObject({ resourceId: "res_v1", resourceRevisionId: "rev_res_v1", subtitleAheadMs: 180_000 });
+    expect(sent.mediaContext.video).toMatchObject({ resourceId: "res_v1", resourceRevisionId: "rev_res_v1" });
+    expect(sent.mediaContext.video).not.toHaveProperty("subtitleAheadMs");
     expect(sent.mediaContext.video.positionMs).toBe(65_000);
     expect(sent.allowCommands).toEqual(["metadata.search"]);
     // What was chosen for one task does not carry to the next.
-    await waitFor(() => expect(plusItem("ahead-0").getAttribute("aria-checked")).toBe("true"));
-    expect(screen.getByTestId("chat-plus-online").getAttribute("aria-checked")).toBe("false");
-    fireEvent.keyDown(screen.getByTestId("chat-plus-online"), { key: "Escape" });
+    await waitFor(() => expect(pane().getByTestId("chat-pill-search").getAttribute("aria-pressed")).toBe("false"));
     await waitFor(() => expect(pane().getByTestId("agent-send")).toBeTruthy());
     fireEvent.change(pane().getByTestId("agent-composer"), { target: { value: "再问一次" } });
     fireEvent.click(pane().getByTestId("agent-send"));
     await waitFor(() => expect(host.of("agent.send")).toHaveLength(2));
     expect(host.of("agent.send")[1]!.input.mediaContext.video).not.toHaveProperty("subtitleAheadMs");
+    expect(host.of("agent.send")[1]!.input.allowCommands).toBeUndefined();
     expect(host.of("agent.send")[1]!.input.allowCommands).toBeUndefined();
   });
 

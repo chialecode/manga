@@ -245,7 +245,7 @@
 .dock-mini-btn { padding: 3px 8px; font-size: 11.5px; border-radius: 7px; }
 .dock-danger-icon:hover { color: var(--color-danger-text); background: var(--color-danger-soft); }
 
-/* Two-layer context strip: `正在看` + `@` persisted ref chips */
+/* The conversation's `@` reference chips above the input box */
 .dock-context-strip {
   display: flex;
   flex-direction: column;
@@ -253,33 +253,6 @@
   min-width: 0;
   max-width: 100%;
 }
-.dock-watching-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  align-self: flex-start;
-  max-width: 100%;
-  padding: 2px 4px 2px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--color-border);
-  background: var(--color-sidebar);
-  color: var(--color-subtle);
-  font-size: 11.5px;
-  min-width: 0;
-}
-.dock-watching-chip > svg { flex-shrink: 0; color: var(--color-accent); }
-/* Taken off: a faint dashed chip that puts it back. */
-.dock-watching-chip.is-off {
-  padding-right: 8px;
-  border-style: dashed;
-  background: transparent;
-  font: inherit;
-  font-size: 11.5px;
-  cursor: pointer;
-}
-.dock-watching-chip.is-off > svg { color: var(--color-subtle); }
-.dock-watching-chip.is-off:hover, .dock-watching-chip.is-off:focus-visible { color: var(--color-text); border-color: var(--color-focus); }
-.dock-watching-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dock-refs-strip {
   display: flex;
   flex-wrap: wrap;

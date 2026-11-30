@@ -432,12 +432,9 @@ describe("Right Dock Chat and All Tabs", () => {
           onStop={() => undefined}
           onSend={() => undefined}
           sending={false}
-          plus={{ attach: null, online: false, webSearch: true, allowWebSearch: true, subtitle: false, allowOnline: false, subtitleAheadMin: 0, materials: 0 }}
+          plus={{ attach: null }}
+          network={{ allows: ["搜索网页"], on: true, webSearch: true, onToggle: () => undefined }}
           onAttach={() => undefined}
-          onToggleOnline={() => undefined}
-          onToggleWebSearch={() => undefined}
-          onSubtitleAhead={() => undefined}
-          onMaterials={() => undefined}
           dictation={{ active: false, onToggle: () => undefined }}
           mention={{ scope: { kind: "global" }, onSelect: () => undefined }}
         />,
@@ -499,17 +496,19 @@ describe("Right Dock Chat and All Tabs", () => {
     expect(onRemoveRef).toHaveBeenCalledTimes(1);
   });
 
-  it("supports two-layer context refs: dismissible watching chip, @ mention picker (logical unit ref + IME guard), and one-click 引用到对话 from all 3 asset tabs", async () => {
+  it("supports context refs: the pointer button for what is being watched, @ mention picker (logical unit ref + IME guard), and one-click 引用到对话 from all 3 asset tabs", async () => {
     const host = setupDockHost();
     render(<App />);
     await openVideoReader();
 
-    // Layer 1: dismissible "正在看" chip omits current resourceId from readResourceIds & omits mediaContext when dismissed.
-    await waitFor(() => expect(dock().getByTestId("dock-watching-chip")).toBeTruthy());
-    expect(dock().getByTestId("dock-watching-chip").textContent).toContain("合成动画");
-    fireEvent.click(dock().getByTestId("dock-watching-dismiss"));
-    expect(dock().queryByTestId("dock-watching-chip")).toBeNull();
-    expect(dock().getByTestId("dock-watching-restore").textContent).toContain("合成动画");
+    // What is being watched goes with the question while the bar's pointer button is pressed; no chip sits above the input (A-146).
+    await waitFor(() => expect(dock().getByTestId("chat-context").getAttribute("aria-pressed")).toBe("true"));
+    expect(dock().getByTestId("chat-context").getAttribute("title")).toContain("合成动画");
+    expect(dock().queryByTestId("dock-context-strip")).toBeNull();
+    // Released, the current resource and its position stay out of the question.
+    fireEvent.click(dock().getByTestId("chat-context"));
+    expect(dock().getByTestId("chat-context").getAttribute("aria-pressed")).toBe("false");
+    expect(dock().getByTestId("chat-context").getAttribute("title")).toContain("点一下附带");
 
     fireEvent.change(dock().getByTestId("agent-composer"), { target: { value: "聊聊整体主题" } });
     fireEvent.click(dock().getByTestId("agent-send"));
@@ -517,10 +516,9 @@ describe("Right Dock Chat and All Tabs", () => {
     expect(host.of("agent.send")[0]!.input.mediaContext).toBeUndefined();
     expect(host.of("agent.send")[0]!.input.readResourceIds).not.toContain("res_v1");
 
-    // Taken off, the chip stays as a faint one that puts it back: the next question carries the picture again.
-    fireEvent.click(dock().getByTestId("dock-watching-restore"));
-    await waitFor(() => expect(dock().getByTestId("dock-watching-chip")).toBeTruthy());
-    expect(dock().queryByTestId("dock-watching-restore")).toBeNull();
+    // Pressed again, the next question carries what is being watched again.
+    fireEvent.click(dock().getByTestId("chat-context"));
+    expect(dock().getByTestId("chat-context").getAttribute("aria-pressed")).toBe("true");
     fireEvent.change(dock().getByTestId("agent-composer"), { target: { value: "这一段呢" } });
     fireEvent.click(dock().getByTestId("agent-send"));
     await waitFor(() => expect(host.of("agent.send")).toHaveLength(2));

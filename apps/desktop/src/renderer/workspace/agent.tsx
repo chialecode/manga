@@ -457,10 +457,11 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     const canWebpage = s.facets.has("research") && origin.contextId !== null;
     const canWebSearch = capabilities ? capabilities.webSearchAvailable : webSearchAvailable(conns, activeConnectionRef.current as Record<string, unknown> | null);
     const allowCommands: string[] = [];
-    if (composer.allowOnline && s.facets.has("metadata")) allowCommands.push("metadata.search");
+    // The one 联网 switch (A-146) opens every outside lookup that can be reached here; semantic search keeps its own tick.
+    if (composer.allowNetwork && s.facets.has("metadata")) allowCommands.push("metadata.search");
     if (composer.allowSemantic && canSemantic) allowCommands.push("semantic.search");
-    if (composer.allowWebpage && canWebpage) allowCommands.push("webpage.fetch");
-    if (composer.allowWebSearch && canWebSearch) allowCommands.push("web.search");
+    if (composer.allowNetwork && canWebpage) allowCommands.push("webpage.fetch");
+    if (composer.allowNetwork && canWebSearch) allowCommands.push("web.search");
     return allowCommands;
   };
 
@@ -494,11 +495,10 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     const watchingDismissed = Boolean(origin.resourceId && dismissedWatchingRef.current === origin.resourceId);
     const resources = (s.workspace?.resources as Array<{ id: string; title: string }> | undefined) ?? [];
     const readResourceIds = [...new Set([
-      ...composer.materials,
       ...(input.library ? resources.map((item) => item.id) : []),
       ...(origin.resourceId && !watchingDismissed ? [origin.resourceId] : []),
     ])];
-    const noteObjectIds = [...new Set([...composer.noteMaterials, ...(origin.noteObjectId ? [origin.noteObjectId] : [])])];
+    const noteObjectIds = origin.noteObjectId ? [origin.noteObjectId] : [];
     const live = readerContext.get();
     const place = !watchingDismissed && live && live.kind !== "novel" && origin.resourceId === live.resourceId ? live : null;
     const mine = input.tags.filter((tag) => tag.resourceId === origin.resourceId);
@@ -520,7 +520,7 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     }
     const framed = place?.kind === "comic" ? (regionTags.find((tag) => tag.pageId === place.pageId)?.region ?? composer.images.find((image) => image.pageId === place.pageId && image.region)?.region) : undefined;
     const placed = place?.kind === "video" && intervalTag ? { ...place, interval: { startMs: intervalTag.startMs, endMs: intervalTag.endMs } } : place;
-    const mediaContext = placed ? mediaContextFor(placed, { region: framed, subtitleAheadMs: composer.subtitleAheadMin * 60_000 }) : undefined;
+    const mediaContext = placed ? mediaContextFor(placed, { region: framed }) : undefined;
     const allowCommands = buildAllowCommands(origin);
     const fileAttachments = files.map((file) => ({
       pathHandle: file.pathHandle,
@@ -534,7 +534,6 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
       readResourceIds,
       noteObjectIds,
       ...(mediaContext ? { mediaContext } : {}),
-      ...(composer.recordings.length ? { captureSessionIds: composer.recordings } : {}),
       ...(imageIds.length ? { imageMaterialIds: imageIds.slice(0, 4) } : {}),
       ...(fileAttachments.length ? { fileAttachments } : {}),
       ...(allowCommands.length ? { allowCommands } : {}),
@@ -551,13 +550,9 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
         ...(cur.draft === text ? { draft: "" } : {}),
         images: [],
         files: [],
-        recordings: [],
         pendingRefs: [],
-        allowOnline: false,
         allowSemantic: false,
-        allowWebpage: false,
-        allowWebSearch: false,
-        subtitleAheadMin: 0,
+        allowNetwork: false,
       }));
     }
     s.setError(undefined);
@@ -628,7 +623,6 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
   const webSearch = capabilities ? capabilities.webSearchAvailable : webSearchAvailable(connections, activeConnection as Record<string, unknown> | null);
   const readAloudOn = capabilities ? capabilities.speechAvailable : speechAvailable(connections);
   const streamingTts = Boolean(capabilities?.streamingTtsAvailable);
-  const resources = (s.workspace?.resources as Array<{ id: string; title: string }> | undefined) ?? [];
   const liveReader = useReaderContext();
   const mediaResourceId = shown.resourceId;
   const title = shown.page === "work" ? shown.label : shown.resourceTitle;
@@ -643,8 +637,8 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     <p className="detail-muted">{t("chat.empty")}</p>
   );
 
-  // Two-layer context strip: Layer 1 `正在看` chip for open media reader (dock only). Taken off, it stays as a faint chip that puts it back.
-  const watchingChip = useMemo(() => {
+  // What the person is watching goes with the question while the bar's pointer button is pressed (dock only, A-146).
+  const watchingContext = useMemo(() => {
     if (options.wide || !shown.resourceId || !liveReader || liveReader.resourceId !== shown.resourceId) return null;
     let position = "";
     if (liveReader.kind === "video") position = formatClock(liveReader.positionMs);
@@ -652,11 +646,11 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     else if (liveReader.kind === "novel") position = liveReader.partTitle;
     const label = [liveReader.title || shown.resourceTitle || shown.label, position].filter(Boolean).join(" · ");
     if (!label) return null;
+    const resourceId = shown.resourceId;
     return {
       label,
-      dismissed: dismissedWatchingResource === shown.resourceId,
-      onDismiss: () => setDismissedWatchingResource(shown.resourceId!),
-      onRestore: () => setDismissedWatchingResource(null),
+      on: dismissedWatchingResource !== resourceId,
+      onToggle: () => setDismissedWatchingResource((current) => (current === resourceId ? null : resourceId)),
     };
   }, [options.wide, shown.resourceId, shown.resourceTitle, shown.label, liveReader, dismissedWatchingResource, t]);
 
@@ -751,7 +745,6 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
   const renderContextStrip = (stream: { refs: SessionRefView[] }) => (
     <DockContextStrip
       t={t}
-      watching={watchingChip}
       refs={sessionId ? stream.refs : pendingRefs}
       onRemoveRef={(ref) => { void removeRef(ref); }}
       formatDate={i18n.formatDate}
@@ -798,6 +791,7 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     modelPicker,
     thinking,
     contextStrip: renderContextStrip,
+    context: watchingContext,
     mention: renderMention,
     onSettings: () => s.open.settings("models"),
     onStop: () => void stop(),
@@ -813,8 +807,6 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     webSearch,
     readAloud: readAloudOn,
     streamingTts,
-    resources,
-    recordingsOf: s.voiceOn ? mediaResourceId ?? null : null,
     onAttach: (what) => void attachImage(what),
     onJumpNote: (note) => { if (note.resourceId && note.locator) void s.open.anchor({ resourceId: note.resourceId, resourceRevisionId: note.resourceRevisionId ?? undefined, locator: note.locator } as never); },
     onJumpVoice: (voice, source) => {

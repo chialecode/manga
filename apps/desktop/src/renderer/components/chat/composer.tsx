@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
-import { ArrowUp, AtSign, Brain, FileText, Globe, Mic, Paperclip, Plus, Sparkles, Square, TextQuote, X } from "lucide-react";
+import { ArrowUp, AtSign, Brain, FileText, Globe, Mic, MousePointer2, Paperclip, Plus, Sparkles, Square, TextQuote, X } from "lucide-react";
 import type { ConversationScope } from "@manga/contracts";
 import type { Translator } from "@manga/i18n";
 import type { QuickTask } from "@manga/contracts/quick-tasks";
@@ -14,7 +14,6 @@ import { MentionPicker, useMentionCandidates, type MentionCandidateView } from "
 
 type T = Translator["t"];
 
-export const SUBTITLE_AHEAD = [0, 1, 3, 10] as const;
 const NARROW_WIDTH_PX = 420;
 
 /**
@@ -110,6 +109,12 @@ export type ComposerThinkingControl = {
   onToggle: () => void;
 };
 
+/** The pointer button: what the person is watching goes with the question while it is pressed. */
+export type ComposerContextToggle = { label: string; on: boolean; onToggle: () => void };
+
+/** The 联网 switch: `allows` names what it opens here (empty when nothing can be reached, `missing` says why). */
+export type ComposerNetworkSwitch = { allows: string[]; on: boolean; webSearch: boolean; missing?: string; onToggle: () => void };
+
 export type ComposerMentionConfig = {
   scope: ConversationScope;
   onSelect: (candidate: MentionCandidateView) => void;
@@ -122,8 +127,18 @@ export type ComposerProps = {
   onChange?: (value: string) => void;
   /** When set, `Composer` subscribes directly to `Drafts` for text keystrokes so `MessageList` never re-renders while typing. */
   draftKey?: string;
-  /** Optional two-layer context strip rendered cleanly above the input box (`正在看` + `@` persisted refs). */
+  /** The `@` references of the conversation, shown above the input box while there are any. */
   contextStrip?: ReactNode;
+  /**
+   * What the person is watching or reading goes with the question (A-146): a pointer button in the bar, pressed while it goes along,
+   * its hover text naming it. Not shown when nothing is open.
+   */
+  context?: ComposerContextToggle | null;
+  /**
+   * The one 联网 switch (A-146): everything this question may look up outside — web search, reading web pages, Bangumi — on or off
+   * together, for this question only. Not shown where nothing outside can be looked up.
+   */
+  network?: ComposerNetworkSwitch | null;
   /** Optional `@` mention picker configuration (toolbar `@` button + typing `@` autocomplete). */
   mention?: ComposerMentionConfig | null;
   tags: readonly QuoteTag[];
@@ -146,29 +161,14 @@ export type ComposerProps = {
   onStop: () => void;
   onSend: () => void;
   sending: boolean;
-  /** What the "+" menu can offer here: the attach buttons need an open reader, the others a module. */
+  /** What the "+" menu adds to the question: the picture of the open reader, a file, and semantic search where its module is on. */
   plus: {
     attach: "page" | "frame" | null;
-    online: boolean;
     semantic?: boolean;
-    webpage?: boolean;
-    /** "联网搜索": offered when true, shown as unavailable when false, not shown when not given. */
-    webSearch?: boolean;
-    subtitle: boolean;
-    allowOnline: boolean;
     allowSemantic?: boolean;
-    allowWebpage?: boolean;
-    allowWebSearch?: boolean;
-    subtitleAheadMin: number;
-    materials: number;
   };
   onAttach: (what: "page" | "frame") => void;
-  onToggleOnline: () => void;
   onToggleSemantic?: () => void;
-  onToggleWebpage?: () => void;
-  onToggleWebSearch?: () => void;
-  onSubtitleAhead: (minutes: number) => void;
-  onMaterials: () => void;
   /** Pure in-app dictation microphone (never switches to recording mode). */
   dictation?: { active: boolean; onToggle: (target: HTMLTextAreaElement | null) => void } | null;
   placeholder?: string;
@@ -259,13 +259,7 @@ export function Composer(props: ComposerProps) {
   const plus: MenuItem[] = [];
   if (props.plus.attach) plus.push({ id: "attach", label: props.plus.attach === "page" ? t("rp.attach.page") : t("rp.attach.frame"), onSelect: () => props.onAttach(props.plus.attach!), disabled: props.images.length >= 4 });
   if (props.onPickFile) plus.push({ id: "file", label: t("chat.attach.file"), onSelect: props.onPickFile, disabled: files.length >= 10 });
-  if (props.plus.online) plus.push({ id: "online", label: t("chat.plus.online"), checked: props.plus.allowOnline, onSelect: props.onToggleOnline });
   if (props.plus.semantic && props.onToggleSemantic) plus.push({ id: "semantic", label: t("chat.plus.semantic"), checked: Boolean(props.plus.allowSemantic), onSelect: props.onToggleSemantic });
-  if (props.plus.webpage && props.onToggleWebpage) plus.push({ id: "webpage", label: t("chat.plus.webpage"), checked: Boolean(props.plus.allowWebpage), onSelect: props.onToggleWebpage });
-  // The model makes the search words from the conversation; nothing of the library is put in them by itself (计划 4.4).
-  if (props.plus.webSearch !== undefined && props.onToggleWebSearch) plus.push({ id: "websearch", label: props.plus.webSearch ? t("chat.plus.webSearch") : t("chat.plus.webSearchMissing"), checked: Boolean(props.plus.allowWebSearch), disabled: !props.plus.webSearch, onSelect: props.onToggleWebSearch });
-  if (props.plus.subtitle) for (const minutes of SUBTITLE_AHEAD) plus.push({ id: `ahead-${minutes}`, label: minutes === 0 ? t("rp.subtitle.default") : t("rp.subtitle.ahead", { minutes }), checked: props.plus.subtitleAheadMin === minutes, onSelect: () => props.onSubtitleAhead(minutes) });
-  plus.push({ id: "materials", label: props.plus.materials ? t("chat.plus.materialsCount", { count: props.plus.materials }) : t("chat.plus.materials"), onSelect: props.onMaterials });
 
   const canDrop = Boolean(props.onDropFiles);
   const onDragEnter = (event: DragEvent<HTMLDivElement>) => {
@@ -315,8 +309,12 @@ export function Composer(props: ComposerProps) {
   };
 
   const showThinkPill = Boolean(props.thinking?.supported);
-  const showSearchPill = props.plus.webSearch !== undefined && Boolean(props.onToggleWebSearch);
-  const searchRaisesThink = Boolean(props.plus.allowWebSearch && props.thinking?.supported && !props.thinking.enabled);
+  const network = props.network ?? null;
+  const searchRaisesThink = Boolean(network?.on && network.webSearch && props.thinking?.supported && !props.thinking.enabled);
+  // The model makes the search words from the conversation; nothing of the library is put in them by itself (计划 4.4).
+  const networkTitle = !network ? "" : network.allows.length === 0
+    ? (network.missing ?? t("chat.network.none"))
+    : [t("chat.network.allows", { what: network.allows.join("、") }), t("chat.network.privacy"), searchRaisesThink ? t("chat.pill.searchRaisesThink") : "", network.missing ?? ""].filter(Boolean).join("\n");
 
   return (
     <div ref={rootRef} className="chat-composer" data-testid="chat-composer" data-narrow={narrow ? "true" : "false"}>
@@ -422,31 +420,12 @@ export function Composer(props: ComposerProps) {
             }}
           />
         </div>
-        {(props.plus.allowOnline || props.plus.allowSemantic || props.plus.allowWebpage || (props.plus.allowWebSearch && !showSearchPill)) ? (
+        {props.plus.allowSemantic && props.onToggleSemantic ? (
           <ul className="chat-tags" data-testid="chat-opt-in-tags" aria-label={t("chat.optIn")}>
-            {props.plus.allowOnline ? (
-              <li className="chat-tag" data-testid="chat-opt-in-online">
-                <span className="chat-tag-label">{t("chat.optIn.online")}</span>
-                <button type="button" className="icon-button" data-testid="chat-opt-in-remove-online" aria-label={t("chat.optIn.remove", { label: t("chat.optIn.online") })} onClick={props.onToggleOnline}><X size={12} /></button>
-              </li>
-            ) : null}
             {props.plus.allowSemantic && props.onToggleSemantic ? (
               <li className="chat-tag" data-testid="chat-opt-in-semantic">
                 <span className="chat-tag-label">{t("chat.optIn.semantic")}</span>
                 <button type="button" className="icon-button" data-testid="chat-opt-in-remove-semantic" aria-label={t("chat.optIn.remove", { label: t("chat.optIn.semantic") })} onClick={props.onToggleSemantic}><X size={12} /></button>
-              </li>
-            ) : null}
-            {/* The bar's 联网搜索 pill already shows it is on (and says why on hover); a second chip would only take room. */}
-            {props.plus.allowWebSearch && props.onToggleWebSearch && !showSearchPill ? (
-              <li className="chat-tag" data-testid="chat-opt-in-websearch" title={searchRaisesThink ? t("chat.pill.searchRaisesThink") : t("chat.optIn.webSearchHint")}>
-                <span className="chat-tag-label">{t("chat.optIn.webSearch")}</span>
-                <button type="button" className="icon-button" data-testid="chat-opt-in-remove-websearch" aria-label={t("chat.optIn.remove", { label: t("chat.optIn.webSearch") })} onClick={props.onToggleWebSearch}><X size={12} /></button>
-              </li>
-            ) : null}
-            {props.plus.allowWebpage && props.onToggleWebpage ? (
-              <li className="chat-tag" data-testid="chat-opt-in-webpage">
-                <span className="chat-tag-label">{t("chat.optIn.webpage")}</span>
-                <button type="button" className="icon-button" data-testid="chat-opt-in-remove-webpage" aria-label={t("chat.optIn.remove", { label: t("chat.optIn.webpage") })} onClick={props.onToggleWebpage}><X size={12} /></button>
               </li>
             ) : null}
           </ul>
@@ -472,16 +451,16 @@ export function Composer(props: ComposerProps) {
                 </span>
               </button>
             ) : null}
-            {showSearchPill ? (
+            {network ? (
               <button
                 type="button"
-                className={`chat-pill ${props.plus.allowWebSearch ? "is-active" : ""}`}
+                className={`chat-pill ${network.on ? "is-active" : ""}`}
                 data-testid="chat-pill-search"
-                aria-pressed={Boolean(props.plus.allowWebSearch)}
-                disabled={!props.plus.webSearch}
+                aria-pressed={network.on}
+                disabled={network.allows.length === 0}
                 aria-label={t("chat.pill.search")}
-                title={!props.plus.webSearch ? t("chat.plus.webSearchMissing") : searchRaisesThink ? t("chat.pill.searchRaisesThink") : t("chat.optIn.webSearchHint")}
-                onClick={props.onToggleWebSearch}
+                title={networkTitle}
+                onClick={network.onToggle}
               >
                 <Globe size={16} aria-hidden="true" />
                 <span className="chat-pill-label">{t("chat.pill.search")}</span>
@@ -489,6 +468,19 @@ export function Composer(props: ComposerProps) {
             ) : null}
           </div>
           <div className="chat-bar-right">
+            {props.context ? (
+              <button
+                type="button"
+                className={`icon-button chat-context-btn ${props.context.on ? "is-active" : ""}`}
+                data-testid="chat-context"
+                aria-pressed={props.context.on}
+                aria-label={t("chat.context.label")}
+                title={props.context.on ? t("chat.context.on", { label: props.context.label }) : t("chat.context.off", { label: props.context.label })}
+                onClick={props.context.onToggle}
+              >
+                <MousePointer2 size={16} aria-hidden="true" />
+              </button>
+            ) : null}
             {mentionEnabled ? (
               <button
                 type="button"
@@ -506,7 +498,7 @@ export function Composer(props: ComposerProps) {
                 <AtSign size={16} aria-hidden="true" />
               </button>
             ) : null}
-            <Menu label={t("chat.plus")} testId="chat-plus" align="end" trigger={<Plus size={16} />} items={plus} />
+            {plus.length > 0 ? <Menu label={t("chat.plus")} testId="chat-plus" align="end" trigger={<Plus size={16} />} items={plus} /> : null}
             {props.dictation ? (
               <button
                 type="button"
