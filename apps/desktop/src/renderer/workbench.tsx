@@ -5,6 +5,7 @@ import type { MessageKey } from "@manga/i18n";
 import type { QuickNotePosition, ShellPreference } from "@manga/contracts/reading";
 import { MAIN_FLOOR } from "../../../../packages/app-core/src/domain/shell-layout.ts";
 import { EdgeHandle } from "./components/capture/edge-handle.tsx";
+import { AddToRoughcut } from "./components/add-to-roughcut.tsx";
 import { QuickNoteModal, type FrozenQuickNoteItem } from "./components/capture/quick-note-modal.tsx";
 import { Modal } from "./components/modal.tsx";
 import { Toasts } from "./components/toast.tsx";
@@ -576,6 +577,25 @@ export function Workbench(props: {
       onTake: () => { void focusedShot.take(); },
     }
     : null;
+  // The video in front can go to a rough cut from the handle when the dock is out of sight (A-147).
+  const roughcutVideo = s.facets.has("roughcut") && readerFront && reading?.kind === "video" && shown.resourceId === reading.resourceId ? reading : null;
+  const edgeRoughcut = roughcutVideo
+    ? (button: (open: () => void) => ReactNode) => (
+      <AddToRoughcut
+        t={t}
+        resourceId={roughcutVideo.resourceId}
+        revisionId={roughcutVideo.revisionId}
+        title={roughcutVideo.title}
+        durationMs={roughcutVideo.durationMs}
+        currentMs={roughcutVideo.positionMs}
+        readCurrentMs={() => captureBridge.getExactVideoMs(roughcutVideo.resourceId)}
+        interval={roughcutVideo.interval ?? null}
+        onError={s.setError}
+        onNotice={s.setNotice}
+        trigger={button}
+      />
+    )
+    : null;
   const edgeHandle = (
     <EdgeHandle
       t={t}
@@ -590,7 +610,9 @@ export function Workbench(props: {
       quickNoteKey={quickNoteChord}
       onOpenQuickNote={() => openQuickNote()}
       screenshot={edgeShot}
-      dock={hasDock ? { key: dockChord, onOpen: () => chrome.current?.openDockOverlay() } : null}
+      roughcut={edgeRoughcut}
+      // In window full screen the handle does not open the dock over the picture (A-147); its key still does.
+      dock={hasDock && !immersive ? { key: dockChord, onOpen: () => chrome.current?.openDockOverlay() } : null}
     />
   );
 

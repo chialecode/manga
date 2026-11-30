@@ -18,11 +18,13 @@ export function Modal(props: {
   className?: string;
   children: ReactNode;
   footer?: ReactNode;
+  /** Where the dialog is put instead of the page's body: the element in screen full screen, so the dialog shows over the picture. */
+  container?: Element | null;
 }) {
   const drawer = props.variant === "drawer";
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) props.onClose(); }}>
-      <Dialog.Portal>
+      <Dialog.Portal container={props.container ?? undefined}>
         <Dialog.Overlay className="modal-overlay" />
         <Dialog.Content
           className={`${drawer ? "modal-content modal-drawer" : "modal-content modal-dialog"}${props.className ? ` ${props.className}` : ""}`}

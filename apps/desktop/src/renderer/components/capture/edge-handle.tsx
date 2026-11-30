@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FocusEvent } from "react";
-import { Camera, Mic, NotebookPen, PanelRight, Square } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
+import { Camera, Mic, NotebookPen, PanelRight, Scissors, Square } from "lucide-react";
 import type { Translator } from "@manga/i18n";
 import { FullscreenPortal, useFullscreenElement } from "../../lib/fullscreen-portal.tsx";
 import { formatClock } from "../../readers/video-model.ts";
@@ -27,6 +27,12 @@ export type EdgeHandleProps = {
   quickNoteKey?: string;
   onOpenQuickNote?: () => void;
   screenshot?: { label: string; disabled: boolean; key?: string; onTake: () => void } | null;
+  /**
+   * "加入粗剪" for the video in front (A-147): the caller wraps the handle's button in the rough cut's dialog, which opens over the picture.
+   * Absent without the rough cut module or a video in front.
+   */
+  roughcut?: ((button: (open: () => void) => ReactNode) => ReactNode) | null;
+  /** Opens the dock as an overlay. Not offered in either full screen (A-147): a panel over the picture is in the way. */
   dock?: { key?: string; onOpen: () => void } | null;
   /** Portal into `document.fullscreenElement` when active (defaults to true). */
   portalToFullscreen?: boolean;
@@ -38,7 +44,7 @@ export type EdgeHandleProps = {
  * Completely transparent while idle; displays a slim vertical pulsing red indicator pill while long-session recording is active.
  */
 export function EdgeHandle(props: EdgeHandleProps) {
-  const { t, mic, noteable, onOpenQuickNote, screenshot, dock } = props;
+  const { t, mic, noteable, onOpenQuickNote, screenshot, dock, roughcut } = props;
   const fullscreenEl = useFullscreenElement();
   const [expanded, setExpanded] = useState(false);
   const dwellTimer = useRef<number | undefined>(undefined);
@@ -50,6 +56,7 @@ export function EdgeHandle(props: EdgeHandleProps) {
   const hasNote = noteable && Boolean(onOpenQuickNote);
   const hasShot = Boolean(screenshot);
   const hasDockBtn = Boolean(dock) && !fullscreenEl;
+  const hasRoughcut = Boolean(roughcut);
   const recordingActive = Boolean(hasMic && mic && mic.state.phase !== "idle");
 
   const clearTimers = useCallback(() => {
@@ -61,7 +68,7 @@ export function EdgeHandle(props: EdgeHandleProps) {
 
   useEffect(() => () => clearTimers(), [clearTimers]);
 
-  if (!hasMic && !hasNote && !hasShot && !hasDockBtn) return null;
+  if (!hasMic && !hasNote && !hasShot && !hasRoughcut && !hasDockBtn) return null;
 
   const scheduleExpand = () => {
     pointerInside.current = true;
@@ -214,6 +221,20 @@ export function EdgeHandle(props: EdgeHandleProps) {
             <Camera size={16} />
           </button>
         ) : null}
+
+        {roughcut ? roughcut((open) => (
+          <button
+            type="button"
+            className="edge-handle-btn"
+            data-testid="edge-roughcut"
+            aria-label={t("roughcut.add")}
+            title={t("roughcut.add")}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => { setExpanded(false); open(); }}
+          >
+            <Scissors size={16} />
+          </button>
+        )) : null}
 
         {hasDockBtn && dock ? (
           <button

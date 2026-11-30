@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, AtSign, Check, ExternalLink, MapPin, Mic, Pencil, Search, Square, TextQuote, Trash2, X } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowUp, AtSign, Check, ExternalLink, MapPin, Mic, Pencil, Scissors, Search, Square, TextQuote, Trash2, X } from "lucide-react";
 import type { SessionRefInput } from "@manga/contracts";
 import type { Translator } from "@manga/i18n";
 import type { DockScope } from "../agent-surface.ts";
+import { AddToRoughcut } from "../components/add-to-roughcut.tsx";
+import { captureBridge } from "../lib/capture-bridge.ts";
 import type { QuickCaptureHandle } from "../hooks/use-quick-capture.ts";
 import { locatorLabel } from "../lib/chat-model.ts";
 import { isImeEvent } from "../lib/ime.ts";
@@ -185,6 +187,8 @@ export function QuickNoteComposer(props: {
   }, [liveReader, dockScope.resourceId, t]);
 
   const canSubmit = draft.trim().length > 0 || activeTags.length > 0;
+  // A marked stretch of the video being watched can go to a rough cut from beside its tag (A-147); the player's bar no longer offers it.
+  const roughcutVideo = s.facets.has("roughcut") && liveReader?.kind === "video" ? liveReader : null;
 
   async function submitQuickNote() {
     if (!canSubmit || quickCapture.sending) return;
@@ -200,18 +204,40 @@ export function QuickNoteComposer(props: {
       {(activeTags.length > 0 || liveLocationHint) ? (
         <div className="dock-note-anchor-row">
           {activeTags.map((tag) => (
-            <span key={tag.id} className="chat-tag" data-testid={`dock-note-tag-${tag.kind}`}>
-              <TextQuote size={11} aria-hidden="true" />
-              <span className="chat-tag-label">{tag.label}</span>
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={t("chat.tag.remove")}
-                onClick={() => quoteTags.remove(tag.id)}
-              >
-                <X size={11} aria-hidden="true" />
-              </button>
-            </span>
+            <Fragment key={tag.id}>
+              <span className="chat-tag" data-testid={`dock-note-tag-${tag.kind}`}>
+                <TextQuote size={11} aria-hidden="true" />
+                <span className="chat-tag-label">{tag.label}</span>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={t("chat.tag.remove")}
+                  onClick={() => quoteTags.remove(tag.id)}
+                >
+                  <X size={11} aria-hidden="true" />
+                </button>
+              </span>
+              {tag.kind === "interval" && roughcutVideo && roughcutVideo.resourceId === tag.resourceId ? (
+                <AddToRoughcut
+                  t={t}
+                  resourceId={tag.resourceId}
+                  revisionId={tag.revisionId}
+                  title={roughcutVideo.title}
+                  durationMs={roughcutVideo.durationMs}
+                  currentMs={roughcutVideo.positionMs}
+                  readCurrentMs={() => captureBridge.getExactVideoMs(tag.resourceId)}
+                  interval={{ startMs: tag.startMs, endMs: tag.endMs }}
+                  onError={s.setError}
+                  onNotice={s.setNotice}
+                  trigger={(open) => (
+                    <button type="button" className="dock-note-roughcut" data-testid="dock-note-roughcut" title={t("roughcut.add.hint")} onClick={open}>
+                      <Scissors size={12} aria-hidden="true" />
+                      <span>{t("roughcut.add")}</span>
+                    </button>
+                  )}
+                />
+              ) : null}
+            </Fragment>
           ))}
           {activeTags.length === 0 && liveLocationHint ? (
             <span className="dock-anchor-pill" data-testid="dock-note-anchor-pill">
