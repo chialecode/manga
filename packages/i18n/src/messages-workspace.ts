@@ -76,7 +76,7 @@ export const zhCNWorkspace = {
   "chat.pill.think": "深度思考",
   "chat.pill.thinkLevel": "深度思考 · {level}",
   "chat.pill.thinkOff": "点击开启深度思考",
-  "chat.pill.search": "联网搜索",
+  "chat.pill.search": "联网",
   "chat.pill.searchRaisesThink": "联网搜索会自动将思考强度提高到低",
   "chat.drop.hint": "松开以添加附件",
   "chat.attach.file": "添加文件…",

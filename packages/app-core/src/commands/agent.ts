@@ -414,6 +414,9 @@ export async function sendAgent(app: AgentHost, envelope: CommandEnvelope, signa
   // Write/project commands stay strictly locked to explicit `session.project_id` (NEVER enabled for work/resource/shared scopes or `@` refs).
   const projectId = session.project_id && app.projects.exists(session.project_id) ? session.project_id : null;
   const projectScope = projectId ? new Set([...app.projects.scopeResourceIds(projectId), ...sessionTargetResources(app, session)]) : null;
+  // The one 联网 switch asks for every outside lookup at once (A-146). Reading web pages into a project exists only in a project conversation, so
+  // outside one it is left out of the task rather than refusing the whole task (a tab can outlive its conversation's move out of a project).
+  const allowCommands = projectId ? input.allowCommands : input.allowCommands?.filter((commandId) => commandId !== "webpage.fetch");
   const runId = createId("run");
   const now = new Date().toISOString();
   const owner = app.grantOf(envelope);
@@ -560,12 +563,9 @@ export async function sendAgent(app: AgentHost, envelope: CommandEnvelope, signa
   if (mergedCaptureIds.length) {
     media.captures = app.materials.freezeCaptures(mergedCaptureIds);
   }
-  if (input.allowCommands?.includes("metadata.search")) app.requireModule("metadata.search", "online metadata search");
-  if (input.allowCommands?.includes("semantic.search")) app.requireModule("semantic.search", "semantic search");
-  if (input.allowCommands?.includes("webpage.fetch")) {
-    app.requireModule("webpage.fetch", "web page fetch");
-    if (!projectId) throw new MangaError("FORBIDDEN", "webpage.fetch is only available in a project conversation", { details: { reason: "no-project" } });
-  }
+  if (allowCommands?.includes("metadata.search")) app.requireModule("metadata.search", "online metadata search");
+  if (allowCommands?.includes("semantic.search")) app.requireModule("semantic.search", "semantic search");
+  if (allowCommands?.includes("webpage.fetch")) app.requireModule("webpage.fetch", "web page fetch");
   const runtime = currentRuntime(app);
   const agentSettings = readAgentSettings(app.store);
   const connection = chatConnection(app, projectId ? app.projects.modelConnectionOf(projectId) : null, agentSettings.chat.connectionId);
@@ -666,7 +666,7 @@ export async function sendAgent(app: AgentHost, envelope: CommandEnvelope, signa
     }
   }
 
-  const agentGrant = app.issueAgentGrant(owner, { kind: "agent", id: `agent:${runId}` }, { sessionId: session.id, runId, readResourceIds: requested, allowCommands: input.allowCommands, projectId });
+  const agentGrant = app.issueAgentGrant(owner, { kind: "agent", id: `agent:${runId}` }, { sessionId: session.id, runId, readResourceIds: requested, allowCommands, projectId });
   if (!media.comic && !media.video && session.kind === "shared" && requested.length) {
     const page = listWorks(app.store, agentGrant, { limit: WORKS_BUDGET.maxWorks });
     if (page.items.length) media.library = app.materials.freezeLibrary(page.items, page.total);
@@ -791,7 +791,7 @@ export async function sendAgent(app: AgentHost, envelope: CommandEnvelope, signa
     contextText: frozen.contextText,
     media: publicMedia(frozen.media),
     ...(publicAttachments.length ? { attachments: publicAttachments } : {}),
-    allowedNetworkCommands: (input.allowCommands ?? []).filter((commandId) => AGENT_OPT_IN_COMMANDS.includes(commandId)),
+    allowedNetworkCommands: (allowCommands ?? []).filter((commandId) => AGENT_OPT_IN_COMMANDS.includes(commandId)),
     messages: [{ role: "user", text: input.text }],
   };
 }

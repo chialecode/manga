@@ -79,7 +79,7 @@ export function networkSwitchFor(
 
 /**
  * Pure AI chat view shared by the right-dock `对话` tab and full-screen conversation tabs:
- * message stream, two-layer context strip, `@` mention picker, quick tasks, "+" menu, and in-app dictation.
+ * message stream, `正在看` toggle and `@` reference strip, `@` mention picker, quick tasks, "+" menu, and in-app dictation.
  */
 export function useChatView(props: ChatViewProps) {
   const { i18n, composer } = props;

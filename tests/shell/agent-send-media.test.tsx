@@ -209,7 +209,6 @@ describe("tasks sent from the comic and video pages", () => {
     await waitFor(() => expect(host.of("agent.send")).toHaveLength(2));
     expect(host.of("agent.send")[1]!.input.mediaContext.video).not.toHaveProperty("subtitleAheadMs");
     expect(host.of("agent.send")[1]!.input.allowCommands).toBeUndefined();
-    expect(host.of("agent.send")[1]!.input.allowCommands).toBeUndefined();
   });
 
   it("sends a marked interval as the task's interval, and a quick task for it appears with the mark", async () => {

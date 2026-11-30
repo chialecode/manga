@@ -74,8 +74,8 @@ export type AgentHandle = {
 
 /**
  * Pure AI conversation controller for both the right-dock `对话` tab and full-screen conversation tabs.
- * Handles lazy session creation, in-dock topic switching without replacing main tabs, two-layer context references
- * (dismissible `正在看` chip + persisted `@` ref chips), streaming answers, and isolated draft text state.
+ * Handles lazy session creation, in-dock topic switching without replacing main tabs, context references
+ * (the toolbar's `正在看` toggle + persisted `@` ref chips, A-146), streaming answers, and isolated draft text state.
  */
 export function useAgent(surface: AgentSurface | null, options: { wide?: boolean } = {}): AgentHandle {
   const s = useServices();
@@ -135,7 +135,7 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     if (sessionId && sessionMatchesSubject) drafts.adoptIfEmpty(shown.draftKey, `session:${sessionId}`);
   }, [sessionId, sessionMatchesSubject, shown.draftKey, drafts]);
 
-  // Reset dismissed `正在看` chip whenever user switches to a different resource/episode.
+  // Turn `正在看` back on whenever the user switches to a different resource/episode.
   useEffect(() => {
     if (dismissedWatchingResource && shown.resourceId !== dismissedWatchingResource) {
       setDismissedWatchingResource(null);

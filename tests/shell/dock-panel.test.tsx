@@ -455,9 +455,9 @@ describe("Right Dock Chat and All Tabs", () => {
       expect(screen.getByTestId("chat-composer").getAttribute("data-narrow")).toBe("true");
       expect(screen.getByTestId("chat-pill-think").getAttribute("aria-label")).toContain("深度思考");
       expect(screen.getByTestId("chat-pill-think").getAttribute("title")).toBeTruthy();
-      expect(screen.getByTestId("chat-pill-search").getAttribute("aria-label")).toContain("联网搜索");
+      expect(screen.getByTestId("chat-pill-search").getAttribute("aria-label")).toBe("联网");
       expect(screen.getByTestId("chat-pill-search").getAttribute("title")).toBeTruthy();
-      // Web search that is on shows only as the pressed pill: no second 联网搜索 chip above the bar.
+      // Web search that is on shows only as the pressed pill: no second 联网 chip above the bar.
       expect(screen.getByTestId("chat-pill-search").getAttribute("aria-pressed")).toBe("true");
       expect(screen.queryByTestId("chat-opt-in-websearch")).toBeNull();
       expect(screen.queryByTestId("chat-opt-in-tags")).toBeNull();

@@ -73,7 +73,7 @@ async function openGroup(view: BrowserWindow, key: string): Promise<void> {
 /**
  * 计划 4.1, AT-130: a whiteboard open in the whiteboard view and an episode playing in the video view of a project. Back in the whiteboard view the main area is
  * the board, the video is paused and the dock stays on the project's conversation scope; the comic view has opened nothing and shows its empty page; back in the
- * video view it is the same element at the same time (no new load), the dock stays on the project's conversation scope while showing the live watching chip for the
+ * video view it is the same element at the same time (no new load), the dock stays on the project's conversation scope while showing the live 正在看 toggle for the
  * episode; the home holds both and takes them side by side; the sidebar marks what is in front; a reference card on the board opens the episode in the video view.
  */
 async function walkLinkage(env: ViewEnv): Promise<void> {
@@ -143,9 +143,9 @@ async function walkLinkage(env: ViewEnv): Promise<void> {
     if (back.video.loads > 0 || back.video.emptied > 0) problems.push(`the episode was loaded again (${back.video.loads} loads, ${back.video.emptied} emptied)`);
     if (Math.abs(back.video.time - left) > 0.6) problems.push(`the episode is at ${back.video.time.toFixed(2)} s, it was left at ${left.toFixed(2)} s`);
   }
-  // Under the Two-Layer Scope Model, tabs inside a project share the project scope while showing the live watching chip for the episode.
+  // Under the Two-Layer Scope Model, tabs inside a project share the project scope while the 正在看 toggle names the episode.
   if (back.scope !== projectScope) problems.push(`with the episode in front inside the project, the dock scope says "${back.scope}", not "${projectScope}"`);
-  if (!back.watching) problems.push("with the episode in front, the right dock shows no live watching chip");
+  if (!back.watching) problems.push("with the episode in front, the right dock's 正在看 toggle names nothing");
   // The home: both, and side by side.
   await showView(view, "home");
   await waitUntil(view, `${HOST}?.querySelector('[data-testid="view-dock"]')?.getAttribute("data-view") === "home"`, 3000);
