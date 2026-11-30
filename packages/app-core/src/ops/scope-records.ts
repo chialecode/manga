@@ -604,7 +604,7 @@ export function scopeRecords(
         height: null,
         hasSource: primaryResId !== null,
         text: fullTranscript.slice(0, 4000) || null,
-        playable: row.audio_state === "retained" || row.audio_state === "staged",
+        playable: row.audio_state === "retained",
         segments: segmentStatsBySession.get(row.id) ?? { total: 0, done: 0, failed: 0, pending: 0 },
         sources,
       });

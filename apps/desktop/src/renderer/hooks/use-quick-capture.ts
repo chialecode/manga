@@ -92,10 +92,12 @@ export function useQuickCapture(deps: QuickCaptureDeps): QuickCaptureHandle {
       const created = await call<{ objectId?: string }>("notes.create", {
         title,
         text: body,
-        ...(anchor ? { resourceId: anchor.resourceId, resourceRevisionId: anchor.resourceRevisionId, locator: anchor.locator, ...(anchor.quoteText ? { quoteText: anchor.quoteText } : {}) } : {}),
+        ...(anchor
+          ? { resourceId: anchor.resourceId, resourceRevisionId: anchor.resourceRevisionId, locator: anchor.locator, ...(anchor.quoteText ? { quoteText: anchor.quoteText } : {}) }
+          : (tgt.resourceId ? { resourceId: tgt.resourceId } : {})),
         ...(tgt.workId ? { workId: tgt.workId } : {}),
       });
-      if (created.objectId) void autoAddMaterial(tgt.contextId, "note", created.objectId);
+      if (created.objectId) await autoAddMaterial(tgt.contextId, "note", created.objectId);
       if (tag) quoteTags.remove(tag.id);
       cur.setError(undefined);
       cur.bump();

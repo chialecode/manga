@@ -246,7 +246,7 @@ export function contextHandlers(options: Pick<HostOptions, "facets" | "projects"
       const title = String(input.title ?? "").trim();
       const found = sessions.find((row) => row.sessionId === id);
       if (found && title) found.title = title;
-      return { sessionId: id, title };
+      return { conversation: { sessionId: id, title } };
     },
     "conversation.delete": (input) => {
       const ids = new Set((input.sessionIds as string[] | undefined) ?? []);
@@ -385,7 +385,7 @@ export function installHost(options: HostOptions = {}) {
       };
     },
     "scope.records": (input) => ({ scope: input.scope, items: [], total: 0, counts: { all: 0, note: 0, recording: 0, screenshot: 0 } }),
-    "screenshot.image": (input) => ({ url: `manga-media://h/shot/${String(input.id ?? "1")}`, mediaType: "image/png" }),
+    "screenshot.image": (input) => ({ url: `manga-media://h/shot/${String(input.screenshotId ?? input.id ?? "1")}`, mediaType: "image/png" }),
     "screenshot.delete": () => ({ deleted: true }),
     "works.list": (input) => {
       const items = input.kind === "video" || !input.kind ? [work("wv", "video", "res_v1")] : input.kind === "comic" ? [work("wc", "comic", "res_c1")] : [];

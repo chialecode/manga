@@ -24,6 +24,7 @@ function VoiceCard(props: {
   onClean: (sessionId: string) => Promise<boolean>;
   onDelete: (sessionId: string) => Promise<boolean>;
   onCite: (item: ScopeRecordItemView) => void;
+  onError: (message: string) => void;
 }) {
   const { t, item } = props;
   const audio = useRef<HTMLAudioElement>(null);
@@ -35,7 +36,7 @@ function VoiceCard(props: {
   const stageLabel = t(`review.stage.${stageKey}` as MessageKey);
   const isRecording = stageKey === "recording" || stageKey === "starting";
   const isProcessing = stageKey === "filtering" || stageKey === "transcribing";
-  const playable = item.playable ?? (item.audioState === "retained" || item.audioState === "staged");
+  const playable = item.playable ?? (item.audioState === "retained");
   const canClean = !isRecording && (item.audioState === "retained" || item.audioState === "staged");
   const isCleaned = item.audioState === "cleaned";
   const transcriptText = item.text || item.preview;
@@ -73,7 +74,8 @@ function VoiceCard(props: {
     if (playing) { element.pause(); return; }
     if (!element.src) {
       const handle = await attempt<{ url: string }>("capture.audioHandle", { sessionId: item.id });
-      if (!handle.ok || !mounted.current || audio.current !== element) return;
+      if (!mounted.current || audio.current !== element) return;
+      if (!handle.ok) { props.onError(handle.error.message); return; }
       element.src = handle.value.url;
     }
     if (!mounted.current || audio.current !== element) return;
@@ -364,6 +366,7 @@ export function DockVoiceTab(props: {
                 { kind: "recording", targetId: voice.id, ...(voice.workId ? { workId: voice.workId } : {}) },
                 voice.title || t("chat.kind.voice"),
               )}
+              onError={s.setError}
             />
           ))
         )}

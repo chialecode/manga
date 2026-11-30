@@ -200,7 +200,9 @@ export function dockScopeOfTab(
     const sessionId = str(tab.target.sessionId) || null;
     const scope: ConversationScope = conversationScope?.scope ?? (contextId ? { kind: "project", id: contextId } : { kind: "global" });
     const effectiveContextId = scope.kind === "project" ? scope.id : contextId;
-    const label = conversationScope?.label ?? (scope.kind === "project" ? (facts.projectName ?? "") : "");
+    const label = scope.kind === "project"
+      ? (facts.projectName ?? conversationScope?.label ?? "")
+      : (conversationScope?.label ?? "");
     return {
       scope,
       contextId: effectiveContextId,

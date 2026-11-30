@@ -12,23 +12,40 @@ import { formatClock } from "../readers/video-model.ts";
 import { useServices } from "../workspace/services.tsx";
 import { useScopeRecords, type DockRecordFilterMode, type ScopeRecordItemView } from "./use-scope-records.ts";
 
-/** Cached thumbnail URLs for screenshots so re-renders never flicker. */
+/** Bounded LRU thumbnail URL cache for screenshots so re-renders never flicker and expired handles self-heal. */
+const MAX_THUMB_CACHE = 120;
 const thumbCache = new Map<string, string>();
+
+function setThumbCache(id: string, url: string) {
+  if (thumbCache.has(id)) thumbCache.delete(id);
+  thumbCache.set(id, url);
+  while (thumbCache.size > MAX_THUMB_CACHE) {
+    const oldest = thumbCache.keys().next().value;
+    if (oldest !== undefined) thumbCache.delete(oldest);
+    else break;
+  }
+}
 
 function ScreenshotThumb(props: { screenshotId: string; alt: string }) {
   const [url, setUrl] = useState<string | null>(() => thumbCache.get(props.screenshotId) ?? null);
+  const [retryCount, setRetryCount] = useState(0);
+
+  useEffect(() => {
+    setRetryCount(0);
+  }, [props.screenshotId]);
 
   useEffect(() => {
     const cached = thumbCache.get(props.screenshotId);
     if (cached) { setUrl(cached); return; }
     let live = true;
     void attempt<{ url: string }>("screenshot.image", { screenshotId: props.screenshotId }).then((res) => {
-      if (!live || !res.ok || !res.value.url) return;
-      thumbCache.set(props.screenshotId, res.value.url);
+      if (!live) return;
+      if (!res.ok || !res.value.url) { setUrl(null); return; }
+      setThumbCache(props.screenshotId, res.value.url);
       setUrl(res.value.url);
     });
     return () => { live = false; };
-  }, [props.screenshotId]);
+  }, [props.screenshotId, retryCount]);
 
   if (!url) {
     return (
@@ -37,7 +54,23 @@ function ScreenshotThumb(props: { screenshotId: string; alt: string }) {
       </div>
     );
   }
-  return <img className="dock-shot-img" src={url} alt={props.alt} loading="lazy" />;
+  return (
+    <img
+      className="dock-shot-img"
+      src={url}
+      alt={props.alt}
+      loading="lazy"
+      onError={() => {
+        thumbCache.delete(props.screenshotId);
+        if (retryCount === 0) {
+          setUrl(null);
+          setRetryCount(1);
+        } else {
+          setUrl(null);
+        }
+      }}
+    />
+  );
 }
 
 /**

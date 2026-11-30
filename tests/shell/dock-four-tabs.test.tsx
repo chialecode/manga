@@ -341,7 +341,7 @@ describe("Right Dock 4-Tab Architecture", () => {
           onSubtitleAhead={() => undefined}
           onMaterials={() => undefined}
           dictation={{ active: false, onToggle: () => undefined }}
-          mention={{ trigger: () => undefined }}
+          mention={{ scope: { kind: "global" }, onSelect: () => undefined }}
         />,
       );
 
@@ -382,7 +382,7 @@ describe("Right Dock 4-Tab Architecture", () => {
     render(<App />);
     await openVideoReader();
 
-    // Layer 1: dismissible "正在看" chip omits origin.resourceId & mediaContext when dismissed.
+    // Layer 1: dismissible "正在看" chip omits current resourceId from readResourceIds & omits mediaContext when dismissed.
     await waitFor(() => expect(dock().getByTestId("dock-watching-chip")).toBeTruthy());
     expect(dock().getByTestId("dock-watching-chip").textContent).toContain("合成动画");
     fireEvent.click(dock().getByTestId("dock-watching-dismiss"));
@@ -392,7 +392,7 @@ describe("Right Dock 4-Tab Architecture", () => {
     fireEvent.click(dock().getByTestId("agent-send"));
     await waitFor(() => expect(host.of("agent.send")).toHaveLength(1));
     expect(host.of("agent.send")[0]!.input.mediaContext).toBeUndefined();
-    expect(host.of("agent.send")[0]!.input.origin?.resourceId).toBeUndefined();
+    expect(host.of("agent.send")[0]!.input.readResourceIds).not.toContain("res_v1");
 
     // Layer 2: @ mention picker via button + keyboard navigation selects logical `unit` ref and persists via conversation.setRefs.
     fireEvent.click(dock().getByTestId("chat-mention-trigger"));
@@ -504,5 +504,130 @@ describe("Right Dock 4-Tab Architecture", () => {
       sessionId: "ses_shared",
       refs: [expect.objectContaining({ kind: "note", targetId: "note_1" })],
     });
+  });
+
+  it("never leaks prior scope's sessionId, draft, pendingRefs, or DockTopicBar popover across scope switches", async () => {
+    // Work `wv` has active session `ses_w1`; comic work `wc` has NO session yet.
+    // Delay `conversation.current` for `wc` to verify frame-0 synchronous session reset & async window isolation.
+    let resolveWcCurrent: (() => void) | null = null;
+    const host = setupDockHost({
+      overrides: {
+        "works.get": (input) => (input.workId === "wc"
+          ? workDetail("wc", "comic", "未建会话的漫画", [{ id: "res_c1", title: "第一话", kind: "comic", ordinalLabel: "第 1 话", available: true }])
+          : workDetail("wv", "video", "合成动画", [{ id: "res_v1", title: "开场", kind: "video", ordinalLabel: "第 1 话", available: true }])),
+        "conversation.current": (input) => {
+          const scope = input.scope as { kind: string; id?: string } | undefined;
+          if (scope?.kind === "work" && scope.id === "wv") {
+            return { conversation: { sessionId: "ses_w1", title: "角色动机讨论", runCount: 2, updatedAt: "2026-11-28T09:10:00.000Z" } };
+          }
+          if (scope?.kind === "work" && scope.id === "wc") {
+            return new Promise((resolve) => { resolveWcCurrent = () => resolve({ conversation: null }); });
+          }
+          return { conversation: { sessionId: "ses_shared", title: "自由话题", runCount: 1, updatedAt: "2026-11-28T09:00:00.000Z" } };
+        },
+      },
+    });
+
+    render(<App />);
+    await openVideoReader();
+    await waitFor(() => expect(dock().getByTestId("conversation-title").textContent).toBe("角色动机讨论"));
+
+    // Open topic popover in work `wv`, then switch to comic work `wc` (no session yet, async current pending).
+    fireEvent.click(dock().getByTestId("conversation-history"));
+    await waitFor(() => expect(dock().getByTestId("conversation-panel")).toBeTruthy());
+
+    fireEvent.click(screen.getByTestId("sidebar-entry-library"));
+    await openShelf("comic");
+    await openWorkPage("open-res_c1");
+    await waitFor(() => expect(dock().getByTestId("dock-scope-header").textContent).toContain("未建会话的漫画"));
+
+    // DockTopicBar MUST have closed & reset on scope change.
+    expect(dock().queryByTestId("conversation-panel")).toBeNull();
+
+    // While `conversation.current` for `wc` is still pending, type a draft and cite a note in `wc`:
+    // MUST NOT write into `ses_w1` or steal draft into `session:ses_w1`!
+    fireEvent.change(dock().getByTestId("agent-composer"), { target: { value: "漫画专属草稿" } });
+    fireEvent.click(dock().getByTestId("dock-tab-note"));
+    fireEvent.click(await dock().findByTestId("dock-note-cite-note_1"));
+    expect(host.of("conversation.setRefs")).toHaveLength(0);
+
+    // Resolve `wc` current -> null; switch back to chat tab -> both draft and pending ref remain intact on `wc`!
+    act(() => { resolveWcCurrent?.(); });
+    fireEvent.click(dock().getByTestId("dock-tab-chat"));
+    await waitFor(() => expect((dock().getByTestId("agent-composer") as HTMLTextAreaElement).value).toBe("漫画专属草稿"));
+    expect(dock().getByTestId("dock-ref-note-note_1")).toBeTruthy();
+
+    // Sending in `wc` creates a new session scoped to `wc`, NEVER sending into `ses_w1`!
+    fireEvent.click(dock().getByTestId("agent-send"));
+    await waitFor(() => expect(host.of("agent.send")).toHaveLength(1));
+    expect(host.of("agent.send")[0]!.input.sessionId).not.toBe("ses_w1");
+    expect(host.of("conversation.new")[0]!.input).toMatchObject({ scope: { kind: "work", id: "wc" } });
+  });
+
+  it("clears composer draft, attachments, opt-ins, and pendingRefs on first send in a session-less scope, and persists pendingRefs on + 新对话", async () => {
+    const host = setupDockHost({
+      sessions: [],
+      overrides: {
+        "works.get": (input) => (input.workId === "wc"
+          ? workDetail("wc", "comic", "首轮漫画", [{ id: "res_c1", title: "第一话", kind: "comic", ordinalLabel: "第 1 话", available: true }])
+          : workDetail("wv", "video", "首轮动画", [{ id: "res_v1", title: "开场", kind: "video", ordinalLabel: "第 1 话", available: true }])),
+        "agent.send": (input) => ({ runId: "run_first", status: "succeeded", sessionId: input.sessionId }),
+      },
+    });
+    render(<App />);
+    await openVideoReader();
+
+    // 1. Queue a pending `@` ref BEFORE any session exists in `wv`, then click `+ 新对话` -> persists refs & keeps chip visible!
+    fireEvent.click(dock().getByTestId("dock-tab-note"));
+    fireEvent.click(await dock().findByTestId("dock-note-cite-note_1"));
+    fireEvent.click(dock().getByTestId("dock-tab-chat"));
+    await waitFor(() => expect(dock().getByTestId("dock-ref-note-note_1")).toBeTruthy());
+
+    fireEvent.click(dock().getByTestId("conversation-new"));
+    await waitFor(() => expect(host.of("conversation.setRefs")).toHaveLength(1));
+    expect(host.of("conversation.setRefs")[0]!.input.refs).toEqual([
+      expect.objectContaining({ kind: "note", targetId: "note_1" }),
+    ]);
+    await waitFor(() => expect(dock().getByTestId("dock-ref-note-note_1")).toBeTruthy());
+
+    // 2. Switch to session-less comic work `wc`, queue pending ref + type draft + send -> clears draft cleanly after first send!
+    fireEvent.click(screen.getByTestId("sidebar-entry-library"));
+    await openShelf("comic");
+    await openWorkPage("open-res_c1");
+    await waitFor(() => expect(dock().getByTestId("dock-scope-header").textContent).toContain("首轮漫画"));
+    fireEvent.click(dock().getByTestId("dock-tab-note"));
+    fireEvent.click(await dock().findByTestId("dock-note-cite-note_1"));
+    fireEvent.click(dock().getByTestId("dock-tab-chat"));
+    await waitFor(() => expect(dock().getByTestId("dock-ref-note-note_1")).toBeTruthy());
+
+    const input = dock().getByTestId("agent-composer") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "第一次提问应该发完清空" } });
+    fireEvent.click(dock().getByTestId("agent-send"));
+    await waitFor(() => expect(host.of("agent.send")).toHaveLength(1));
+    await waitFor(() => expect((dock().getByTestId("agent-composer") as HTMLTextAreaElement).value).toBe(""));
+    expect(host.of("conversation.setRefs").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("gives expanded work ConversationTab its real work scope (not global) and shows work/project entity name in right dock header instead of conversation title", async () => {
+    const host = setupDockHost();
+    render(<App />);
+    await openVideoReader();
+    await waitFor(() => expect(dock().getByTestId("conversation-title").textContent).toBe("角色动机讨论"));
+
+    // Expand the implicit work conversation (`ses_w1`, titled "角色动机讨论") into a full-screen main tab.
+    fireEvent.click(dock().getByTestId("dock-chat-expand"));
+    await waitFor(() => expect(screen.getByTestId("page-agent")).toBeTruthy());
+
+    // Right dock header MUST show entity name `作品《合成动画》`, NEVER conversation title `角色动机讨论`!
+    await waitFor(() => expect(dock().getByTestId("dock-scope-header").textContent).toContain("合成动画"));
+    expect(dock().getByTestId("dock-scope-header").textContent).not.toContain("角色动机讨论");
+
+    // Full-screen ConversationTab's `@` MentionPicker & ConversationBar MUST query `{ kind: "work", id: "wv" }` (NOT `global`)!
+    const mainAgent = within(screen.getByTestId("page-agent"));
+    fireEvent.click(mainAgent.getByTestId("chat-mention-trigger"));
+    await waitFor(() => expect(host.of("scope.mentionCandidates").some((c) => c.input.scope?.kind === "work" && c.input.scope?.id === "wv")).toBe(true));
+
+    fireEvent.click(mainAgent.getByTestId("conversation-history"));
+    await waitFor(() => expect(host.of("conversation.history").some((c) => c.input.scope?.kind === "work" && c.input.scope?.id === "wv")).toBe(true));
   });
 });

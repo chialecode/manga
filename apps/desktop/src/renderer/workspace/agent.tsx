@@ -23,6 +23,7 @@ import { useModelChoice } from "./model-choice.tsx";
 import { useServices } from "./services.tsx";
 
 const ACTIVE = ["queued", "running", "waiting_input"];
+const EMPTY_REFS: readonly SessionRefView[] = [];
 const MAX_ATTACH_FILES = 10;
 
 export function refViewToInput(ref: SessionRefView): SessionRefInput {
@@ -75,25 +76,58 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
   const { i18n, t } = s;
   const active = surface !== null;
   const shown = surface ?? contextSurface(null);
-  const [sessionId, setSessionId] = useState<string | undefined>();
-  const [activeConv, setActiveConv] = useState<ActiveConversationInfo | null>(null);
+  const scopeId = shown.scope.kind === "global" ? "" : shown.scope.id;
+  const subject = `${shown.contextId ?? ""}|${shown.scope.kind}|${scopeId}|${shown.sessionId ?? ""}`;
+  type BoundSessionState = {
+    subject: string;
+    sessionId: string | undefined;
+    activeConv: ActiveConversationInfo | null;
+  };
+  const [sessionState, setSessionState] = useState<BoundSessionState>(() => ({
+    subject,
+    sessionId: active ? shown.sessionId : undefined,
+    activeConv: active && shown.sessionId ? { sessionId: shown.sessionId, title: shown.label || "" } : null,
+  }));
+  // Synchronously bind sessionId/activeConv to the current `subject` so scope switches NEVER leak the prior
+  // scope's sessionId into `adoptIfEmpty`, `ensureSession`, or `addRef` on the transition frame or async window.
+  const sessionMatchesSubject = active && sessionState.subject === subject;
+  const sessionId = !active
+    ? undefined
+    : shown.sessionId ?? (sessionMatchesSubject ? sessionState.sessionId : undefined);
+  const activeConv: ActiveConversationInfo | null = !active
+    ? null
+    : sessionMatchesSubject
+      ? sessionState.activeConv
+      : (shown.sessionId ? { sessionId: shown.sessionId, title: shown.label || "" } : null);
   const [run, setRun] = useState<Record<string, unknown> | null>(null);
   const [liveTitle, setLiveTitle] = useState<string | undefined>();
   const [capabilities, setCapabilities] = useState<ProviderCapabilities | null>(null);
   const [dismissedWatchingResource, setDismissedWatchingResource] = useState<string | null>(null);
   const surfaceRef = useRef(shown);
   surfaceRef.current = shown;
+  const subjectRef = useRef(subject);
+  subjectRef.current = subject;
   const sRef = useRef(s);
   sRef.current = s;
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
 
-  // Per-session in-memory draft preservation: once a sessionId resolves, adopt any early draft from the surface key.
+  const setBoundSession = useCallback((forSubject: string, nextSid: string | undefined, nextConv: ActiveConversationInfo | null) => {
+    if (subjectRef.current !== forSubject) return;
+    sessionIdRef.current = nextSid;
+    setSessionState({ subject: forSubject, sessionId: nextSid, activeConv: nextConv });
+  }, []);
+
+  // Per-session in-memory draft preservation: once a sessionId resolves for the SAME subject, adopt any early draft from the surface key.
   const effectiveDraftKey = sessionId ? `session:${sessionId}` : shown.draftKey;
+  const effectiveDraftKeyRef = useRef(effectiveDraftKey);
+  effectiveDraftKeyRef.current = effectiveDraftKey;
   const { composer, getDraft, patch, update, drafts } = useDraftMeta(effectiveDraftKey);
+  const draftsRef = useRef(drafts);
+  draftsRef.current = drafts;
   useEffect(() => {
-    if (sessionId) drafts.adoptIfEmpty(shown.draftKey, `session:${sessionId}`);
-  }, [sessionId, shown.draftKey, drafts]);
+    if (sessionId && sessionMatchesSubject) drafts.adoptIfEmpty(shown.draftKey, `session:${sessionId}`);
+  }, [sessionId, sessionMatchesSubject, shown.draftKey, drafts]);
 
   // Reset dismissed `正在看` chip whenever user switches to a different resource/episode.
   useEffect(() => {
@@ -104,17 +138,16 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
 
   // The conversation of the surface is always read lazily via read-only `conversation.current({ scope })`.
   // Mounting or focusing a work, episode, note, or project NEVER eagerly calls `session.open` or creates empty sessions.
-  const scopeId = shown.scope.kind === "global" ? "" : shown.scope.id;
-  const subject = `${shown.contextId ?? ""}|${shown.scope.kind}|${scopeId}|${shown.sessionId ?? ""}`;
-  const subjectRef = useRef(subject);
-  subjectRef.current = subject;
   const currentVersion = s.conversationVersion;
   useEffect(() => {
-    if (!active) { setSessionId(undefined); setActiveConv(null); return; }
+    if (!active) {
+      sessionIdRef.current = undefined;
+      setSessionState({ subject, sessionId: undefined, activeConv: null });
+      return;
+    }
     const current = surfaceRef.current;
     if (current.sessionId) {
-      setSessionId(current.sessionId);
-      setActiveConv({ sessionId: current.sessionId, title: current.label || "" });
+      setBoundSession(subject, current.sessionId, { sessionId: current.sessionId, title: current.label || "" });
       return;
     }
     let cancelled = false;
@@ -123,18 +156,16 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
         scope: current.scope,
         contextId: current.contextId,
       });
-      if (cancelled) return;
+      if (cancelled || subjectRef.current !== subject) return;
       if (res.ok && res.value.conversation) {
         const conv = res.value.conversation;
-        setSessionId(conv.sessionId);
-        setActiveConv({ sessionId: conv.sessionId, title: conv.title ?? "", runCount: conv.runCount, updatedAt: conv.updatedAt });
+        setBoundSession(subject, conv.sessionId, { sessionId: conv.sessionId, title: conv.title ?? "", runCount: conv.runCount, updatedAt: conv.updatedAt });
       } else {
-        setSessionId(undefined);
-        setActiveConv(null);
+        setBoundSession(subject, undefined, null);
       }
     })();
     return () => { cancelled = true; };
-  }, [active, subject, currentVersion]);
+  }, [active, subject, currentVersion, setBoundSession]);
 
   // The pane starts without a task when it shows another conversation.
   const lastSession = useRef(sessionId);
@@ -210,58 +241,82 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
   }, [sessionId, visibleStatus]);
 
   /** Lazily creates a conversation only when sending a message (or explicit `+ 新对话`) — never on tab open or note save. */
-  const ensureSession = useCallback(async (origin = surfaceRef.current): Promise<string | undefined> => {
+  const ensureSession = useCallback(async (origin = surfaceRef.current, originSubject = subjectRef.current): Promise<string | undefined> => {
     if (origin.sessionId) return origin.sessionId;
-    if (sessionIdRef.current && surfaceRef.current.draftKey === origin.draftKey) return sessionIdRef.current;
+    if (sessionIdRef.current && subjectRef.current === originSubject) return sessionIdRef.current;
     const created = await attempt<{ sessionId: string; title?: string }>("conversation.new", {
       scope: origin.scope,
       contextId: origin.contextId,
     });
     if (!created.ok) { sRef.current.setError(created.error.message); return undefined; }
-    if (surfaceRef.current.draftKey === origin.draftKey) {
-      setSessionId(created.value.sessionId);
-      setActiveConv({ sessionId: created.value.sessionId, title: created.value.title ?? "", runCount: 0, updatedAt: new Date().toISOString() });
-    }
+    setBoundSession(originSubject, created.value.sessionId, {
+      sessionId: created.value.sessionId,
+      title: created.value.title ?? "",
+      runCount: 0,
+      updatedAt: new Date().toISOString(),
+    });
     sRef.current.conversationsChanged();
     return created.value.sessionId;
-  }, []);
+  }, [setBoundSession]);
 
   /** In-dock topic actions (NEVER touch the main panel's active anime/manga/novel tab). */
   const startNewInDock = useCallback(async () => {
     const origin = surfaceRef.current;
+    const originSubject = subjectRef.current;
+    const queuedPending = !sessionIdRef.current ? (draftsRef.current.get(origin.draftKey).pendingRefs ?? []) : [];
     const created = await attempt<{ sessionId: string; title?: string; reused?: boolean }>("conversation.new", {
       scope: origin.scope,
       contextId: origin.contextId,
     });
     if (!created.ok) { sRef.current.setError(created.error.message); return; }
-    setSessionId(created.value.sessionId);
-    setActiveConv({ sessionId: created.value.sessionId, title: created.value.title ?? "", runCount: 0, updatedAt: new Date().toISOString() });
+    const newSid = created.value.sessionId;
+    // Persist any pre-session `@` refs BEFORE switching active sessionId so the initial `session.stream` reads them cleanly.
+    if (queuedPending.length > 0) {
+      const savedRefs = await attempt<{ refs: SessionRefView[] }>("conversation.setRefs", {
+        sessionId: newSid,
+        refs: queuedPending.map(refViewToInput),
+      });
+      if (savedRefs.ok) {
+        draftsRef.current.patch(origin.draftKey, { pendingRefs: [] });
+        draftsRef.current.patch(`session:${newSid}`, { pendingRefs: [] });
+      }
+    }
+    setBoundSession(originSubject, newSid, {
+      sessionId: newSid,
+      title: created.value.title ?? "",
+      runCount: 0,
+      updatedAt: new Date().toISOString(),
+    });
     sRef.current.conversationsChanged();
     sRef.current.setNotice(sRef.current.t("conversation.started"));
-  }, []);
+  }, [setBoundSession]);
 
   const selectSessionInDock = useCallback(async (nextSessionId: string) => {
+    const originSubject = subjectRef.current;
     const resumed = await attempt<{ conversation: { sessionId: string; title: string; runCount?: number; updatedAt?: string } }>("conversation.resume", { sessionId: nextSessionId });
     if (!resumed.ok) { sRef.current.setError(resumed.error.message); return; }
     const conv = resumed.value.conversation;
-    setSessionId(conv.sessionId);
-    setActiveConv({ sessionId: conv.sessionId, title: conv.title, runCount: conv.runCount, updatedAt: conv.updatedAt });
+    setBoundSession(originSubject, conv.sessionId, { sessionId: conv.sessionId, title: conv.title, runCount: conv.runCount, updatedAt: conv.updatedAt });
     sRef.current.conversationsChanged();
     sRef.current.setNotice(sRef.current.t("conversation.resumed", { title: conv.title }));
-  }, []);
+  }, [setBoundSession]);
 
   const renameSessionInDock = useCallback(async (targetId: string, title: string): Promise<boolean> => {
     const renamed = await attempt<{ conversation: { sessionId: string; title: string } }>("conversation.rename", { sessionId: targetId, title });
     if (!renamed.ok) { sRef.current.setError(renamed.error.message); return false; }
+    const nextTitle = renamed.value.conversation?.title ?? title;
     if (sessionIdRef.current === targetId) {
-      setLiveTitle(renamed.value.conversation.title);
-      setActiveConv((prev) => (prev ? { ...prev, title: renamed.value.conversation.title } : { sessionId: targetId, title: renamed.value.conversation.title }));
+      setLiveTitle(nextTitle);
+      setSessionState((prev) => (prev.sessionId === targetId
+        ? { ...prev, activeConv: prev.activeConv ? { ...prev.activeConv, title: nextTitle } : { sessionId: targetId, title: nextTitle } }
+        : prev));
     }
     sRef.current.conversationsChanged();
     return true;
   }, []);
 
   const deleteSessionInDock = useCallback(async (targetId: string): Promise<boolean> => {
+    const originSubject = subjectRef.current;
     const res = await attempt<{ removed?: string[]; skipped?: Array<{ sessionId: string; reason: string }> }>("conversation.delete", { sessionIds: [targetId] });
     if (!res.ok) { sRef.current.setError(res.error.message); return false; }
     if ((res.value.skipped?.length ?? 0) > 0 && !(res.value.removed?.includes(targetId))) {
@@ -269,14 +324,13 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
       return false;
     }
     if (sessionIdRef.current === targetId) {
-      setSessionId(undefined);
-      setActiveConv(null);
+      setBoundSession(originSubject, undefined, null);
       setRun(null);
     }
     sRef.current.conversationsChanged();
     sRef.current.setNotice(sRef.current.t("dock.chat.deletedNotice"));
     return true;
-  }, []);
+  }, [setBoundSession]);
 
   /** A picture of the page, the framed region or the moment on screen, prepared for the next task. The bytes stay in the main process. */
   async function prepareImage(live: ReaderContext, region?: { pageId: string; region: { x: number; y: number; width: number; height: number } }): Promise<AttachedImage | null> {
@@ -413,18 +467,21 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     if (!text.trim() && files.length === 0) return false;
     const origin = surfaceRef.current;
     const originSubject = subjectRef.current;
-    const sid = await ensureSession(origin);
+    const originDraftKey = origin.draftKey;
+    const pending = composer.pendingRefs ?? [];
+    const sid = await ensureSession(origin, originSubject);
     if (!sid) return false;
 
     // Persist any `@` refs queued before session creation so `sendAgent` receives them on the very first turn.
-    const pending = composer.pendingRefs ?? [];
     if (pending.length > 0) {
       const savedRefs = await attempt<{ refs: SessionRefView[] }>("conversation.setRefs", {
         sessionId: sid,
         refs: pending.map(refViewToInput),
       });
       if (savedRefs.ok) {
-        patch({ pendingRefs: [] });
+        if (sessionIdRef.current === sid) streamOpsRef.current.setRefs(savedRefs.value.refs);
+        drafts.patch(originDraftKey, { pendingRefs: [] });
+        drafts.patch(`session:${sid}`, { pendingRefs: [] });
       }
     }
 
@@ -480,7 +537,23 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     });
     if (!result.ok) { s.setError(result.error.message); return false; }
     if (subjectRef.current === originSubject || sessionIdRef.current === sid) setRun(result.value);
-    patch({ ...(text === getDraft() ? { draft: "" } : {}), images: [], files: [], recordings: [], allowOnline: false, allowSemantic: false, allowWebpage: false, allowWebSearch: false, subtitleAheadMin: 0 });
+    // Clear BOTH the pre-session surface key and the resolved `session:${sid}` key so first sends
+    // after `adoptIfEmpty` ALWAYS clear text, attachments, recordings, pendingRefs, and one-shot toggles.
+    const keysToClear = new Set([originDraftKey, `session:${sid}`]);
+    for (const key of keysToClear) {
+      drafts.update(key, (cur) => ({
+        ...(cur.draft === text ? { draft: "" } : {}),
+        images: [],
+        files: [],
+        recordings: [],
+        pendingRefs: [],
+        allowOnline: false,
+        allowSemantic: false,
+        allowWebpage: false,
+        allowWebSearch: false,
+        subtitleAheadMin: 0,
+      }));
+    }
     s.setError(undefined);
     s.conversationsChanged();
     await s.refresh();
@@ -595,17 +668,18 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
       const nextInputs = [...existing.map(refViewToInput), input];
       const res = await attempt<{ refs: SessionRefView[] }>("conversation.setRefs", { sessionId: sid, refs: nextInputs });
       if (!res.ok) { sRef.current.setError(res.error.message); return false; }
-      streamOpsRef.current.setRefs(res.value.refs);
+      if (sessionIdRef.current === sid) streamOpsRef.current.setRefs(res.value.refs);
       return true;
     }
+    const key = effectiveDraftKeyRef.current;
     const pendingView = refInputToPendingView(input, label);
-    update((current) => {
+    draftsRef.current.update(key, (current) => {
       const prev = current.pendingRefs ?? [];
       if (prev.some((r) => r.kind === input.kind && r.targetId === input.targetId)) return {};
       return { pendingRefs: [...prev, pendingView] };
     });
     return true;
-  }, [update]);
+  }, []);
 
   const removeRef = useCallback(async (ref: SessionRefView) => {
     const sid = sessionIdRef.current;
@@ -615,71 +689,72 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
         .map(refViewToInput);
       const res = await attempt<{ refs: SessionRefView[] }>("conversation.setRefs", { sessionId: sid, refs: nextInputs });
       if (!res.ok) { sRef.current.setError(res.error.message); return; }
-      streamOpsRef.current.setRefs(res.value.refs);
+      if (sessionIdRef.current === sid) streamOpsRef.current.setRefs(res.value.refs);
       return;
     }
-    update((current) => ({
+    const key = effectiveDraftKeyRef.current;
+    draftsRef.current.update(key, (current) => ({
       pendingRefs: (current.pendingRefs ?? []).filter((item) => !(item.kind === ref.kind && item.targetId === ref.targetId)),
     }));
-  }, [update]);
+  }, []);
 
-  // Pre-build a slot component that reads live stream refs below; we pass `contextStrip` via `useChatView`.
-  const resolvedRefsRef = useRef<SessionRefView[]>([]);
+  const renderHeader = (stream: { scope: ConversationScope | null }) => {
+    const effectiveScope = options.wide ? (stream.scope ?? shown.scope) : shown.scope;
+    const effectiveContextId = effectiveScope.kind === "project" ? effectiveScope.id : shown.contextId;
+    return options.wide ? (
+      <ConversationBar
+        t={t}
+        contextId={effectiveContextId}
+        scope={effectiveScope}
+        title={shown.label || liveTitle || ""}
+        version={s.conversationVersion}
+        formatDate={i18n.formatDate}
+        compact={false}
+        onNew={() => s.open.newConversation(effectiveScope)}
+        onResume={(id) => s.open.resumeConversation(id)}
+        onError={s.setError}
+      />
+    ) : (
+      <DockTopicBar
+        key={`topic:${shown.contextId ?? ""}:${shown.scope.kind}:${scopeId}`}
+        t={t}
+        contextId={shown.contextId}
+        scope={shown.scope}
+        activeSession={sessionId ? {
+          sessionId,
+          title: liveTitle || activeConv?.title || "",
+          runCount: activeConv?.runCount,
+          updatedAt: activeConv?.updatedAt,
+        } : null}
+        fallbackTitle={shown.label || ""}
+        version={s.conversationVersion}
+        formatDate={i18n.formatDate}
+        onSelectSession={selectSessionInDock}
+        onNewSession={startNewInDock}
+        onRenameSession={renameSessionInDock}
+        onDeleteSession={deleteSessionInDock}
+        onExpandToTab={(sid, tabTitle) => { void s.open.conversation(sid, { contextId: shown.contextId, title: tabTitle }); }}
+        onError={s.setError}
+      />
+    );
+  };
 
-  const headerNode = options.wide ? (
-    <ConversationBar
-      t={t}
-      contextId={shown.contextId}
-      scope={shown.scope}
-      title={shown.label || liveTitle || ""}
-      version={s.conversationVersion}
-      formatDate={i18n.formatDate}
-      compact={false}
-      onNew={() => s.open.newConversation(shown.scope)}
-      onResume={(id) => s.open.resumeConversation(id)}
-      onError={s.setError}
-    />
-  ) : (
-    <DockTopicBar
-      t={t}
-      contextId={shown.contextId}
-      scope={shown.scope}
-      activeSession={sessionId ? {
-        sessionId,
-        title: liveTitle || activeConv?.title || "",
-        runCount: activeConv?.runCount,
-        updatedAt: activeConv?.updatedAt,
-      } : null}
-      fallbackTitle={shown.label || ""}
-      version={s.conversationVersion}
-      formatDate={i18n.formatDate}
-      onSelectSession={selectSessionInDock}
-      onNewSession={startNewInDock}
-      onRenameSession={renameSessionInDock}
-      onDeleteSession={deleteSessionInDock}
-      onExpandToTab={(sid, tabTitle) => { void s.open.conversation(sid, { contextId: shown.contextId, title: tabTitle }); }}
-      onError={s.setError}
-    />
-  );
-
-  // Merge pending refs (when no session yet) with persisted refs (once session exists).
-  const [renderedRefs, setRenderedRefs] = useState<SessionRefView[]>([]);
-
-  const mentionConfig = useMemo(() => ({
-    scope: shown.scope,
-    onSelect: (candidate: Parameters<typeof candidateToRefInput>[0]) => {
-      void addRef(candidateToRefInput(candidate), candidate.label);
-    },
-  }), [shown.scope, addRef]);
-
-  const contextStrip = (
+  const pendingRefs = composer.pendingRefs ?? EMPTY_REFS;
+  const renderContextStrip = (stream: { refs: SessionRefView[] }) => (
     <DockContextStrip
       t={t}
       watching={watchingChip}
-      refs={renderedRefs}
+      refs={sessionId ? stream.refs : pendingRefs}
       onRemoveRef={(ref) => { void removeRef(ref); }}
     />
   );
+
+  const renderMention = (stream: { scope: ConversationScope | null }) => ({
+    scope: options.wide ? (stream.scope ?? shown.scope) : shown.scope,
+    onSelect: (candidate: Parameters<typeof candidateToRefInput>[0]) => {
+      void addRef(candidateToRefInput(candidate), candidate.label);
+    },
+  });
 
   const chatView = useChatView({
     i18n,
@@ -713,8 +788,8 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     noModel,
     modelPicker,
     thinking,
-    contextStrip,
-    mention: mentionConfig,
+    contextStrip: renderContextStrip,
+    mention: renderMention,
     onSettings: () => s.open.settings("models"),
     onStop: () => void stop(),
     onRetry: (runId) => void retry(runId),
@@ -742,20 +817,15 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     onOpenRecording: (voice) => s.reviewRecording({ sessionId: voice.id }),
     empty: emptyState,
     wide: options.wide,
-    header: headerNode,
+    header: renderHeader,
   });
 
-  // Keep refs synchronized between persisted `stream.refs` and pre-session `composer.pendingRefs`.
   streamOpsRef.current = {
     refs: chatView.chat.stream.refs,
     setRefs: chatView.chat.stream.setRefs,
     reload: chatView.chat.stream.reload,
   };
-  const currentRefs = sessionId ? chatView.chat.stream.refs : (composer.pendingRefs ?? []);
-  resolvedRefsRef.current = currentRefs;
-  useEffect(() => {
-    setRenderedRefs(currentRefs);
-  }, [currentRefs]);
+  const currentRefs = sessionId ? chatView.chat.stream.refs : pendingRefs;
 
   const askWithTag = useCallback((tag: QuoteTag) => {
     quoteTags.put(tag);

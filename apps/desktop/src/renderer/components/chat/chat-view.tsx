@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useChat, type ChatDeps } from "../../hooks/use-chat.ts";
 import type { DictationHandle } from "../../voice/use-dictation.ts";
-import type { StreamNote, StreamVoice } from "../../hooks/use-session-stream.ts";
+import type { StreamNote, StreamState, StreamVoice } from "../../hooks/use-session-stream.ts";
 import type { BubbleActions } from "./bubbles.tsx";
 import type { ComposerMentionConfig, ComposerProps, ComposerThinkingControl } from "./composer.tsx";
 import { ChatPane } from "./chat-pane.tsx";
@@ -18,9 +18,9 @@ export type ChatViewProps = ChatDeps & {
   /** Quick reasoning toggle pill shown beside the model picker. */
   thinking?: ComposerThinkingControl | null;
   /** Optional two-layer context strip rendered above the composer (`正在看` + `@` persisted refs). */
-  contextStrip?: ReactNode;
+  contextStrip?: ReactNode | ((stream: StreamState) => ReactNode);
   /** Optional `@` mention picker integration. */
-  mention?: ComposerMentionConfig | null;
+  mention?: ComposerMentionConfig | ((stream: StreamState) => ComposerMentionConfig) | null;
   onStop: () => void;
   onRetry: (runId: string) => void;
   onRegenerate?: (runId: string) => void;
@@ -49,7 +49,7 @@ export type ChatViewProps = ChatDeps & {
   onOpenRecording?: (voice: StreamVoice) => void;
   empty: ReactNode;
   wide?: boolean;
-  header?: ReactNode;
+  header?: ReactNode | ((stream: StreamState) => ReactNode);
 };
 
 /**
@@ -113,8 +113,8 @@ export function useChatView(props: ChatViewProps) {
     ...(props.draftKey !== undefined
       ? { draftKey: props.draftKey }
       : { value: composer.draft, onChange: (value) => props.patchComposer({ draft: value }) }),
-    contextStrip: props.contextStrip,
-    mention: props.mention ?? null,
+    contextStrip: typeof props.contextStrip === "function" ? props.contextStrip(chat.stream) : props.contextStrip,
+    mention: typeof props.mention === "function" ? props.mention(chat.stream) : (props.mention ?? null),
     tags: chat.tags,
     images: composer.images,
     files: composer.files ?? [],
@@ -170,7 +170,7 @@ export function useChatView(props: ChatViewProps) {
         stream={chat.stream}
         formatDate={props.formatDate}
         wide={props.wide}
-        header={props.header}
+        header={typeof props.header === "function" ? props.header(chat.stream) : props.header}
         empty={props.empty}
         composer={composerProps}
         actions={actions}

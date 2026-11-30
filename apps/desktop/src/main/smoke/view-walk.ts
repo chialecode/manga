@@ -132,7 +132,9 @@ async function walkLinkage(env: ViewEnv): Promise<void> {
   // Back to the video view: the same element, where it was, and not loaded again.
   const left = atBoard.video?.time ?? 0;
   await showView(view, "video");
-  await waitUntil(view, `${HOST}?.querySelector('[data-testid="view-dock"]')?.getAttribute("data-view") === "video" && Boolean(document.querySelector('[data-testid="shell-dock"] [data-testid="dock-watching-chip"]'))`, 3000);
+  await waitUntil(view, `${HOST}?.querySelector('[data-testid="view-dock"]')?.getAttribute("data-view") === "video"`, 3000);
+  await clickTestId(view, "dock-tab-chat", 2000);
+  await waitUntil(view, `Boolean(document.querySelector('[data-testid="shell-dock"] [data-testid="dock-watching-chip"]'))`, 3000);
   const back = { main: await mainView(view), video: await video(), dock: await dockTitle(view), scope: await js<string>(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-scope-header"]')?.textContent ?? ""`), watching: await js<string>(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-watching-chip"]')?.textContent ?? ""`) };
   detail.back = { ...back, left, episodeDock };
   if (back.main !== "video") problems.push(`back in the video view the main area is ${back.main}`);

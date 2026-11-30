@@ -59,6 +59,16 @@ export function DockTopicBar(props: {
 
   const scopeKind = props.scope.kind;
   const scopeId = props.scope.kind === "global" ? "" : props.scope.id;
+  const scopeResetKey = `${props.contextId ?? ""}|${scopeKind}|${scopeId}`;
+
+  // Reset popover, cached history list, inline rename, and delete modal immediately when switching scopes.
+  useEffect(() => {
+    setOpen(false);
+    setHistoryItems(null);
+    setRenamingId(null);
+    setRenameDraft("");
+    setDeleteTarget(null);
+  }, [scopeResetKey]);
 
   useEffect(() => {
     if (!open) return;
