@@ -293,20 +293,23 @@ export function createOpeners(get: () => OpenerDeps): Openers {
       }
       const contextId = place.kind === "project" ? place.id : null;
       if (contextId !== c().activeContextId) await get().switchContext(contextId);
+      const shows = (tab: { kind: string; target: Record<string, unknown> } | undefined) => Boolean(tab) && (place.kind === "project"
+        ? tab!.kind !== "conversation"
+        : place.kind === "work"
+          ? (tab!.kind === "reader" && tab!.target.workId === place.id) || (tab!.kind === "library" && tab!.target.page === "work" && tab!.target.workId === place.id)
+          : tab!.kind === "reader" && tab!.target.resourceId === place.id);
       if (place.kind === "project") {
         // Every tab of a project has the project's dock: the one in front stays, unless it is a conversation (whose dock has no `对话`) or there is none.
-        const front = c().focusedTab();
-        if (!front || front.kind === "conversation") await self.project(place.id);
+        if (c().activeContextId === place.id && !shows(c().focusedTab())) await self.project(place.id);
       } else {
-        const shows = (tab: { kind: string; target: Record<string, unknown> }) => (place.kind === "work"
-          ? (tab.kind === "reader" && tab.target.workId === place.id) || (tab.kind === "library" && tab.target.page === "work" && tab.target.workId === place.id)
-          : tab.kind === "reader" && tab.target.resourceId === place.id);
         const front = c().focusedTab();
-        const showing = front && shows(front) ? front : c().tabsOf().find(shows);
+        const showing = front && shows(front) ? front : c().tabsOf().find((tab) => shows(tab));
         if (showing) c().focusTab(showing.id);
         else if (place.kind === "work") self.work(place.id, place.mediaKind ? { kind: place.mediaKind as WorkMediaKind } : {});
         else await self.resource({ resourceId: place.id, mediaKind: (place.mediaKind ?? "novel") as WorkMediaKind, workId: null });
       }
+      // The place did not come (a project that is gone, a file that cannot be opened and is told in its dialog): the dock is not asked.
+      if (c().activeContextId !== contextId || !shows(c().focusedTab())) return;
       get().showInDock(open.kind === "conversation" ? { kind: "conversation", sessionId: open.id } : { kind: "note", objectId: open.id });
     },
 

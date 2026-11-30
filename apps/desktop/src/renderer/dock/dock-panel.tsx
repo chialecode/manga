@@ -93,6 +93,8 @@ export function DockPanel(props: {
   const [projects, setProjects] = useState<ProjectOption[] | null>(null);
   const [filterMode, setFilterMode] = useState<DockRecordFilterMode>("all");
   const [cardFocus, setCardFocus] = useState<(DockCardFocus & { kind: DockKind }) | null>(null);
+  // Every card request gets a number never used before: a list that stays mounted has already used up the earlier ones.
+  const focusCount = useRef(0);
   const addProjectRef = useRef<HTMLDivElement>(null);
   const chipsRef = useRef<HTMLDivElement>(null);
 
@@ -203,7 +205,7 @@ export function DockPanel(props: {
   }
 
   const openRecord = (kind: Exclude<DockKind, "all" | "conversation">, id: string) => {
-    setCardFocus((prev) => ({ kind, id, nonce: (prev?.nonce ?? 0) + 1 }));
+    setCardFocus({ kind, id, nonce: ++focusCount.current });
     onSelectTab(kind);
   };
   const { showNote, onNoteShown } = props;
@@ -212,7 +214,7 @@ export function DockPanel(props: {
     if (!showNote || shownNote.current === showNote.nonce) return;
     shownNote.current = showNote.nonce;
     setFilterMode("all");
-    setCardFocus((prev) => ({ kind: "note", id: showNote.id, nonce: (prev?.nonce ?? 0) + 1 }));
+    setCardFocus({ kind: "note", id: showNote.id, nonce: ++focusCount.current });
     onSelectTab("note");
     onNoteShown?.();
   }, [showNote, onNoteShown, onSelectTab]);

@@ -479,12 +479,14 @@ describe("AT-199 the home opens a conversation or a note at its place (A-148)", 
       projects: [{ id: "prj_a", name: "合集解说" }],
       items: [
         { type: "note", id: "note_w", title: "作品的笔记", contextId: null, updatedAt: "2026-01-05T00:00:00.000Z", place: { kind: "work", id: "wv", mediaKind: "video" } },
+        { type: "note", id: "note_c", title: "漫画的笔记", contextId: null, updatedAt: "2026-01-04T12:00:00.000Z", place: { kind: "work", id: "wc", mediaKind: "comic" } },
         { type: "note", id: "note_loose", title: "随手记", contextId: null, updatedAt: "2026-01-04T00:00:00.000Z" },
       ],
       overrides: {
         "scope.records": (input) => {
           const scope = input.scope as { kind: string; id?: string };
-          const items = scope.kind === "work" && scope.id === "wv" ? [NOTE] : [];
+          // Each work holds one note: a list of the other work has as many cards.
+          const items = scope.kind === "work" && scope.id === "wv" ? [NOTE] : scope.kind === "work" && scope.id === "wc" ? [{ ...NOTE, id: "note_c", title: "漫画的笔记", workId: "wc", workTitle: "合成漫画", mediaKind: "comic" }] : [];
           return { scope, items, total: items.length, counts: { all: items.length, note: items.length, recording: 0, screenshot: 0 } };
         },
       },
@@ -499,6 +501,11 @@ describe("AT-199 the home opens a conversation or a note at its place (A-148)", 
     expect(dock().getByTestId("dock-tab-note").getAttribute("aria-pressed")).toBe("true");
     expect(tabTitles()).not.toContain("作品的笔记");
 
+    // With the dock already on 笔记, a note of the other work: its card is brought into sight in the other work's list, which has as many cards.
+    fireEvent.click(screen.getByTestId("sidebar-item-note-note_c"));
+    await waitFor(() => expect(focusedTitle()).toBe("合成漫画"));
+    await waitFor(() => expect(dock().getByTestId("dock-note-card-note_c").getAttribute("data-focused")).toBe("true"));
+
     // A note of nothing has no place: it opens in the main area.
     fireEvent.click(screen.getByTestId("sidebar-item-note-note_loose"));
     await waitFor(() => expect(focusedTitle()).toBe("随手记"));
@@ -509,6 +516,46 @@ describe("AT-199 the home opens a conversation or a note at its place (A-148)", 
     fireEvent.click(await screen.findByText("在后台打开"));
     await waitFor(() => expect(tabTitles()).toContain("作品的笔记"));
     expect(focusedTab()).toBe(front);
+  });
+
+  it("slides the dock out over the main area when it was put away, and leaves Ctrl + click and a file that cannot be opened to the main area", async () => {
+    const host = installHost({
+      facets: FACETS,
+      dock: { visible: false },
+      overrides: {
+        "library.openable": (input) => (input.resourceId === "res_gone"
+          ? { state: "missing", resourceId: "res_gone", mediaKind: "video", title: "不见了的一集", workId: null }
+          : { state: "ok" }),
+      },
+    });
+    seed(host);
+    host.sessions.push(
+      row("ses_w", "作品的话题", "work", null, { targetId: "wv", runCount: 1, place: { kind: "work", id: "wv", mediaKind: "video" }, updatedAt: "2026-01-03T00:00:00.000Z" }),
+      row("ses_gone", "不见了的那一集", "resource", null, { targetId: "res_gone", runCount: 1, place: { kind: "resource", id: "res_gone", mediaKind: "video" }, updatedAt: "2026-01-02T12:00:00.000Z" }),
+    );
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId("session-open-ses_w")).toBeTruthy());
+    expect(screen.queryByTestId("shell-dock")?.getAttribute("data-shell-state") ?? null).not.toBe("overlay");
+
+    // Ctrl + click opens it behind, in the main area, and does not continue it.
+    fireEvent.click(screen.getByTestId("session-open-ses_w"), { ctrlKey: true });
+    await waitFor(() => expect(tabTitles()).toContain("作品的话题"));
+    expect(host.of("conversation.resume").some((call) => call.input.sessionId === "ses_w")).toBe(false);
+
+    // A plain click: the work in front, the dock slid out over the main area with the conversation.
+    fireEvent.click(screen.getByTestId("session-open-ses_w"));
+    await waitFor(() => expect(focusedTitle()).toBe("合成动画"));
+    await waitFor(() => expect(screen.getByTestId("shell-dock").getAttribute("data-shell-state")).toBe("overlay"));
+    await waitFor(() => expect(within(screen.getByTestId("shell-dock")).getByTestId("conversation-title").textContent).toBe("作品的话题"));
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    // A file that cannot be opened is told in its dialog; the dock is not asked to show its conversation (the click above did ask it).
+    expect(host.of("settings.setShell").some((call) => call.input.dock?.tab === "chat")).toBe(true);
+    const asked = host.of("settings.setShell").length;
+    fireEvent.click(screen.getByTestId("session-open-ses_gone"));
+    await screen.findByTestId("open-blocked");
+    expect(focusedTitle()).toBe("合成动画");
+    expect(host.of("settings.setShell").slice(asked).some((call) => call.input.dock?.tab === "chat")).toBe(false);
   });
 });
 

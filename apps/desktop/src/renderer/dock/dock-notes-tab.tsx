@@ -324,6 +324,9 @@ export function DockNotesTab(props: {
   const { dockScope, quickCapture } = props;
   const [query, setQuery] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
+  // A card asked for (a `全部` row, the home) is shown whatever was typed into the search box.
+  const focusNonce = props.focus?.nonce;
+  useEffect(() => { if (focusNonce !== undefined) setQuery(""); }, [focusNonce]);
 
   const filter = useMemo(
     () => recordsFilter(props.filterMode, dockScope, "note", { q: query.trim() }),
@@ -334,7 +337,7 @@ export function DockNotesTab(props: {
     version: s.shelfKey + props.recordsVersion + s.listsVersion,
     conversationVersion: s.conversationVersion,
   });
-  const flashId = useCardFocus(listRef, "dock-note-card-", props.focus, items.length, props.onFocusConsumed);
+  const flashId = useCardFocus(listRef, "dock-note-card-", props.focus, items, props.onFocusConsumed);
 
   return (
     <div className="dock-tab-pane" data-testid="dock-notes-pane">

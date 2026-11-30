@@ -300,11 +300,23 @@ export class SidebarService {
     } else if (type === "note") {
       const resourceOf = this.store.sqlite.prepare("SELECT work_id AS workId, kind FROM resources WHERE id = ?");
       const workOf = this.store.sqlite.prepare("SELECT media_kind AS mediaKind FROM works WHERE id = ?");
+      // The sources of every note, read once for the list (as the dock's lists read them): its first source's file, and the first work its sources name.
+      let sources: Map<string, { resourceId: string; workId: string | null }> | null = null;
+      const sourceOf = (noteId: string) => {
+        if (!sources) {
+          sources = new Map();
+          for (const ref of this.all<Row>("SELECT f.from_object_id AS noteId, a.resource_id AS resourceId, a.work_id AS workId FROM refs f JOIN anchors a ON a.id = f.to_id WHERE f.to_kind = 'anchor' ORDER BY f.rowid")) {
+            const id = String(ref.noteId);
+            const known = sources.get(id);
+            if (!known) sources.set(id, { resourceId: String(ref.resourceId), workId: ref.workId ? String(ref.workId) : null });
+            else if (!known.workId && ref.workId) known.workId = String(ref.workId);
+          }
+        }
+        return sources.get(noteId);
+      };
       for (const row of this.all<Row>(
         `SELECT o.id AS id, o.title AS title, o.updated_at AS updatedAt, pm.id AS materialId, COALESCE(pm.project_id, '') AS k,
-           o.work_id AS ownWork, CASE WHEN json_valid(o.scope_json) THEN json_extract(o.scope_json, '$.resourceId') END AS scopeResource,
-           (SELECT a.resource_id FROM refs f JOIN anchors a ON a.id = f.to_id WHERE f.from_object_id = o.id AND f.to_kind = 'anchor' ORDER BY f.rowid LIMIT 1) AS anchorResource,
-           (SELECT a.work_id FROM refs f JOIN anchors a ON a.id = f.to_id WHERE f.from_object_id = o.id AND f.to_kind = 'anchor' AND a.work_id IS NOT NULL ORDER BY f.rowid LIMIT 1) AS anchorWork
+           o.work_id AS ownWork, CASE WHEN json_valid(o.scope_json) THEN json_extract(o.scope_json, '$.resourceId') END AS scopeResource
          FROM content_objects o
          LEFT JOIN project_materials pm ON pm.kind = 'note' AND pm.target_id = o.id
          WHERE o.type = 'notes.document' AND o.deleted_at IS NULL ${one ? "AND COALESCE(pm.project_id, '') = ?" : ""}`, ...(one ? [only] : []))) {
@@ -315,9 +327,10 @@ export class SidebarService {
         let dockPlace: SidebarPlace | undefined;
         if (row.k) dockPlace = { kind: "project", id: String(row.k) };
         else {
-          const resourceId = row.anchorResource ? String(row.anchorResource) : row.scopeResource ? String(row.scopeResource) : null;
+          const source = sourceOf(String(row.id));
+          const resourceId = source?.resourceId ?? (row.scopeResource ? String(row.scopeResource) : null);
           const resource = resourceId ? resourceOf.get(resourceId) as { workId: string | null; kind: string } | undefined : undefined;
-          const workId = row.ownWork ? String(row.ownWork) : row.anchorWork ? String(row.anchorWork) : resource?.workId ?? null;
+          const workId = row.ownWork ? String(row.ownWork) : source?.workId ?? resource?.workId ?? null;
           const work = workId ? workOf.get(workId) as { mediaKind: string | null } | undefined : undefined;
           if (workId && work) dockPlace = { kind: "work", id: workId, mediaKind: work.mediaKind };
           else if (resourceId && resource && !resource.workId && scan.openable(resourceId)) dockPlace = { kind: "resource", id: resourceId, mediaKind: resource.kind };
