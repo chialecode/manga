@@ -2,6 +2,7 @@ import type { Translator } from "@manga/i18n";
 import type { SegmentAnchor } from "@manga/contracts/media";
 import { viewOfTab, type ContextId, type ConversationScope, type ObjectListKind } from "@manga/contracts";
 import type { OpenBlock } from "../pages/open-blocked-dialog.tsx";
+import type { DockAsk } from "../shell-state.ts";
 import { attempt } from "../lib/api.ts";
 import { OBJECT_SPEC } from "../lib/object-kinds.ts";
 import type { SettingsPageId } from "../lib/shell-model.ts";
@@ -32,6 +33,8 @@ export type OpenerDeps = {
   leaveSettings: () => void;
   /** The search box is brought up (A-100); without a scope it takes the one of the view on screen. */
   openSearch: (options?: { query?: string; scope?: string | null }) => void;
+  /** The right dock is asked to show a conversation or a note of the place on screen (A-148). */
+  showInDock: (ask: DockAsk) => void;
 };
 
 const mediaKindOfLocator = (locator: { kind?: string } | null | undefined): WorkMediaKind => (locator?.kind === "image" ? "comic" : locator?.kind === "temporal" ? "video" : "novel");
@@ -272,6 +275,39 @@ export function createOpeners(get: () => OpenerDeps): Openers {
           c().open({ kind: open.kind, target: { projectId, objectId: open.id }, title: found.title ?? t(`tab.${open.kind}` as never), ...how });
         }
       }
+    },
+
+    /**
+     * A conversation or a note of the home goes to its place (A-148): the project, the work or the file it belongs to comes to the main area — a tab that
+     * already shows it is brought in front — and the thing opens in the right dock there. A conversation is continued first, so the dock of its place takes
+     * it as the current one. Without a place, or opened behind (Ctrl + click, the middle button), it opens in the main area as `item` opens it.
+     */
+    async atPlace(found) {
+      const { open } = found;
+      const place = open.place;
+      if (!place || behindIntent() || (open.kind !== "conversation" && open.kind !== "note")) { await self.item(found); return; }
+      if (open.kind === "conversation") {
+        const resumed = await attempt("conversation.resume", { sessionId: open.id });
+        if (!resumed.ok) { get().setError(resumed.error.message); return; }
+        get().conversationsChanged();
+      }
+      const contextId = place.kind === "project" ? place.id : null;
+      if (contextId !== c().activeContextId) await get().switchContext(contextId);
+      if (place.kind === "project") {
+        // Every tab of a project has the project's dock: the one in front stays, unless it is a conversation (whose dock has no `对话`) or there is none.
+        const front = c().focusedTab();
+        if (!front || front.kind === "conversation") await self.project(place.id);
+      } else {
+        const shows = (tab: { kind: string; target: Record<string, unknown> }) => (place.kind === "work"
+          ? (tab.kind === "reader" && tab.target.workId === place.id) || (tab.kind === "library" && tab.target.page === "work" && tab.target.workId === place.id)
+          : tab.kind === "reader" && tab.target.resourceId === place.id);
+        const front = c().focusedTab();
+        const showing = front && shows(front) ? front : c().tabsOf().find(shows);
+        if (showing) c().focusTab(showing.id);
+        else if (place.kind === "work") self.work(place.id, place.mediaKind ? { kind: place.mediaKind as WorkMediaKind } : {});
+        else await self.resource({ resourceId: place.id, mediaKind: (place.mediaKind ?? "novel") as WorkMediaKind, workId: null });
+      }
+      get().showInDock(open.kind === "conversation" ? { kind: "conversation", sessionId: open.id } : { kind: "note", objectId: open.id });
     },
 
     /** The settings are not a tab (A-101): they take the sidebar and the main area, and the workspace stays mounted behind them. */

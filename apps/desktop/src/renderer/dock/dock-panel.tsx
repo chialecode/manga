@@ -81,6 +81,10 @@ export function DockPanel(props: {
   onNewConversation?: () => void;
   expandedNoteDraft?: { text: string; nonce: number } | null;
   onConsumeExpandedNoteDraft?: () => void;
+  /** A note to show in `笔记` (the home opened its place, A-148): the list widens to the whole scope and its card is brought into sight. */
+  showNote?: { id: string; nonce: number } | null;
+  /** The note asked for is on its way to the card (`showNote` can be dropped). */
+  onNoteShown?: () => void;
 }) {
   const s = useServices();
   const { t } = s;
@@ -202,6 +206,16 @@ export function DockPanel(props: {
     setCardFocus((prev) => ({ kind, id, nonce: (prev?.nonce ?? 0) + 1 }));
     onSelectTab(kind);
   };
+  const { showNote, onNoteShown } = props;
+  const shownNote = useRef<number | null>(null);
+  useEffect(() => {
+    if (!showNote || shownNote.current === showNote.nonce) return;
+    shownNote.current = showNote.nonce;
+    setFilterMode("all");
+    setCardFocus((prev) => ({ kind: "note", id: showNote.id, nonce: (prev?.nonce ?? 0) + 1 }));
+    onSelectTab("note");
+    onNoteShown?.();
+  }, [showNote, onNoteShown, onSelectTab]);
   const focusFor = (kind: DockKind) => (cardFocus && cardFocus.kind === kind ? cardFocus : null);
   // A card shown once is not brought back: the request is used up when its card is in sight.
   const consumeFocus = useCallback((nonce: number) => {
