@@ -54,7 +54,7 @@ describe("the running app's record of its main window (A-139)", () => {
   it("follows the main window: open while shown (minimizing does not change it), not open once hidden to the tray or closed", () => {
     const writes: boolean[] = [];
     const win = fakeWindow(false);
-    const stop = followMainWindow(win, (open) => writes.push(open));
+    const stop = followMainWindow(win, (open) => { writes.push(open); });
     // Started in the tray: the record says so at once.
     expect(writes).toEqual([false]);
     win.emit("show");
@@ -69,7 +69,28 @@ describe("the running app's record of its main window (A-139)", () => {
     expect(win.count()).toBe(0);
 
     const shown: boolean[] = [];
-    followMainWindow(fakeWindow(true), (open) => shown.push(open));
+    followMainWindow(fakeWindow(true), (open) => { shown.push(open); });
     expect(shown).toEqual([true]);
+  });
+
+  it("removes its record when a new one cannot be written, instead of leaving the opposite, and writes it again at the next change", () => {
+    const dir = tempDir();
+    expect(writeRuntimeWindowState(dir, false, 4100)).toBe(true);
+    // The temporary file cannot be made here (a folder is in its way): the old "in the tray" record must not stay.
+    fs.mkdirSync(path.join(dir, `${RUNTIME_WINDOW_FILE}.4100.tmp`));
+    expect(writeRuntimeWindowState(dir, true, 4100)).toBe(false);
+    expect(readRuntimeWindowState(dir)).toBeNull();
+
+    const writes: boolean[] = [];
+    let fail = true;
+    const win = fakeWindow(true);
+    followMainWindow(win, (open) => { writes.push(open); return !fail; });
+    expect(writes).toEqual([true]);
+    // The window did not change, but the last write failed: the next show writes it again.
+    fail = false;
+    win.emit("show");
+    expect(writes).toEqual([true, true]);
+    win.emit("show");
+    expect(writes).toEqual([true, true]);
   });
 });

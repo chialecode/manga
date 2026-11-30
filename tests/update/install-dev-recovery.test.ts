@@ -369,13 +369,15 @@ describe("Development installer recovery review (AT-158)", () => {
     expect(broken.counts()).toEqual({ installerCalls: 0, relaunchCalls: 0 });
   });
 
-  it("trusts the running app's own record of its window: in the tray it installs at once, a light player's window still counts (A-139)", async () => {
+  it("adds the running app's own record of its window to what Windows reports: in the tray it installs at once, any window on screen still counts (A-139)", async () => {
     const app = { pid: 4100, hasWindow: false };
     // Nothing running, or running in the tray: no wait.
     expect(windowOpenFrom([], null)).toBe(false);
+    expect(windowOpenFrom([app], null)).toBe(false);
     expect(windowOpenFrom([app], { pid: 4100, windowOpen: false })).toBe(false);
-    // The record decides for the app itself, whatever else its process shows (the recording pill) and wherever this command runs.
-    expect(windowOpenFrom([{ pid: 4100, hasWindow: true }], { pid: 4100, windowOpen: false })).toBe(false);
+    // A window Windows reports still counts when the record says the main window is in the tray: the pill of a recording that goes on.
+    expect(windowOpenFrom([{ pid: 4100, hasWindow: true }], { pid: 4100, windowOpen: false })).toBe(true);
+    // The record adds the main window where this command cannot see the person's desktop.
     expect(windowOpenFrom([app], { pid: 4100, windowOpen: true })).toBe(true);
     // Another process of the program (a light player) with a window still means the person is using MANGA Dev.
     expect(windowOpenFrom([app, { pid: 4200, hasWindow: true }], { pid: 4100, windowOpen: false })).toBe(true);

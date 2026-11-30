@@ -328,15 +328,15 @@ export function readRuntimeWindowState(runtimeDir) {
 
 /**
  * Whether the person can see a window of MANGA Dev, from its processes (`{ pid, hasWindow }`: Windows' main window of the process, the
- * first visible top-level window without an owner) and the running app's own record of its main window. A record written by one of
- * those processes decides for that process: open while its main window is shown (minimized included), not while it is in the tray, even
- * where this command cannot see the person's desktop and whatever other window the process shows (the recording pill). Any other
- * process of the program (a light player) counts when it has a main window. Without a live record every process is judged by its main window.
+ * first visible top-level window without an owner) and the running app's own record of its main window. Any process with a main window
+ * counts: the main window, a light player, or the recording pill of a recording that goes on while the main window is in the tray (an
+ * install would stop it). The record can only add a window: a live process that says its main window is shown counts even where this
+ * command cannot see the person's desktop. It never hides a window Windows reports, so a stale or failed record cannot let an install
+ * through. In the tray with nothing else on screen nothing counts, and the install goes ahead at once.
  */
 export function windowOpenFrom(processes, record) {
   const live = record && processes.some((item) => item.pid === record.pid) ? record : null;
-  if (live?.windowOpen) return true;
-  return processes.some((item) => item.hasWindow && item.pid !== live?.pid);
+  return Boolean(live?.windowOpen) || processes.some((item) => item.hasWindow);
 }
 
 /** The processes running `executable` (full path) and whether Windows reports a main window for each. */
