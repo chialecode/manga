@@ -313,17 +313,50 @@ export function receiptLocation(dir, programsRoot, programsLabel) {
 export const WINDOW_POLL_MS = 2_000;
 export const WINDOW_WAIT_MS = 10 * 60_000;
 
+/** The record the running app keeps about its main window (`apps/desktop/src/main/window-state.ts`). */
+export const RUNTIME_WINDOW_FILE = "runtime-window.json";
+
+/** The running app's record of its main window, or null when it is absent or unreadable. */
+export function readRuntimeWindowState(runtimeDir) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(runtimeDir, RUNTIME_WINDOW_FILE), "utf8"));
+    return Number.isSafeInteger(parsed?.pid) && parsed.pid > 0 && typeof parsed.windowOpen === "boolean" ? { pid: parsed.pid, windowOpen: parsed.windowOpen } : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Whether a process of `executable` (full path) shows a window the person can see: the process's main window as .NET finds it, the first
- * visible top-level window without an owner. A minimized window counts; a window hidden to the tray is not visible and does not.
+ * Whether the person can see a window of MANGA Dev, from its processes (`{ pid, hasWindow }`: Windows' main window of the process, the
+ * first visible top-level window without an owner) and the running app's own record of its main window. A record written by one of
+ * those processes decides for that process: open while its main window is shown (minimized included), not while it is in the tray, even
+ * where this command cannot see the person's desktop and whatever other window the process shows (the recording pill). Any other
+ * process of the program (a light player) counts when it has a main window. Without a live record every process is judged by its main window.
  */
-export function devWindowOpen(executable) {
-  if (process.platform !== "win32") return false;
-  const script = "$target = [IO.Path]::GetFullPath($env:MANGA_DEV_EXECUTABLE); $name = [IO.Path]::GetFileNameWithoutExtension($target); $open = @(Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object { $_.Path -and [string]::Equals([IO.Path]::GetFullPath($_.Path), $target, [StringComparison]::OrdinalIgnoreCase) -and $_.MainWindowHandle -ne [IntPtr]::Zero }).Count; [Console]::Out.Write($open)";
+export function windowOpenFrom(processes, record) {
+  const live = record && processes.some((item) => item.pid === record.pid) ? record : null;
+  if (live?.windowOpen) return true;
+  return processes.some((item) => item.hasWindow && item.pid !== live?.pid);
+}
+
+/** The processes running `executable` (full path) and whether Windows reports a main window for each. */
+function devWindowProcesses(executable) {
+  if (process.platform !== "win32") return [];
+  const script = "$target = [IO.Path]::GetFullPath($env:MANGA_DEV_EXECUTABLE); $name = [IO.Path]::GetFileNameWithoutExtension($target); @(Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object { $_.Path -and [string]::Equals([IO.Path]::GetFullPath($_.Path), $target, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { [pscustomobject]@{ pid = [int]$_.Id; hasWindow = ($_.MainWindowHandle -ne [IntPtr]::Zero) } }) | ConvertTo-Json -Compress";
   const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { env: { ...process.env, MANGA_DEV_EXECUTABLE: executable }, encoding: "utf8", windowsHide: true, timeout: 20_000 });
-  const count = Number(String(result.stdout ?? "").trim());
-  if (result.status !== 0 || String(result.stdout ?? "").trim() === "" || !Number.isInteger(count)) throw new Error("unable to inspect the development app's windows");
-  return count > 0;
+  if (result.status !== 0) throw new Error("unable to inspect the development app's windows");
+  const text = String(result.stdout ?? "").trim();
+  if (!text) return [];
+  const parsed = JSON.parse(text);
+  return (Array.isArray(parsed) ? parsed : [parsed]).map((item) => ({ pid: Number(item.pid), hasWindow: item.hasWindow === true }));
+}
+
+/**
+ * Whether a process of `executable` (full path) shows a window the person can see (A-139): minimized counts, hidden to the tray does
+ * not. The running app's record in `runtimeDir` decides for the app itself (`windowOpenFrom`).
+ */
+export function devWindowOpen(executable, { runtimeDir } = {}) {
+  return windowOpenFrom(devWindowProcesses(executable), runtimeDir ? readRuntimeWindowState(runtimeDir) : null);
 }
 
 /** Read the current Git branch name in `cwd`, or null when unavailable or on a detached HEAD. */
@@ -527,14 +560,17 @@ export async function runInstallDev(options = {}) {
     return finalize({ status: "failed", reason: "installer_changed", error: "development installer changed after packaging" });
   }
 
+  const devRuntimeDir = path.join(localAppData, meta.dirName, "runtime");
+
   // A window the person can see means they are using MANGA Dev: wait for it to close or go to the tray, then go on (A-139).
+  // In the tray or not running, it is installed at once.
   if (isInstalled) {
     const isWindowOpen = options.isWindowOpenFn ?? devWindowOpen;
     const deferStart = Date.now();
     for (;;) {
       let open;
       try {
-        open = isWindowOpen(installedDevExe);
+        open = isWindowOpen(installedDevExe, { runtimeDir: devRuntimeDir });
       } catch {
         return finalize({ status: "failed", reason: "window_check_failed", error: `could not check whether ${meta.productName} shows a window; nothing was installed` });
       }
@@ -555,7 +591,6 @@ export async function runInstallDev(options = {}) {
     if (facts.deferred) facts.deferMs = Date.now() - deferStart;
   }
 
-  const devRuntimeDir = path.join(localAppData, meta.dirName, "runtime");
   const targetEnv = {
     ...env,
     ...(places?.local ? { LOCALAPPDATA: places.local } : {}),
@@ -622,7 +657,7 @@ export async function runInstallDev(options = {}) {
     let inJob;
     let viaShell;
     const launchArgs = launchArgsAfterInstall(options.relaunchArgs, background);
-    for (const signalFile of ["quit-for-update.json", "quit-for-update-ack.json", "running-instance.json"]) {
+    for (const signalFile of ["quit-for-update.json", "quit-for-update-ack.json", "running-instance.json", RUNTIME_WINDOW_FILE]) {
       try { fs.rmSync(path.join(devRuntimeDir, signalFile), { force: true }); } catch { /* ignore */ }
     }
     const relaunchEnv = { ...targetEnv };

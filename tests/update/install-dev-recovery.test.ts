@@ -14,8 +14,10 @@ import {
   launchOutsideJob,
   quoteWindowsArg,
   readGitBranch,
+  readRuntimeWindowState,
   resolveDesktopShellLaunch,
   runInstallDev,
+  windowOpenFrom,
 } from "../../scripts/stage/install-dev.mjs";
 import { packagedFingerprintKeys } from "../../scripts/stage/lib.mjs";
 
@@ -365,6 +367,49 @@ describe("Development installer recovery review (AT-158)", () => {
     const failed = await runInstallDev({ ...broken.options, isWindowOpenFn: () => { throw new Error("synthetic"); } });
     expect(failed).toMatchObject({ status: "failed", reason: "window_check_failed", installed: false });
     expect(broken.counts()).toEqual({ installerCalls: 0, relaunchCalls: 0 });
+  });
+
+  it("trusts the running app's own record of its window: in the tray it installs at once, a light player's window still counts (A-139)", async () => {
+    const app = { pid: 4100, hasWindow: false };
+    // Nothing running, or running in the tray: no wait.
+    expect(windowOpenFrom([], null)).toBe(false);
+    expect(windowOpenFrom([app], { pid: 4100, windowOpen: false })).toBe(false);
+    // The record decides for the app itself, whatever else its process shows (the recording pill) and wherever this command runs.
+    expect(windowOpenFrom([{ pid: 4100, hasWindow: true }], { pid: 4100, windowOpen: false })).toBe(false);
+    expect(windowOpenFrom([app], { pid: 4100, windowOpen: true })).toBe(true);
+    // Another process of the program (a light player) with a window still means the person is using MANGA Dev.
+    expect(windowOpenFrom([app, { pid: 4200, hasWindow: true }], { pid: 4100, windowOpen: false })).toBe(true);
+    // A record left by a process that is gone is not trusted: every process is judged by its main window.
+    expect(windowOpenFrom([{ pid: 4300, hasWindow: true }], { pid: 4100, windowOpen: false })).toBe(true);
+    expect(windowOpenFrom([{ pid: 4300, hasWindow: false }], { pid: 4100, windowOpen: true })).toBe(false);
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "manga-window-record-"));
+    try {
+      expect(readRuntimeWindowState(dir)).toBeNull();
+      fs.writeFileSync(path.join(dir, "runtime-window.json"), "{not json");
+      expect(readRuntimeWindowState(dir)).toBeNull();
+      fs.writeFileSync(path.join(dir, "runtime-window.json"), JSON.stringify({ pid: "4100", windowOpen: true }));
+      expect(readRuntimeWindowState(dir)).toBeNull();
+      fs.writeFileSync(path.join(dir, "runtime-window.json"), JSON.stringify({ pid: 4100, windowOpen: false, updatedAt: "2026-11-30T00:00:00.000Z" }));
+      expect(readRuntimeWindowState(dir)).toEqual({ pid: 4100, windowOpen: false });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+
+    // The install asks with the development app's runtime folder, where the app keeps its record.
+    const fixture = devFixture();
+    const asked: Array<{ exe: string; runtimeDir?: string }> = [];
+    const result = await runInstallDev({ ...fixture.options,
+      isWindowOpenFn: (exe: string, where?: { runtimeDir?: string }) => { asked.push({ exe, runtimeDir: where?.runtimeDir }); return false; },
+      spawnInstallerFn: async () => {
+        writeBuildInfo(fixture.resources, { version: fixture.version, channel: "development", commit: "2222222", builtAt: "2026-11-08T11:00:00.000Z", schemaVersion: 14 });
+        return { status: 0 };
+      },
+    });
+    expect(result).toMatchObject({ status: "passed", installed: true, windowOpen: false, deferred: false });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.exe).toBe(fixture.executable);
+    expect(path.basename(asked[0]!.runtimeDir ?? "")).toBe("runtime");
   });
 
   it("does not take an unreadable registry, or a development build installed without its identity's entry, for a first installation (A-139)", async () => {

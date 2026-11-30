@@ -20,6 +20,7 @@ import { appRootOf, channelInfoOf, lightDirsOf } from "./launch-paths.ts";
 import { askLightToQuit, LIGHT_QUIT_WAIT_MS } from "./light-runtime.ts";
 import { startUpdateInstaller } from "./detached-installer.ts";
 import { createQuitForUpdateController, signalQuitForUpdateAndExit } from "./quit-for-update.ts";
+import { followMainWindow, writeRuntimeWindowState } from "./window-state.ts";
 import { registerMainIpcHandlers } from "./ipc-handlers.ts";
 import {
   clearUpdateRestartMarker,
@@ -436,6 +437,11 @@ if (!quitForUpdateFlag) void app.whenReady().then(async () => {
     window.removeMenu();
   }
   window.setMenuBarVisibility(false);
+  // The development build's installer reads this to tell "in the tray" from "a window the person is using" (A-139).
+  if (layout.writable && !quitForUpdateFlag) {
+    const runtimeDir = layout.partitions.runtime;
+    followMainWindow(window, (open) => writeRuntimeWindowState(runtimeDir, open));
+  }
   if (hideWindow) {
     window.webContents.setAudioMuted(true);
     const yieldFocus = () => { if (window && !window.isDestroyed()) window.blur(); };
