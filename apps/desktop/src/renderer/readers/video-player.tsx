@@ -133,6 +133,7 @@ export function VideoPlayer(props: {
     element,
     target,
     url,
+    active: tab.visible,
     startMs: props.focus && !props.focus.applied ? props.focus.startMs : props.startMs ?? 0,
     settings,
     volumeFactor: props.duck?.active && props.duck.mode === "lower" ? DUCK_FACTOR : 1,
