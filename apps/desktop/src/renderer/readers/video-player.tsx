@@ -570,7 +570,7 @@ export function VideoPlayer(props: {
 
   const frameText = playback.playing ? "" : frameNow !== null && playback.frame.status === "ready"
     ? t("video.frameOf", { frame: frameNow, total: playback.frame.totalFrames })
-    : playback.frame.status === "loading" ? t("video.frameLoading") : playback.frame.status === "absent" ? t("video.frameOnDemand") : playback.frame.status === "unavailable" ? t("video.frameUnavailable") : "";
+    : playback.frame.status === "loading" ? t("video.frameLoading") : playback.frame.status === "unavailable" ? t("video.frameUnavailable") : "";
 
   const copyBadge = source.state.phase === "ready" && source.state.via === "play_copy";
   const alternateAudio = audioIndex !== undefined && audioIndex !== defaultAudio?.index;

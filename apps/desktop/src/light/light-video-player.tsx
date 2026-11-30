@@ -253,7 +253,7 @@ export function LightVideoPlayer(props: { t: T; opened: VideoOpened; resume: unk
 
   const frameText = playback.playing ? "" : playback.frame.status === "ready"
     ? t("video.frameOf", { frame: displayFrame(playback.frame.frame), total: playback.frame.totalFrames })
-    : playback.frame.status === "loading" ? t("video.frameLoading") : playback.frame.status === "absent" ? t("video.frameOnDemand") : playback.frame.status === "unavailable" ? t("video.frameUnavailable") : "";
+    : playback.frame.status === "loading" ? t("video.frameLoading") : playback.frame.status === "unavailable" ? t("video.frameUnavailable") : "";
   const copyBadge = source.state.phase === "ready" && source.state.via === "play_copy";
   const alternateAudio = audioIndex !== undefined && audioIndex !== defaultAudio?.index;
   const showPlayButton = ready && playback.ready && !playback.playing && !playback.ended;
