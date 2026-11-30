@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FocusEvent } from "react";
 import { Camera, Mic, NotebookPen, PanelRight, Scissors, Square } from "lucide-react";
 import type { Translator } from "@manga/i18n";
 import { FullscreenPortal, useFullscreenElement } from "../../lib/fullscreen-portal.tsx";
@@ -28,10 +28,10 @@ export type EdgeHandleProps = {
   onOpenQuickNote?: () => void;
   screenshot?: { label: string; disabled: boolean; key?: string; onTake: () => void } | null;
   /**
-   * "加入粗剪" for the video in front (A-147): the caller wraps the handle's button in the rough cut's dialog, which opens over the picture.
-   * Absent without the rough cut module or a video in front.
+   * "加入粗剪" for the video in front (A-147). The caller keeps the dialog outside the handle and opens it on request, so the dialog's focus and
+   * pointer never count as being in the handle. Absent without the rough cut module or a video in front.
    */
-  roughcut?: ((button: (open: () => void) => ReactNode) => ReactNode) | null;
+  roughcut?: { onOpen: () => void } | null;
   /** Opens the dock as an overlay. Not offered in either full screen (A-147): a panel over the picture is in the way. */
   dock?: { key?: string; onOpen: () => void } | null;
   /** Portal into `document.fullscreenElement` when active (defaults to true). */
@@ -70,8 +70,12 @@ export function EdgeHandle(props: EdgeHandleProps) {
 
   if (!hasMic && !hasNote && !hasShot && !hasRoughcut && !hasDockBtn) return null;
 
+  // A dialog with a backdrop (the rough cut's, the settings') is in front: the handle stays folded behind it.
+  const dialogInFront = () => typeof document !== "undefined" && Boolean(document.querySelector(".modal-overlay"));
+
   const scheduleExpand = () => {
     pointerInside.current = true;
+    if (dialogInFront()) return;
     window.clearTimeout(graceTimer.current);
     graceTimer.current = undefined;
     if (expanded || dwellTimer.current !== undefined) return;
@@ -83,6 +87,7 @@ export function EdgeHandle(props: EdgeHandleProps) {
 
   const expandNow = () => {
     clearTimers();
+    if (dialogInFront()) return;
     setExpanded(true);
   };
 
@@ -222,7 +227,7 @@ export function EdgeHandle(props: EdgeHandleProps) {
           </button>
         ) : null}
 
-        {roughcut ? roughcut((open) => (
+        {roughcut ? (
           <button
             type="button"
             className="edge-handle-btn"
@@ -230,11 +235,11 @@ export function EdgeHandle(props: EdgeHandleProps) {
             aria-label={t("roughcut.add")}
             title={t("roughcut.add")}
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => { setExpanded(false); open(); }}
+            onClick={() => { pointerInside.current = false; setExpanded(false); roughcut.onOpen(); }}
           >
             <Scissors size={16} />
           </button>
-        )) : null}
+        ) : null}
 
         {hasDockBtn && dock ? (
           <button

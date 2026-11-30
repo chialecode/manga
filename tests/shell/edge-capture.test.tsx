@@ -670,6 +670,21 @@ describe("Plan D context triggers across Novel, Comic, and Video", () => {
     expect(screen.getByTestId("shell-root").getAttribute("data-immersive")).toBe("true");
     fireEvent.click(screen.getByTestId("edge-handle-hotzone"));
     expect(screen.getByTestId("edge-roughcut").getAttribute("title")).toBe("加入粗剪");
+    // Without marks it starts where the video is (the saved 12 s), and the handle folds away behind the dialog and stays folded after it.
+    fireEvent.click(screen.getByTestId("edge-roughcut"));
+    const fromHere = await screen.findByTestId("add-to-roughcut-dialog");
+    expect(within(fromHere).getByTestId("add-to-roughcut-source").textContent).toContain("没有标记");
+    expect((within(fromHere).getByTestId("add-to-roughcut-in") as HTMLInputElement).value).toBe("0:12.000");
+    expect((within(fromHere).getByTestId("add-to-roughcut-out") as HTMLInputElement).value).toBe("0:17.000");
+    expect(screen.getByTestId("edge-handle-zone").getAttribute("data-expanded")).toBe("false");
+    fireEvent.pointerEnter(screen.getByTestId("edge-handle-hotzone"));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, EDGE_DWELL_MS + 50)); });
+    expect(screen.getByTestId("edge-handle-zone").getAttribute("data-expanded")).toBe("false");
+    fireEvent.click(within(fromHere).getByTestId("add-to-roughcut-cancel"));
+    await waitFor(() => expect(screen.queryByTestId("add-to-roughcut-dialog")).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, EDGE_GRACE_MS + 50));
+    expect(screen.getByTestId("edge-handle-zone").getAttribute("data-expanded")).toBe("false");
+    fireEvent.click(screen.getByTestId("edge-handle-hotzone"));
     act(() => media.advance(video(), 10));
     fireEvent.keyDown(window, { key: "i" });
     act(() => media.advance(video(), 10));

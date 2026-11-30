@@ -126,6 +126,8 @@ export function LightVideoPlayer(props: { t: T; opened: VideoOpened; resume: unk
   const controls = useRef<HTMLDivElement>(null);
   const [controlsH, setControlsH] = useState(0);
   const [compact, setCompact] = useState(false);
+  // The "…" exists only on a narrow bar (A-147): a panel left open there does not come back by itself after the bar has been wide.
+  useEffect(() => { if (!compact) setMore(false); }, [compact]);
   useEffect(() => {
     const node = controls.current;
     if (!node) return;

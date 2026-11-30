@@ -675,7 +675,8 @@ describe("video player: rate", () => {
     await ready();
     expect(screen.queryByTestId("video-more")).toBeNull();
     cleanup();
-    await ready({ onMatch: vi.fn() });
+    // A module's tool (the rough cut's "add") is not in the "…" either: it goes with a marked stretch.
+    await ready({ onMatch: vi.fn(), tools: () => <button type="button" data-testid="add-to-roughcut">加入粗剪</button> });
     openMore();
     const panel = screen.getByTestId("video-more-panel");
     for (const gone of ["video-step-back", "video-step-forward", "video-prev-frame", "video-next-frame", "video-mark-a", "video-mark-b", "video-clear-marks", "add-to-roughcut"]) {
