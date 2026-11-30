@@ -1,17 +1,23 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Sparkles } from "lucide-react";
-import { AGENT_STREAM_NOTICE_TOPIC, type AgentStreamEvent, type ProviderCapabilities } from "@manga/contracts";
-import { chordLabel } from "@manga/contracts/keys";
+import {
+  AGENT_STREAM_NOTICE_TOPIC,
+  type AgentStreamEvent,
+  type ConversationScope,
+  type ProviderCapabilities,
+  type SessionRefInput,
+  type SessionRefView,
+} from "@manga/contracts";
 import { attempt, uid } from "../lib/api.ts";
 import { contextSurface, type AgentSurface } from "../agent-surface.ts";
 import { ConversationBar } from "../components/conversation-bar.tsx";
 import { useChatView } from "../components/chat/chat-view.tsx";
-import { useFocusedScreenshot } from "../lib/capture-bridge.ts";
-import type { NoteAnchor } from "../lib/chat-model.ts";
-import { useKeyTable } from "../lib/key-table.tsx";
-import { mediaContextFor, readerContext, type ReaderContext } from "../lib/reader-context.ts";
+import { mediaContextFor, readerContext, useReaderContext, type ReaderContext } from "../lib/reader-context.ts";
 import { quoteTags, type QuoteTag } from "../lib/quote-tags.ts";
 import type { AttachedImage, ComposerFileAttachment } from "../lib/types.ts";
+import { formatClock } from "../readers/video-model.ts";
+import { DockContextStrip, DockTopicBar, type ActiveConversationInfo } from "../dock/dock-chat-tab.tsx";
+import { candidateToRefInput } from "../dock/mention-picker.tsx";
 import { useDraftMeta } from "./drafts.ts";
 import { useModelChoice } from "./model-choice.tsx";
 import { useServices } from "./services.tsx";
@@ -19,21 +25,50 @@ import { useServices } from "./services.tsx";
 const ACTIVE = ["queued", "running", "waiting_input"];
 const MAX_ATTACH_FILES = 10;
 
+export function refViewToInput(ref: SessionRefView): SessionRefInput {
+  return {
+    kind: ref.kind,
+    targetId: ref.targetId,
+    ...(ref.workId ? { workId: ref.workId } : {}),
+    ...(ref.unitKind ? { unitKind: ref.unitKind } : {}),
+    ...(ref.ordinalType ? { ordinalType: ref.ordinalType } : {}),
+    ...(ref.ordinalNumber !== null ? { ordinalNumber: ref.ordinalNumber } : {}),
+    ...(ref.ordinalLabel ? { ordinalLabel: ref.ordinalLabel } : {}),
+  };
+}
+
+export function refInputToPendingView(input: SessionRefInput, label: string): SessionRefView {
+  return {
+    id: `pending:${input.kind}:${input.targetId}`,
+    kind: input.kind,
+    targetId: input.targetId,
+    workId: input.workId ?? null,
+    unitKind: input.unitKind ?? null,
+    ordinalType: input.ordinalType ?? null,
+    ordinalNumber: input.ordinalNumber ?? null,
+    ordinalLabel: input.ordinalLabel ?? null,
+    label,
+    available: true,
+    addedAt: new Date().toISOString(),
+  };
+}
+
 export type AgentHandle = {
   pane: ReactNode;
   running: boolean;
   stop: () => void;
   sessionId: string | undefined;
-  noteable: boolean;
-  sendNote: (text: string, options?: { frozenAnchor?: NoteAnchor | null; frozenTags?: readonly QuoteTag[]; clearComposerDraft?: boolean }) => Promise<boolean>;
-  expandToDock: (text: string, frozenTags: readonly QuoteTag[]) => void;
+  streamScope: ConversationScope | null;
+  refs: readonly SessionRefView[];
+  citeRef: (input: SessionRefInput, label: string) => Promise<boolean>;
   askWithTag: (tag: QuoteTag) => void;
+  reloadStream: () => Promise<void>;
 };
 
 /**
- * The Agent's conversation for one surface (A-94): the dock's, which follows the focused tab, and a conversation tab's own. It finds or opens the session the
- * surface names, follows the task that runs in it, and sends from the composer kept for that subject. Typing in the composer is isolated to `Composer` via
- * `useDraftMeta` so keystrokes never re-render `MessageList` or any `Bubble`.
+ * Pure AI conversation controller for both the right-dock `对话` tab and full-screen conversation tabs.
+ * Handles lazy session creation, in-dock topic switching without replacing main tabs, two-layer context references
+ * (dismissible `正在看` chip + persisted `@` ref chips), streaming answers, and isolated draft text state.
  */
 export function useAgent(surface: AgentSurface | null, options: { wide?: boolean } = {}): AgentHandle {
   const s = useServices();
@@ -41,9 +76,11 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
   const active = surface !== null;
   const shown = surface ?? contextSurface(null);
   const [sessionId, setSessionId] = useState<string | undefined>();
+  const [activeConv, setActiveConv] = useState<ActiveConversationInfo | null>(null);
   const [run, setRun] = useState<Record<string, unknown> | null>(null);
   const [liveTitle, setLiveTitle] = useState<string | undefined>();
   const [capabilities, setCapabilities] = useState<ProviderCapabilities | null>(null);
+  const [dismissedWatchingResource, setDismissedWatchingResource] = useState<string | null>(null);
   const surfaceRef = useRef(shown);
   surfaceRef.current = shown;
   const sRef = useRef(s);
@@ -58,25 +95,43 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     if (sessionId) drafts.adoptIfEmpty(shown.draftKey, `session:${sessionId}`);
   }, [sessionId, shown.draftKey, drafts]);
 
+  // Reset dismissed `正在看` chip whenever user switches to a different resource/episode.
+  useEffect(() => {
+    if (dismissedWatchingResource && shown.resourceId !== dismissedWatchingResource) {
+      setDismissedWatchingResource(null);
+    }
+  }, [shown.resourceId, dismissedWatchingResource]);
+
   // The conversation of the surface is always read lazily via read-only `conversation.current({ scope })`.
   // Mounting or focusing a work, episode, note, or project NEVER eagerly calls `session.open` or creates empty sessions.
   const scopeId = shown.scope.kind === "global" ? "" : shown.scope.id;
   const subject = `${shown.contextId ?? ""}|${shown.scope.kind}|${scopeId}|${shown.sessionId ?? ""}`;
   const subjectRef = useRef(subject);
   subjectRef.current = subject;
-  // Read again when conversations change (moved, resumed, or deleted).
   const currentVersion = s.conversationVersion;
   useEffect(() => {
-    if (!active) { setSessionId(undefined); return; }
+    if (!active) { setSessionId(undefined); setActiveConv(null); return; }
     const current = surfaceRef.current;
-    if (current.sessionId) { setSessionId(current.sessionId); return; }
+    if (current.sessionId) {
+      setSessionId(current.sessionId);
+      setActiveConv({ sessionId: current.sessionId, title: current.label || "" });
+      return;
+    }
     let cancelled = false;
     void (async () => {
-      const res = await attempt<{ conversation: { sessionId: string } | null }>("conversation.current", {
+      const res = await attempt<{ conversation: { sessionId: string; title?: string; runCount?: number; updatedAt?: string } | null }>("conversation.current", {
         scope: current.scope,
         contextId: current.contextId,
       });
-      if (!cancelled) setSessionId(res.ok ? res.value.conversation?.sessionId : undefined);
+      if (cancelled) return;
+      if (res.ok && res.value.conversation) {
+        const conv = res.value.conversation;
+        setSessionId(conv.sessionId);
+        setActiveConv({ sessionId: conv.sessionId, title: conv.title ?? "", runCount: conv.runCount, updatedAt: conv.updatedAt });
+      } else {
+        setSessionId(undefined);
+        setActiveConv(null);
+      }
     })();
     return () => { cancelled = true; };
   }, [active, subject, currentVersion]);
@@ -158,14 +213,69 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
   const ensureSession = useCallback(async (origin = surfaceRef.current): Promise<string | undefined> => {
     if (origin.sessionId) return origin.sessionId;
     if (sessionIdRef.current && surfaceRef.current.draftKey === origin.draftKey) return sessionIdRef.current;
-    const created = await attempt<{ sessionId: string }>("conversation.new", {
+    const created = await attempt<{ sessionId: string; title?: string }>("conversation.new", {
       scope: origin.scope,
       contextId: origin.contextId,
     });
     if (!created.ok) { sRef.current.setError(created.error.message); return undefined; }
-    if (surfaceRef.current.draftKey === origin.draftKey) setSessionId(created.value.sessionId);
+    if (surfaceRef.current.draftKey === origin.draftKey) {
+      setSessionId(created.value.sessionId);
+      setActiveConv({ sessionId: created.value.sessionId, title: created.value.title ?? "", runCount: 0, updatedAt: new Date().toISOString() });
+    }
     sRef.current.conversationsChanged();
     return created.value.sessionId;
+  }, []);
+
+  /** In-dock topic actions (NEVER touch the main panel's active anime/manga/novel tab). */
+  const startNewInDock = useCallback(async () => {
+    const origin = surfaceRef.current;
+    const created = await attempt<{ sessionId: string; title?: string; reused?: boolean }>("conversation.new", {
+      scope: origin.scope,
+      contextId: origin.contextId,
+    });
+    if (!created.ok) { sRef.current.setError(created.error.message); return; }
+    setSessionId(created.value.sessionId);
+    setActiveConv({ sessionId: created.value.sessionId, title: created.value.title ?? "", runCount: 0, updatedAt: new Date().toISOString() });
+    sRef.current.conversationsChanged();
+    sRef.current.setNotice(sRef.current.t("conversation.started"));
+  }, []);
+
+  const selectSessionInDock = useCallback(async (nextSessionId: string) => {
+    const resumed = await attempt<{ conversation: { sessionId: string; title: string; runCount?: number; updatedAt?: string } }>("conversation.resume", { sessionId: nextSessionId });
+    if (!resumed.ok) { sRef.current.setError(resumed.error.message); return; }
+    const conv = resumed.value.conversation;
+    setSessionId(conv.sessionId);
+    setActiveConv({ sessionId: conv.sessionId, title: conv.title, runCount: conv.runCount, updatedAt: conv.updatedAt });
+    sRef.current.conversationsChanged();
+    sRef.current.setNotice(sRef.current.t("conversation.resumed", { title: conv.title }));
+  }, []);
+
+  const renameSessionInDock = useCallback(async (targetId: string, title: string): Promise<boolean> => {
+    const renamed = await attempt<{ conversation: { sessionId: string; title: string } }>("conversation.rename", { sessionId: targetId, title });
+    if (!renamed.ok) { sRef.current.setError(renamed.error.message); return false; }
+    if (sessionIdRef.current === targetId) {
+      setLiveTitle(renamed.value.conversation.title);
+      setActiveConv((prev) => (prev ? { ...prev, title: renamed.value.conversation.title } : { sessionId: targetId, title: renamed.value.conversation.title }));
+    }
+    sRef.current.conversationsChanged();
+    return true;
+  }, []);
+
+  const deleteSessionInDock = useCallback(async (targetId: string): Promise<boolean> => {
+    const res = await attempt<{ removed?: string[]; skipped?: Array<{ sessionId: string; reason: string }> }>("conversation.delete", { sessionIds: [targetId] });
+    if (!res.ok) { sRef.current.setError(res.error.message); return false; }
+    if ((res.value.skipped?.length ?? 0) > 0 && !(res.value.removed?.includes(targetId))) {
+      sRef.current.setError(sRef.current.t("dock.chat.deleteRunningError"));
+      return false;
+    }
+    if (sessionIdRef.current === targetId) {
+      setSessionId(undefined);
+      setActiveConv(null);
+      setRun(null);
+    }
+    sRef.current.conversationsChanged();
+    sRef.current.setNotice(sRef.current.t("dock.chat.deletedNotice"));
+    return true;
   }, []);
 
   /** A picture of the page, the framed region or the moment on screen, prepared for the next task. The bytes stay in the main process. */
@@ -268,7 +378,6 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
   const activeConnectionRef = useRef(activeConnection);
   activeConnectionRef.current = activeConnection;
 
-  // Query main-process single source of truth for capabilities; gracefully fall back to local derivation if unavailable.
   const activeConnId = activeConnection?.id ?? null;
   useEffect(() => {
     if (!active) return;
@@ -295,10 +404,9 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     return allowCommands;
   };
 
-  /**
-   * The Agent's send. The conversation is the surface's own; the picked tags become the task's selection, picture and interval, so what the user sees
-   * as tags is exactly what goes. A note never comes here, which is why a missing model cannot stop one.
-   */
+  const dismissedWatchingRef = useRef(dismissedWatchingResource);
+  dismissedWatchingRef.current = dismissedWatchingResource;
+
   async function sendAgent(input: { text: string; attach?: "page" | "frame"; library?: boolean; quickTask?: { id: string | null; name: string }; tags: readonly QuoteTag[] }): Promise<boolean> {
     const text = input.text;
     const files = composer.files ?? [];
@@ -307,12 +415,29 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     const originSubject = subjectRef.current;
     const sid = await ensureSession(origin);
     if (!sid) return false;
+
+    // Persist any `@` refs queued before session creation so `sendAgent` receives them on the very first turn.
+    const pending = composer.pendingRefs ?? [];
+    if (pending.length > 0) {
+      const savedRefs = await attempt<{ refs: SessionRefView[] }>("conversation.setRefs", {
+        sessionId: sid,
+        refs: pending.map(refViewToInput),
+      });
+      if (savedRefs.ok) {
+        patch({ pendingRefs: [] });
+      }
+    }
+
+    const watchingDismissed = Boolean(origin.resourceId && dismissedWatchingRef.current === origin.resourceId);
     const resources = (s.workspace?.resources as Array<{ id: string; title: string }> | undefined) ?? [];
-    const readResourceIds = [...new Set([...composer.materials, ...(input.library ? resources.map((item) => item.id) : []), ...(origin.resourceId ? [origin.resourceId] : [])])];
+    const readResourceIds = [...new Set([
+      ...composer.materials,
+      ...(input.library ? resources.map((item) => item.id) : []),
+      ...(origin.resourceId && !watchingDismissed ? [origin.resourceId] : []),
+    ])];
     const noteObjectIds = [...new Set([...composer.noteMaterials, ...(origin.noteObjectId ? [origin.noteObjectId] : [])])];
-    // The reader's place rides along only when it is this surface's own subject; a position left by another reader is not sent.
     const live = readerContext.get();
-    const place = live && live.kind !== "novel" && origin.resourceId === live.resourceId ? live : null;
+    const place = !watchingDismissed && live && live.kind !== "novel" && origin.resourceId === live.resourceId ? live : null;
     const mine = input.tags.filter((tag) => tag.resourceId === origin.resourceId);
     const selectionTag = mine.find((tag): tag is Extract<QuoteTag, { kind: "selection" }> => tag.kind === "selection");
     const regionTags = mine.filter((tag): tag is Extract<QuoteTag, { kind: "region" }> => tag.kind === "region");
@@ -355,7 +480,6 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     });
     if (!result.ok) { s.setError(result.error.message); return false; }
     if (subjectRef.current === originSubject || sessionIdRef.current === sid) setRun(result.value);
-    // What was chosen for this task is spent: pictures, files, recordings, widening and online search are asked for again each time.
     patch({ ...(text === getDraft() ? { draft: "" } : {}), images: [], files: [], recordings: [], allowOnline: false, allowSemantic: false, allowWebpage: false, allowWebSearch: false, subtitleAheadMin: 0 });
     s.setError(undefined);
     s.conversationsChanged();
@@ -426,21 +550,9 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
   const readAloudOn = capabilities ? capabilities.speechAvailable : speechAvailable(connections);
   const streamingTts = Boolean(capabilities?.streamingTtsAvailable);
   const resources = (s.workspace?.resources as Array<{ id: string; title: string }> | undefined) ?? [];
-  const reader = readerContext.get();
-  const focusedShot = useFocusedScreenshot();
-  const keyTable = useKeyTable();
+  const liveReader = useReaderContext();
   const mediaResourceId = shown.resourceId;
   const title = shown.page === "work" ? shown.label : shown.resourceTitle;
-  const composerScreenshot = !options.wide && focusedShot && shown.resourceId === focusedShot.resourceId
-    ? {
-      label: focusedShot.label,
-      key: (keyTable[focusedShot.kind === "comic" ? "comic.screenshot" : "video.screenshot"]?.[0])
-        ? chordLabel(keyTable[focusedShot.kind === "comic" ? "comic.screenshot" : "video.screenshot"]![0]!)
-        : undefined,
-      disabled: focusedShot.disabled,
-      onTake: () => { void focusedShot.take(); },
-    }
-    : null;
 
   const emptyState = options.wide ? (
     <div className="chat-welcome" data-testid="chat-welcome">
@@ -452,6 +564,123 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     <p className="detail-muted">{t("chat.empty")}</p>
   );
 
+  // Two-layer context strip: Layer 1 dismissible `正在看` chip for open media reader (dock only).
+  const watchingChip = useMemo(() => {
+    if (options.wide || !shown.resourceId || !liveReader || liveReader.resourceId !== shown.resourceId) return null;
+    if (dismissedWatchingResource === shown.resourceId) return null;
+    let position = "";
+    if (liveReader.kind === "video") position = formatClock(liveReader.positionMs);
+    else if (liveReader.kind === "comic") position = t("chat.quick.positionComic", { page: liveReader.pageNumber, count: liveReader.pageCount });
+    else if (liveReader.kind === "novel") position = liveReader.partTitle;
+    const label = [liveReader.title || shown.resourceTitle || shown.label, position].filter(Boolean).join(" · ");
+    if (!label) return null;
+    return {
+      label,
+      onDismiss: () => setDismissedWatchingResource(shown.resourceId!),
+    };
+  }, [options.wide, shown.resourceId, shown.resourceTitle, shown.label, liveReader, dismissedWatchingResource, t]);
+
+  // Ref holder to wire `citeRef` & `removeRef` with `chatView.chat.stream` without circular hook ordering.
+  const streamOpsRef = useRef<{ refs: SessionRefView[]; setRefs: (next: SessionRefView[]) => void; reload: () => Promise<void> }>({
+    refs: [],
+    setRefs: () => undefined,
+    reload: async () => undefined,
+  });
+
+  const addRef = useCallback(async (input: SessionRefInput, label: string): Promise<boolean> => {
+    const sid = sessionIdRef.current;
+    if (sid) {
+      const existing = streamOpsRef.current.refs;
+      if (existing.some((r) => r.kind === input.kind && r.targetId === input.targetId)) return true;
+      const nextInputs = [...existing.map(refViewToInput), input];
+      const res = await attempt<{ refs: SessionRefView[] }>("conversation.setRefs", { sessionId: sid, refs: nextInputs });
+      if (!res.ok) { sRef.current.setError(res.error.message); return false; }
+      streamOpsRef.current.setRefs(res.value.refs);
+      return true;
+    }
+    const pendingView = refInputToPendingView(input, label);
+    update((current) => {
+      const prev = current.pendingRefs ?? [];
+      if (prev.some((r) => r.kind === input.kind && r.targetId === input.targetId)) return {};
+      return { pendingRefs: [...prev, pendingView] };
+    });
+    return true;
+  }, [update]);
+
+  const removeRef = useCallback(async (ref: SessionRefView) => {
+    const sid = sessionIdRef.current;
+    if (sid) {
+      const nextInputs = streamOpsRef.current.refs
+        .filter((item) => !(item.kind === ref.kind && item.targetId === ref.targetId))
+        .map(refViewToInput);
+      const res = await attempt<{ refs: SessionRefView[] }>("conversation.setRefs", { sessionId: sid, refs: nextInputs });
+      if (!res.ok) { sRef.current.setError(res.error.message); return; }
+      streamOpsRef.current.setRefs(res.value.refs);
+      return;
+    }
+    update((current) => ({
+      pendingRefs: (current.pendingRefs ?? []).filter((item) => !(item.kind === ref.kind && item.targetId === ref.targetId)),
+    }));
+  }, [update]);
+
+  // Pre-build a slot component that reads live stream refs below; we pass `contextStrip` via `useChatView`.
+  const resolvedRefsRef = useRef<SessionRefView[]>([]);
+
+  const headerNode = options.wide ? (
+    <ConversationBar
+      t={t}
+      contextId={shown.contextId}
+      scope={shown.scope}
+      title={shown.label || liveTitle || ""}
+      version={s.conversationVersion}
+      formatDate={i18n.formatDate}
+      compact={false}
+      onNew={() => s.open.newConversation(shown.scope)}
+      onResume={(id) => s.open.resumeConversation(id)}
+      onError={s.setError}
+    />
+  ) : (
+    <DockTopicBar
+      t={t}
+      contextId={shown.contextId}
+      scope={shown.scope}
+      activeSession={sessionId ? {
+        sessionId,
+        title: liveTitle || activeConv?.title || "",
+        runCount: activeConv?.runCount,
+        updatedAt: activeConv?.updatedAt,
+      } : null}
+      fallbackTitle={shown.label || ""}
+      version={s.conversationVersion}
+      formatDate={i18n.formatDate}
+      onSelectSession={selectSessionInDock}
+      onNewSession={startNewInDock}
+      onRenameSession={renameSessionInDock}
+      onDeleteSession={deleteSessionInDock}
+      onExpandToTab={(sid, tabTitle) => { void s.open.conversation(sid, { contextId: shown.contextId, title: tabTitle }); }}
+      onError={s.setError}
+    />
+  );
+
+  // Merge pending refs (when no session yet) with persisted refs (once session exists).
+  const [renderedRefs, setRenderedRefs] = useState<SessionRefView[]>([]);
+
+  const mentionConfig = useMemo(() => ({
+    scope: shown.scope,
+    onSelect: (candidate: Parameters<typeof candidateToRefInput>[0]) => {
+      void addRef(candidateToRefInput(candidate), candidate.label);
+    },
+  }), [shown.scope, addRef]);
+
+  const contextStrip = (
+    <DockContextStrip
+      t={t}
+      watching={watchingChip}
+      refs={renderedRefs}
+      onRemoveRef={(ref) => { void removeRef(ref); }}
+    />
+  );
+
   const chatView = useChatView({
     i18n,
     page: shown.page,
@@ -459,7 +688,7 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
       sessionId,
       scope: shown.scope,
       resourceId: shown.resourceId,
-      revisionId: shown.resourceRevisionId ?? (reader && reader.resourceId === shown.resourceId ? reader.revisionId : undefined),
+      revisionId: shown.resourceRevisionId ?? (liveReader && liveReader.resourceId === shown.resourceId ? liveReader.revisionId : undefined),
       workId: shown.workId,
       title,
     },
@@ -469,7 +698,6 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     patchComposer: patch,
     updateComposer: update,
     sendAgent,
-    ensureTargetSession: ensureSession,
     running,
     version: s.shelfKey,
     bump: s.bump,
@@ -481,11 +709,12 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     contextId: shown.contextId,
     onTitle: setLiveTitle,
     formatDate: i18n.formatDate,
-    recorder: s.voiceOn ? s.recorder : null,
     dictation: s.voiceOn ? s.dictation ?? null : null,
     noModel,
     modelPicker,
     thinking,
+    contextStrip,
+    mention: mentionConfig,
     onSettings: () => s.open.settings("models"),
     onStop: () => void stop(),
     onRetry: (runId) => void retry(runId),
@@ -503,7 +732,6 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     resources,
     recordingsOf: s.voiceOn ? mediaResourceId ?? null : null,
     onAttach: (what) => void attachImage(what),
-    screenshot: composerScreenshot,
     onJumpNote: (note) => { if (note.resourceId && note.locator) void s.open.anchor({ resourceId: note.resourceId, resourceRevisionId: note.resourceRevisionId ?? undefined, locator: note.locator } as never); },
     onJumpVoice: (voice, source) => {
       const where = source ?? voice.sources[0];
@@ -514,46 +742,35 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     onOpenRecording: (voice) => s.reviewRecording({ sessionId: voice.id }),
     empty: emptyState,
     wide: options.wide,
-    header: (
-      <ConversationBar
-        t={t}
-        contextId={shown.contextId}
-        scope={shown.scope}
-        title={shown.label || liveTitle || ""}
-        version={s.conversationVersion}
-        formatDate={i18n.formatDate}
-        compact={!options.wide}
-        onNew={() => s.open.newConversation(shown.scope)}
-        onResume={(id) => s.open.resumeConversation(id)}
-        onError={s.setError}
-      />
-    ),
+    header: headerNode,
   });
 
-  const expandToDock = useCallback((text: string, frozenTags: readonly QuoteTag[]) => {
-    for (const tag of frozenTags) quoteTags.put(tag);
-    if (text.trim()) {
-      update((current) => ({
-        draft: current.draft.trim() ? `${current.draft}\n${text}` : text,
-      }));
-    }
-    chatView.chat.setMode("note");
-  }, [update, chatView.chat]);
+  // Keep refs synchronized between persisted `stream.refs` and pre-session `composer.pendingRefs`.
+  streamOpsRef.current = {
+    refs: chatView.chat.stream.refs,
+    setRefs: chatView.chat.stream.setRefs,
+    reload: chatView.chat.stream.reload,
+  };
+  const currentRefs = sessionId ? chatView.chat.stream.refs : (composer.pendingRefs ?? []);
+  resolvedRefsRef.current = currentRefs;
+  useEffect(() => {
+    setRenderedRefs(currentRefs);
+  }, [currentRefs]);
 
   const askWithTag = useCallback((tag: QuoteTag) => {
     quoteTags.put(tag);
-    chatView.chat.setMode("ask");
-  }, [chatView.chat]);
+  }, []);
 
   return {
     pane: chatView.pane,
     running,
     stop: () => void stop(),
     sessionId,
-    noteable: active && chatView.chat.noteable,
-    sendNote: chatView.chat.sendNote,
-    expandToDock,
+    streamScope: chatView.chat.stream.scope,
+    refs: currentRefs,
+    citeRef: addRef,
     askWithTag,
+    reloadStream: chatView.chat.stream.reload,
   };
 }
 

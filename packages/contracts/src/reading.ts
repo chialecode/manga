@@ -2,10 +2,20 @@ import { z } from "zod";
 import { SourceLocatorSchema } from "./location.ts";
 import { DEFAULT_RAIL_PREFERENCE, RailPreferenceSchema } from "./sidebar.ts";
 
+/** The four sibling tabs inside the right dock (对话 / 笔记 / 录音 / 截图). */
+export const DOCK_TABS = ["chat", "note", "voice", "screenshot"] as const;
+export type DockTab = (typeof DOCK_TABS)[number];
+export const DockTabSchema = z.enum(DOCK_TABS);
+
 /** Visual shell preference. Distinct from storage-location layout (`settings.setLayout`). */
 export const ShellPanelSchema = z.object({
   visible: z.boolean(),
   width: z.number().int().min(160).max(720),
+}).strict();
+
+/** Right dock shell preference: visibility, width, and persisted active tab (defaults to `"chat"` when absent). */
+export const DockPanelSchema = ShellPanelSchema.extend({
+  tab: DockTabSchema.optional(),
 }).strict();
 
 /** Reader backgrounds: white, book yellow, eye-care green, teal and dark. Only the reading column takes the color, never the app shell. */
@@ -64,7 +74,7 @@ export const ShellPreferenceSchema = z.object({
   version: z.literal(2),
   spoilerGuard: z.boolean(),
   sidebar: ShellPanelSchema,
-  dock: ShellPanelSchema,
+  dock: DockPanelSchema,
   lastContext: z.string().min(1).max(256).nullable(),
   /** The icon rail and the settings page last visited (A-99, A-101). Version 2 was not released before these were added, so a saved record without them reads with their defaults. */
   rail: RailPreferenceSchema.default(() => structuredClone(DEFAULT_RAIL_PREFERENCE)),

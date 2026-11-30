@@ -520,6 +520,10 @@
 .chat-input-mirror { visibility: hidden; pointer-events: none; overflow: hidden; }
 .chat-input-mirror-wrap > .chat-input { height: 100%; overflow-y: auto; }
 
+.chat-bar-left { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1 1 auto; overflow: hidden; }
+.chat-bar-right { display: flex; align-items: center; gap: 3px; flex: 0 0 auto; margin-left: auto; }
+.chat-mention-btn { width: 28px; height: 28px; flex-shrink: 0; color: var(--color-subtle); }
+.chat-mention-btn:hover, .chat-mention-btn.is-active { background: var(--color-accent-soft); color: var(--color-accent); }
 .chat-pill {
   display: inline-flex;
   align-items: center;
@@ -537,11 +541,18 @@
 }
 .chat-pill:hover:not(:disabled) { background: var(--color-muted); color: var(--color-text); }
 .chat-pill.is-active { background: var(--color-accent-soft); border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border)); color: var(--color-accent); font-weight: 500; }
+@container composer (max-width: 420px) {
+  .chat-bar { gap: 3px; }
+  .chat-bar-left { gap: 3px; }
+  .chat-bar-right { gap: 2px; }
+  .chat-pill { width: 28px; padding: 0; justify-content: center; }
+  .chat-pill-label { display: none; }
+}
 .chat-composer[data-narrow="true"] .chat-bar { gap: 3px; }
-.chat-composer[data-narrow="true"] .chat-switch > button { padding: 3px 7px; }
-.chat-composer[data-narrow="true"] .chat-pill { padding: 0 7px; }
-.chat-stop-inline { color: var(--color-danger-text); }
-.chat-stop-inline:hover { background: var(--color-danger-soft); }
+.chat-composer[data-narrow="true"] .chat-bar-left { gap: 3px; }
+.chat-composer[data-narrow="true"] .chat-bar-right { gap: 2px; }
+.chat-composer[data-narrow="true"] .chat-pill { width: 28px; padding: 0; justify-content: center; }
+.chat-composer[data-narrow="true"] .chat-pill-label { display: none; }
 .chat-tag-file { color: var(--color-text); background: var(--color-muted); }
 
 /* Account balance badge on Models settings page */

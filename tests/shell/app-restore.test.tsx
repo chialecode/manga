@@ -118,10 +118,13 @@ describe("App restore", () => {
     await waitFor(() => expect(screen.getByTestId("session-open-ses-1")).toBeTruthy());
     await user.click(screen.getByTestId("session-open-ses-1"));
     await waitFor(() => expect(screen.getByTestId("page-agent").querySelector("[data-testid='agent-composer']")).toBeTruthy());
-    // The conversation tab is the conversation itself: no dock beside it.
-    expect(screen.queryByTestId("shell-dock")).toBeNull();
+    // Beside a full-screen conversation tab, the right dock stays open for asset tabs only (no duplicate Chat tab).
+    const dockBesideConv = within(screen.getByTestId("shell-dock"));
+    expect(dockBesideConv.getByTestId("dock-panel").getAttribute("data-chat-hidden")).toBe("true");
+    expect(dockBesideConv.queryByTestId("dock-tab-chat")).toBeNull();
+    expect(dockBesideConv.getByTestId("dock-tab-note").getAttribute("aria-selected")).toBe("true");
     const agentPage = () => within(screen.getByTestId("page-agent"));
-    // Nothing is open to write a note about here, so the input only asks the Agent.
+    // Pure AI composer has no mode switcher.
     expect(agentPage().queryByTestId("chat-mode-note")).toBeNull();
     expect(agentPage().queryByTestId("chat-mode-ask")).toBeNull();
     await user.type(agentPage().getByTestId("agent-composer"), "slow-smoke-prompt");
@@ -140,34 +143,45 @@ describe("App restore", () => {
     expect(within(screen.getByTestId("shell-dock")).getByTestId("bubble-agent-a-run-1").getAttribute("data-status")).toBe("cancelled");
   });
 
-  it("shows the current conversation in the dock, starts a new one from its top into a tab, and continues one from the history (AT-75)", async () => {
+  it("shows the current conversation in the dock, starts a new topic and switches history in place without replacing the main tab, and can expand to a tab (AT-75)", async () => {
     window.innerWidth = 1600;
     const store: Store = { sessionId: "ses-1", run: null, runs: [], sent: [] };
     const asked: string[] = [];
     let current = "ses-1";
     installHost(store, {
-      "conversation.current": () => ({ conversation: { sessionId: current, title: "对话 2026-10-05 09:00" } }),
-      "conversation.new": () => { asked.push("new"); current = "ses-2"; store.sessionId = "ses-2"; return { sessionId: "ses-2", reused: false }; },
-      "conversation.history": () => ({ current, items: [{ sessionId: "ses-1", title: "对话 2026-10-01 10:00", excerpt: "第一句话", runCount: 2, updatedAt: "2026-10-01T10:00:00.000Z" }] }),
+      "conversation.current": () => ({ conversation: { sessionId: current, title: current === "ses-2" ? "新话题" : "对话 2026-10-05 09:00" } }),
+      "conversation.new": () => { asked.push("new"); current = "ses-2"; store.sessionId = "ses-2"; return { sessionId: "ses-2", title: "新话题", reused: false }; },
+      "conversation.history": () => ({
+        current,
+        items: current === "ses-2"
+          ? [{ sessionId: "ses-1", title: "对话 2026-10-01 10:00", excerpt: "第一句话", runCount: 2, updatedAt: "2026-10-01T10:00:00.000Z" }]
+          : [{ sessionId: "ses-2", title: "新话题", excerpt: "", runCount: 0, updatedAt: "2026-10-05T10:00:00.000Z" }],
+      }),
       "conversation.resume": (input) => { asked.push(`resume:${String(input.sessionId)}`); current = String(input.sessionId); store.sessionId = current; return { conversation: { sessionId: current, title: "对话 2026-10-01 10:00", contextId: null } }; },
     });
     const user = userEvent.setup();
     render(<App />);
+    await waitFor(() => expect(screen.getByTestId("page-library")).toBeTruthy());
     await waitFor(() => expect(screen.getByTestId("conversation-bar")).toBeTruthy());
-    // The dock is not a list of conversations: it has its own new button and history.
     expect(screen.queryByTestId("chat-list")).toBeNull();
     expect(screen.queryByTestId("chat-new")).toBeNull();
+    // Clicking + 新对话 starts a fresh topic IN PLACE inside the dock without navigating away from the main tab.
     await user.click(screen.getByTestId("conversation-new"));
     await waitFor(() => expect(asked).toEqual(["new"]));
     await waitFor(() => expect(document.body.textContent).toContain("已开启新对话"));
-    // The new conversation is a tab of its own, with the same bar at its top (the dock is out of the way there).
-    await waitFor(() => expect(screen.getByTestId("page-agent")).toBeTruthy());
-    expect(screen.queryByTestId("shell-dock")).toBeNull();
+    expect(screen.getByTestId("page-library")).toBeTruthy();
+    expect(screen.queryByTestId("page-agent")).toBeNull();
+    // Switching back to an earlier conversation happens inside the dock without touching the main tab.
     await user.click(screen.getByTestId("conversation-history"));
     await waitFor(() => expect(screen.getByTestId("conversation-item-ses-1")).toBeTruthy());
     await user.click(screen.getByTestId("conversation-item-ses-1"));
     await waitFor(() => expect(asked).toEqual(["new", "resume:ses-1"]));
     await waitFor(() => expect(screen.queryByTestId("conversation-panel")).toBeNull());
+    expect(screen.getByTestId("page-library")).toBeTruthy();
+    // Explicit "在主区展开" opens the conversation as a full-screen main tab while keeping the right dock open for assets.
+    await user.click(screen.getByTestId("dock-chat-expand"));
+    await waitFor(() => expect(screen.getByTestId("page-agent")).toBeTruthy());
+    expect(within(screen.getByTestId("shell-dock")).getByTestId("dock-panel").getAttribute("data-chat-hidden")).toBe("true");
   });
 
   it("starts on the library paths page when the library is empty, and on the shelf when it has works", async () => {

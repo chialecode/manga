@@ -54,8 +54,6 @@ async function openComic() {
   await waitFor(() => expect(screen.getByTestId("comic-reader")).toBeTruthy());
   await waitFor(() => expect(readerContext.get()).toMatchObject({ kind: "comic", pageNumber: 1, pageCount: 6 }));
   await waitFor(() => expect(pane().getByTestId("chat-pane")).toBeTruthy());
-  // Asking the Agent is a choice of the pane; a note is what it starts as.
-  fireEvent.click(pane().getByTestId("chat-mode-ask"));
 }
 
 async function openVideo() {
@@ -65,7 +63,6 @@ async function openVideo() {
   act(() => media.loaded(element(), 120));
   await waitFor(() => expect(readerContext.get()).toMatchObject({ kind: "video", positionMs: 65_000 }));
   await waitFor(() => expect(pane().getByTestId("chat-pane")).toBeTruthy());
-  fireEvent.click(pane().getByTestId("chat-mode-ask"));
 }
 
 const plusItem = (id: string) => {

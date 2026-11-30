@@ -440,7 +440,9 @@ export function libraryModule(app: LibraryHost): MangaModule {
           } catch { /* the picture is still worth keeping without the line */ }
         }
         const { subtitleTrackId: _track, ...rest } = video ?? {};
-        return { screenshot: app.screenshots.save({ ...input, ...(video ? { video: rest as NonNullable<typeof input.video> } : {}) }) };
+        const saved = app.screenshots.save({ ...input, ...(video ? { video: rest as NonNullable<typeof input.video> } : {}) });
+        app.notify("screenshot.saved", { screenshotId: saved.id, resourceId: saved.resourceId, workId: saved.workId });
+        return { screenshot: saved };
       });
       app.runtime.registerCommand("manga.library", "screenshot.list", (envelope) => {
         const grant = app.grantOf(envelope);
@@ -472,7 +474,9 @@ export function libraryModule(app: LibraryHost): MangaModule {
         app.assertWritable();
         const input = envelope.input as { screenshotId: string; deleteFile?: boolean };
         app.media.handles.revokeSubject(input.screenshotId);
-        return app.screenshots.delete(input.screenshotId, { deleteFile: input.deleteFile !== false });
+        const deleted = app.screenshots.delete(input.screenshotId, { deleteFile: input.deleteFile !== false });
+        app.notify("screenshot.deleted", { screenshotId: input.screenshotId });
+        return deleted;
       });
       app.runtime.registerCommand("manga.library", "workFolders.list", (envelope) => {
         ownerOnly(envelope);

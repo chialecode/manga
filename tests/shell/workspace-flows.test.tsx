@@ -1204,8 +1204,7 @@ describe("where a note can be written: a resource or a work, never nowhere (A-48
     "agent.send": (input) => ({ runId: "run-1", id: "run-1", status: "running", sessionId: "ses_shared", inputText: String(input.text ?? ""), messages: [] }),
   });
 
-  it("asks the Agent from a shelf even when the last choice was a note, and offers the note again on the work's page", async () => {
-    window.localStorage.setItem("manga.chat.mode", "note");
+  it("keeps the Chat tab pure AI on every page and writes notes from the dedicated Notes tab on a work", async () => {
     const calls = host();
     render(<App />);
     await openShelf("comic");
@@ -1217,11 +1216,14 @@ describe("where a note can be written: a resource or a work, never nowhere (A-48
     fireEvent.click(pane().getByTestId("agent-send"));
     await waitFor(() => expect(calls.of("agent.send").map((call) => call.input.text)).toEqual(["书架上问一句"]));
     expect(calls.of("notes.create")).toEqual([]);
-    // The remembered choice was left alone: on the work's own page a note is what the input writes again.
-    expect(window.localStorage.getItem("manga.chat.mode")).toBe("note");
+    // Switching to the work page and the dedicated 笔记 tab lets the user save a note bound to the work.
     await openWorkPage("open-res_c1");
-    await waitFor(() => expect(pane().getByTestId("chat-mode-note").getAttribute("aria-pressed")).toBe("true"));
-    expect(pane().getByTestId("agent-send").getAttribute("aria-label")).toBe(t("chat.send.note"));
+    fireEvent.click(pane().getByTestId("dock-tab-note"));
+    await waitFor(() => expect(pane().getByTestId("dock-note-input")).toBeTruthy());
+    fireEvent.change(pane().getByTestId("dock-note-input"), { target: { value: "作品主页的一条想法" } });
+    fireEvent.click(pane().getByTestId("dock-note-save"));
+    await waitFor(() => expect(calls.of("notes.create")).toHaveLength(1));
+    expect(calls.of("notes.create")[0]!.input).toMatchObject({ text: "作品主页的一条想法", workId: "wc" });
   });
 });
 

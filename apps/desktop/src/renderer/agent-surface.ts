@@ -161,3 +161,74 @@ export function sameSurface(a: AgentSurface | null, b: AgentSurface | null): boo
   if (!a || !b) return false;
   return a.draftKey === b.draftKey && a.contextId === b.contextId && scopeKey(a.scope) === scopeKey(b.scope);
 }
+
+/**
+ * Right-dock scope metadata derived for ANY focused tab, including full-screen `conversation` tabs.
+ * When `chatHidden` is true (a full-screen conversation tab is focused), the right dock stays open for asset browsing & citation
+ * (`笔记` / `录音` / `截图`) while hiding the duplicate `对话` tab.
+ */
+export type DockScope = {
+  scope: ConversationScope;
+  contextId: string | null;
+  /** Human-readable name for the scope header (project name, work title, file title, or empty for global). */
+  label: string;
+  /** Active work id when focused on a work page or a work's reader episode. */
+  workId: string | null;
+  /** Active resource id when focused on a media reader or note with a source resource. */
+  resourceId: string | null;
+  /** Active revision id when focused on a live reader. */
+  resourceRevisionId: string | null;
+  /** Active media kind when focused on a reader (`video` | `comic` | `novel`). */
+  mediaKind: string | null;
+  /** True when the main area focuses a full-screen conversation tab so the dock hides its duplicate `对话` tab. */
+  chatHidden: boolean;
+  /** Active full-screen conversation session id when `chatHidden` is true, so asset cards can cite directly into it. */
+  activeConversationSessionId: string | null;
+  /** Stable draft key for quick-note input in this scope. */
+  draftKey: string;
+};
+
+/** Derives the right dock's scope for any focused tab (null only when no tab exists). */
+export function dockScopeOfTab(
+  tab: WorkspaceTab | undefined,
+  contextId: string | null,
+  facts: SurfaceFacts = {},
+  conversationScope?: { scope?: ConversationScope | null; label?: string | null },
+): DockScope | null {
+  if (!tab) return null;
+  if (tab.kind === "conversation") {
+    const sessionId = str(tab.target.sessionId) || null;
+    const scope: ConversationScope = conversationScope?.scope ?? (contextId ? { kind: "project", id: contextId } : { kind: "global" });
+    const effectiveContextId = scope.kind === "project" ? scope.id : contextId;
+    const label = conversationScope?.label ?? (scope.kind === "project" ? (facts.projectName ?? "") : "");
+    return {
+      scope,
+      contextId: effectiveContextId,
+      label,
+      workId: scope.kind === "work" ? scope.id : null,
+      resourceId: scope.kind === "resource" ? scope.id : null,
+      resourceRevisionId: null,
+      mediaKind: null,
+      chatHidden: true,
+      activeConversationSessionId: sessionId,
+      draftKey: draftKeyOf(effectiveContextId, scopeKey(scope)),
+    };
+  }
+  const surface = surfaceOfTab(tab, contextId, facts);
+  if (!surface) return null;
+  const label = surface.scope.kind === "project"
+    ? (facts.projectName ?? surface.label ?? "")
+    : (surface.label ?? surface.resourceTitle ?? "");
+  return {
+    scope: surface.scope,
+    contextId: surface.contextId,
+    label,
+    workId: surface.workId ?? (surface.scope.kind === "work" ? surface.scope.id : null),
+    resourceId: surface.resourceId ?? (surface.scope.kind === "resource" ? surface.scope.id : null),
+    resourceRevisionId: surface.resourceRevisionId ?? null,
+    mediaKind: tab.kind === "reader" ? (str(tab.target.mediaKind) || null) : null,
+    chatHidden: false,
+    activeConversationSessionId: null,
+    draftKey: surface.draftKey,
+  };
+}

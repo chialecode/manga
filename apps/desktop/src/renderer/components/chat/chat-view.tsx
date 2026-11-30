@@ -1,18 +1,15 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useChat, type ChatDeps } from "../../hooks/use-chat.ts";
-import type { RecorderHandle } from "../../voice/use-recorder.ts";
 import type { DictationHandle } from "../../voice/use-dictation.ts";
 import type { StreamNote, StreamVoice } from "../../hooks/use-session-stream.ts";
 import type { BubbleActions } from "./bubbles.tsx";
-import type { ComposerProps, ComposerThinkingControl } from "./composer.tsx";
+import type { ComposerMentionConfig, ComposerProps, ComposerThinkingControl } from "./composer.tsx";
 import { ChatPane } from "./chat-pane.tsx";
 import { MaterialsDialog } from "./materials-dialog.tsx";
 import { TraceDialog } from "../trace-dialog.tsx";
 
 export type ChatViewProps = ChatDeps & {
   formatDate: (value: string) => string;
-  /** The recording hook, when the voice module is on; the microphone is absent otherwise. */
-  recorder: RecorderHandle | null;
   dictation?: DictationHandle | null;
   noModel: boolean;
   onSettings: () => void;
@@ -20,6 +17,10 @@ export type ChatViewProps = ChatDeps & {
   modelPicker?: ReactNode;
   /** Quick reasoning toggle pill shown beside the model picker. */
   thinking?: ComposerThinkingControl | null;
+  /** Optional two-layer context strip rendered above the composer (`正在看` + `@` persisted refs). */
+  contextStrip?: ReactNode;
+  /** Optional `@` mention picker integration. */
+  mention?: ComposerMentionConfig | null;
   onStop: () => void;
   onRetry: (runId: string) => void;
   onRegenerate?: (runId: string) => void;
@@ -43,21 +44,20 @@ export type ChatViewProps = ChatDeps & {
   /** The open resource whose recordings can be taken along, when the voice module is on. */
   recordingsOf?: string | null;
   onAttach: (what: "page" | "frame") => void;
-  screenshot?: ComposerProps["screenshot"];
-  onJumpNote: (note: StreamNote) => void;
-  onJumpVoice: (voice: StreamVoice, source?: StreamVoice["sources"][number]) => void;
-  onOpenRecording: (voice: StreamVoice) => void;
+  onJumpNote?: (note: StreamNote) => void;
+  onJumpVoice?: (voice: StreamVoice, source?: StreamVoice["sources"][number]) => void;
+  onOpenRecording?: (voice: StreamVoice) => void;
   empty: ReactNode;
   wide?: boolean;
   header?: ReactNode;
 };
 
 /**
- * The conversation as the right pane and the chat page show it: the message list, the input with its tags, quick tasks,
- * screenshot trigger, "+" menu and pure-toggle microphone.
+ * Pure AI chat view shared by the right-dock `对话` tab and full-screen conversation tabs:
+ * message stream, two-layer context strip, `@` mention picker, quick tasks, "+" menu, and in-app dictation.
  */
 export function useChatView(props: ChatViewProps) {
-  const { i18n, composer, recorder } = props;
+  const { i18n, composer } = props;
   const t = i18n.t;
   const chat = useChat(props);
   const [materials, setMaterials] = useState(false);
@@ -69,14 +69,12 @@ export function useChatView(props: ChatViewProps) {
   latestRef.current = { props, chat };
 
   const actions = useMemo<BubbleActions>(() => ({
-    onJumpNote: (note) => latestRef.current.props.onJumpNote(note),
-    onJumpVoice: (voice, source) => latestRef.current.props.onJumpVoice(voice, source),
-    onEditNote: (note, text) => latestRef.current.chat.editNote(note.id, text),
-    onDeleteNote: (note) => latestRef.current.chat.deleteNote(note.id),
-    onCleanVoice: (voice) => latestRef.current.chat.cleanVoice(voice.id),
-    onDeleteVoice: (voice) => latestRef.current.chat.deleteVoice(voice.id),
-    onQuoteNote: (note) => latestRef.current.chat.quoteNote(note),
-    onOpenRecording: (voice) => latestRef.current.props.onOpenRecording(voice),
+    onJumpNote: (note) => latestRef.current.props.onJumpNote?.(note),
+    onJumpVoice: (voice, source) => latestRef.current.props.onJumpVoice?.(voice, source),
+    onEditNote: async () => false,
+    onDeleteNote: async () => undefined,
+    onQuoteNote: () => undefined,
+    onOpenRecording: (voice) => latestRef.current.props.onOpenRecording?.(voice),
     onRetry: (runId) => latestRef.current.props.onRetry(runId),
     onRegenerate: props.onRegenerate ? (runId) => {
       latestRef.current.chat.bumpScroll();
@@ -109,26 +107,14 @@ export function useChatView(props: ChatViewProps) {
     Boolean(props.onEditUser),
   ]);
 
-  const mic: ComposerProps["mic"] = recorder
-    ? {
-      t,
-      state: recorder.state,
-      enabled: true,
-      toggleKey: recorder.settings.toggleKey,
-      onToggle: recorder.toggle,
-      onStop: () => { void recorder.stop("user"); },
-    }
-    : null;
-
   const attach: "page" | "frame" | null = context?.kind === "comic" ? "page" : context?.kind === "video" ? "frame" : null;
   const composerProps: ComposerProps = {
     t,
     ...(props.draftKey !== undefined
       ? { draftKey: props.draftKey }
       : { value: composer.draft, onChange: (value) => props.patchComposer({ draft: value }) }),
-    mode: chat.mode,
-    onMode: chat.setMode,
-    canNote: chat.noteable,
+    contextStrip: props.contextStrip,
+    mention: props.mention ?? null,
     tags: chat.tags,
     images: composer.images,
     files: composer.files ?? [],
@@ -168,8 +154,6 @@ export function useChatView(props: ChatViewProps) {
     onToggleWebSearch: () => props.updateComposer((current) => ({ allowWebSearch: !current.allowWebSearch })),
     onSubtitleAhead: (minutes) => props.patchComposer({ subtitleAheadMin: minutes }),
     onMaterials: () => setMaterials(true),
-    screenshot: props.screenshot ?? null,
-    mic,
     dictation: props.dictation
       ? {
         active: props.dictation.active,

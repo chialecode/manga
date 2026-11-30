@@ -1,13 +1,13 @@
 /** @vitest-environment jsdom */
-import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createTranslator } from "@manga/i18n";
 import type { StreamVoice } from "@manga/contracts";
+import { App } from "../../apps/desktop/src/renderer/App.tsx";
 import { Bubble, type BubbleActions } from "../../apps/desktop/src/renderer/components/chat/bubbles.tsx";
-import { useChatView } from "../../apps/desktop/src/renderer/components/chat/chat-view.tsx";
 import { RecordsPage, type RecordItem } from "../../apps/desktop/src/renderer/pages/settings/records-page.tsx";
-import type { ComposerState } from "../../apps/desktop/src/renderer/lib/types.ts";
+import { installMatchMedia, installPointerEvent, removeMatchMedia } from "../helpers/dom.ts";
+import { installHost } from "../helpers/app-host.ts";
 
 const i18n = createTranslator("zh-CN");
 const t = i18n.t;
@@ -178,107 +178,73 @@ describe("VoiceBubble prominent audio cleanup and delete", () => {
     await waitFor(() => expect(deleted).toEqual(["cap_1"]));
   });
 
-  it("wires useChatView -> capture.retain and capture.delete, refreshes stream, and prunes deleted recording from composer materials", async () => {
-    const calls: Array<{ commandId: string; input: Record<string, unknown> }> = [];
-    let streamItems: StreamVoice[] = [makeVoice({ id: "cap_live", audioState: "retained", playable: true })];
-    const notices: string[] = [];
-    const errors: Array<string | undefined> = [];
-
-    (window as unknown as { manga: unknown }).manga = {
-      async command(payload: { commandId: string; input?: Record<string, unknown> }) {
-        const input = payload.input ?? {};
-        calls.push({ commandId: payload.commandId, input });
-        if (payload.commandId === "session.stream") {
-          return { status: "ok", value: { items: streamItems, hasMore: false, session: { id: "ses_1", kind: "resource", targetId: "res_1", workId: "w1", resourceId: "res_1" } } };
-        }
-        if (payload.commandId === "quickTasks.list") return { status: "ok", value: { tasks: [] } };
-        if (payload.commandId === "capture.retain") {
-          streamItems = streamItems.map((item) => (item.id === input.sessionId ? { ...item, audioState: "cleaned", playable: false } : item));
-          return { status: "ok", value: {} };
-        }
-        if (payload.commandId === "capture.delete") {
-          streamItems = streamItems.filter((item) => item.id !== input.sessionId);
-          return { status: "ok", value: { deleted: true, sessionId: input.sessionId } };
-        }
-        return { status: "ok", value: {} };
+  it("wires DockVoiceTab -> capture.retain and capture.delete and refreshes recording cards cleanly", async () => {
+    window.innerWidth = 1600;
+    installMatchMedia({ reducedMotion: true });
+    installPointerEvent();
+    let voiceItems = [
+      {
+        kind: "recording" as const,
+        id: "cap_live",
+        title: "这一段伏笔非常关键",
+        preview: "这一段伏笔非常关键",
+        text: "这一段伏笔非常关键",
+        at: "2026-11-28T10:00:00.000Z",
+        workId: "wv",
+        resourceId: "res_v1",
+        stage: "done",
+        audioState: "retained",
+        playable: true,
+        durationMs: 12_000,
+        segments: { total: 1, done: 1, failed: 0, pending: 0 },
+        sources: [],
       },
-      onNotice: () => () => undefined,
-      onAgentStream: () => () => undefined,
-    };
-
-    const composerRef: { current: ComposerState } = {
-      current: {
-        draft: "",
-        images: [],
-        files: [],
-        materials: [],
-        noteMaterials: [],
-        recordings: ["cap_live"],
-        allowOnline: false,
-        allowSemantic: false,
-        allowWebpage: false,
-        allowWebSearch: false,
-        subtitleAheadMin: 0,
+    ];
+    const host = installHost({
+      facets: ["agent", "library", "settings", "comic", "video", "notes", "voice"],
+      overrides: {
+        "settings.getRecording": () => ({}),
+        "capture.list": () => ({ sessions: [] }),
+        "scope.records": (input) => ({
+          scope: input.scope,
+          items: input.type === "recording" || !input.type ? voiceItems : [],
+          total: input.type === "recording" || !input.type ? voiceItems.length : 0,
+          counts: { all: voiceItems.length, note: 0, recording: voiceItems.length, screenshot: 0 },
+        }),
+        "capture.retain": (input) => {
+          voiceItems = voiceItems.map((item) => (item.id === input.sessionId ? { ...item, audioState: "cleaned", playable: false } : item));
+          return {};
+        },
+        "capture.delete": (input) => {
+          voiceItems = voiceItems.filter((item) => item.id !== input.sessionId);
+          return { deleted: true, sessionId: input.sessionId };
+        },
       },
-    };
+    });
 
-    function Harness() {
-      const [composer, setComposer] = useState<ComposerState>(composerRef.current);
-      const [version, setVersion] = useState(0);
-      composerRef.current = composer;
-      const view = useChatView({
-        i18n,
-        page: "novel",
-        target: { sessionId: "ses_1", resourceId: "res_1", workId: "w1", title: "测试书" },
-        composer,
-        patchComposer: (patch) => setComposer((cur) => ({ ...cur, ...patch })),
-        updateComposer: (fn) => setComposer((cur) => ({ ...cur, ...fn(cur) })),
-        sendAgent: async () => true,
-        ensureTargetSession: async () => "ses_1",
-        running: false,
-        version,
-        bump: () => setVersion((v) => v + 1),
-        setError: (msg) => errors.push(msg),
-        setNotice: (msg) => { if (msg) notices.push(msg); },
-        prepareImage: async () => null,
-        contextId: null,
-        formatDate: () => "11月28日 10:00",
-        recorder: null,
-        noModel: false,
-        onSettings: () => undefined,
-        onStop: () => undefined,
-        onRetry: () => undefined,
-        online: false,
-        resources: [],
-        onAttach: () => undefined,
-        onJumpNote: () => undefined,
-        onJumpVoice: () => undefined,
-        onOpenRecording: () => undefined,
-        empty: null,
-      });
-      return <>{view.pane}</>;
+    try {
+      render(<App />);
+      const dockEl = await screen.findByTestId("shell-dock");
+      fireEvent.click(within(dockEl).getByTestId("dock-tab-voice"));
+      await waitFor(() => expect(within(dockEl).getByTestId("dock-voice-card-cap_live")).toBeTruthy());
+
+      // 1. Clean audio -> capture.retain(discard) -> shows 音频已清理 badge & keeps transcript text.
+      fireEvent.click(within(dockEl).getByTestId("dock-voice-clean-cap_live"));
+      fireEvent.click(within(dockEl).getByTestId("dock-voice-clean-confirm-cap_live"));
+      await waitFor(() => expect(host.of("capture.retain")).toHaveLength(1));
+      expect(host.of("capture.retain")[0]!.input).toEqual({ sessionId: "cap_live", action: "discard" });
+      await waitFor(() => expect(within(dockEl).getByTestId("dock-voice-cleaned-cap_live").textContent).toBe("音频已清理"));
+      expect(within(dockEl).getByTestId("dock-voice-text-cap_live").textContent).toBe("这一段伏笔非常关键");
+
+      // 2. Delete recording -> capture.delete -> removes card cleanly.
+      fireEvent.click(within(dockEl).getByTestId("dock-voice-delete-cap_live"));
+      fireEvent.click(within(dockEl).getByTestId("dock-voice-delete-confirm-cap_live"));
+      await waitFor(() => expect(host.of("capture.delete")).toHaveLength(1));
+      expect(host.of("capture.delete")[0]!.input).toEqual({ sessionId: "cap_live" });
+      await waitFor(() => expect(within(dockEl).queryByTestId("dock-voice-card-cap_live")).toBeNull());
+    } finally {
+      removeMatchMedia();
     }
-
-    render(<Harness />);
-    await waitFor(() => expect(screen.getByTestId("bubble-voice-cap_live")).toBeTruthy());
-
-    // 1. Clean audio from bubble -> capture.retain(discard) -> shows 音频已清理 badge & keeps text.
-    fireEvent.click(screen.getByTestId("bubble-voice-clean-cap_live"));
-    fireEvent.click(screen.getByTestId("bubble-voice-clean-confirm-cap_live"));
-    await waitFor(() => expect(calls.some((c) => c.commandId === "capture.retain")).toBe(true));
-    expect(calls.find((c) => c.commandId === "capture.retain")!.input).toEqual({ sessionId: "cap_live", action: "discard" });
-    await waitFor(() => expect(screen.getByTestId("bubble-voice-cleaned-cap_live").textContent).toBe("音频已清理"));
-    expect(screen.getByTestId("bubble-voice-text-cap_live").textContent).toBe("这一段伏笔非常关键");
-
-    // 2. Delete recording from bubble -> capture.delete -> removes bubble & prunes composer.recordings.
-    fireEvent.click(screen.getByTestId("bubble-voice-delete-cap_live"));
-    fireEvent.click(screen.getByTestId("bubble-voice-delete-confirm-cap_live"));
-    await waitFor(() => expect(calls.some((c) => c.commandId === "capture.delete")).toBe(true));
-    expect(calls.find((c) => c.commandId === "capture.delete")!.input).toEqual({ sessionId: "cap_live" });
-    await waitFor(() => expect(screen.queryByTestId("bubble-voice-cap_live")).toBeNull());
-    expect(composerRef.current.recordings).toEqual([]);
-    expect(notices).toEqual([t("chat.voice.cleanedDone"), t("chat.voice.deleted")]);
-    expect(errors.filter(Boolean)).toEqual([]);
   });
 });
 

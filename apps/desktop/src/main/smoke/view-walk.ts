@@ -72,9 +72,9 @@ async function openGroup(view: BrowserWindow, key: string): Promise<void> {
 
 /**
  * 计划 4.1, AT-130: a whiteboard open in the whiteboard view and an episode playing in the video view of a project. Back in the whiteboard view the main area is
- * the board, the video is paused and the dock is the project's conversation; the comic view has opened nothing and shows its empty page; back in the video view
- * it is the same element at the same time (no new load) and the dock is the episode's; the home holds both and takes them side by side; the sidebar marks what
- * is in front; a reference card on the board opens the episode in the video view.
+ * the board, the video is paused and the dock stays on the project's conversation scope; the comic view has opened nothing and shows its empty page; back in the
+ * video view it is the same element at the same time (no new load), the dock stays on the project's conversation scope while showing the live watching chip for the
+ * episode; the home holds both and takes them side by side; the sidebar marks what is in front; a reference card on the board opens the episode in the video view.
  */
 async function walkLinkage(env: ViewEnv): Promise<void> {
   const { view, call, observe, shot, projectId, boardId, videoId } = env;
@@ -92,8 +92,9 @@ async function walkLinkage(env: ViewEnv): Promise<void> {
   await openGroup(view, projectId);
   await clickTestId(view, `sidebar-item-whiteboard-${boardId}`, 4000);
   const boardOpen = await waitUntil(view, `${HOST}?.querySelector('[data-testid="view-dock"][data-view="whiteboard"] [data-testid="tab"][data-focused="true"][data-kind="whiteboard"]')`, 8000);
-  await waitUntil(view, `(document.querySelector('[data-testid="shell-dock"] [data-testid="conversation-title"]')?.textContent ?? "") !== ""`, 4000);
+  await waitUntil(view, `(document.querySelector('[data-testid="shell-dock"] [data-testid="dock-scope-header"]')?.textContent ?? "") !== ""`, 4000);
   const projectDock = await dockTitle(view);
+  const projectScope = await js<string>(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-scope-header"]')?.textContent ?? ""`);
   // The episode in the video view, playing, marked so the same element is known again.
   await showView(view, "video");
   await openGroup(view, projectId);
@@ -102,7 +103,8 @@ async function walkLinkage(env: ViewEnv): Promise<void> {
   await js(view, `(() => { const v = ${HOST}.querySelector('[data-testid="view-dock"][data-view="video"] video'); v.__viewMark = "linkage"; v.__loads = 0; v.__emptied = 0; v.addEventListener("loadstart", () => { v.__loads += 1; }); v.addEventListener("emptied", () => { v.__emptied += 1; }); v.muted = true; return v.play().then(() => true, () => false); })()`);
   await waitUntil(view, `(() => { const v = ${HOST}?.querySelector('[data-testid="view-dock"][data-view="video"] video'); return Boolean(v) && !v.paused && v.currentTime > 0.25 && document.querySelector('[data-testid="sidebar"] [data-opens][aria-current="true"]'); })()`, 5000);
   const marked = await sidebarMarked(view);
-  detail.open = { boardOpen, videoReady, marked };
+  const episodeWatching = await js<string>(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-watching-chip"]')?.textContent ?? ""`);
+  detail.open = { boardOpen, videoReady, marked, episodeWatching };
   if (!boardOpen) problems.push("the whiteboard did not open in the whiteboard view");
   if (!videoReady) problems.push("the episode did not open in the video view");
   if (!marked.some((id) => id.endsWith(videoId))) problems.push(`the sidebar of the video view marks ${JSON.stringify(marked)}, not the episode in front`);
@@ -113,12 +115,12 @@ async function walkLinkage(env: ViewEnv): Promise<void> {
   })()`);
   // Back to the whiteboard view.
   await showView(view, "whiteboard");
-  await waitUntil(view, `(() => { const v = [...document.querySelectorAll("video")].find((el) => el.__viewMark === "linkage"); return Boolean(v?.paused) && ${HOST}?.querySelector('[data-testid="view-dock"]')?.getAttribute("data-view") === "whiteboard" && (document.querySelector('[data-testid="shell-dock"] [data-testid="conversation-title"]')?.textContent ?? "") === ${JSON.stringify(projectDock)}; })()`, 3000);
-  const atBoard = { main: await mainView(view), focused: await focusedKind(view), video: await video(), dock: await dockTitle(view) };
-  detail.atBoard = { ...atBoard, projectDock };
+  await waitUntil(view, `(() => { const v = [...document.querySelectorAll("video")].find((el) => el.__viewMark === "linkage"); return Boolean(v?.paused) && ${HOST}?.querySelector('[data-testid="view-dock"]')?.getAttribute("data-view") === "whiteboard"; })()`, 3000);
+  const atBoard = { main: await mainView(view), focused: await focusedKind(view), video: await video(), dock: await dockTitle(view), scope: await js<string>(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-scope-header"]')?.textContent ?? ""`) };
+  detail.atBoard = { ...atBoard, projectDock, projectScope };
   if (atBoard.main !== "whiteboard" || atBoard.focused !== "whiteboard") problems.push(`back in the whiteboard view the main area is ${atBoard.main} with ${atBoard.focused} in front`);
   if (!atBoard.video || !atBoard.video.paused) problems.push("the episode plays on in the view that is not on screen");
-  if (!projectDock || atBoard.dock !== projectDock) problems.push(`with the board in front the dock says "${atBoard.dock}", not the project's "${projectDock}"`);
+  if (!projectScope || atBoard.scope !== projectScope) problems.push(`with the board in front the dock scope says "${atBoard.scope}", not the project's "${projectScope}"`);
   await shot("view-main-whiteboard");
   // The comic view: nothing opened there.
   await showView(view, "comic");
@@ -130,8 +132,8 @@ async function walkLinkage(env: ViewEnv): Promise<void> {
   // Back to the video view: the same element, where it was, and not loaded again.
   const left = atBoard.video?.time ?? 0;
   await showView(view, "video");
-  await waitUntil(view, `${HOST}?.querySelector('[data-testid="view-dock"]')?.getAttribute("data-view") === "video" && (document.querySelector('[data-testid="shell-dock"] [data-testid="conversation-title"]')?.textContent ?? "") === ${JSON.stringify(episodeDock)}`, 3000);
-  const back = { main: await mainView(view), video: await video(), dock: await dockTitle(view) };
+  await waitUntil(view, `${HOST}?.querySelector('[data-testid="view-dock"]')?.getAttribute("data-view") === "video" && Boolean(document.querySelector('[data-testid="shell-dock"] [data-testid="dock-watching-chip"]'))`, 3000);
+  const back = { main: await mainView(view), video: await video(), dock: await dockTitle(view), scope: await js<string>(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-scope-header"]')?.textContent ?? ""`), watching: await js<string>(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-watching-chip"]')?.textContent ?? ""`) };
   detail.back = { ...back, left, episodeDock };
   if (back.main !== "video") problems.push(`back in the video view the main area is ${back.main}`);
   if (!back.video?.same) problems.push("back in the video view the episode is another element");
@@ -139,7 +141,9 @@ async function walkLinkage(env: ViewEnv): Promise<void> {
     if (back.video.loads > 0 || back.video.emptied > 0) problems.push(`the episode was loaded again (${back.video.loads} loads, ${back.video.emptied} emptied)`);
     if (Math.abs(back.video.time - left) > 0.6) problems.push(`the episode is at ${back.video.time.toFixed(2)} s, it was left at ${left.toFixed(2)} s`);
   }
-  if (back.dock !== episodeDock || back.dock === projectDock) problems.push(`with the episode in front the dock says "${back.dock}", not the episode's "${episodeDock}"`);
+  // Under the Two-Layer Scope Model, tabs inside a project share the project scope while showing the live watching chip for the episode.
+  if (back.scope !== projectScope) problems.push(`with the episode in front inside the project, the dock scope says "${back.scope}", not "${projectScope}"`);
+  if (!back.watching) problems.push("with the episode in front, the right dock shows no live watching chip");
   // The home: both, and side by side.
   await showView(view, "home");
   await waitUntil(view, `${HOST}?.querySelector('[data-testid="view-dock"]')?.getAttribute("data-view") === "home"`, 3000);

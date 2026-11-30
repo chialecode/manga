@@ -89,9 +89,10 @@ export async function runVoiceSmoke(input: Input): Promise<Record<string, unknow
     const pane = await ensureDock(view);
     record("open-reader", opened && pane);
 
-    // Start from the microphone in the right pane (there is none in the title bar or the reader), the way a person does.
+    // Start from the Voice tab in the right dock (there is no recorder in the title bar or the reader), the way a person does.
+    await clickTestId(view, "dock-tab-voice");
     const started = Date.now();
-    await clickTestId(view, "chat-mic");
+    await clickTestId(view, "dock-voice-record-toggle");
     const showing = await until<boolean>(view, `Boolean(document.querySelector('[data-testid="record-indicator"]'))`, 5000);
     const feedbackMs = Date.now() - started;
     record("recording-shown", Boolean(showing), { feedbackMs });
@@ -196,7 +197,7 @@ export async function runVoiceSmoke(input: Input): Promise<Record<string, unknow
     let reopen1Pos: { x: number; y: number } | null = null;
     let afterDrag2: { x: number; y: number } | null = null;
     let reopen2Pos: { x: number; y: number } | null = null;
-    await clickTestId(view, "chat-mic");
+    await clickTestId(view, "dock-voice-record-toggle");
     const overlay2 = await waitForOverlay(view, true, 5000);
     if (overlay2) {
       await until(overlay2, `Boolean(document.getElementById("box")?.getAttribute("aria-label"))`, 3000);
@@ -211,7 +212,7 @@ export async function runVoiceSmoke(input: Input): Promise<Record<string, unknow
     }
 
     await until(view, `!document.querySelector('[data-testid="record-indicator"]')`, 5000);
-    await clickTestId(view, "chat-mic");
+    await clickTestId(view, "dock-voice-record-toggle");
     const overlay3 = await waitForOverlay(view, true, 5000);
     if (overlay3) {
       await until(overlay3, `Boolean(document.getElementById("box")?.getAttribute("aria-label"))`, 3000);
@@ -263,7 +264,7 @@ export async function runVoiceSmoke(input: Input): Promise<Record<string, unknow
       const importedModel = await call("asrModel.import", { modelId: "sense-voice-funasr-nano-int8", pathHandle: modelHandle, kind: "directory" });
       await call("settings.setRecording", { captureEngine: { kind: "local", modelId: "sense-voice-funasr-nano-int8" } });
 
-      await clickTestId(view, "chat-mic");
+      await clickTestId(view, "dock-voice-record-toggle");
       await until<boolean>(view, `Boolean(document.querySelector('[data-testid="record-indicator"]'))`, 5000);
       await sleep(5500); // real time: 本地语音引擎录制时长，采集合成语音句子
       await clickTestId(view, "record-stop");

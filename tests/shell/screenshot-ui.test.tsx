@@ -108,11 +108,12 @@ describe("a screenshot of a video (AT-91)", () => {
     for (const action of ["folder", "note", "board"]) expect(within(notice).getByTestId(`toast-action-${action}`)).toBeTruthy();
   });
 
-  it("takes it from the right-dock composer button (not the video bottom bar), and opens the folder of the picture from the notice", async () => {
+  it("takes it from the right-dock Screenshots tab button (not the video bottom bar), and opens the folder of the picture from the notice", async () => {
     const host = installShotHost();
     await openVideo();
     expect(screen.queryByTestId("video-screenshot")).toBeNull();
-    fireEvent.click(screen.getByTestId("composer-screenshot"));
+    fireEvent.click(screen.getByTestId("dock-tab-screenshot"));
+    fireEvent.click(await screen.findByTestId("dock-screenshot-take"));
     await waitFor(() => expect(host.of("screenshot.save")).toHaveLength(1));
     fireEvent.click(await screen.findByTestId("toast-action-folder"));
     await waitFor(() => expect(host.revealed).toEqual(["screenshot:shot_1"]));
@@ -188,7 +189,8 @@ describe("a screenshot of a comic page (AT-91)", () => {
     const host = installShotHost({ "progress.get": () => ({ locator: null, completion: "new" }) });
     await openComic();
     expect(screen.queryByTestId("comic-screenshot")).toBeNull();
-    fireEvent.click(screen.getByTestId("composer-screenshot"));
+    fireEvent.click(screen.getByTestId("dock-tab-screenshot"));
+    fireEvent.click(await screen.findByTestId("dock-screenshot-take"));
     await waitFor(() => expect(host.of("screenshot.save")).toHaveLength(1));
     const saved = host.of("screenshot.save")[0]!.input;
     expect(saved).toMatchObject({ resourceId: "res_c1", resourceRevisionId: "rev_res_c1", data: "iVBORw==" });
@@ -212,7 +214,8 @@ describe("a screenshot of a comic page (AT-91)", () => {
     capture = installCapture({ image: null });
     const host = installShotHost({ "progress.get": () => ({ locator: null, completion: "new" }) });
     await openComic();
-    fireEvent.click(screen.getByTestId("composer-screenshot"));
+    fireEvent.click(screen.getByTestId("dock-tab-screenshot"));
+    fireEvent.click(await screen.findByTestId("dock-screenshot-take"));
     expect((await screen.findByTestId("toast-error")).textContent).toContain("现在没有画面可以截取");
     expect(host.of("screenshot.save")).toHaveLength(0);
   });

@@ -324,7 +324,7 @@ describe("QuickNoteModal: anchor freeze, pauseOnQuickNote, draft persistence, ex
     });
     await waitFor(() => expect(screen.queryByTestId("quick-note-modal")).toBeNull());
 
-    // Fold dock, mark A-B interval, open QuickNote, click "在对话栏展开" -> transfers draft + tag into right-dock overlay.
+    // Fold dock, mark A-B interval, open QuickNote, click "在对话栏展开" -> transfers draft + tag into right-dock Notes tab overlay.
     fireEvent.click(screen.getByTestId("shell-dock-toggle"));
     await screen.findByTestId("edge-handle-zone");
     fireEvent.keyDown(window, { key: "i" });
@@ -335,8 +335,9 @@ describe("QuickNoteModal: anchor freeze, pauseOnQuickNote, draft persistence, ex
     fireEvent.click(screen.getByTestId("quick-note-expand"));
     await waitFor(() => expect(screen.queryByTestId("quick-note-modal")).toBeNull());
     expect(screen.getByTestId("shell-dock").getAttribute("data-shell-state")).toBe("overlay");
-    expect((within(screen.getByTestId("shell-dock")).getByTestId("agent-composer") as HTMLTextAreaElement).value).toBe("转去对话栏细写");
-    expect(within(screen.getByTestId("shell-dock")).getByTestId("chat-tag-interval")).toBeTruthy();
+    expect(within(screen.getByTestId("shell-dock")).getByTestId("dock-tab-note").getAttribute("aria-selected")).toBe("true");
+    expect((within(screen.getByTestId("shell-dock")).getByTestId("dock-note-input") as HTMLTextAreaElement).value).toBe("转去对话栏细写");
+    expect(within(screen.getByTestId("shell-dock")).getByTestId("dock-note-tag-interval")).toBeTruthy();
   });
 
   it("pauseOnQuickNote: true pauses playing video on open, resumes on close, and respects manual playback toggle while open", async () => {
@@ -552,11 +553,11 @@ describe("Plan D context triggers across Novel, Comic, and Video", () => {
     expect(screen.getByTestId("quick-note-tag-selection")).toBeTruthy();
     fireEvent.keyDown(window, { key: "Escape" });
 
-    // Ask button attaches tag to right dock and switches to ask mode.
+    // Ask button attaches tag to right dock and activates the Chat tab.
     selectRange(2, 10);
     fireEvent.click(screen.getByTestId("selection-bubble-ask"));
     await waitFor(() => expect(within(screen.getByTestId("shell-dock")).getByTestId("chat-tag-selection")).toBeTruthy());
-    expect(within(screen.getByTestId("shell-dock")).getByTestId("chat-mode-ask").getAttribute("aria-pressed")).toBe("true");
+    expect(within(screen.getByTestId("shell-dock")).getByTestId("dock-tab-chat").getAttribute("aria-selected")).toBe("true");
 
     // Right-click menu without selection shows Note & Record; with selection also shows Copy & Ask.
     fireEvent.contextMenu(screen.getByTestId("reading-scroll"), { clientX: 200, clientY: 200 });

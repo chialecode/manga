@@ -333,20 +333,23 @@ export async function waitDrawn(view: BrowserWindow, testId: string, timeoutMs =
 }
 
 /**
- * Click the right-side screenshot trigger: uses the right-dock composer button when the dock is open,
+ * Click the right-side screenshot trigger: uses the right-dock Screenshots tab button when the dock is open,
  * otherwise expands the right-edge magnetic handle and presses its screenshot button.
  */
 export async function clickScreenshot(view: BrowserWindow, timeoutMs = 4000): Promise<boolean> {
-  const inDock = await view.webContents.executeJavaScript(`(() => {
-    const el = ${PICK}("composer-screenshot");
-    return Boolean(el && !el.disabled && ${DRAWN}(el));
+  const dockOpen = await view.webContents.executeJavaScript(`(() => {
+    const tab = ${PICK}("dock-tab-screenshot");
+    return Boolean(tab && ${DRAWN}(tab));
   })()`) as boolean;
-  if (inDock) return clickTestId(view, "composer-screenshot", timeoutMs);
+  if (dockOpen) {
+    await clickTestId(view, "dock-tab-screenshot", Math.min(timeoutMs, 2000));
+    return clickTestId(view, "dock-screenshot-take", timeoutMs);
+  }
   if (await clickTestId(view, "edge-handle-hotzone", Math.min(timeoutMs, 2000))) {
     await waitUntil(view, `document.querySelector('[data-testid="edge-handle"]')?.getAttribute("data-expanded") === "true"`, 2000);
     return clickTestId(view, "edge-screenshot", timeoutMs);
   }
-  return clickTestId(view, "composer-screenshot", timeoutMs);
+  return clickTestId(view, "dock-screenshot-take", timeoutMs);
 }
 
 export type TabFact = { id: string; kind: string; title: string; focused: boolean; active: boolean };

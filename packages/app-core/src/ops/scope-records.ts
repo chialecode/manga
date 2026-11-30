@@ -3,13 +3,21 @@ import {
   type ConversationScope,
   type ScopeRecordsFilter,
   type SessionRefKind,
+  type SourceLocator,
 } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import { formatResourceDisplayName } from "../domain/resource-label.ts";
+import { readLayout } from "../domain/revision-layout.ts";
 import { logicalUnitOfResource, resolveWorkFamily } from "../domain/virtual-entry.ts";
 import { inLibrarySql } from "../library-locations.ts";
 import type { ScreenshotService } from "../screenshots.ts";
 import type { VoiceSessionLike } from "./stream-types.ts";
+
+export type ScopeRecordVoiceSource = {
+  startMs: number;
+  locator: SourceLocator | null;
+  resourceId: string | null;
+};
 
 export type ScopeRecordItem = {
   kind: "note" | "recording" | "screenshot";
@@ -37,6 +45,26 @@ export type ScopeRecordItem = {
   width: number | null;
   height: number | null;
   hasSource: boolean;
+  /** Full note body or joined voice transcript (up to 4000 chars) for card display and inline editing. */
+  text?: string | null;
+  /** Quoted source text excerpt for notes. */
+  quote?: string | null;
+  /** Note revision number. */
+  revision?: number | null;
+  /** Primary anchor id for notes. */
+  anchorId?: string | null;
+  /** Source revision id for jumping notes or screenshots. */
+  resourceRevisionId?: string | null;
+  /** Primary source locator for direct reader jump. */
+  locator?: SourceLocator | null;
+  /** 1-based comic page number when locator is an image locator. */
+  pageNumber?: number | null;
+  /** Whether a recording still has playable audio on disk. */
+  playable?: boolean;
+  /** Recording transcript segment progress counts. */
+  segments?: { total: number; done: number; failed: number; pending: number } | null;
+  /** Recording segment timestamp anchors for direct jump. */
+  sources?: ScopeRecordVoiceSource[];
 };
 
 export type ScopeRecordsResult = {
@@ -266,8 +294,18 @@ export function scopeRecords(
   const items: ScopeRecordItem[] = [];
 
   // 1. Notes + anchor virtual coordinates
+  const layouts = new Map<string, string[] | null>();
+  const pageOf = (revisionId: string | null, locator: SourceLocator | null): number | null => {
+    if (!revisionId || locator?.kind !== "image") return null;
+    if (!layouts.has(revisionId)) layouts.set(revisionId, (readLayout(store, revisionId) as { pages?: string[] } | undefined)?.pages ?? null);
+    const index = layouts.get(revisionId)?.indexOf(locator.pageId) ?? -1;
+    return index >= 0 ? index + 1 : null;
+  };
   const anchorsByNote = new Map<string, Array<{
+    id: string;
     resourceId: string;
+    resourceRevisionId: string | null;
+    locator: SourceLocator | null;
     workId: string | null;
     unitKind: string | null;
     unitType: string | null;
@@ -275,12 +313,15 @@ export function scopeRecords(
     unitLabel: string | null;
   }>>();
   for (const row of store.sqlite.prepare(
-    `SELECT f.from_object_id AS note_id, a.resource_id, a.work_id, a.unit_kind, a.unit_type, a.unit_number, a.unit_label
+    `SELECT f.from_object_id AS note_id, a.id AS anchor_id, a.resource_id, a.resource_revision_id, a.locator_json, a.work_id, a.unit_kind, a.unit_type, a.unit_number, a.unit_label
      FROM refs f JOIN anchors a ON a.id = f.to_id
      WHERE f.to_kind = 'anchor'`,
   ).all() as Array<{
     note_id: string;
+    anchor_id: string;
     resource_id: string;
+    resource_revision_id: string | null;
+    locator_json: string | null;
     work_id: string | null;
     unit_kind: string | null;
     unit_type: string | null;
@@ -289,8 +330,15 @@ export function scopeRecords(
   }>) {
     let list = anchorsByNote.get(row.note_id);
     if (!list) anchorsByNote.set(row.note_id, list = []);
+    let locator: SourceLocator | null = null;
+    if (row.locator_json) {
+      try { locator = JSON.parse(row.locator_json) as SourceLocator; } catch { locator = null; }
+    }
     list.push({
+      id: row.anchor_id,
       resourceId: row.resource_id,
+      resourceRevisionId: row.resource_revision_id,
+      locator,
       workId: row.work_id,
       unitKind: row.unit_kind,
       unitType: row.unit_type,
@@ -300,13 +348,14 @@ export function scopeRecords(
   }
 
   for (const row of store.sqlite.prepare(
-    `SELECT id, title, preview_json, payload_json, tags_json, work_id, scope_json, updated_at
+    `SELECT id, title, revision, preview_json, payload_json, tags_json, work_id, scope_json, updated_at
      FROM content_objects
      WHERE type = 'notes.document' AND deleted_at IS NULL
      ORDER BY updated_at DESC, id DESC`,
   ).all() as Array<{
     id: string;
     title: string;
+    revision: number;
     preview_json: string;
     payload_json: string;
     tags_json: string;
@@ -370,6 +419,10 @@ export function scopeRecords(
       if (!hay.includes(needle)) continue;
     }
 
+    let blocks: Array<{ id?: string; type: string; text: string; anchorId?: string }> = [];
+    try { blocks = (JSON.parse(row.payload_json) as { blocks?: typeof blocks }).blocks ?? []; } catch { blocks = []; }
+    const quoteBlock = blocks.find((block) => block.type === "quote");
+    const fullText = blocks.filter((block) => block.type !== "quote").map((block) => block.text).join("\n").slice(0, 4000);
     const firstAnchor = anchors[0];
     const unitKindRaw = firstAnchor?.unitKind ?? resMeta?.unitKind ?? null;
     items.push({
@@ -398,10 +451,17 @@ export function scopeRecords(
       width: null,
       height: null,
       hasSource: anchors.length > 0,
+      text: fullText,
+      quote: (quoteBlock?.text ?? "").slice(0, 600) || null,
+      revision: row.revision,
+      anchorId: firstAnchor?.id ?? null,
+      resourceRevisionId: firstAnchor?.resourceRevisionId ?? null,
+      locator: firstAnchor?.locator ?? null,
+      pageNumber: pageOf(firstAnchor?.resourceRevisionId ?? null, firstAnchor?.locator ?? null),
     });
   }
 
-  // 2. Recordings (capture_sessions + capture_events virtual coords; gated on active voice module, matching sessionStream)
+  // 2. Recordings (capture_sessions + capture_events virtual coords; gated on active voice module)
   if (voice) {
     const eventsBySession = new Map<string, Array<{
       resourceId: string | null;
@@ -434,9 +494,25 @@ export function scopeRecords(
       });
     }
 
-    const firstTranscriptStmt = store.sqlite.prepare(
-      "SELECT COALESCE(revised_text, text) AS text FROM transcript_segments WHERE session_id = ? AND state = 'done' ORDER BY start_ms, seq LIMIT 1",
-    );
+    const segmentStatsBySession = new Map<string, { total: number; done: number; failed: number; pending: number }>();
+    const doneSegmentsBySession = new Map<string, Array<{ startMs: number; text: string; anchorsJson: string | null }>>();
+    for (const seg of store.sqlite.prepare(
+      "SELECT session_id, state, start_ms, COALESCE(revised_text, text) AS text, anchors_json FROM transcript_segments ORDER BY session_id, start_ms, seq",
+    ).all() as Array<{ session_id: string; state: string; start_ms: number; text: string; anchors_json: string | null }>) {
+      let stat = segmentStatsBySession.get(seg.session_id);
+      if (!stat) segmentStatsBySession.set(seg.session_id, stat = { total: 0, done: 0, failed: 0, pending: 0 });
+      stat.total += 1;
+      if (seg.state === "done") {
+        stat.done += 1;
+        let list = doneSegmentsBySession.get(seg.session_id);
+        if (!list) doneSegmentsBySession.set(seg.session_id, list = []);
+        list.push({ startMs: seg.start_ms, text: seg.text, anchorsJson: seg.anchors_json });
+      } else if (seg.state === "failed") {
+        stat.failed += 1;
+      } else if (seg.state !== "no_speech") {
+        stat.pending += 1;
+      }
+    }
 
     for (const row of store.sqlite.prepare(
       "SELECT id, work_id, stage, audio_state, duration_ms, created_at FROM capture_sessions ORDER BY created_at DESC, rowid DESC",
@@ -481,16 +557,25 @@ export function scopeRecords(
         }
       }
 
-      const preview = ((firstTranscriptStmt.get(row.id) as { text?: string } | undefined)?.text ?? "").trim();
+      const doneSegs = doneSegmentsBySession.get(row.id) ?? [];
+      const fullTranscript = doneSegs.map((s) => s.text).join("").trim();
+      const preview = (doneSegs[0]?.text ?? fullTranscript).trim();
       const workInfo = primaryWorkId ? works.get(primaryWorkId) : undefined;
       const resourceLabel = resMeta?.label ?? primaryEv?.unitLabel ?? null;
       const title = [workInfo?.title, resourceLabel].filter(Boolean).join(" · ") || "语音记录";
 
       if (needle) {
-        const hay = `${title}\n${preview}\n${workInfo?.title ?? ""}\n${resourceLabel ?? ""}`.toLowerCase();
+        const hay = `${title}\n${fullTranscript}\n${workInfo?.title ?? ""}\n${resourceLabel ?? ""}`.toLowerCase();
         if (!hay.includes(needle)) continue;
       }
 
+      const sources: ScopeRecordVoiceSource[] = doneSegs.slice(0, 20).map((seg) => {
+        let anchors: Array<{ locator?: SourceLocator; resourceId?: string }> = [];
+        if (seg.anchorsJson) {
+          try { anchors = JSON.parse(seg.anchorsJson) as typeof anchors; } catch { anchors = []; }
+        }
+        return { startMs: seg.startMs, locator: anchors[0]?.locator ?? null, resourceId: anchors[0]?.resourceId ?? primaryResId };
+      });
       const unitKindRaw = primaryEv?.unitKind ?? resMeta?.unitKind ?? null;
       items.push({
         kind: "recording",
@@ -518,13 +603,17 @@ export function scopeRecords(
         width: null,
         height: null,
         hasSource: primaryResId !== null,
+        text: fullTranscript.slice(0, 4000) || null,
+        playable: row.audio_state === "retained" || row.audio_state === "staged",
+        segments: segmentStatsBySession.get(row.id) ?? { total: 0, done: 0, failed: 0, pending: 0 },
+        sources,
       });
     }
   }
 
   // 3. Screenshots
   for (const row of store.sqlite.prepare(
-    `SELECT id, title, resource_id, work_id, media_kind, position_ms, page_id, page_label, width, height, subtitle_text, captured_at,
+    `SELECT id, title, resource_id, resource_revision_id, work_id, media_kind, position_ms, page_id, page_label, width, height, subtitle_text, captured_at,
             unit_kind, unit_type, unit_number, unit_label
      FROM screenshots
      ORDER BY captured_at DESC, id DESC`,
@@ -532,6 +621,7 @@ export function scopeRecords(
     id: string;
     title: string;
     resource_id: string;
+    resource_revision_id: string | null;
     work_id: string | null;
     media_kind: string;
     position_ms: number | null;
@@ -610,6 +700,7 @@ export function scopeRecords(
       width: row.width,
       height: row.height,
       hasSource: true,
+      resourceRevisionId: row.resource_revision_id,
     });
   }
 
