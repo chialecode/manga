@@ -5,7 +5,7 @@ import type { MangaProductApp } from "@manga/app-core";
 import { testHooks } from "../test-hooks.ts";
 import { activeWindowTray } from "../tray.ts";
 import { productWindow } from "../window-options.ts";
-import { clickTestId, closeTabs, openFromShelf, openShelf, revealNovelControls, setField, setSelect, sleep, waitDrawn, waitForTestId, waitFrames, waitText, waitUntil } from "./driver.ts";
+import { clickTestId, closeTabs, openDockKind, openFromShelf, openShelf, revealNovelControls, setField, setSelect, sleep, waitDrawn, waitForTestId, waitFrames, waitText, waitUntil } from "./driver.ts";
 import { READER_CONTROL_OBSERVATIONS, walkComicControls, walkNovelControls, walkPlayerControls } from "./reader-controls-walk.ts";
 import { PLAYER_MENU_OBSERVATIONS, walkPlayerFullscreen, walkPlayerMenus } from "./player-menus-walk.ts";
 import { DANMAKU_OBSERVATIONS, walkDanmaku } from "./danmaku-walk.ts";
@@ -220,7 +220,7 @@ export async function runWindowWalkSmoke(input: { appService: MangaProductApp; g
 
   // ---- 4. a note from the right-dock Notes tab, on the work's page -----------------------------------------------------
   const pane = await ensureDock(view);
-  await clickTestId(view, "dock-tab-note");
+  await openDockKind(view, "note");
   await setField(view, "dock-note-input", "作品页笔记");
   await waitUntil(view, `!document.querySelector('[data-testid="dock-note-save"]')?.disabled`, 2000);
   const sent = pane && await clickTestId(view, "dock-note-save");

@@ -335,7 +335,7 @@ describe("QuickNoteModal: anchor freeze, pauseOnQuickNote, draft persistence, ex
     fireEvent.click(screen.getByTestId("quick-note-expand"));
     await waitFor(() => expect(screen.queryByTestId("quick-note-modal")).toBeNull());
     expect(screen.getByTestId("shell-dock").getAttribute("data-shell-state")).toBe("overlay");
-    expect(within(screen.getByTestId("shell-dock")).getByTestId("dock-tab-note").getAttribute("aria-selected")).toBe("true");
+    expect(within(screen.getByTestId("shell-dock")).getByTestId("dock-tab-note").getAttribute("aria-pressed")).toBe("true");
     expect((within(screen.getByTestId("shell-dock")).getByTestId("dock-note-input") as HTMLTextAreaElement).value).toBe("转去对话栏细写");
     expect(within(screen.getByTestId("shell-dock")).getByTestId("dock-note-tag-interval")).toBeTruthy();
   });

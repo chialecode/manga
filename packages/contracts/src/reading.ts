@@ -2,10 +2,16 @@ import { z } from "zod";
 import { SourceLocatorSchema } from "./location.ts";
 import { DEFAULT_RAIL_PREFERENCE, RailPreferenceSchema } from "./sidebar.ts";
 
-/** The four sibling tabs inside the right dock (对话 / 笔记 / 录音 / 截图). */
-export const DOCK_TABS = ["chat", "note", "voice", "screenshot"] as const;
+/**
+ * What the right dock shows (A-144): `chat` is the `对话` tab; every other value is the `全部` tab with that kind chip
+ * selected (`all` mixes every kind of the scope; `conversation` / `note` / `voice` / `screenshot` show one kind).
+ * New kinds are appended here as chips, so the top of the dock never grows beyond its two tabs.
+ */
+export const DOCK_TABS = ["chat", "all", "conversation", "note", "voice", "screenshot"] as const;
 export type DockTab = (typeof DOCK_TABS)[number];
 export const DockTabSchema = z.enum(DOCK_TABS);
+/** The kind chips of the dock's `全部` tab: every dock view except the chat itself. */
+export type DockKind = Exclude<DockTab, "chat">;
 
 /** Visual shell preference. Distinct from storage-location layout (`settings.setLayout`). */
 export const ShellPanelSchema = z.object({

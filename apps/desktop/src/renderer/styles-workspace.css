@@ -108,13 +108,14 @@ div.bubble-sources ol, .bubble-citations ol { margin: 4px 0 0; padding-left: 20p
 .chat-tag-image img { width: 22px; height: 22px; object-fit: cover; border-radius: 6px; }
 .chat-input { width: 100%; min-height: 44px; max-height: 180px; resize: none; border: 0; outline: 0; background: transparent; color: var(--color-text); font-size: 13px; line-height: 1.6; padding: 2px 0; }
 .chat-input::placeholder { color: var(--color-subtle); }
-.chat-bar { display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap; row-gap: 4px; min-width: 0; max-width: 100%; }
+/* One row at any width: the model picker gives way (its name truncates) so the switches and buttons never wrap under it. */
+.chat-bar { display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: nowrap; min-width: 0; max-width: 100%; }
 /* The model picker (A-137): the model, its thinking and its window in one short line that gives way first when the bar is narrow. */
-.chat-model { display: inline-flex; min-width: 0; max-width: 100%; flex: 0 1 auto; overflow: hidden; }
+.chat-model { display: inline-flex; min-width: 48px; max-width: 100%; flex: 0 1 auto; overflow: hidden; }
 .chat-model .menu-button { display: inline-flex; align-items: center; gap: 3px; min-width: 0; max-width: 100%; height: 28px; padding: 0 6px 0 8px; border-radius: 7px; font-size: 12px; color: var(--color-subtle); overflow: hidden; }
 .chat-model .menu-button:hover, .chat-model .menu-button[aria-expanded="true"] { background: var(--color-muted); color: var(--color-text); }
 .chat-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-send { display: inline-grid; place-items: center; width: 30px; height: 30px; flex-shrink: 0; border-radius: 50%; color: var(--color-primary-foreground); background: var(--color-accent); }
+.chat-send { display: inline-grid; place-items: center; width: 28px; height: 28px; flex-shrink: 0; border-radius: 50%; color: var(--color-primary-foreground); background: var(--color-accent); }
 .chat-send:hover:not(:disabled) { filter: brightness(1.08); }
 .chat-mic { position: relative; }
 .chat-mic[data-recording="true"], .chat-mic[aria-pressed="true"] { color: var(--color-danger-text); background: var(--color-danger-soft); }

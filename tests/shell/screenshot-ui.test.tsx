@@ -12,7 +12,7 @@ import { shelfMemory } from "../../apps/desktop/src/renderer/lib/shelf-memory.ts
 import { resetVideoSupport } from "../../apps/desktop/src/renderer/readers/video-support.ts";
 import { installCapture, installMatchMedia, installMediaElement, installPointerEvent, removeMatchMedia } from "../helpers/dom.ts";
 import { installHost, workDetail } from "../helpers/app-host.ts";
-import { openShelf, openWorkPage } from "../helpers/workspace-ui.ts";
+import { openDockKind, openShelf, openWorkPage } from "../helpers/workspace-ui.ts";
 
 Element.prototype.scrollIntoView = () => {};
 
@@ -112,7 +112,7 @@ describe("a screenshot of a video (AT-91)", () => {
     const host = installShotHost();
     await openVideo();
     expect(screen.queryByTestId("video-screenshot")).toBeNull();
-    fireEvent.click(screen.getByTestId("dock-tab-screenshot"));
+    openDockKind("screenshot");
     fireEvent.click(await screen.findByTestId("dock-screenshot-take"));
     await waitFor(() => expect(host.of("screenshot.save")).toHaveLength(1));
     fireEvent.click(await screen.findByTestId("toast-action-folder"));
@@ -189,7 +189,7 @@ describe("a screenshot of a comic page (AT-91)", () => {
     const host = installShotHost({ "progress.get": () => ({ locator: null, completion: "new" }) });
     await openComic();
     expect(screen.queryByTestId("comic-screenshot")).toBeNull();
-    fireEvent.click(screen.getByTestId("dock-tab-screenshot"));
+    openDockKind("screenshot");
     fireEvent.click(await screen.findByTestId("dock-screenshot-take"));
     await waitFor(() => expect(host.of("screenshot.save")).toHaveLength(1));
     const saved = host.of("screenshot.save")[0]!.input;
@@ -214,7 +214,7 @@ describe("a screenshot of a comic page (AT-91)", () => {
     capture = installCapture({ image: null });
     const host = installShotHost({ "progress.get": () => ({ locator: null, completion: "new" }) });
     await openComic();
-    fireEvent.click(screen.getByTestId("dock-tab-screenshot"));
+    openDockKind("screenshot");
     fireEvent.click(await screen.findByTestId("dock-screenshot-take"));
     expect((await screen.findByTestId("toast-error")).textContent).toContain("现在没有画面可以截取");
     expect(host.of("screenshot.save")).toHaveLength(0);

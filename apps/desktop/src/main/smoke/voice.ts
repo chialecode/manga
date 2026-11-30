@@ -3,7 +3,7 @@ import path from "node:path";
 import { createServer } from "node:http";
 import { BrowserWindow } from "electron";
 import { MangaProductApp } from "@manga/app-core";
-import { clickTestId, openFromShelf, pressChord, sleep, waitForTestId } from "./driver.ts";
+import { clickTestId, openDockKind, openFromShelf, pressChord, sleep, waitForTestId } from "./driver.ts";
 import { caller, ensureDock, js, until } from "./common.ts";
 import { OVERLAY_HEIGHT, OVERLAY_WIDTH } from "../overlay-model.ts";
 
@@ -90,7 +90,7 @@ export async function runVoiceSmoke(input: Input): Promise<Record<string, unknow
     record("open-reader", opened && pane);
 
     // Start from the Voice tab in the right dock (there is no recorder in the title bar or the reader), the way a person does.
-    await clickTestId(view, "dock-tab-voice");
+    await openDockKind(view, "voice");
     const started = Date.now();
     await clickTestId(view, "dock-voice-record-toggle");
     const showing = await until<boolean>(view, `Boolean(document.querySelector('[data-testid="record-indicator"]'))`, 5000);

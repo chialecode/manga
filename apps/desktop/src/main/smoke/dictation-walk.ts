@@ -13,6 +13,7 @@ import {
   PICK,
   clickTestId,
   closeTabs,
+  openDockKind,
   openFromShelf,
   openProjectsPage,
   openRecords,
@@ -274,7 +275,7 @@ export async function runDictationSmoke(input: {
       `!document.querySelector('[data-testid="agent-stop"]') && (${PICK}("agent-composer")?.value ?? "").includes("提问栏语音草稿")`,
     );
 
-    await clickTestId(view, "dock-tab-voice");
+    await openDockKind(view, "voice");
     await waitUntil(view, `Boolean(${PICK}("dock-voice-record-toggle"))`, 3000);
     await clickTestId(view, "dock-voice-record-toggle");
     const noteModeUsesRecorder = await waitUntil(

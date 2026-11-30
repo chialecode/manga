@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AtSign, Check, Eraser, FileText, Mic, Pause, Play, Settings, Square, Trash2 } from "lucide-react";
-import type { ScopeRecordsFilter, SessionRefInput } from "@manga/contracts";
+import type { SessionRefInput } from "@manga/contracts";
 import type { MessageKey, Translator } from "@manga/i18n";
 import type { DockScope } from "../agent-surface.ts";
 import type { QuickCaptureHandle } from "../hooks/use-quick-capture.ts";
@@ -8,6 +8,7 @@ import { attempt } from "../lib/api.ts";
 import { voiceSourceLabel } from "../lib/chat-model.ts";
 import { formatClock } from "../readers/video-model.ts";
 import { useServices } from "../workspace/services.tsx";
+import { recordsFilter, useCardFocus, type DockCardFocus } from "./dock-shared.tsx";
 import { useScopeRecords, type DockRecordFilterMode, type ScopeRecordItemView, type ScopeRecordVoiceSourceView } from "./use-scope-records.ts";
 
 type T = Translator["t"];
@@ -18,6 +19,7 @@ function VoiceCard(props: {
   item: ScopeRecordItemView;
   formatDate: (value: string) => string;
   cited: boolean;
+  focused?: boolean;
   onJumpSource: (item: ScopeRecordItemView, source: ScopeRecordVoiceSourceView) => void;
   onReview: (item: ScopeRecordItemView) => void;
   onOrganize: (item: ScopeRecordItemView) => Promise<void>;
@@ -110,6 +112,7 @@ function VoiceCard(props: {
       data-testid={`dock-voice-card-${item.id}`}
       data-stage={stageKey}
       data-audio-state={item.audioState ?? "none"}
+      data-focused={props.focused ? "true" : undefined}
     >
       <header className="dock-card-head">
         <span className="dock-voice-title-group">
@@ -211,7 +214,7 @@ function VoiceCard(props: {
 }
 
 /**
- * Right-dock `录音` tab: scope filtering (`全部` / `当前作品` / `当前集` logical unit), status filter,
+ * The `录音` kind of the dock's `全部` tab (scope filter shared by the tab, passed in as `filterMode`): status filter,
  * recording cards with review/jump/playback/organize/clean/2-step delete/`引用到对话`,
  * and a dedicated bottom recording control bar (`F8` toggle, live timer & level, retention hint).
  */
@@ -221,37 +224,26 @@ export function DockVoiceTab(props: {
   citedKeys: ReadonlySet<string>;
   onCiteToChat: (input: SessionRefInput, label: string) => void;
   recordsVersion: number;
+  filterMode: DockRecordFilterMode;
+  focus?: DockCardFocus | null;
 }) {
   const s = useServices();
   const { t, i18n } = s;
   const { dockScope, quickCapture } = props;
-  const [filterMode, setFilterMode] = useState<DockRecordFilterMode>("all");
   const [stateFilter, setStateFilter] = useState<string>("");
+  const listRef = useRef<HTMLDivElement>(null);
 
-  const canFilterWork = Boolean(dockScope.workId);
-  const canFilterUnit = Boolean(dockScope.resourceId);
-  const effectiveMode: DockRecordFilterMode =
-    filterMode === "unit" && !canFilterUnit ? (canFilterWork ? "work" : "all")
-      : filterMode === "work" && !canFilterWork ? "all"
-        : filterMode;
-
-  const filter = useMemo<ScopeRecordsFilter>(() => ({
-    mode: effectiveMode,
-    ...(effectiveMode === "work" && dockScope.workId ? { workId: dockScope.workId } : {}),
-    ...(effectiveMode === "unit" && dockScope.resourceId ? {
-      resourceId: dockScope.resourceId,
-      ...(dockScope.workId ? { workId: dockScope.workId } : {}),
-    } : {}),
-    type: "recording",
-    ...(stateFilter ? { state: stateFilter } : {}),
-    limit: 100,
-  }), [effectiveMode, dockScope.workId, dockScope.resourceId, stateFilter]);
+  const filter = useMemo(
+    () => recordsFilter(props.filterMode, dockScope, "recording", { state: stateFilter }),
+    [props.filterMode, dockScope.workId, dockScope.resourceId, stateFilter],
+  );
 
   const { items, status, reload } = useScopeRecords(dockScope.scope, filter, {
     version: s.shelfKey + props.recordsVersion + s.listsVersion,
     conversationVersion: s.conversationVersion,
     enabled: s.voiceOn,
   });
+  const flashId = useCardFocus(listRef, "dock-voice-card-", props.focus, items.length);
 
   if (!s.voiceOn) {
     return (
@@ -280,39 +272,6 @@ export function DockVoiceTab(props: {
   return (
     <div className="dock-tab-pane" data-testid="dock-voice-pane">
       <div className="dock-toolbar" data-testid="dock-voice-filters">
-        <div className="dock-filter-chips" role="group" aria-label={t("dock.filter.label")}>
-          <button
-            type="button"
-            className={`dock-filter-chip ${effectiveMode === "all" ? "is-active" : ""}`}
-            data-testid="dock-filter-all"
-            aria-pressed={effectiveMode === "all"}
-            onClick={() => setFilterMode("all")}
-          >
-            {t("dock.filter.all")}
-          </button>
-          {canFilterWork ? (
-            <button
-              type="button"
-              className={`dock-filter-chip ${effectiveMode === "work" ? "is-active" : ""}`}
-              data-testid="dock-filter-work"
-              aria-pressed={effectiveMode === "work"}
-              onClick={() => setFilterMode("work")}
-            >
-              {t("dock.filter.work")}
-            </button>
-          ) : null}
-          {canFilterUnit ? (
-            <button
-              type="button"
-              className={`dock-filter-chip ${effectiveMode === "unit" ? "is-active" : ""}`}
-              data-testid="dock-filter-unit"
-              aria-pressed={effectiveMode === "unit"}
-              onClick={() => setFilterMode("unit")}
-            >
-              {t("dock.filter.unit")}
-            </button>
-          ) : null}
-        </div>
         <select
           className="dock-state-select"
           data-testid="dock-voice-state-filter"
@@ -328,7 +287,7 @@ export function DockVoiceTab(props: {
         </select>
       </div>
 
-      <div className="dock-scroll-list" data-testid="dock-voice-list">
+      <div className="dock-scroll-list" data-testid="dock-voice-list" ref={listRef}>
         {status === "loading" && items.length === 0 ? (
           <p className="dock-empty detail-muted">{t("status.loading")}</p>
         ) : items.length === 0 ? (
@@ -341,6 +300,7 @@ export function DockVoiceTab(props: {
               item={item}
               formatDate={i18n.formatDate}
               cited={props.citedKeys.has(`recording:${item.id}`)}
+              focused={flashId === item.id}
               onJumpSource={(voice, source) => {
                 const resourceId = source.resourceId ?? voice.resourceId;
                 if (resourceId && source.locator) void s.open.anchor({ resourceId, resourceRevisionId: undefined, locator: source.locator } as never);

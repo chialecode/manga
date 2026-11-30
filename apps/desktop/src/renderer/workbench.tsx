@@ -366,6 +366,24 @@ export function Workbench(props: {
     });
   }, [dockScope?.chatHidden, convBridge, agent.citeRef, s, t, setDockTab, focusDockInput]);
 
+  // A conversation row of the dock's `全部` list: continues it in the dock's `对话` tab without touching the main panel,
+  // or, beside a full-screen conversation (where the dock has no `对话` tab), switches the main area to it.
+  const openDockConversation = useCallback((sessionId: string, title: string) => {
+    if (dockScope?.chatHidden) {
+      if (sessionId !== dockScope.activeConversationSessionId) void s.open.conversation(sessionId, { contextId: dockScope.contextId, title });
+      return;
+    }
+    if (sessionId !== agent.sessionId) void agent.selectSession(sessionId);
+    setDockTab("chat");
+    focusDockInput("agent-composer");
+  }, [dockScope?.chatHidden, dockScope?.activeConversationSessionId, dockScope?.contextId, agent, s, setDockTab, focusDockInput]);
+
+  const newDockConversation = useCallback(() => {
+    void agent.startNew();
+    setDockTab("chat");
+    focusDockInput("agent-composer");
+  }, [agent, setDockTab, focusDockInput]);
+
   const toggleRecording = useCallback(() => {
     if (!s.voiceOn) return;
     if (s.recorder.state.phase === "idle") s.recorder.toggle();
@@ -579,6 +597,9 @@ export function Workbench(props: {
       quickCapture={quickCapture}
       onCiteToChat={citeToChat}
       recordsVersion={recordsVersion}
+      currentSessionId={(dockScope.chatHidden ? dockScope.activeConversationSessionId : agent.sessionId) ?? null}
+      onOpenConversation={openDockConversation}
+      onNewConversation={newDockConversation}
       expandedNoteDraft={expandedNoteDraft}
       onConsumeExpandedNoteDraft={() => setExpandedNoteDraft(null)}
     />

@@ -9,7 +9,7 @@ import { shelfMemory } from "../../apps/desktop/src/renderer/lib/shelf-memory.ts
 import { resetVideoSupport } from "../../apps/desktop/src/renderer/readers/video-support.ts";
 import { installMatchMedia, installMediaElement, installPointerEvent, removeMatchMedia } from "../helpers/dom.ts";
 import { installHost, stay, workDetail } from "../helpers/app-host.ts";
-import { closeFocusedTab, focusedTitle, openShelf, openWorkPage, settle, showTab, tabTitles, walk } from "../helpers/workspace-ui.ts";
+import { closeFocusedTab, focusedTitle, openDockKind, openShelf, openWorkPage, settle, showTab, tabTitles, walk } from "../helpers/workspace-ui.ts";
 
 Element.prototype.scrollIntoView = () => {};
 
@@ -209,7 +209,7 @@ describe("media pages in the app", () => {
     fireEvent.keyDown(window, { key: "o" });
     await waitFor(() => expect(pane().getByTestId("chat-tag-interval").textContent).toContain("0:10"));
     // Switch to the dedicated 笔记 tab in the right dock: the marked interval tag carries over and saves a time-located note without leaving the player.
-    fireEvent.click(pane().getByTestId("dock-tab-note"));
+    openDockKind("note");
     await waitFor(() => expect(pane().getByTestId("dock-note-tag-interval").textContent).toContain("0:10"));
     fireEvent.change(pane().getByTestId("dock-note-input"), { target: { value: "这里的演出很好" } });
     fireEvent.click(pane().getByTestId("dock-note-save"));
@@ -322,7 +322,7 @@ describe("recording in the app", () => {
     expect(screen.queryByTestId("chat-mic")).toBeNull();
     expect(screen.queryByTestId("record-start")).toBeNull();
     const pane = () => within(screen.getByTestId("shell-dock"));
-    fireEvent.click(pane().getByTestId("dock-tab-voice"));
+    openDockKind("voice");
     await waitFor(() => expect(pane().getByTestId("dock-voice-pane")).toBeTruthy());
     expect(pane().queryByTestId("dock-voice-record-toggle")).toBeNull();
   });
@@ -339,7 +339,7 @@ describe("recording in the app", () => {
     expect(screen.queryByTestId("record-control")).toBeNull();
     expect(screen.queryByTestId("review-open")).toBeNull();
     expect(screen.getByTestId("shell-title-actions").contains(screen.getByTestId("debug-toggle"))).toBe(true);
-    fireEvent.click(pane().getByTestId("dock-tab-voice"));
+    openDockKind("voice");
     await waitFor(() => expect(pane().getByTestId("dock-voice-record-toggle")).toBeTruthy());
     expect(pane().getByTestId("dock-voice-record-toggle").textContent).toContain("F8");
     await waitFor(() => expect(pane().getByTestId("dock-voice-card-cap_1")).toBeTruthy());
@@ -359,7 +359,7 @@ describe("recording in the app", () => {
     render(<App />);
     await waitFor(() => expect(screen.getByTestId("shell-dock")).toBeTruthy());
     const pane = () => within(screen.getByTestId("shell-dock"));
-    fireEvent.click(pane().getByTestId("dock-tab-voice"));
+    openDockKind("voice");
     await waitFor(() => expect(pane().getByTestId("dock-voice-open-cap_1")).toBeTruthy());
     fireEvent.click(pane().getByTestId("dock-voice-open-cap_1"));
     await waitFor(() => expect(screen.getByTestId("review-jump-seg_1-0")).toBeTruthy());
@@ -381,7 +381,7 @@ describe("recording in the app", () => {
     render(<App />);
     await waitFor(() => expect(screen.getByTestId("shell-dock")).toBeTruthy());
     const pane = () => within(screen.getByTestId("shell-dock"));
-    fireEvent.click(pane().getByTestId("dock-tab-voice"));
+    openDockKind("voice");
     await waitFor(() => expect(pane().getByTestId("dock-voice-open-cap_1")).toBeTruthy());
     fireEvent.click(pane().getByTestId("dock-voice-open-cap_1"));
     await waitFor(() => expect(screen.getByTestId("review-jump-seg_1-0")).toBeTruthy());

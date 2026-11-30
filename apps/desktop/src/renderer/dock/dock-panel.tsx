@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { BookOpen, Camera, FileText, FolderKanban, FolderPlus, Globe, MessageSquare, Mic, StickyNote } from "lucide-react";
-import type { DockTab, SessionRefInput, SessionRefView } from "@manga/contracts";
+import { BookOpen, Camera, FileText, FolderKanban, FolderPlus, Globe, LayoutList, MessageSquare, Mic, StickyNote } from "lucide-react";
+import type { DockKind, DockTab, SessionRefInput, SessionRefView } from "@manga/contracts";
 import type { Translator } from "@manga/i18n";
 import type { DockScope } from "../agent-surface.ts";
 import type { QuickCaptureHandle } from "../hooks/use-quick-capture.ts";
 import { asArray, attempt } from "../lib/api.ts";
 import { useServices } from "../workspace/services.tsx";
+import { DockAllList, useScopeConversations } from "./dock-all-tab.tsx";
 import { DockNotesTab } from "./dock-notes-tab.tsx";
 import { DockScreenshotsTab } from "./dock-screenshots-tab.tsx";
+import { effectiveFilterMode, ScopeFilterSelect, type DockCardFocus } from "./dock-shared.tsx";
 import { DockVoiceTab } from "./dock-voice-tab.tsx";
-import { useScopeRecordCounts } from "./use-scope-records.ts";
+import { useScopeRecordCounts, type DockRecordFilterMode } from "./use-scope-records.ts";
 
 type T = Translator["t"];
 
@@ -33,12 +35,32 @@ function ScopeIcon(props: { kind: DockScope["scope"]["kind"] }) {
   }
 }
 
+/** The kind chips of the `全部` tab, in order. A new kind of record is one more entry here, never one more top tab. */
+const KINDS: ReadonlyArray<{ kind: DockKind; label: "dock.tab.all" | "dock.tab.chat" | "dock.tab.note" | "dock.tab.voice" | "dock.tab.screenshot" }> = [
+  { kind: "all", label: "dock.tab.all" },
+  { kind: "conversation", label: "dock.tab.chat" },
+  { kind: "note", label: "dock.tab.note" },
+  { kind: "voice", label: "dock.tab.voice" },
+  { kind: "screenshot", label: "dock.tab.screenshot" },
+];
+
+function KindIcon(props: { kind: DockKind }) {
+  switch (props.kind) {
+    case "all": return <LayoutList size={13} aria-hidden="true" />;
+    case "conversation": return <MessageSquare size={13} aria-hidden="true" />;
+    case "note": return <StickyNote size={13} aria-hidden="true" />;
+    case "voice": return <Mic size={13} aria-hidden="true" />;
+    case "screenshot": return <Camera size={13} aria-hidden="true" />;
+  }
+}
+
 /**
- * Unified 4-tab right dock shell (`对话` / `笔记` / `录音` / `截图`):
- * - Scope header showing the active project / work / file / global space + one-click "加入项目" for implicit work/file scopes.
- * - Top 4 sibling tabs (`role="tablist"`) with live counts and pulsing recording dot, engineered to fit cleanly at 320px–360px.
- * - When a full-screen `conversation` tab is focused (`dockScope.chatHidden`), hides the duplicate `对话` tab and automatically
- *   shows asset tabs (`笔记` / `录音` / `截图`) so the user can browse and cite assets into the full-screen chat.
+ * The right dock (A-144): the scope header (project / work / file / free conversation, with one-click "加入项目" for an
+ * implicit work or file) above two tabs that never grow: `对话` (the dock's conversation) and `全部` (everything of the
+ * scope). The `全部` tab opens on kind chips that wrap — `全部` mixes conversations, notes, recordings and screenshots;
+ * `对话` / `笔记` / `录音` / `截图` show one kind with its own tools — and one scope filter shared by every chip.
+ * Beside a focused full-screen conversation tab (`chatHidden`) the dock shows only the `全部` tab's content, so the same
+ * conversation is never shown twice.
  */
 export function DockPanel(props: {
   dockScope: DockScope;
@@ -49,6 +71,12 @@ export function DockPanel(props: {
   quickCapture: QuickCaptureHandle;
   onCiteToChat: (input: SessionRefInput, label: string) => void;
   recordsVersion: number;
+  /** The conversation the dock (or the full-screen conversation beside it) is on, marked in the `全部` list. */
+  currentSessionId: string | null;
+  /** Continues a conversation of this scope: in the dock's `对话` tab, or in the main area beside a full-screen one. */
+  onOpenConversation: (sessionId: string, title: string) => void;
+  /** Starts a new topic in the dock's `对话` tab (not offered beside a full-screen conversation). */
+  onNewConversation?: () => void;
   expandedNoteDraft?: { text: string; nonce: number } | null;
   onConsumeExpandedNoteDraft?: () => void;
 }) {
@@ -57,11 +85,19 @@ export function DockPanel(props: {
   const { dockScope, activeTab, onSelectTab } = props;
   const [addProjectOpen, setAddProjectOpen] = useState(false);
   const [projects, setProjects] = useState<ProjectOption[] | null>(null);
+  const [filterMode, setFilterMode] = useState<DockRecordFilterMode>("all");
+  const [cardFocus, setCardFocus] = useState<(DockCardFocus & { kind: DockKind }) | null>(null);
   const addProjectRef = useRef<HTMLDivElement>(null);
+  const chipsRef = useRef<HTMLDivElement>(null);
 
   const counts = useScopeRecordCounts(dockScope.scope, {
     version: s.shelfKey + props.recordsVersion + s.listsVersion,
     conversationVersion: s.conversationVersion,
+  });
+  const conversationsOn = s.facets.has("agent");
+  const conversations = useScopeConversations(dockScope.scope, dockScope.contextId, {
+    enabled: conversationsOn,
+    version: s.conversationVersion,
   });
 
   const canAddToProject = s.facets.has("projects") && (dockScope.scope.kind === "work" || dockScope.scope.kind === "resource");
@@ -86,29 +122,47 @@ export function DockPanel(props: {
     [props.activeRefs],
   );
 
-  const visibleTabs = useMemo<DockTab[]>(
-    () => (dockScope.chatHidden ? ["note", "voice", "screenshot"] : ["chat", "note", "voice", "screenshot"]),
-    [dockScope.chatHidden],
-  );
-  const shownTab: DockTab = visibleTabs.includes(activeTab) ? activeTab : visibleTabs[0]!;
+  // The `全部` tab keeps the chip it was last on, so `对话` → `全部` comes back to the same kind.
+  const lastKind = useRef<DockKind>(activeTab === "chat" ? "all" : activeTab);
+  if (activeTab !== "chat") lastKind.current = activeTab;
+  const chatShown = !dockScope.chatHidden && activeTab === "chat";
+  const shownKind: DockKind = activeTab === "chat" ? lastKind.current : activeTab;
+  const shownView: DockTab = chatShown ? "chat" : shownKind;
   const isRecording = s.voiceOn && s.recorder.state.phase !== "idle";
+  const mode = effectiveFilterMode(filterMode, dockScope);
+
+  const kindCount = (kind: DockKind): number => {
+    const recordings = s.voiceOn ? counts.recording : 0;
+    const convs = conversationsOn ? conversations.items.length : 0;
+    switch (kind) {
+      case "all": return counts.note + recordings + counts.screenshot + convs;
+      case "conversation": return convs;
+      case "note": return counts.note;
+      case "voice": return recordings;
+      case "screenshot": return counts.screenshot;
+    }
+  };
+  const kinds = KINDS.filter((entry) => entry.kind !== "conversation" || conversationsOn);
 
   const onTabListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const idx = visibleTabs.indexOf(shownTab);
-    if (idx < 0) return;
-    if (event.key === "ArrowRight") {
+    if (event.key === "ArrowRight" || event.key === "ArrowLeft" || event.key === "Home" || event.key === "End") {
       event.preventDefault();
-      onSelectTab(visibleTabs[(idx + 1) % visibleTabs.length]!);
-    } else if (event.key === "ArrowLeft") {
-      event.preventDefault();
-      onSelectTab(visibleTabs[(idx - 1 + visibleTabs.length) % visibleTabs.length]!);
-    } else if (event.key === "Home") {
-      event.preventDefault();
-      onSelectTab(visibleTabs[0]!);
-    } else if (event.key === "End") {
-      event.preventDefault();
-      onSelectTab(visibleTabs[visibleTabs.length - 1]!);
+      const toChat = event.key === "Home" || ((event.key === "ArrowRight" || event.key === "ArrowLeft") && !chatShown);
+      onSelectTab(toChat ? "chat" : lastKind.current);
+      requestAnimationFrame(() => {
+        document.querySelector<HTMLElement>(`[data-testid="dock-panel"] [data-testid="${toChat ? "dock-tab-chat" : "dock-tab-assets"}"]`)?.focus();
+      });
     }
+  };
+
+  const onKindsKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    const idx = kinds.findIndex((entry) => entry.kind === shownKind);
+    if (idx < 0) return;
+    event.preventDefault();
+    const next = kinds[(idx + (event.key === "ArrowRight" ? 1 : kinds.length - 1)) % kinds.length]!.kind;
+    onSelectTab(next);
+    requestAnimationFrame(() => chipsRef.current?.querySelector<HTMLElement>(`[data-testid="dock-tab-${next}"]`)?.focus());
   };
 
   async function addCurrentScopeToProject(project: ProjectOption) {
@@ -127,10 +181,107 @@ export function DockPanel(props: {
     s.setNotice(t("dock.scope.addedToProject", { name: project.name }));
   }
 
+  const openRecord = (kind: Exclude<DockKind, "all" | "conversation">, id: string) => {
+    setCardFocus((prev) => ({ kind, id, nonce: (prev?.nonce ?? 0) + 1 }));
+    onSelectTab(kind);
+  };
+  const focusFor = (kind: DockKind) => (cardFocus && cardFocus.kind === kind ? cardFocus : null);
+
   const heading = scopeHeadingText(t, dockScope);
+  const allCount = kindCount("all");
+
+  const assets = (
+    <div className="dock-tab-pane" data-testid="dock-assets">
+      <div className="dock-kind-bar">
+        <div
+          className="dock-kind-chips"
+          role="toolbar"
+          aria-label={t("dock.kind.label")}
+          data-testid="dock-kinds"
+          ref={chipsRef}
+          onKeyDown={onKindsKeyDown}
+        >
+          {kinds.map(({ kind, label }) => {
+            const count = kindCount(kind);
+            const active = shownKind === kind;
+            return (
+              <button
+                key={kind}
+                type="button"
+                className={`dock-filter-chip dock-kind-chip ${active ? "is-active" : ""}`}
+                data-testid={`dock-tab-${kind}`}
+                aria-pressed={active}
+                tabIndex={active ? 0 : -1}
+                data-recording={kind === "voice" && isRecording ? "true" : undefined}
+                onClick={() => onSelectTab(kind)}
+              >
+                <KindIcon kind={kind} />
+                <span>{t(label)}</span>
+                {kind === "voice" && isRecording ? <span className="dock-live-dot" data-testid="dock-voice-live-dot" aria-hidden="true" /> : null}
+                {count > 0 ? <span className="dock-tab-count" data-testid={`dock-tab-${kind}-count`}>{count}</span> : null}
+              </button>
+            );
+          })}
+        </div>
+        <ScopeFilterSelect t={t} dockScope={dockScope} mode={filterMode} onChange={setFilterMode} />
+      </div>
+      {shownKind === "all" || shownKind === "conversation" ? (
+        <DockAllList
+          dockScope={dockScope}
+          kind={shownKind}
+          filterMode={mode}
+          quickCapture={props.quickCapture}
+          citedKeys={citedKeys}
+          onCiteToChat={props.onCiteToChat}
+          recordsVersion={props.recordsVersion}
+          conversations={conversations.items}
+          conversationsStatus={conversations.status}
+          currentSessionId={props.currentSessionId}
+          onOpenConversation={props.onOpenConversation}
+          onNewConversation={dockScope.chatHidden ? undefined : props.onNewConversation}
+          onOpenRecord={openRecord}
+        />
+      ) : null}
+      {shownKind === "note" ? (
+        <DockNotesTab
+          dockScope={dockScope}
+          quickCapture={props.quickCapture}
+          citedKeys={citedKeys}
+          onCiteToChat={props.onCiteToChat}
+          recordsVersion={props.recordsVersion}
+          filterMode={mode}
+          focus={focusFor("note")}
+          expandedDraft={props.expandedNoteDraft}
+          onConsumeExpandedDraft={props.onConsumeExpandedNoteDraft}
+        />
+      ) : null}
+      {shownKind === "voice" ? (
+        <DockVoiceTab
+          dockScope={dockScope}
+          quickCapture={props.quickCapture}
+          citedKeys={citedKeys}
+          onCiteToChat={props.onCiteToChat}
+          recordsVersion={props.recordsVersion}
+          filterMode={mode}
+          focus={focusFor("voice")}
+        />
+      ) : null}
+      {shownKind === "screenshot" ? (
+        <DockScreenshotsTab
+          dockScope={dockScope}
+          quickCapture={props.quickCapture}
+          citedKeys={citedKeys}
+          onCiteToChat={props.onCiteToChat}
+          recordsVersion={props.recordsVersion}
+          filterMode={mode}
+          focus={focusFor("screenshot")}
+        />
+      ) : null}
+    </div>
+  );
 
   return (
-    <div className="dock-panel" data-testid="dock-panel" data-active-tab={shownTab} data-chat-hidden={dockScope.chatHidden ? "true" : "false"}>
+    <div className="dock-panel" data-testid="dock-panel" data-active-tab={shownView} data-chat-hidden={dockScope.chatHidden ? "true" : "false"}>
       <header className="dock-scope-header" data-testid="dock-scope-header">
         <span className="dock-scope-badge" title={heading}>
           <ScopeIcon kind={dockScope.scope.kind} />
@@ -176,112 +327,59 @@ export function DockPanel(props: {
         ) : null}
       </header>
 
-      <div
-        className="dock-tabs"
-        role="tablist"
-        aria-label={t("dock.tabs.label")}
-        data-testid="dock-tabs"
-        onKeyDown={onTabListKeyDown}
-      >
-        {!dockScope.chatHidden ? (
-          <button
-            type="button"
-            role="tab"
-            id="dock-tab-chat"
-            aria-selected={shownTab === "chat"}
-            aria-controls="dock-tabpanel-chat"
-            className={`dock-tab ${shownTab === "chat" ? "is-active" : ""}`}
-            data-testid="dock-tab-chat"
-            onClick={() => onSelectTab("chat")}
+      {dockScope.chatHidden ? (
+        <div className="dock-tabpanel" data-testid="dock-tabpanel-assets">{assets}</div>
+      ) : (
+        <>
+          <div
+            className="dock-tabs"
+            role="tablist"
+            aria-label={t("dock.tabs.label")}
+            data-testid="dock-tabs"
+            onKeyDown={onTabListKeyDown}
           >
-            <MessageSquare size={13} aria-hidden="true" />
-            <span className="dock-tab-label">{t("dock.tab.chat")}</span>
-          </button>
-        ) : null}
-        <button
-          type="button"
-          role="tab"
-          id="dock-tab-note"
-          aria-selected={shownTab === "note"}
-          aria-controls="dock-tabpanel-note"
-          className={`dock-tab ${shownTab === "note" ? "is-active" : ""}`}
-          data-testid="dock-tab-note"
-          onClick={() => onSelectTab("note")}
-        >
-          <StickyNote size={13} aria-hidden="true" />
-          <span className="dock-tab-label">{t("dock.tab.note")}</span>
-          {counts.note > 0 ? <span className="dock-tab-count" data-testid="dock-tab-note-count">{counts.note}</span> : null}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          id="dock-tab-voice"
-          aria-selected={shownTab === "voice"}
-          aria-controls="dock-tabpanel-voice"
-          className={`dock-tab ${shownTab === "voice" ? "is-active" : ""}`}
-          data-testid="dock-tab-voice"
-          data-recording={isRecording ? "true" : "false"}
-          onClick={() => onSelectTab("voice")}
-        >
-          <Mic size={13} aria-hidden="true" />
-          <span className="dock-tab-label">{t("dock.tab.voice")}</span>
-          {isRecording ? <span className="dock-live-dot" data-testid="dock-voice-live-dot" aria-hidden="true" /> : null}
-          {counts.recording > 0 ? <span className="dock-tab-count" data-testid="dock-tab-voice-count">{counts.recording}</span> : null}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          id="dock-tab-screenshot"
-          aria-selected={shownTab === "screenshot"}
-          aria-controls="dock-tabpanel-screenshot"
-          className={`dock-tab ${shownTab === "screenshot" ? "is-active" : ""}`}
-          data-testid="dock-tab-screenshot"
-          onClick={() => onSelectTab("screenshot")}
-        >
-          <Camera size={13} aria-hidden="true" />
-          <span className="dock-tab-label">{t("dock.tab.screenshot")}</span>
-          {counts.screenshot > 0 ? <span className="dock-tab-count" data-testid="dock-tab-screenshot-count">{counts.screenshot}</span> : null}
-        </button>
-      </div>
-
-      <div
-        id={`dock-tabpanel-${shownTab}`}
-        role="tabpanel"
-        aria-labelledby={`dock-tab-${shownTab}`}
-        className="dock-tabpanel"
-        data-testid={`dock-tabpanel-${shownTab}`}
-      >
-        {shownTab === "chat" && !dockScope.chatHidden ? props.chatPane : null}
-        {shownTab === "note" ? (
-          <DockNotesTab
-            dockScope={dockScope}
-            quickCapture={props.quickCapture}
-            citedKeys={citedKeys}
-            onCiteToChat={props.onCiteToChat}
-            recordsVersion={props.recordsVersion}
-            expandedDraft={props.expandedNoteDraft}
-            onConsumeExpandedDraft={props.onConsumeExpandedNoteDraft}
-          />
-        ) : null}
-        {shownTab === "voice" ? (
-          <DockVoiceTab
-            dockScope={dockScope}
-            quickCapture={props.quickCapture}
-            citedKeys={citedKeys}
-            onCiteToChat={props.onCiteToChat}
-            recordsVersion={props.recordsVersion}
-          />
-        ) : null}
-        {shownTab === "screenshot" ? (
-          <DockScreenshotsTab
-            dockScope={dockScope}
-            quickCapture={props.quickCapture}
-            citedKeys={citedKeys}
-            onCiteToChat={props.onCiteToChat}
-            recordsVersion={props.recordsVersion}
-          />
-        ) : null}
-      </div>
+            <button
+              type="button"
+              role="tab"
+              id="dock-tab-chat"
+              aria-selected={chatShown}
+              aria-controls="dock-tabpanel-chat"
+              tabIndex={chatShown ? 0 : -1}
+              className={`dock-tab ${chatShown ? "is-active" : ""}`}
+              data-testid="dock-tab-chat"
+              onClick={() => onSelectTab("chat")}
+            >
+              <MessageSquare size={14} aria-hidden="true" />
+              <span className="dock-tab-label">{t("dock.tab.chat")}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="dock-tab-assets"
+              aria-selected={!chatShown}
+              aria-controls="dock-tabpanel-assets"
+              tabIndex={chatShown ? -1 : 0}
+              className={`dock-tab ${!chatShown ? "is-active" : ""}`}
+              data-testid="dock-tab-assets"
+              onClick={() => onSelectTab(lastKind.current)}
+            >
+              <LayoutList size={14} aria-hidden="true" />
+              <span className="dock-tab-label">{t("dock.tab.all")}</span>
+              {chatShown && isRecording ? <span className="dock-live-dot" aria-hidden="true" /> : null}
+              {allCount > 0 ? <span className="dock-tab-count" data-testid="dock-tab-assets-count">{allCount}</span> : null}
+            </button>
+          </div>
+          <div
+            id={chatShown ? "dock-tabpanel-chat" : "dock-tabpanel-assets"}
+            role="tabpanel"
+            aria-labelledby={chatShown ? "dock-tab-chat" : "dock-tab-assets"}
+            className="dock-tabpanel"
+            data-testid={chatShown ? "dock-tabpanel-chat" : "dock-tabpanel-assets"}
+          >
+            {chatShown ? props.chatPane : assets}
+          </div>
+        </>
+      )}
     </div>
   );
 }

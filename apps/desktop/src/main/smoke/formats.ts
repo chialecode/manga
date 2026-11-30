@@ -3,7 +3,7 @@ import path from "node:path";
 import type { BrowserWindow } from "electron";
 import { buildEpubFixture, buildMobiFixture, buildPdfFixture, type MangaProductApp } from "@manga/app-core";
 import { testHooks } from "../test-hooks.ts";
-import { clickTestId, openFromShelf, pressKey, setField, setSelect, tabsOf, waitDrawn, waitForTestId, waitUntil } from "./driver.ts";
+import { clickTestId, openDockKind, openFromShelf, pressKey, setField, setSelect, tabsOf, waitDrawn, waitForTestId, waitUntil } from "./driver.ts";
 import { caller, ensureDock, js, openSettingsPage, toRail, type FlowResult } from "./common.ts";
 
 /**
@@ -125,7 +125,7 @@ export async function runFormatsSmoke(appService: MangaProductApp, grant: string
       let noted = false;
       let excerpt = false;
       if (tagged) {
-        await clickTestId(view, "dock-tab-note");
+        await openDockKind(view, "note");
         await setField(view, "dock-note-input", "格式样本笔记");
         await waitUntil(view, `(document.querySelector('[data-testid="dock-note-input"]')?.value ?? "") === "格式样本笔记"`, 3000);
         noted = await clickTestId(view, "dock-note-save");

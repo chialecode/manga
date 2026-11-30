@@ -64,6 +64,10 @@ export type AgentHandle = {
   citeRef: (input: SessionRefInput, label: string) => Promise<boolean>;
   askWithTag: (tag: QuoteTag) => void;
   reloadStream: () => Promise<void>;
+  /** Switches the dock's conversation to another topic of the same scope (the dock's `全部` list), never touching the main panel. */
+  selectSession: (sessionId: string) => Promise<void>;
+  /** Starts a new topic in the dock's scope, keeping queued `@` refs (the dock's `全部` → `对话` list). */
+  startNew: () => Promise<void>;
 };
 
 /**
@@ -841,6 +845,8 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     citeRef: addRef,
     askWithTag,
     reloadStream: chatView.chat.stream.reload,
+    selectSession: selectSessionInDock,
+    startNew: startNewInDock,
   };
 }
 

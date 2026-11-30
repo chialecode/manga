@@ -520,38 +520,37 @@
 .chat-input-mirror { visibility: hidden; pointer-events: none; overflow: hidden; }
 .chat-input-mirror-wrap > .chat-input { height: 100%; overflow-y: auto; }
 
-.chat-bar-left { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1 1 auto; overflow: hidden; }
-.chat-bar-right { display: flex; align-items: center; gap: 3px; flex: 0 0 auto; margin-left: auto; }
-.chat-mention-btn { width: 28px; height: 28px; flex-shrink: 0; color: var(--color-subtle); }
+.chat-bar-left { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 1 1 auto; overflow: hidden; }
+.chat-bar-right { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; margin-left: auto; }
+/* One family of toolbar controls (A-144): every button of the bar is 28 px, borderless, with 8 px corners and 16 px icons;
+   a switch that is on takes the accent's soft ground (the same as `@` while its picker is open). Only "send" is a filled circle. */
+.chat-bar .icon-button, .chat-bar-right .menu-button { width: 28px; height: 28px; padding: 0; justify-content: center; border-radius: 8px; flex-shrink: 0; }
 .chat-mention-btn:hover, .chat-mention-btn.is-active { background: var(--color-accent-soft); color: var(--color-accent); }
 .chat-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
+  gap: 4px;
   height: 28px;
-  padding: 0 9px;
-  border-radius: 999px;
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
+  min-width: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
   color: var(--color-subtle);
   font-size: 12px;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 .chat-pill:hover:not(:disabled) { background: var(--color-muted); color: var(--color-text); }
-.chat-pill.is-active { background: var(--color-accent-soft); border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border)); color: var(--color-accent); font-weight: 500; }
+.chat-pill.is-active { background: var(--color-accent-soft); color: var(--color-accent); font-weight: 500; }
+.chat-pill.is-active:hover:not(:disabled) { background: var(--color-accent-soft); color: var(--color-accent-deep); }
 @container composer (max-width: 420px) {
-  .chat-bar { gap: 3px; }
-  .chat-bar-left { gap: 3px; }
-  .chat-bar-right { gap: 2px; }
-  .chat-pill { width: 28px; padding: 0; justify-content: center; }
+  .chat-pill { width: 28px; padding: 0; }
   .chat-pill-label { display: none; }
 }
-.chat-composer[data-narrow="true"] .chat-bar { gap: 3px; }
-.chat-composer[data-narrow="true"] .chat-bar-left { gap: 3px; }
-.chat-composer[data-narrow="true"] .chat-bar-right { gap: 2px; }
-.chat-composer[data-narrow="true"] .chat-pill { width: 28px; padding: 0; justify-content: center; }
+.chat-composer[data-narrow="true"] .chat-pill { width: 28px; padding: 0; }
 .chat-composer[data-narrow="true"] .chat-pill-label { display: none; }
 .chat-tag-file { color: var(--color-text); background: var(--color-muted); }
 

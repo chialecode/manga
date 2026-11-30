@@ -8,6 +8,7 @@ import { Bubble, type BubbleActions } from "../../apps/desktop/src/renderer/comp
 import { RecordsPage, type RecordItem } from "../../apps/desktop/src/renderer/pages/settings/records-page.tsx";
 import { installMatchMedia, installPointerEvent, removeMatchMedia } from "../helpers/dom.ts";
 import { installHost } from "../helpers/app-host.ts";
+import { openDockKind } from "../helpers/workspace-ui.ts";
 
 const i18n = createTranslator("zh-CN");
 const t = i18n.t;
@@ -225,7 +226,7 @@ describe("VoiceBubble prominent audio cleanup and delete", () => {
     try {
       render(<App />);
       const dockEl = await screen.findByTestId("shell-dock");
-      fireEvent.click(within(dockEl).getByTestId("dock-tab-voice"));
+      openDockKind("voice");
       await waitFor(() => expect(within(dockEl).getByTestId("dock-voice-card-cap_live")).toBeTruthy());
 
       // 1. Clean audio -> capture.retain(discard) -> shows 音频已清理 badge & keeps transcript text.

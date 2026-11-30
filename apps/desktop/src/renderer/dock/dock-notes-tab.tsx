@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, AtSign, Check, ExternalLink, MapPin, Mic, Pencil, Search, Square, TextQuote, Trash2, X } from "lucide-react";
-import type { ScopeRecordsFilter, SessionRefInput } from "@manga/contracts";
+import type { SessionRefInput } from "@manga/contracts";
 import type { Translator } from "@manga/i18n";
 import type { DockScope } from "../agent-surface.ts";
 import type { QuickCaptureHandle } from "../hooks/use-quick-capture.ts";
@@ -10,6 +10,7 @@ import { quoteTags, useQuoteTags } from "../lib/quote-tags.ts";
 import { useReaderContext } from "../lib/reader-context.ts";
 import { formatClock } from "../readers/video-model.ts";
 import { useServices } from "../workspace/services.tsx";
+import { recordsFilter, useCardFocus, type DockCardFocus } from "./dock-shared.tsx";
 import { useScopeRecords, type DockRecordFilterMode, type ScopeRecordItemView } from "./use-scope-records.ts";
 
 type T = Translator["t"];
@@ -19,6 +20,7 @@ function NoteCard(props: {
   item: ScopeRecordItemView;
   formatDate: (value: string) => string;
   cited: boolean;
+  focused?: boolean;
   onJump: (item: ScopeRecordItemView) => void;
   onOpen: (item: ScopeRecordItemView) => void;
   onEdit: (noteId: string, text: string) => Promise<boolean>;
@@ -46,7 +48,7 @@ function NoteCard(props: {
   }
 
   return (
-    <article className="dock-card dock-note-card" data-testid={`dock-note-card-${item.id}`}>
+    <article className="dock-card dock-note-card" data-testid={`dock-note-card-${item.id}`} data-focused={props.focused ? "true" : undefined}>
       <header className="dock-card-head">
         <strong className="dock-card-title truncate" title={item.title}>{item.title || t("chat.kind.note")}</strong>
         <time className="dock-card-time" dateTime={item.at}>{props.formatDate(item.at)}</time>
@@ -142,37 +144,28 @@ function NoteCard(props: {
 }
 
 /**
- * Right-dock `笔记` tab: scope filtering (`全部` / `当前作品` / `当前集` logical unit), search,
- * note cards with source jump / inline edit / full-tab open / undoable delete / `引用到对话`,
- * and a dedicated zero-AI quick-note bottom composer supporting Right `Alt` dictation via native `<textarea>`.
+ * The zero-AI quick-note box at the bottom of the dock's `笔记` view and of its `全部` list: shows what the note will be
+ * anchored to (quote tags or the live reader position), saves on `Enter` (never while an input method composes) and
+ * takes Right `Alt` dictation through its native `<textarea>`. `extraActions` stand before the save button.
  */
-export function DockNotesTab(props: {
+export function QuickNoteComposer(props: {
   dockScope: DockScope;
   quickCapture: QuickCaptureHandle;
-  citedKeys: ReadonlySet<string>;
-  onCiteToChat: (input: SessionRefInput, label: string) => void;
-  recordsVersion: number;
+  /** Shows the dictation microphone (the `全部` list leaves dictation to Right `Alt`, so its recording button is the only microphone there). */
+  dictation?: boolean;
+  extraActions?: ReactNode;
   expandedDraft?: { text: string; nonce: number } | null;
   onConsumeExpandedDraft?: () => void;
+  onSaved?: () => void;
 }) {
   const s = useServices();
-  const { t, i18n } = s;
+  const { t } = s;
   const { dockScope, quickCapture } = props;
-  const [filterMode, setFilterMode] = useState<DockRecordFilterMode>("all");
-  const [query, setQuery] = useState("");
   const [draft, setDraft] = useState("");
   const [composing, setComposing] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const liveReader = useReaderContext();
   const activeTags = useQuoteTags(dockScope.resourceId ?? undefined);
-
-  // Reset unavailable filter mode when scope/reader changes.
-  const canFilterWork = Boolean(dockScope.workId);
-  const canFilterUnit = Boolean(dockScope.resourceId);
-  const effectiveMode: DockRecordFilterMode =
-    filterMode === "unit" && !canFilterUnit ? (canFilterWork ? "work" : "all")
-      : filterMode === "work" && !canFilterWork ? "all"
-        : filterMode;
 
   useEffect(() => {
     if (!props.expandedDraft) return;
@@ -182,23 +175,6 @@ export function DockNotesTab(props: {
     props.onConsumeExpandedDraft?.();
     requestAnimationFrame(() => inputRef.current?.focus());
   }, [props.expandedDraft?.nonce]);
-
-  const filter = useMemo<ScopeRecordsFilter>(() => ({
-    mode: effectiveMode,
-    ...(effectiveMode === "work" && dockScope.workId ? { workId: dockScope.workId } : {}),
-    ...(effectiveMode === "unit" && dockScope.resourceId ? {
-      resourceId: dockScope.resourceId,
-      ...(dockScope.workId ? { workId: dockScope.workId } : {}),
-    } : {}),
-    type: "note",
-    ...(query.trim() ? { q: query.trim() } : {}),
-    limit: 100,
-  }), [effectiveMode, dockScope.workId, dockScope.resourceId, query]);
-
-  const { items, status, reload } = useScopeRecords(dockScope.scope, filter, {
-    version: s.shelfKey + props.recordsVersion + s.listsVersion,
-    conversationVersion: s.conversationVersion,
-  });
 
   const liveLocationHint = useMemo(() => {
     if (!liveReader || !dockScope.resourceId || liveReader.resourceId !== dockScope.resourceId) return null;
@@ -211,50 +187,130 @@ export function DockNotesTab(props: {
 
   async function submitQuickNote() {
     if (!canSubmit || quickCapture.sending) return;
-    const text = draft;
-    const saved = await quickCapture.sendNote(text, { allowStandalone: true });
+    const saved = await quickCapture.sendNote(draft, { allowStandalone: true });
     if (saved) {
       setDraft("");
-      void reload();
+      props.onSaved?.();
     }
   }
 
   return (
-    <div className="dock-tab-pane" data-testid="dock-notes-pane">
-      <div className="dock-toolbar" data-testid="dock-notes-filters">
-        <div className="dock-filter-chips" role="group" aria-label={t("dock.filter.label")}>
-          <button
-            type="button"
-            className={`dock-filter-chip ${effectiveMode === "all" ? "is-active" : ""}`}
-            data-testid="dock-filter-all"
-            aria-pressed={effectiveMode === "all"}
-            onClick={() => setFilterMode("all")}
-          >
-            {t("dock.filter.all")}
-          </button>
-          {canFilterWork ? (
-            <button
-              type="button"
-              className={`dock-filter-chip ${effectiveMode === "work" ? "is-active" : ""}`}
-              data-testid="dock-filter-work"
-              aria-pressed={effectiveMode === "work"}
-              onClick={() => setFilterMode("work")}
-            >
-              {t("dock.filter.work")}
-            </button>
-          ) : null}
-          {canFilterUnit ? (
-            <button
-              type="button"
-              className={`dock-filter-chip ${effectiveMode === "unit" ? "is-active" : ""}`}
-              data-testid="dock-filter-unit"
-              aria-pressed={effectiveMode === "unit"}
-              onClick={() => setFilterMode("unit")}
-            >
-              {t("dock.filter.unit")}
-            </button>
+    <div className="dock-bottom-bar dock-note-composer" data-testid="dock-note-composer">
+      {(activeTags.length > 0 || liveLocationHint) ? (
+        <div className="dock-note-anchor-row">
+          {activeTags.map((tag) => (
+            <span key={tag.id} className="chat-tag" data-testid={`dock-note-tag-${tag.kind}`}>
+              <TextQuote size={11} aria-hidden="true" />
+              <span className="chat-tag-label">{tag.label}</span>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t("chat.tag.remove")}
+                onClick={() => quoteTags.remove(tag.id)}
+              >
+                <X size={11} aria-hidden="true" />
+              </button>
+            </span>
+          ))}
+          {activeTags.length === 0 && liveLocationHint ? (
+            <span className="dock-anchor-pill" data-testid="dock-note-anchor-pill">
+              <MapPin size={11} aria-hidden="true" />
+              <span>{liveLocationHint}</span>
+            </span>
           ) : null}
         </div>
+      ) : null}
+      <div className="dock-note-input-box">
+        <textarea
+          ref={inputRef}
+          className="dock-note-textarea"
+          data-testid="dock-note-input"
+          rows={2}
+          value={draft}
+          placeholder={t("chat.placeholder.note")}
+          aria-label={t("chat.placeholder.note")}
+          onChange={(event) => setDraft(event.target.value)}
+          onCompositionStart={() => setComposing(true)}
+          onCompositionEnd={() => setComposing(false)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !isImeEvent(event, composing)) {
+              event.preventDefault();
+              void submitQuickNote();
+            }
+          }}
+        />
+        <div className="dock-note-input-actions">
+          <span className="dock-note-hint detail-muted truncate">{t("dock.notes.inputHint")}</span>
+          <span className="flex-1" />
+          {props.dictation !== false && s.voiceOn && s.dictation ? (
+            <button
+              type="button"
+              className="icon-button dock-bar-icon chat-mic"
+              data-testid="dock-note-dictation"
+              data-mode="dictation"
+              aria-pressed={s.dictation.active}
+              aria-label={s.dictation.active ? t("dictation.micAskStop") : t("dictation.micAskStart")}
+              title={s.dictation.active ? t("dictation.micAskStop") : t("dictation.micAskStart")}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => s.dictation!.toggleFromButton(inputRef.current, dockScope.workId)}
+            >
+              {s.dictation.active ? <Square size={14} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
+            </button>
+          ) : null}
+          {props.extraActions}
+          <button
+            type="button"
+            className="chat-send"
+            data-testid="dock-note-save"
+            aria-label={t("chat.send.note")}
+            title={t("chat.send.note")}
+            disabled={!canSubmit || quickCapture.sending}
+            onClick={() => void submitQuickNote()}
+          >
+            <ArrowUp size={16} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The `笔记` kind of the dock's `全部` tab: search, note cards with source jump / inline edit / full-tab open /
+ * undoable delete / `引用到对话`, and the quick-note box. The scope filter (`整个空间` / `当前作品` / `当前集`) is the
+ * tab's shared one, passed in as `filterMode`.
+ */
+export function DockNotesTab(props: {
+  dockScope: DockScope;
+  quickCapture: QuickCaptureHandle;
+  citedKeys: ReadonlySet<string>;
+  onCiteToChat: (input: SessionRefInput, label: string) => void;
+  recordsVersion: number;
+  filterMode: DockRecordFilterMode;
+  focus?: DockCardFocus | null;
+  expandedDraft?: { text: string; nonce: number } | null;
+  onConsumeExpandedDraft?: () => void;
+}) {
+  const s = useServices();
+  const { t, i18n } = s;
+  const { dockScope, quickCapture } = props;
+  const [query, setQuery] = useState("");
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const filter = useMemo(
+    () => recordsFilter(props.filterMode, dockScope, "note", { q: query.trim() }),
+    [props.filterMode, dockScope.workId, dockScope.resourceId, query],
+  );
+
+  const { items, status, reload } = useScopeRecords(dockScope.scope, filter, {
+    version: s.shelfKey + props.recordsVersion + s.listsVersion,
+    conversationVersion: s.conversationVersion,
+  });
+  const flashId = useCardFocus(listRef, "dock-note-card-", props.focus, items.length);
+
+  return (
+    <div className="dock-tab-pane" data-testid="dock-notes-pane">
+      <div className="dock-toolbar" data-testid="dock-notes-filters">
         <label className="dock-search-wrap">
           <Search size={13} aria-hidden="true" />
           <input
@@ -269,7 +325,7 @@ export function DockNotesTab(props: {
         </label>
       </div>
 
-      <div className="dock-scroll-list" data-testid="dock-notes-list">
+      <div className="dock-scroll-list" data-testid="dock-notes-list" ref={listRef}>
         {status === "loading" && items.length === 0 ? (
           <p className="dock-empty detail-muted">{t("status.loading")}</p>
         ) : items.length === 0 ? (
@@ -282,6 +338,7 @@ export function DockNotesTab(props: {
               item={item}
               formatDate={i18n.formatDate}
               cited={props.citedKeys.has(`note:${item.id}`)}
+              focused={flashId === item.id}
               onJump={(note) => { void s.open.noteSource(note.id); }}
               onOpen={(note) => s.open.note(note.id, undefined, { title: note.title })}
               onEdit={async (noteId, text) => {
@@ -303,82 +360,13 @@ export function DockNotesTab(props: {
         )}
       </div>
 
-      <div className="dock-bottom-bar dock-note-composer" data-testid="dock-note-composer">
-        {(activeTags.length > 0 || liveLocationHint) ? (
-          <div className="dock-note-anchor-row">
-            {activeTags.map((tag) => (
-              <span key={tag.id} className="chat-tag" data-testid={`dock-note-tag-${tag.kind}`}>
-                <TextQuote size={11} aria-hidden="true" />
-                <span className="chat-tag-label">{tag.label}</span>
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label={t("chat.tag.remove")}
-                  onClick={() => quoteTags.remove(tag.id)}
-                >
-                  <X size={11} aria-hidden="true" />
-                </button>
-              </span>
-            ))}
-            {activeTags.length === 0 && liveLocationHint ? (
-              <span className="dock-anchor-pill" data-testid="dock-note-anchor-pill">
-                <MapPin size={11} aria-hidden="true" />
-                <span>{liveLocationHint}</span>
-              </span>
-            ) : null}
-          </div>
-        ) : null}
-        <div className="dock-note-input-box">
-          <textarea
-            ref={inputRef}
-            className="dock-note-textarea"
-            data-testid="dock-note-input"
-            rows={2}
-            value={draft}
-            placeholder={t("chat.placeholder.note")}
-            aria-label={t("chat.placeholder.note")}
-            onChange={(event) => setDraft(event.target.value)}
-            onCompositionStart={() => setComposing(true)}
-            onCompositionEnd={() => setComposing(false)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey && !isImeEvent(event, composing)) {
-                event.preventDefault();
-                void submitQuickNote();
-              }
-            }}
-          />
-          <div className="dock-note-input-actions">
-            <span className="dock-note-hint detail-muted">{t("dock.notes.inputHint")}</span>
-            <span className="flex-1" />
-            {s.voiceOn && s.dictation ? (
-              <button
-                type="button"
-                className="icon-button chat-mic"
-                data-testid="dock-note-dictation"
-                data-mode="dictation"
-                aria-pressed={s.dictation.active}
-                aria-label={s.dictation.active ? t("dictation.micAskStop") : t("dictation.micAskStart")}
-                title={s.dictation.active ? t("dictation.micAskStop") : t("dictation.micAskStart")}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => s.dictation!.toggleFromButton(inputRef.current, dockScope.workId)}
-              >
-                {s.dictation.active ? <Square size={14} aria-hidden="true" /> : <Mic size={15} aria-hidden="true" />}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="chat-send"
-              data-testid="dock-note-save"
-              aria-label={t("chat.send.note")}
-              title={t("chat.send.note")}
-              disabled={!canSubmit || quickCapture.sending}
-              onClick={() => void submitQuickNote()}
-            >
-              <ArrowUp size={15} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      </div>
+      <QuickNoteComposer
+        dockScope={dockScope}
+        quickCapture={quickCapture}
+        expandedDraft={props.expandedDraft}
+        onConsumeExpandedDraft={props.onConsumeExpandedDraft}
+        onSaved={() => { void reload(); }}
+      />
     </div>
   );
 }

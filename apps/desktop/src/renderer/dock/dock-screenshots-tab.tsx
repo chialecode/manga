@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AtSign, Camera, Check, FileText, FolderOpen, LayoutGrid, Layers, List, Trash2 } from "lucide-react";
-import type { ScopeRecordsFilter, SessionRefInput } from "@manga/contracts";
+import type { SessionRefInput } from "@manga/contracts";
 import { chordLabel } from "@manga/contracts/keys";
 import type { DockScope } from "../agent-surface.ts";
 import { ScreenshotTargetDialog, type ShotRef } from "../components/screenshot-targets.tsx";
@@ -10,6 +10,7 @@ import { useFocusedScreenshot } from "../lib/capture-bridge.ts";
 import { useKeyTable } from "../lib/key-table.tsx";
 import { formatClock } from "../readers/video-model.ts";
 import { useServices } from "../workspace/services.tsx";
+import { recordsFilter, useCardFocus, type DockCardFocus } from "./dock-shared.tsx";
 import { useScopeRecords, type DockRecordFilterMode, type ScopeRecordItemView } from "./use-scope-records.ts";
 
 /** Bounded LRU thumbnail URL cache for screenshots so re-renders never flicker and expired handles self-heal. */
@@ -74,7 +75,7 @@ function ScreenshotThumb(props: { screenshotId: string; alt: string }) {
 }
 
 /**
- * Right-dock `截图` tab: scope filtering (`全部` / `当前作品` / `当前集` logical unit), grid/list view toggle,
+ * The `截图` kind of the dock's `全部` tab (scope filter shared by the tab, passed in as `filterMode`): grid/list view toggle,
  * thumbnail cards with jump / insert into note / add to whiteboard / open folder / delete / `引用到对话`,
  * and a dedicated bottom one-click screenshot bar (`S` shortcut).
  */
@@ -84,39 +85,29 @@ export function DockScreenshotsTab(props: {
   citedKeys: ReadonlySet<string>;
   onCiteToChat: (input: SessionRefInput, label: string) => void;
   recordsVersion: number;
+  filterMode: DockRecordFilterMode;
+  focus?: DockCardFocus | null;
 }) {
   const s = useServices();
   const { t, i18n } = s;
   const { dockScope, quickCapture } = props;
-  const [filterMode, setFilterMode] = useState<DockRecordFilterMode>("all");
+  const listRef = useRef<HTMLDivElement>(null);
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [targetDialog, setTargetDialog] = useState<{ shot: ShotRef; target: "note" | "board" } | null>(null);
   const focusedShot = useFocusedScreenshot();
   const keyTable = useKeyTable();
 
-  const canFilterWork = Boolean(dockScope.workId);
-  const canFilterUnit = Boolean(dockScope.resourceId);
-  const effectiveMode: DockRecordFilterMode =
-    filterMode === "unit" && !canFilterUnit ? (canFilterWork ? "work" : "all")
-      : filterMode === "work" && !canFilterWork ? "all"
-        : filterMode;
-
-  const filter = useMemo<ScopeRecordsFilter>(() => ({
-    mode: effectiveMode,
-    ...(effectiveMode === "work" && dockScope.workId ? { workId: dockScope.workId } : {}),
-    ...(effectiveMode === "unit" && dockScope.resourceId ? {
-      resourceId: dockScope.resourceId,
-      ...(dockScope.workId ? { workId: dockScope.workId } : {}),
-    } : {}),
-    type: "screenshot",
-    limit: 100,
-  }), [effectiveMode, dockScope.workId, dockScope.resourceId]);
+  const filter = useMemo(
+    () => recordsFilter(props.filterMode, dockScope, "screenshot"),
+    [props.filterMode, dockScope.workId, dockScope.resourceId],
+  );
 
   const { items, status, reload } = useScopeRecords(dockScope.scope, filter, {
     version: s.shelfKey + props.recordsVersion + s.listsVersion,
     conversationVersion: s.conversationVersion,
   });
+  const flashId = useCardFocus(listRef, "dock-screenshot-card-", props.focus, items.length);
 
   const activeShot = focusedShot && dockScope.resourceId === focusedShot.resourceId ? focusedShot : null;
   const shotKey = activeShot
@@ -134,39 +125,6 @@ export function DockScreenshotsTab(props: {
   return (
     <div className="dock-tab-pane" data-testid="dock-screenshots-pane">
       <div className="dock-toolbar" data-testid="dock-screenshots-filters">
-        <div className="dock-filter-chips" role="group" aria-label={t("dock.filter.label")}>
-          <button
-            type="button"
-            className={`dock-filter-chip ${effectiveMode === "all" ? "is-active" : ""}`}
-            data-testid="dock-filter-all"
-            aria-pressed={effectiveMode === "all"}
-            onClick={() => setFilterMode("all")}
-          >
-            {t("dock.filter.all")}
-          </button>
-          {canFilterWork ? (
-            <button
-              type="button"
-              className={`dock-filter-chip ${effectiveMode === "work" ? "is-active" : ""}`}
-              data-testid="dock-filter-work"
-              aria-pressed={effectiveMode === "work"}
-              onClick={() => setFilterMode("work")}
-            >
-              {t("dock.filter.work")}
-            </button>
-          ) : null}
-          {canFilterUnit ? (
-            <button
-              type="button"
-              className={`dock-filter-chip ${effectiveMode === "unit" ? "is-active" : ""}`}
-              data-testid="dock-filter-unit"
-              aria-pressed={effectiveMode === "unit"}
-              onClick={() => setFilterMode("unit")}
-            >
-              {t("dock.filter.unit")}
-            </button>
-          ) : null}
-        </div>
         <div className="dock-view-toggle" role="group" aria-label={t("dock.screenshot.viewMode")}>
           <button
             type="button"
@@ -193,7 +151,7 @@ export function DockScreenshotsTab(props: {
         </div>
       </div>
 
-      <div className={`dock-scroll-list dock-shots-container is-${viewMode}`} data-testid="dock-screenshots-list" data-view={viewMode}>
+      <div className={`dock-scroll-list dock-shots-container is-${viewMode}`} data-testid="dock-screenshots-list" data-view={viewMode} ref={listRef}>
         {status === "loading" && items.length === 0 ? (
           <p className="dock-empty detail-muted">{t("status.loading")}</p>
         ) : items.length === 0 ? (
@@ -204,7 +162,7 @@ export function DockScreenshotsTab(props: {
             const badge = badgeOf(item);
             const origin = [item.workTitle, item.resourceLabel].filter(Boolean).join(" · ");
             return (
-              <article key={item.id} className="dock-card dock-shot-card" data-testid={`dock-screenshot-card-${item.id}`}>
+              <article key={item.id} className="dock-card dock-shot-card" data-testid={`dock-screenshot-card-${item.id}`} data-focused={flashId === item.id ? "true" : undefined}>
                 <button
                   type="button"
                   className="dock-shot-thumb-btn"

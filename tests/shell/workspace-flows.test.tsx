@@ -21,7 +21,7 @@ import type { StreamNote } from "../../apps/desktop/src/renderer/hooks/use-sessi
 import { resetVideoSupport } from "../../apps/desktop/src/renderer/readers/video-support.ts";
 import { installMatchMedia, installMediaElement, installPointerEvent, removeMatchMedia } from "../helpers/dom.ts";
 import { contextHandlers } from "../helpers/app-host.ts";
-import { closeFocusedTab, focusedTitle, openShelf, openWorkPage, tabTitles } from "../helpers/workspace-ui.ts";
+import { closeFocusedTab, focusedTitle, openDockKind, openShelf, openWorkPage, tabTitles } from "../helpers/workspace-ui.ts";
 
 Element.prototype.scrollIntoView = () => {};
 
@@ -1218,7 +1218,7 @@ describe("where a note can be written: a resource or a work, never nowhere (A-48
     expect(calls.of("notes.create")).toEqual([]);
     // Switching to the work page and the dedicated 笔记 tab lets the user save a note bound to the work.
     await openWorkPage("open-res_c1");
-    fireEvent.click(pane().getByTestId("dock-tab-note"));
+    openDockKind("note");
     await waitFor(() => expect(pane().getByTestId("dock-note-input")).toBeTruthy());
     fireEvent.change(pane().getByTestId("dock-note-input"), { target: { value: "作品主页的一条想法" } });
     fireEvent.click(pane().getByTestId("dock-note-save"));

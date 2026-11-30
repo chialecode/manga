@@ -1,6 +1,6 @@
 import type { BrowserWindow } from "electron";
 import type { MangaProductApp } from "@manga/app-core";
-import { clickTestId, openFromShelf, openRecords, revealNovelControls, selectText, setField, waitForTestId, waitFrames, waitUntil } from "./driver.ts";
+import { clickTestId, openDockKind, openFromShelf, openRecords, revealNovelControls, selectText, setField, waitForTestId, waitFrames, waitUntil } from "./driver.ts";
 import { caller, ensureDock, fullscreenRoundTrip, js, type FlowResult } from "./common.ts";
 
 /**
@@ -133,7 +133,7 @@ export async function runReadingLoopSmoke(appService: MangaProductApp, grant: st
   const tagBubbled = await clickTestId(view, "selection-bubble-ask", 4000);
   const tagShown = tagBubbled && await waitUntil(view, `document.querySelector('[data-testid="chat-tag-selection"]')`, 8000);
   // A note from the right-dock Notes tab: the picked passage is its source, the typed text is the user's own.
-  await clickTestId(view, "dock-tab-note");
+  await openDockKind(view, "note");
   await setField(view, "dock-note-input", NOTE_TEXT);
   await waitUntil(view, `(document.querySelector('[data-testid="dock-note-input"]')?.value ?? "") === ${JSON.stringify(NOTE_TEXT)}`, 3000);
   const noteAt = Date.now();

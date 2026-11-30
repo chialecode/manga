@@ -1,4 +1,4 @@
-/* ---- Four-tab right dock: scope header, sibling tabs, in-dock topic switcher, context refs, @ picker, asset tabs ---- */
+/* ---- Right dock (A-144): scope header, the two tabs 对话 / 全部, kind chips, mixed list, topic switcher, context refs, @ picker, kind views ---- */
 
 .dock-panel {
   display: flex;
@@ -79,7 +79,7 @@
 .dock-project-option:hover { background: var(--color-accent-soft); color: var(--color-accent); }
 .dock-popover-empty { margin: 0; padding: 6px 8px; font-size: 12px; }
 
-/* Internal top 4 sibling tabs (designed cleanly for 320px-360px dock width) */
+/* The two top tabs (对话 / 全部): they never grow, so both labels stay whole at 320 px; new kinds become chips inside 全部 */
 .dock-tabs {
   display: flex;
   align-items: center;
@@ -96,11 +96,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 5px;
   flex: 1 1 0;
   min-width: 0;
   height: 28px;
-  padding: 0 5px;
+  padding: 0 8px;
   border: 0;
   border-radius: 7px;
   background: transparent;
@@ -137,6 +137,10 @@
 }
 .dock-tab.is-active .dock-tab-count {
   background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+.dock-kind-chip.is-active .dock-tab-count {
+  background: var(--color-surface);
   color: var(--color-accent);
 }
 .dock-live-dot {
@@ -365,7 +369,41 @@
 .dock-mention-cross { color: var(--color-subtle); font-style: italic; flex-shrink: 0; }
 .dock-mention-empty { margin: 0; padding: 12px 10px; text-align: center; font-size: 12px; }
 
-/* Asset tabs shared toolbar, filter chips, scroll list, cards */
+/* 全部 tab: kind chips that wrap (a new kind is one more chip, never one more top tab) and the one shared scope filter */
+.dock-kind-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex-shrink: 0; min-width: 0; }
+.dock-kind-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.dock-kind-chip { display: inline-flex; align-items: center; gap: 4px; }
+.dock-kind-chip > svg { flex-shrink: 0; }
+.dock-scope-filter { flex-shrink: 0; margin-left: auto; max-width: 100%; padding: 3px 6px; font-size: 11.5px; }
+
+/* The mixed list of 全部 (and of the 对话 chip): one line per thing, the kind pill (the sidebar's, A-103) at the row's end */
+.dock-all-list { list-style: none; margin: 0; gap: 2px; }
+.dock-all-item { display: flex; align-items: center; gap: 2px; min-width: 0; border-radius: 8px; }
+.dock-all-item:hover, .dock-all-item:focus-within { background: var(--color-muted); }
+.dock-all-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 4px 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text);
+  text-align: left;
+}
+.dock-all-icon { display: inline-flex; flex-shrink: 0; color: var(--color-subtle); }
+.dock-all-main { display: flex; flex-direction: column; gap: 1px; flex: 1 1 auto; min-width: 0; }
+.dock-all-title { font-size: 12.5px; font-weight: 500; }
+.dock-all-meta { font-size: 11px; color: var(--color-subtle); font-variant-numeric: tabular-nums; }
+.dock-all-row.is-current .dock-all-title, .dock-all-row.is-current .dock-all-icon { color: var(--color-accent); }
+.dock-all-row.is-current .dock-all-title { font-weight: 600; }
+.dock-all-cite, .dock-all-cite-gap { flex-shrink: 0; width: 24px; height: 24px; margin-right: 4px; }
+.dock-all-cite.is-cited { color: var(--color-accent); background: var(--color-accent-soft); }
+.dock-new-conversation { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; }
+
+/* Kind views: their own toolbar, scroll list, cards */
 .dock-toolbar {
   display: flex;
   flex-direction: column;
@@ -373,7 +411,6 @@
   flex-shrink: 0;
   min-width: 0;
 }
-.dock-filter-chips { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
 .dock-filter-chip {
   padding: 3px 9px;
   border-radius: 999px;
@@ -441,7 +478,10 @@
   background: var(--color-surface);
   min-width: 0;
   overflow-wrap: anywhere;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
 }
+/* The card a 全部 row stood for, marked for a moment after the row was clicked. */
+.dock-card[data-focused="true"] { border-color: var(--color-accent); box-shadow: 0 0 0 2px var(--color-accent-soft); }
 .dock-card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
 .dock-card-title { font-size: 12.5px; font-weight: 600; color: var(--color-text); min-width: 0; }
 .dock-card-time { font-size: 11px; color: var(--color-subtle); font-variant-numeric: tabular-nums; flex-shrink: 0; }
@@ -516,8 +556,11 @@
   line-height: 1.55;
 }
 .dock-note-textarea::placeholder { color: var(--color-subtle); }
-.dock-note-input-actions { display: flex; align-items: center; gap: 6px; }
-.dock-note-hint { font-size: 11px; }
+.dock-note-input-actions { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.dock-note-hint { font-size: 11px; min-width: 0; }
+/* The bottom bars' icon buttons share the composer's 28 px family (dictation, recording, screenshot). */
+.dock-bar-icon { width: 28px; height: 28px; border-radius: 8px; flex-shrink: 0; }
+.dock-bar-icon.is-recording { color: var(--color-danger-text); background: var(--color-danger-soft); }
 
 /* Voice tab bottom recorder control bar */
 .dock-voice-recorder-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; min-width: 0; }
@@ -616,4 +659,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .dock-live-dot { animation: none; }
+  .dock-card { transition: none; }
 }

@@ -463,7 +463,7 @@ export function Composer(props: ComposerProps) {
                 title={props.thinking.enabled && props.thinking.levelLabel ? t("chat.pill.thinkLevel", { level: props.thinking.levelLabel }) : t("chat.pill.thinkOff")}
                 onClick={props.thinking.onToggle}
               >
-                <Brain size={14} aria-hidden="true" />
+                <Brain size={16} aria-hidden="true" />
                 <span className="chat-pill-label">
                   {props.thinking.enabled && props.thinking.levelLabel
                     ? t("chat.pill.thinkLevel", { level: props.thinking.levelLabel })
@@ -482,7 +482,7 @@ export function Composer(props: ComposerProps) {
                 title={!props.plus.webSearch ? t("chat.plus.webSearchMissing") : searchRaisesThink ? t("chat.pill.searchRaisesThink") : t("chat.optIn.webSearchHint")}
                 onClick={props.onToggleWebSearch}
               >
-                <Globe size={14} aria-hidden="true" />
+                <Globe size={16} aria-hidden="true" />
                 <span className="chat-pill-label">{t("chat.pill.search")}</span>
               </button>
             ) : null}
@@ -502,7 +502,7 @@ export function Composer(props: ComposerProps) {
                   else setMentionState({ open: true, mode: "popover", query: "", start: 0, end: 0 });
                 }}
               >
-                <AtSign size={15} aria-hidden="true" />
+                <AtSign size={16} aria-hidden="true" />
               </button>
             ) : null}
             <Menu label={t("chat.plus")} testId="chat-plus" align="end" trigger={<Plus size={16} />} items={plus} />
@@ -518,7 +518,7 @@ export function Composer(props: ComposerProps) {
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => props.dictation!.onToggle(area.current)}
               >
-                {props.dictation.active ? <Square size={15} /> : <Mic size={16} />}
+                {props.dictation.active ? <Square size={14} /> : <Mic size={16} />}
               </button>
             ) : null}
             {props.running ? (

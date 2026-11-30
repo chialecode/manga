@@ -333,16 +333,28 @@ export async function waitDrawn(view: BrowserWindow, testId: string, timeoutMs =
 }
 
 /**
- * Click the right-side screenshot trigger: uses the right-dock Screenshots tab button when the dock is open,
+ * Shows one kind of the right dock's `全部` tab (A-144): `全部` / `对话` / `笔记` / `录音` / `截图` are chips inside that
+ * tab, so from the dock's `对话` tab the `全部` tab is opened first.
+ */
+export async function openDockKind(view: BrowserWindow, kind: "all" | "conversation" | "note" | "voice" | "screenshot", timeoutMs = 4000): Promise<boolean> {
+  const chipDrawn = `${DRAWN}(${PICK}(${JSON.stringify(`dock-tab-${kind}`)}))`;
+  if (!(await view.webContents.executeJavaScript(chipDrawn) as boolean)) {
+    if (!(await clickTestId(view, "dock-tab-assets", Math.min(timeoutMs, 2000)))) return false;
+  }
+  return clickTestId(view, `dock-tab-${kind}`, timeoutMs);
+}
+
+/**
+ * Click the right-side screenshot trigger: uses the right dock's Screenshots kind when the dock is open,
  * otherwise expands the right-edge magnetic handle and presses its screenshot button.
  */
 export async function clickScreenshot(view: BrowserWindow, timeoutMs = 4000): Promise<boolean> {
   const dockOpen = await view.webContents.executeJavaScript(`(() => {
-    const tab = ${PICK}("dock-tab-screenshot");
-    return Boolean(tab && ${DRAWN}(tab));
+    const panel = document.querySelector('[data-testid="shell-dock"] [data-testid="dock-panel"]');
+    return Boolean(panel && ${DRAWN}(panel));
   })()`) as boolean;
   if (dockOpen) {
-    await clickTestId(view, "dock-tab-screenshot", Math.min(timeoutMs, 2000));
+    await openDockKind(view, "screenshot", Math.min(timeoutMs, 2000));
     return clickTestId(view, "dock-screenshot-take", timeoutMs);
   }
   if (await clickTestId(view, "edge-handle-hotzone", Math.min(timeoutMs, 2000))) {

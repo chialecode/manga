@@ -122,7 +122,7 @@ describe("App restore", () => {
     const dockBesideConv = within(screen.getByTestId("shell-dock"));
     expect(dockBesideConv.getByTestId("dock-panel").getAttribute("data-chat-hidden")).toBe("true");
     expect(dockBesideConv.queryByTestId("dock-tab-chat")).toBeNull();
-    expect(dockBesideConv.getByTestId("dock-tab-note").getAttribute("aria-selected")).toBe("true");
+    expect(dockBesideConv.getByTestId("dock-tab-all").getAttribute("aria-pressed")).toBe("true");
     const agentPage = () => within(screen.getByTestId("page-agent"));
     // Pure AI composer has no mode switcher.
     expect(agentPage().queryByTestId("chat-mode-note")).toBeNull();

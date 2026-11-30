@@ -1,0 +1,281 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AtSign, Camera, Check, MessageSquare, MessageSquarePlus, Mic, Square, StickyNote } from "lucide-react";
+import type { ConversationScope, DockKind, SessionRefInput, SessionRefKind } from "@manga/contracts";
+import { chordLabel } from "@manga/contracts/keys";
+import type { Translator } from "@manga/i18n";
+import type { DockScope } from "../agent-surface.ts";
+import type { QuickCaptureHandle } from "../hooks/use-quick-capture.ts";
+import { asArray, attempt } from "../lib/api.ts";
+import { useFocusedScreenshot } from "../lib/capture-bridge.ts";
+import { useKeyTable } from "../lib/key-table.tsx";
+import { formatClock } from "../readers/video-model.ts";
+import { useServices } from "../workspace/services.tsx";
+import { QuickNoteComposer } from "./dock-notes-tab.tsx";
+import { recordsFilter } from "./dock-shared.tsx";
+import { useScopeRecords, type DockRecordFilterMode, type ScopeRecordItemView } from "./use-scope-records.ts";
+
+type T = Translator["t"];
+
+export type DockConversationItem = { sessionId: string; title: string; excerpt: string; runCount: number; updatedAt: string };
+
+/** The conversations of a dock scope (`conversation.history`), refreshed when any conversation changes. */
+export function useScopeConversations(
+  scope: ConversationScope,
+  contextId: string | null,
+  options: { enabled: boolean; version: number },
+): { items: DockConversationItem[]; status: "idle" | "loading" | "ready" | "error" } {
+  const scopeId = scope.kind === "global" ? "" : scope.id;
+  const sig = `${contextId ?? ""}|${scope.kind}|${scopeId}`;
+  // The list is kept with the scope it was read for, so a switch of scope never shows the previous scope's conversations.
+  const [state, setState] = useState<{ sig: string; items: DockConversationItem[]; status: "idle" | "loading" | "ready" | "error" }>(
+    { sig: "", items: [], status: "idle" },
+  );
+  const request = useRef(0);
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
+
+  useEffect(() => {
+    const mine = ++request.current;
+    if (!options.enabled) { setState({ sig, items: [], status: "idle" }); return; }
+    setState((prev) => (prev.sig === sig ? prev : { sig, items: [], status: "loading" }));
+    const input = { scope: scopeRef.current, contextId };
+    // `conversation.history` lists the scope's other conversations; the current one is read (never created) beside it.
+    void Promise.all([
+      attempt<{ conversation: (Omit<DockConversationItem, "excerpt"> & { excerpt?: string }) | null }>("conversation.current", input),
+      attempt<{ items?: DockConversationItem[] }>("conversation.history", { ...input, limit: 100 }),
+    ]).then(([current, history]) => {
+      if (mine !== request.current) return;
+      if (!history.ok) { setState({ sig, items: [], status: "error" }); return; }
+      const others = asArray<DockConversationItem>(history.value.items);
+      const head = current.ok ? current.value.conversation : null;
+      const items = head && !others.some((item) => item.sessionId === head.sessionId)
+        ? [{ ...head, excerpt: head.excerpt ?? "", runCount: head.runCount ?? 0 }, ...others]
+        : others;
+      setState({ sig, items, status: "ready" });
+    });
+  }, [options.enabled, sig, contextId, options.version]);
+
+  return state.sig === sig ? { items: state.items, status: state.status } : { items: [], status: options.enabled ? "loading" : "idle" };
+}
+
+type AllRow =
+  | { kind: "conversation"; id: string; title: string; at: string; detail: string; current: boolean }
+  | { kind: "note" | "recording" | "screenshot"; id: string; title: string; at: string; detail: string; item: ScopeRecordItemView };
+
+const RECORD_DOCK_KIND = { note: "note", recording: "voice", screenshot: "screenshot" } as const;
+
+function RowIcon(props: { kind: AllRow["kind"] }) {
+  switch (props.kind) {
+    case "conversation": return <MessageSquare size={14} aria-hidden="true" />;
+    case "note": return <StickyNote size={14} aria-hidden="true" />;
+    case "recording": return <Mic size={14} aria-hidden="true" />;
+    case "screenshot": return <Camera size={14} aria-hidden="true" />;
+  }
+}
+
+function rowKindLabel(t: T, kind: AllRow["kind"]): string {
+  switch (kind) {
+    case "conversation": return t("dock.tab.chat");
+    case "note": return t("dock.tab.note");
+    case "recording": return t("dock.tab.voice");
+    case "screenshot": return t("dock.tab.screenshot");
+  }
+}
+
+function recordTitle(t: T, item: ScopeRecordItemView): string {
+  if (item.title) return item.title;
+  if (item.preview) return item.preview;
+  if (item.kind === "recording") return `${t("dock.tab.voice")} ${formatClock(item.durationMs ?? 0)}`;
+  return rowKindLabel(t, item.kind);
+}
+
+/**
+ * The `全部` and `对话` kinds of the dock's `全部` tab: one list of the scope's conversations, notes, recordings and
+ * screenshots, newest first, each row ending in its right-aligned kind pill (the sidebar's pill, A-103). A conversation
+ * row continues that conversation in the dock's `对话` tab (or in the main area beside a full-screen conversation); any
+ * other row opens its kind and brings its card into sight. Conversations have no unit, so they show only while the
+ * scope filter is `整个空间`. Recordings are left out while the voice module is off.
+ */
+export function DockAllList(props: {
+  dockScope: DockScope;
+  kind: Extract<DockKind, "all" | "conversation">;
+  filterMode: DockRecordFilterMode;
+  quickCapture: QuickCaptureHandle;
+  citedKeys: ReadonlySet<string>;
+  onCiteToChat: (input: SessionRefInput, label: string) => void;
+  recordsVersion: number;
+  conversations: readonly DockConversationItem[];
+  conversationsStatus: "idle" | "loading" | "ready" | "error";
+  currentSessionId: string | null;
+  onOpenConversation: (sessionId: string, title: string) => void;
+  onNewConversation?: () => void;
+  onOpenRecord: (kind: Exclude<DockKind, "all" | "conversation">, id: string) => void;
+}) {
+  const s = useServices();
+  const { t, i18n } = s;
+  const { dockScope, kind } = props;
+  const keyTable = useKeyTable();
+  const focusedShot = useFocusedScreenshot();
+
+  const filter = useMemo(
+    () => recordsFilter(props.filterMode, dockScope, "all"),
+    [props.filterMode, dockScope.workId, dockScope.resourceId],
+  );
+  const records = useScopeRecords(dockScope.scope, filter, {
+    version: s.shelfKey + props.recordsVersion + s.listsVersion,
+    conversationVersion: s.conversationVersion,
+    enabled: kind === "all",
+  });
+
+  const showConversations = props.filterMode === "all";
+  const rows = useMemo<AllRow[]>(() => {
+    const list: AllRow[] = [];
+    if (showConversations) {
+      for (const conv of props.conversations) {
+        list.push({
+          kind: "conversation",
+          id: conv.sessionId,
+          title: conv.title || t("conversation.current"),
+          at: conv.updatedAt,
+          detail: conv.excerpt,
+          current: conv.sessionId === props.currentSessionId,
+        });
+      }
+    }
+    if (kind === "all") {
+      for (const item of records.items) {
+        if (item.kind === "recording" && !s.voiceOn) continue;
+        list.push({
+          kind: item.kind,
+          id: item.id,
+          title: recordTitle(t, item),
+          at: item.at,
+          detail: [item.workTitle, item.resourceLabel].filter(Boolean).join(" · "),
+          item,
+        });
+      }
+    }
+    return list.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  }, [showConversations, props.conversations, props.currentSessionId, kind, records.items, s.voiceOn, t]);
+
+  const loading = (kind === "all" && records.status === "loading" && records.items.length === 0)
+    || (showConversations && props.conversationsStatus === "loading" && props.conversations.length === 0);
+
+  const cite = useCallback((row: Extract<AllRow, { item: ScopeRecordItemView }>) => {
+    const refKind: SessionRefKind = row.kind;
+    props.onCiteToChat({ kind: refKind, targetId: row.id, ...(row.item.workId ? { workId: row.item.workId } : {}) }, row.title);
+  }, [props.onCiteToChat]);
+
+  const activeShot = focusedShot && dockScope.resourceId === focusedShot.resourceId ? focusedShot : null;
+  const shotChord = keyTable[activeShot?.kind === "comic" ? "comic.screenshot" : "video.screenshot"]?.[0];
+  const shotLabel = activeShot
+    ? (shotChord ? t("edge.screenshotKey", { label: activeShot.label, key: chordLabel(shotChord) }) : activeShot.label)
+    : t("dock.screenshot.noReader");
+  const recState = s.recorder.state;
+  const recording = recState.phase !== "idle";
+  const recordLabel = recording
+    ? t("dock.voice.stopNow", { time: formatClock(recState.elapsedMs) })
+    : t("record.startKey", { key: s.recorder.settings.toggleKey });
+
+  return (
+    <div className="dock-tab-pane" data-testid={kind === "all" ? "dock-all-pane" : "dock-conversations-pane"}>
+      <ul className="dock-scroll-list dock-all-list" data-testid="dock-all-list" aria-label={kind === "all" ? t("dock.tab.all") : t("dock.tab.chat")}>
+        {loading ? (
+          <li className="dock-empty detail-muted">{t("status.loading")}</li>
+        ) : rows.length === 0 ? (
+          <li className="dock-empty detail-muted" data-testid="dock-all-empty">
+            {kind === "all" ? t("dock.all.empty") : t("dock.conversations.empty")}
+          </li>
+        ) : rows.map((row) => {
+          const cited = row.kind !== "conversation" && props.citedKeys.has(`${row.kind}:${row.id}`);
+          const time = i18n.formatDate(row.at);
+          return (
+            <li key={`${row.kind}:${row.id}`} className="dock-all-item" data-kind={row.kind}>
+              <button
+                type="button"
+                className={`dock-all-row ${row.kind === "conversation" && row.current ? "is-current" : ""}`}
+                data-testid={`dock-all-open-${row.kind}-${row.id}`}
+                aria-current={row.kind === "conversation" && row.current ? "true" : undefined}
+                title={row.detail ? `${row.title}\n${row.detail}` : row.title}
+                onClick={() => {
+                  if (row.kind === "conversation") props.onOpenConversation(row.id, row.title);
+                  else props.onOpenRecord(RECORD_DOCK_KIND[row.kind], row.id);
+                }}
+              >
+                <span className="dock-all-icon"><RowIcon kind={row.kind} /></span>
+                <span className="dock-all-main">
+                  <span className="dock-all-title truncate">{row.title}</span>
+                  <span className="dock-all-meta truncate">
+                    {row.detail ? `${row.detail} · ${time}` : time}
+                  </span>
+                </span>
+                <span className="sidebar-pill" data-testid="dock-all-pill">{rowKindLabel(t, row.kind)}</span>
+              </button>
+              {row.kind !== "conversation" ? (
+                <button
+                  type="button"
+                  className={`icon-button dock-card-icon dock-all-cite ${cited ? "is-cited" : ""}`}
+                  data-testid={`dock-all-cite-${row.kind}-${row.id}`}
+                  aria-pressed={cited}
+                  aria-label={cited ? t("dock.cited") : t("dock.citeToChat")}
+                  title={cited ? t("dock.cited") : t("dock.citeToChat")}
+                  onClick={() => cite(row)}
+                >
+                  {cited ? <Check size={13} aria-hidden="true" /> : <AtSign size={13} aria-hidden="true" />}
+                </button>
+              ) : <span className="dock-all-cite-gap" aria-hidden="true" />}
+            </li>
+          );
+        })}
+      </ul>
+
+      {kind === "all" ? (
+        <QuickNoteComposer
+          dockScope={dockScope}
+          quickCapture={props.quickCapture}
+          dictation={false}
+          onSaved={() => { void records.reload(); }}
+          extraActions={(
+            <>
+              {s.voiceOn ? (
+                <button
+                  type="button"
+                  className={`icon-button dock-bar-icon ${recording ? "is-recording" : ""}`}
+                  data-testid="dock-all-record"
+                  data-phase={recState.phase}
+                  aria-pressed={recording}
+                  aria-label={recordLabel}
+                  title={recordLabel}
+                  onClick={() => {
+                    if (recState.phase === "idle") s.recorder.toggle();
+                    else if (recState.phase === "recording") void s.recorder.stop("user");
+                  }}
+                >
+                  {recording ? <Square size={14} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="icon-button dock-bar-icon"
+                data-testid="dock-all-screenshot"
+                aria-label={shotLabel}
+                title={shotLabel}
+                disabled={!activeShot || activeShot.disabled}
+                onClick={() => { if (activeShot) void activeShot.take(); }}
+              >
+                <Camera size={16} aria-hidden="true" />
+              </button>
+            </>
+          )}
+        />
+      ) : props.onNewConversation ? (
+        <div className="dock-bottom-bar">
+          <button type="button" className="secondary-button dock-new-conversation" data-testid="dock-all-new-conversation" onClick={props.onNewConversation}>
+            <MessageSquarePlus size={15} aria-hidden="true" />
+            <span>{t("conversation.new")}</span>
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
