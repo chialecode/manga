@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { BookOpen, Camera, FileText, FolderKanban, FolderPlus, Globe, LayoutList, MessageSquare, Mic, StickyNote } from "lucide-react";
 import type { DockKind, DockTab, SessionRefInput, SessionRefView } from "@manga/contracts";
 import type { Translator } from "@manga/i18n";
@@ -9,7 +9,7 @@ import { useServices } from "../workspace/services.tsx";
 import { DockAllList, useScopeConversations } from "./dock-all-tab.tsx";
 import { DockNotesTab } from "./dock-notes-tab.tsx";
 import { DockScreenshotsTab } from "./dock-screenshots-tab.tsx";
-import { effectiveFilterMode, ScopeFilterSelect, type DockCardFocus } from "./dock-shared.tsx";
+import { conversationsInFilter, effectiveFilterMode, recordsFilter, ScopeFilterSelect, type DockCardFocus } from "./dock-shared.tsx";
 import { DockVoiceTab } from "./dock-voice-tab.tsx";
 import { useScopeRecordCounts, type DockRecordFilterMode } from "./use-scope-records.ts";
 
@@ -90,7 +90,9 @@ export function DockPanel(props: {
   const addProjectRef = useRef<HTMLDivElement>(null);
   const chipsRef = useRef<HTMLDivElement>(null);
 
-  const counts = useScopeRecordCounts(dockScope.scope, {
+  const mode = effectiveFilterMode(filterMode, dockScope);
+  const countsFilter = useMemo(() => recordsFilter(mode, dockScope, "all"), [mode, dockScope.workId, dockScope.resourceId]);
+  const counts = useScopeRecordCounts(dockScope.scope, countsFilter, {
     version: s.shelfKey + props.recordsVersion + s.listsVersion,
     conversationVersion: s.conversationVersion,
   });
@@ -126,14 +128,16 @@ export function DockPanel(props: {
   const lastKind = useRef<DockKind>(activeTab === "chat" ? "all" : activeTab);
   if (activeTab !== "chat") lastKind.current = activeTab;
   const chatShown = !dockScope.chatHidden && activeTab === "chat";
-  const shownKind: DockKind = activeTab === "chat" ? lastKind.current : activeTab;
+  // A saved `对话` chip whose module is off shows `全部` instead of a list nobody can use.
+  const wantedKind: DockKind = activeTab === "chat" ? lastKind.current : activeTab;
+  const shownKind: DockKind = wantedKind === "conversation" && !conversationsOn ? "all" : wantedKind;
   const shownView: DockTab = chatShown ? "chat" : shownKind;
   const isRecording = s.voiceOn && s.recorder.state.phase !== "idle";
-  const mode = effectiveFilterMode(filterMode, dockScope);
 
+  // Every count follows the shared filter, so a chip never promises rows its list will not show.
   const kindCount = (kind: DockKind): number => {
     const recordings = s.voiceOn ? counts.recording : 0;
-    const convs = conversationsOn ? conversations.items.length : 0;
+    const convs = conversationsOn && conversationsInFilter(mode, dockScope) ? conversations.items.length : 0;
     switch (kind) {
       case "all": return counts.note + recordings + counts.screenshot + convs;
       case "conversation": return convs;
@@ -143,12 +147,17 @@ export function DockPanel(props: {
     }
   };
   const kinds = KINDS.filter((entry) => entry.kind !== "conversation" || conversationsOn);
+  /** A view the person picks: a card a `全部` row asked for and that was never shown is dropped, not shown later. */
+  const selectView = (view: DockTab) => {
+    setCardFocus(null);
+    onSelectTab(view);
+  };
 
   const onTabListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "ArrowRight" || event.key === "ArrowLeft" || event.key === "Home" || event.key === "End") {
       event.preventDefault();
       const toChat = event.key === "Home" || ((event.key === "ArrowRight" || event.key === "ArrowLeft") && !chatShown);
-      onSelectTab(toChat ? "chat" : lastKind.current);
+      selectView(toChat ? "chat" : lastKind.current);
       requestAnimationFrame(() => {
         document.querySelector<HTMLElement>(`[data-testid="dock-panel"] [data-testid="${toChat ? "dock-tab-chat" : "dock-tab-assets"}"]`)?.focus();
       });
@@ -161,7 +170,7 @@ export function DockPanel(props: {
     if (idx < 0) return;
     event.preventDefault();
     const next = kinds[(idx + (event.key === "ArrowRight" ? 1 : kinds.length - 1)) % kinds.length]!.kind;
-    onSelectTab(next);
+    selectView(next);
     requestAnimationFrame(() => chipsRef.current?.querySelector<HTMLElement>(`[data-testid="dock-tab-${next}"]`)?.focus());
   };
 
@@ -186,6 +195,10 @@ export function DockPanel(props: {
     onSelectTab(kind);
   };
   const focusFor = (kind: DockKind) => (cardFocus && cardFocus.kind === kind ? cardFocus : null);
+  // A card shown once is not brought back: the request is used up when its card is in sight.
+  const consumeFocus = useCallback((nonce: number) => {
+    setCardFocus((prev) => (prev && prev.nonce === nonce ? null : prev));
+  }, []);
 
   const heading = scopeHeadingText(t, dockScope);
   const allCount = kindCount("all");
@@ -213,7 +226,7 @@ export function DockPanel(props: {
                 aria-pressed={active}
                 tabIndex={active ? 0 : -1}
                 data-recording={kind === "voice" && isRecording ? "true" : undefined}
-                onClick={() => onSelectTab(kind)}
+                onClick={() => selectView(kind)}
               >
                 <KindIcon kind={kind} />
                 <span>{t(label)}</span>
@@ -251,6 +264,7 @@ export function DockPanel(props: {
           recordsVersion={props.recordsVersion}
           filterMode={mode}
           focus={focusFor("note")}
+          onFocusConsumed={consumeFocus}
           expandedDraft={props.expandedNoteDraft}
           onConsumeExpandedDraft={props.onConsumeExpandedNoteDraft}
         />
@@ -264,6 +278,7 @@ export function DockPanel(props: {
           recordsVersion={props.recordsVersion}
           filterMode={mode}
           focus={focusFor("voice")}
+          onFocusConsumed={consumeFocus}
         />
       ) : null}
       {shownKind === "screenshot" ? (
@@ -275,6 +290,7 @@ export function DockPanel(props: {
           recordsVersion={props.recordsVersion}
           filterMode={mode}
           focus={focusFor("screenshot")}
+          onFocusConsumed={consumeFocus}
         />
       ) : null}
     </div>
@@ -361,7 +377,7 @@ export function DockPanel(props: {
               tabIndex={chatShown ? -1 : 0}
               className={`dock-tab ${!chatShown ? "is-active" : ""}`}
               data-testid="dock-tab-assets"
-              onClick={() => onSelectTab(lastKind.current)}
+              onClick={() => selectView(lastKind.current)}
             >
               <LayoutList size={14} aria-hidden="true" />
               <span className="dock-tab-label">{t("dock.tab.all")}</span>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ConversationScope, ScopeRecordsFilter, SourceLocator } from "@manga/contracts";
 import { asArray, attempt } from "../lib/api.ts";
 import { onListsChanged } from "../lib/lists-changed.ts";
@@ -158,15 +158,13 @@ export function useScopeRecords(
   return { items, counts, total, status, error, reload };
 }
 
-/** Lightweight unfiltered record counts for the 4-tab right-dock header badges. */
+/** Record counts for the right dock's kind chips under the shared scope filter (only the counts are used, so one row is asked for). */
 export function useScopeRecordCounts(
   scope: ConversationScope | null | undefined,
+  filter: ScopeRecordsFilter,
   options: { version?: number; conversationVersion?: number; enabled?: boolean } = {},
 ): ScopeRecordCounts {
-  const { counts } = useScopeRecords(
-    scope,
-    { mode: "all", limit: 1 },
-    options,
-  );
+  const countsFilter = useMemo(() => ({ ...filter, type: "all" as const, limit: 1 }), [filter]);
+  const { counts } = useScopeRecords(scope, countsFilter, options);
   return counts;
 }

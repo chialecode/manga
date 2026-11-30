@@ -288,6 +288,7 @@ export function DockNotesTab(props: {
   recordsVersion: number;
   filterMode: DockRecordFilterMode;
   focus?: DockCardFocus | null;
+  onFocusConsumed?: (nonce: number) => void;
   expandedDraft?: { text: string; nonce: number } | null;
   onConsumeExpandedDraft?: () => void;
 }) {
@@ -306,7 +307,7 @@ export function DockNotesTab(props: {
     version: s.shelfKey + props.recordsVersion + s.listsVersion,
     conversationVersion: s.conversationVersion,
   });
-  const flashId = useCardFocus(listRef, "dock-note-card-", props.focus, items.length);
+  const flashId = useCardFocus(listRef, "dock-note-card-", props.focus, items.length, props.onFocusConsumed);
 
   return (
     <div className="dock-tab-pane" data-testid="dock-notes-pane">

@@ -18,6 +18,18 @@ export function effectiveFilterMode(mode: DockRecordFilterMode, dockScope: DockS
   return mode;
 }
 
+/**
+ * Whether the scope's conversations fall inside the shared filter. A conversation belongs to its whole scope, never to one
+ * episode, and a project's conversations to no single work: a file scope keeps them under every filter, a work scope under
+ * `当前作品`, and anything narrower than the scope leaves them out.
+ */
+export function conversationsInFilter(mode: DockRecordFilterMode, dockScope: DockScope): boolean {
+  const effective = effectiveFilterMode(mode, dockScope);
+  if (effective === "all") return true;
+  if (dockScope.scope.kind === "resource") return true;
+  return dockScope.scope.kind === "work" && effective === "work";
+}
+
 /** The `scope.records` filter of one kind view (or of the mixed `全部` list) under the shared scope filter. */
 export function recordsFilter(
   mode: DockRecordFilterMode,
@@ -73,13 +85,15 @@ const FLASH_MS = 1600;
 
 /**
  * Brings the card a `全部` row asked for into sight once its list has it, and marks it for a short moment
- * (`data-focused`), so the person sees which card the row stood for. Scrolls without animation.
+ * (`data-focused`), so the person sees which card the row stood for. Scrolls without animation. The request is used up
+ * once it is shown (`onConsumed`): coming back to the kind later does not bring the old card back.
  */
 export function useCardFocus(
   listRef: RefObject<HTMLElement | null>,
   testIdPrefix: string,
   focus: DockCardFocus | null | undefined,
   itemCount: number,
+  onConsumed?: (nonce: number) => void,
 ): string | null {
   const [flashId, setFlashId] = useState<string | null>(null);
   const handled = useRef<number | null>(null);
@@ -91,7 +105,8 @@ export function useCardFocus(
     handled.current = focus.nonce;
     node.scrollIntoView({ block: "nearest" });
     setFlashId(focus.id);
-  }, [focus, itemCount, listRef, testIdPrefix]);
+    onConsumed?.(focus.nonce);
+  }, [focus, itemCount, listRef, testIdPrefix, onConsumed]);
 
   useEffect(() => {
     if (!flashId) return;

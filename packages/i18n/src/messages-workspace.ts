@@ -162,6 +162,7 @@ export const zhCNWorkspace = {
   "dock.kind.label": "按类型查看",
   "dock.all.empty": "当前范围还没有内容，在下方记一笔、录音或截图吧。",
   "dock.conversations.empty": "当前范围还没有对话。",
+  "dock.conversations.filtered": "对话属于整个范围，不按这个筛选归类；切回“整个空间”就能看到。",
   "dock.chat.switchTopic": "切换话题",
   "dock.chat.topicList": "当前空间的话题",
   "dock.chat.newTopicShort": "+ 新话题",

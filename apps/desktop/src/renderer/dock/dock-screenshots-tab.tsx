@@ -87,6 +87,7 @@ export function DockScreenshotsTab(props: {
   recordsVersion: number;
   filterMode: DockRecordFilterMode;
   focus?: DockCardFocus | null;
+  onFocusConsumed?: (nonce: number) => void;
 }) {
   const s = useServices();
   const { t, i18n } = s;
@@ -107,7 +108,7 @@ export function DockScreenshotsTab(props: {
     version: s.shelfKey + props.recordsVersion + s.listsVersion,
     conversationVersion: s.conversationVersion,
   });
-  const flashId = useCardFocus(listRef, "dock-screenshot-card-", props.focus, items.length);
+  const flashId = useCardFocus(listRef, "dock-screenshot-card-", props.focus, items.length, props.onFocusConsumed);
 
   const activeShot = focusedShot && dockScope.resourceId === focusedShot.resourceId ? focusedShot : null;
   const shotKey = activeShot

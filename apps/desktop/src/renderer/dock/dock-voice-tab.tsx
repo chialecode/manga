@@ -226,6 +226,7 @@ export function DockVoiceTab(props: {
   recordsVersion: number;
   filterMode: DockRecordFilterMode;
   focus?: DockCardFocus | null;
+  onFocusConsumed?: (nonce: number) => void;
 }) {
   const s = useServices();
   const { t, i18n } = s;
@@ -243,7 +244,7 @@ export function DockVoiceTab(props: {
     conversationVersion: s.conversationVersion,
     enabled: s.voiceOn,
   });
-  const flashId = useCardFocus(listRef, "dock-voice-card-", props.focus, items.length);
+  const flashId = useCardFocus(listRef, "dock-voice-card-", props.focus, items.length, props.onFocusConsumed);
 
   if (!s.voiceOn) {
     return (

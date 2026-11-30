@@ -172,7 +172,7 @@ export function Workbench(props: {
     return () => { live = false; };
   }, [context, s.projectsVersion]);
 
-  // ---- the 4-tab right dock: follows the focused tab's scope (including asset tabs beside full-screen conversation tabs) ----
+  // ---- the right dock (对话 / 全部): follows the focused tab's scope (including the 全部 content beside a full-screen conversation tab) ----
   const reading = useReaderContext();
   const readingResourceId = reading?.resourceId;
   const readingRevisionId = reading?.revisionId;

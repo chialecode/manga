@@ -143,13 +143,15 @@ function setupDockHost(options: HostOptions = {}) {
       "screenshot.save": () => ({ id: "shot_new", title: "新截图" }),
       "scope.records": (input) => {
         const type = input.filter?.type as string | undefined;
-        const all = [SAMPLE_NOTE, SAMPLE_VOICE, SAMPLE_SHOT];
+        // Only the note belongs to the current unit; counts are those of the filtered set, as the service gives them.
+        const all = input.filter?.mode === "unit" ? [SAMPLE_NOTE] : [SAMPLE_NOTE, SAMPLE_VOICE, SAMPLE_SHOT];
         const items = type && type !== "all" ? all.filter((item) => item.kind === type) : all;
+        const count = (kind: string) => all.filter((item) => item.kind === kind).length;
         return {
           scope: input.scope,
           items,
           total: items.length,
-          counts: { all: all.length, note: 1, recording: 1, screenshot: 1 },
+          counts: { all: all.length, note: count("note"), recording: count("recording"), screenshot: count("screenshot") },
         };
       },
       "scope.mentionCandidates": (input) => ({
@@ -302,6 +304,11 @@ describe("Right Dock Chat and All Tabs", () => {
     fireEvent.click(await dock().findByTestId("dock-all-open-note-note_1"));
     await waitFor(() => expect(dock().getByTestId("dock-tab-note").getAttribute("aria-pressed")).toBe("true"));
     await waitFor(() => expect(dock().getByTestId("dock-note-card-note_1").getAttribute("data-focused")).toBe("true"));
+    // The card is shown once: coming back to 笔记 later does not jump to it again.
+    openDockKind("all");
+    fireEvent.click(dock().getByTestId("dock-tab-note"));
+    await waitFor(() => expect(dock().getByTestId("dock-note-card-note_1")).toBeTruthy());
+    expect(dock().getByTestId("dock-note-card-note_1").getAttribute("data-focused")).toBeNull();
 
     // One scope filter for every chip: 当前集 asks for that unit and leaves the unit-less conversations out of 全部.
     fireEvent.change(dock().getByTestId("dock-filter-scope"), { target: { value: "unit" } });
@@ -310,10 +317,22 @@ describe("Right Dock Chat and All Tabs", () => {
     await waitFor(() => expect(host.of("scope.records").some((c) => c.input.filter?.type === "all" && c.input.filter?.mode === "unit")).toBe(true));
     await waitFor(() => expect(dock().getByTestId("dock-all-open-note-note_1")).toBeTruthy());
     expect(dock().queryByTestId("dock-all-open-conversation-ses_w1")).toBeNull();
+    // The counts follow the filter: one note in this unit, and no conversation (a work's conversations belong to no episode).
+    await waitFor(() => expect(dock().getByTestId("dock-tab-all-count").textContent).toBe("1"));
+    expect(dock().queryByTestId("dock-tab-conversation-count")).toBeNull();
+    expect(dock().queryByTestId("dock-tab-voice-count")).toBeNull();
+    // The 对话 chip says the filter hides them rather than that there are none.
+    openDockKind("conversation");
+    await waitFor(() => expect(dock().getByTestId("dock-all-empty").textContent).toBe("对话属于整个范围，不按这个筛选归类；切回“整个空间”就能看到。"));
+    // 当前作品 in a work scope is the whole scope: its conversations are listed.
+    fireEvent.change(dock().getByTestId("dock-filter-scope"), { target: { value: "work" } });
+    await waitFor(() => expect(dock().getByTestId("dock-all-open-conversation-ses_w1")).toBeTruthy());
+    await waitFor(() => expect(dock().getByTestId("dock-tab-conversation-count").textContent).toBe("2"));
     fireEvent.change(dock().getByTestId("dock-filter-scope"), { target: { value: "all" } });
+    openDockKind("all");
 
     // 全部 cites a record into the dock's conversation in one click.
-    fireEvent.click(dock().getByTestId("dock-all-cite-screenshot-shot_1"));
+    fireEvent.click(await dock().findByTestId("dock-all-cite-screenshot-shot_1"));
     await waitFor(() => expect(host.of("conversation.setRefs").some((c) => c.input.refs?.some((r: { kind: string; targetId: string }) => r.kind === "screenshot" && r.targetId === "shot_1"))).toBe(true));
 
     // The 对话 chip lists only conversations and starts a new topic in the dock.

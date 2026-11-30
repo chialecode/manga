@@ -11,7 +11,7 @@ import { useKeyTable } from "../lib/key-table.tsx";
 import { formatClock } from "../readers/video-model.ts";
 import { useServices } from "../workspace/services.tsx";
 import { QuickNoteComposer } from "./dock-notes-tab.tsx";
-import { recordsFilter } from "./dock-shared.tsx";
+import { conversationsInFilter, recordsFilter } from "./dock-shared.tsx";
 import { useScopeRecords, type DockRecordFilterMode, type ScopeRecordItemView } from "./use-scope-records.ts";
 
 type T = Translator["t"];
@@ -93,8 +93,8 @@ function recordTitle(t: T, item: ScopeRecordItemView): string {
  * The `全部` and `对话` kinds of the dock's `全部` tab: one list of the scope's conversations, notes, recordings and
  * screenshots, newest first, each row ending in its right-aligned kind pill (the sidebar's pill, A-103). A conversation
  * row continues that conversation in the dock's `对话` tab (or in the main area beside a full-screen conversation); any
- * other row opens its kind and brings its card into sight. Conversations have no unit, so they show only while the
- * scope filter is `整个空间`. Recordings are left out while the voice module is off.
+ * other row opens its kind and brings its card into sight. Conversations belong to the whole scope, so a filter narrower
+ * than the scope leaves them out (`conversationsInFilter`). Recordings are left out while the voice module is off.
  */
 export function DockAllList(props: {
   dockScope: DockScope;
@@ -127,7 +127,7 @@ export function DockAllList(props: {
     enabled: kind === "all",
   });
 
-  const showConversations = props.filterMode === "all";
+  const showConversations = conversationsInFilter(props.filterMode, dockScope);
   const rows = useMemo<AllRow[]>(() => {
     const list: AllRow[] = [];
     if (showConversations) {
@@ -184,7 +184,7 @@ export function DockAllList(props: {
           <li className="dock-empty detail-muted">{t("status.loading")}</li>
         ) : rows.length === 0 ? (
           <li className="dock-empty detail-muted" data-testid="dock-all-empty">
-            {kind === "all" ? t("dock.all.empty") : t("dock.conversations.empty")}
+            {kind === "all" ? t("dock.all.empty") : showConversations ? t("dock.conversations.empty") : t("dock.conversations.filtered")}
           </li>
         ) : rows.map((row) => {
           const cited = row.kind !== "conversation" && props.citedKeys.has(`${row.kind}:${row.id}`);
