@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { createTranslator } from "@manga/i18n";
 import { App } from "../../apps/desktop/src/renderer/App.tsx";
 import { Composer } from "../../apps/desktop/src/renderer/components/chat/composer.tsx";
+import { DockContextStrip } from "../../apps/desktop/src/renderer/dock/dock-chat-tab.tsx";
 import { captureEditableTarget } from "../../apps/desktop/src/renderer/voice/editable-target.ts";
 import { resetCovers } from "../../apps/desktop/src/renderer/lib/covers.ts";
 import { quoteTags } from "../../apps/desktop/src/renderer/lib/quote-tags.ts";
@@ -459,6 +460,10 @@ describe("Right Dock Chat and All Tabs", () => {
       expect(screen.getByTestId("chat-pill-think").getAttribute("title")).toBeTruthy();
       expect(screen.getByTestId("chat-pill-search").getAttribute("aria-label")).toContain("联网搜索");
       expect(screen.getByTestId("chat-pill-search").getAttribute("title")).toBeTruthy();
+      // Web search that is on shows only as the pressed pill: no second 联网搜索 chip above the bar.
+      expect(screen.getByTestId("chat-pill-search").getAttribute("aria-pressed")).toBe("true");
+      expect(screen.queryByTestId("chat-opt-in-websearch")).toBeNull();
+      expect(screen.queryByTestId("chat-opt-in-tags")).toBeNull();
 
       // Static CSS guard: container query & overflow protection stay intact in stylesheets.
       const wsCss = readFileSync(join(process.cwd(), "apps/desktop/src/renderer/styles-workspace.css"), "utf8");
@@ -477,6 +482,23 @@ describe("Right Dock Chat and All Tabs", () => {
     }
   });
 
+  it("names a cited recording by when it was made, never by its raw stored time", () => {
+    const onRemoveRef = vi.fn();
+    render(
+      <DockContextStrip
+        t={t}
+        refs={[{ id: "ref_1", kind: "recording", targetId: "cap_9", label: "2026-11-28T16:47:29.328Z", available: true } as never]}
+        onRemoveRef={onRemoveRef}
+        formatDate={i18n.formatDate}
+      />,
+    );
+    const chip = screen.getByTestId("dock-ref-recording-cap_9");
+    expect(chip.textContent).not.toContain("2026-11-28T16:47");
+    expect(chip.textContent).toContain(`@录音 ${i18n.formatDate("2026-11-28T16:47:29.328Z")}`);
+    fireEvent.click(screen.getByTestId("dock-ref-remove-recording-cap_9"));
+    expect(onRemoveRef).toHaveBeenCalledTimes(1);
+  });
+
   it("supports two-layer context refs: dismissible watching chip, @ mention picker (logical unit ref + IME guard), and one-click 引用到对话 from all 3 asset tabs", async () => {
     const host = setupDockHost();
     render(<App />);
@@ -487,12 +509,22 @@ describe("Right Dock Chat and All Tabs", () => {
     expect(dock().getByTestId("dock-watching-chip").textContent).toContain("合成动画");
     fireEvent.click(dock().getByTestId("dock-watching-dismiss"));
     expect(dock().queryByTestId("dock-watching-chip")).toBeNull();
+    expect(dock().getByTestId("dock-watching-restore").textContent).toContain("合成动画");
 
     fireEvent.change(dock().getByTestId("agent-composer"), { target: { value: "聊聊整体主题" } });
     fireEvent.click(dock().getByTestId("agent-send"));
     await waitFor(() => expect(host.of("agent.send")).toHaveLength(1));
     expect(host.of("agent.send")[0]!.input.mediaContext).toBeUndefined();
     expect(host.of("agent.send")[0]!.input.readResourceIds).not.toContain("res_v1");
+
+    // Taken off, the chip stays as a faint one that puts it back: the next question carries the picture again.
+    fireEvent.click(dock().getByTestId("dock-watching-restore"));
+    await waitFor(() => expect(dock().getByTestId("dock-watching-chip")).toBeTruthy());
+    expect(dock().queryByTestId("dock-watching-restore")).toBeNull();
+    fireEvent.change(dock().getByTestId("agent-composer"), { target: { value: "这一段呢" } });
+    fireEvent.click(dock().getByTestId("agent-send"));
+    await waitFor(() => expect(host.of("agent.send")).toHaveLength(2));
+    expect(host.of("agent.send")[1]!.input.readResourceIds).toContain("res_v1");
 
     // Layer 2: @ mention picker via button + keyboard navigation selects logical `unit` ref and persists via conversation.setRefs.
     fireEvent.click(dock().getByTestId("chat-mention-trigger"));
@@ -524,6 +556,12 @@ describe("Right Dock Chat and All Tabs", () => {
     await waitFor(() => expect(dock().getByTestId("dock-note-cite-note_1")).toBeTruthy());
     fireEvent.click(dock().getByTestId("dock-note-cite-note_1"));
     await waitFor(() => expect(host.of("conversation.setRefs").some((c) => c.input.refs?.some((r: { kind: string; targetId: string }) => r.kind === "note" && r.targetId === "note_1"))).toBe(true));
+    // A second click on a cited card takes it back out of the conversation; the other refs stay.
+    await waitFor(() => expect(dock().getByTestId("dock-note-cite-note_1").getAttribute("title")).toBe("已引用，再点一次取消引用"));
+    fireEvent.click(dock().getByTestId("dock-note-cite-note_1"));
+    await waitFor(() => expect(host.of("conversation.setRefs").at(-1)!.input.refs.some((r: { kind: string }) => r.kind === "note")).toBe(false));
+    expect(host.of("conversation.setRefs").at(-1)!.input.refs.some((r: { kind: string }) => r.kind === "unit")).toBe(true);
+    await waitFor(() => expect(dock().getByTestId("dock-note-cite-note_1").getAttribute("title")).toBeNull());
 
     openDockKind("voice");
     await waitFor(() => expect(dock().getByTestId("dock-voice-cite-cap_1")).toBeTruthy());
@@ -607,6 +645,14 @@ describe("Right Dock Chat and All Tabs", () => {
       sessionId: "ses_shared",
       refs: [expect.objectContaining({ kind: "note", targetId: "note_1" })],
     });
+
+    // The row's button now shows it is cited; a second click takes it back out of that conversation.
+    await waitFor(() => expect(dock().getByTestId("dock-all-cite-note-note_1").getAttribute("aria-pressed")).toBe("true"));
+    expect(dock().getByTestId("dock-all-cite-note-note_1").getAttribute("title")).toBe("已引用，再点一次取消引用");
+    fireEvent.click(dock().getByTestId("dock-all-cite-note-note_1"));
+    await waitFor(() => expect(host.of("conversation.setRefs")).toHaveLength(2));
+    expect(host.of("conversation.setRefs")[1]!.input).toMatchObject({ sessionId: "ses_shared", refs: [] });
+    await waitFor(() => expect(dock().getByTestId("dock-all-cite-note-note_1").getAttribute("aria-pressed")).toBe("false"));
   });
 
   it("never leaks prior scope's sessionId, draft, pendingRefs, or DockTopicBar popover across scope switches", async () => {

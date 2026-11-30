@@ -102,10 +102,10 @@ export async function runDeepSeekSmoke(input: { appService: MangaProductApp; gra
   chatDetail.loop = { looped, answered, thinking, expanded };
   await shot("chat-thinking", "page-agent");
   const plus = await clickTestId(view, "chat-plus", 4000) && await waitUntil(view, present("chat-plus-websearch"), 4000);
-  const ticked = plus && await clickTestId(view, "chat-plus-websearch", 3000) && await waitUntil(view, present("chat-opt-in-websearch"), 4000);
+  const ticked = plus && await clickTestId(view, "chat-plus-websearch", 3000) && await waitUntil(view, `document.querySelector('[data-testid="chat-pill-search"]')?.getAttribute("aria-pressed") === "true"`, 4000);
   const searched = ticked && await send("联网搜索一下示例来源");
   const sources = searched && await waitUntil(view, `document.querySelector('[data-testid^="bubble-sources-"]') && document.querySelector('[data-testid^="bubble-sources-"]').textContent.includes("示例来源")`, 10_000);
-  const tickCleared = await js<boolean>(view, `!document.querySelector('[data-testid="chat-opt-in-websearch"]')`);
+  const tickCleared = await js<boolean>(view, `document.querySelector('[data-testid="chat-pill-search"]')?.getAttribute("aria-pressed") !== "true"`);
   const followed = sources && await send("刚才的来源是哪个网站？");
   chatDetail.search = { plus, ticked, searched, sources, tickCleared, followed };
   await shot("chat-sources", "page-agent");

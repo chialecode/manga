@@ -207,6 +207,7 @@ export function DockScreenshotsTab(props: {
                       <button
                         type="button"
                         className={`dock-card-btn ${cited ? "is-cited" : ""}`}
+                        title={cited ? t("dock.uncite") : undefined}
                         data-testid={`dock-screenshot-cite-${item.id}`}
                         onClick={() => props.onCiteToChat(
                           { kind: "screenshot", targetId: item.id, ...(item.workId ? { workId: item.workId } : {}) },

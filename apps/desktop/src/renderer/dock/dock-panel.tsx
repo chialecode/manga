@@ -70,6 +70,8 @@ export function DockPanel(props: {
   activeRefs: readonly SessionRefView[];
   quickCapture: QuickCaptureHandle;
   onCiteToChat: (input: SessionRefInput, label: string) => void;
+  /** Takes back an item that is already cited: a second click on a cite button. */
+  onUnciteFromChat: (input: SessionRefInput, label: string) => void;
   recordsVersion: number;
   /** The conversation the dock (or the full-screen conversation beside it) is on, marked in the `全部` list. */
   currentSessionId: string | null;
@@ -123,6 +125,12 @@ export function DockPanel(props: {
     () => new Set(props.activeRefs.map((ref) => `${ref.kind}:${ref.targetId}`)),
     [props.activeRefs],
   );
+  // Every cite button in the dock toggles: an item already in the conversation is taken back out.
+  const { onCiteToChat, onUnciteFromChat } = props;
+  const toggleCite = useCallback((input: SessionRefInput, label: string) => {
+    if (citedKeys.has(`${input.kind}:${input.targetId}`)) onUnciteFromChat(input, label);
+    else onCiteToChat(input, label);
+  }, [citedKeys, onCiteToChat, onUnciteFromChat]);
 
   // The `全部` tab keeps the chip it was last on, so `对话` → `全部` comes back to the same kind.
   const lastKind = useRef<DockKind>(activeTab === "chat" ? "all" : activeTab);
@@ -245,7 +253,7 @@ export function DockPanel(props: {
           filterMode={mode}
           quickCapture={props.quickCapture}
           citedKeys={citedKeys}
-          onCiteToChat={props.onCiteToChat}
+          onCiteToChat={toggleCite}
           recordsVersion={props.recordsVersion}
           conversations={conversations.items}
           conversationsStatus={conversations.status}
@@ -260,7 +268,7 @@ export function DockPanel(props: {
           dockScope={dockScope}
           quickCapture={props.quickCapture}
           citedKeys={citedKeys}
-          onCiteToChat={props.onCiteToChat}
+          onCiteToChat={toggleCite}
           recordsVersion={props.recordsVersion}
           filterMode={mode}
           focus={focusFor("note")}
@@ -274,7 +282,7 @@ export function DockPanel(props: {
           dockScope={dockScope}
           quickCapture={props.quickCapture}
           citedKeys={citedKeys}
-          onCiteToChat={props.onCiteToChat}
+          onCiteToChat={toggleCite}
           recordsVersion={props.recordsVersion}
           filterMode={mode}
           focus={focusFor("voice")}
@@ -286,7 +294,7 @@ export function DockPanel(props: {
           dockScope={dockScope}
           quickCapture={props.quickCapture}
           citedKeys={citedKeys}
-          onCiteToChat={props.onCiteToChat}
+          onCiteToChat={toggleCite}
           recordsVersion={props.recordsVersion}
           filterMode={mode}
           focus={focusFor("screenshot")}

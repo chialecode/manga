@@ -62,6 +62,8 @@ export type AgentHandle = {
   streamScope: ConversationScope | null;
   refs: readonly SessionRefView[];
   citeRef: (input: SessionRefInput, label: string) => Promise<boolean>;
+  /** Takes a cited item back out of the conversation (the dock's cite buttons toggle). */
+  unciteRef: (ref: Pick<SessionRefView, "kind" | "targetId">) => Promise<boolean>;
   askWithTag: (tag: QuoteTag) => void;
   reloadStream: () => Promise<void>;
   /** Switches the dock's conversation to another topic of the same scope (the dock's `全部` list), never touching the main panel. */
@@ -641,10 +643,9 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     <p className="detail-muted">{t("chat.empty")}</p>
   );
 
-  // Two-layer context strip: Layer 1 dismissible `正在看` chip for open media reader (dock only).
+  // Two-layer context strip: Layer 1 `正在看` chip for open media reader (dock only). Taken off, it stays as a faint chip that puts it back.
   const watchingChip = useMemo(() => {
     if (options.wide || !shown.resourceId || !liveReader || liveReader.resourceId !== shown.resourceId) return null;
-    if (dismissedWatchingResource === shown.resourceId) return null;
     let position = "";
     if (liveReader.kind === "video") position = formatClock(liveReader.positionMs);
     else if (liveReader.kind === "comic") position = t("chat.quick.positionComic", { page: liveReader.pageNumber, count: liveReader.pageCount });
@@ -653,7 +654,9 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     if (!label) return null;
     return {
       label,
+      dismissed: dismissedWatchingResource === shown.resourceId,
       onDismiss: () => setDismissedWatchingResource(shown.resourceId!),
+      onRestore: () => setDismissedWatchingResource(null),
     };
   }, [options.wide, shown.resourceId, shown.resourceTitle, shown.label, liveReader, dismissedWatchingResource, t]);
 
@@ -685,21 +688,22 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     return true;
   }, []);
 
-  const removeRef = useCallback(async (ref: SessionRefView) => {
+  const removeRef = useCallback(async (ref: Pick<SessionRefView, "kind" | "targetId">): Promise<boolean> => {
     const sid = sessionIdRef.current;
     if (sid) {
       const nextInputs = streamOpsRef.current.refs
         .filter((item) => !(item.kind === ref.kind && item.targetId === ref.targetId))
         .map(refViewToInput);
       const res = await attempt<{ refs: SessionRefView[] }>("conversation.setRefs", { sessionId: sid, refs: nextInputs });
-      if (!res.ok) { sRef.current.setError(res.error.message); return; }
+      if (!res.ok) { sRef.current.setError(res.error.message); return false; }
       if (sessionIdRef.current === sid) streamOpsRef.current.setRefs(res.value.refs);
-      return;
+      return true;
     }
     const key = effectiveDraftKeyRef.current;
     draftsRef.current.update(key, (current) => ({
       pendingRefs: (current.pendingRefs ?? []).filter((item) => !(item.kind === ref.kind && item.targetId === ref.targetId)),
     }));
+    return true;
   }, []);
 
   const renderHeader = (stream: { scope: ConversationScope | null }) => {
@@ -750,6 +754,7 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
       watching={watchingChip}
       refs={sessionId ? stream.refs : pendingRefs}
       onRemoveRef={(ref) => { void removeRef(ref); }}
+      formatDate={i18n.formatDate}
     />
   );
 
@@ -843,6 +848,7 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     streamScope: chatView.chat.stream.scope,
     refs: currentRefs,
     citeRef: addRef,
+    unciteRef: removeRef,
     askWithTag,
     reloadStream: chatView.chat.stream.reload,
     selectSession: selectSessionInDock,

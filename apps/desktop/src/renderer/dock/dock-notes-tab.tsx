@@ -100,6 +100,7 @@ function NoteCard(props: {
           <button
             type="button"
             className={`dock-card-btn ${props.cited ? "is-cited" : ""}`}
+            title={props.cited ? t("dock.uncite") : undefined}
             data-testid={`dock-note-cite-${item.id}`}
             onClick={() => props.onCite(item)}
           >

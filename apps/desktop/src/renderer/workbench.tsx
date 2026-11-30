@@ -366,6 +366,13 @@ export function Workbench(props: {
     });
   }, [dockScope?.chatHidden, convBridge, agent.citeRef, s, t, setDockTab, focusDockInput]);
 
+  const unciteFromChat = useCallback((input: SessionRefInput, label: string) => {
+    const targetUncite = dockScope?.chatHidden && convBridge ? convBridge.unciteRef : agent.unciteRef;
+    void targetUncite({ kind: input.kind, targetId: input.targetId }).then((ok) => {
+      if (ok) s.setNotice(t("dock.uncitedNotice", { label }));
+    });
+  }, [dockScope?.chatHidden, convBridge, agent.unciteRef, s, t]);
+
   // A conversation row of the dock's `全部` list: continues it in the dock's `对话` tab without touching the main panel,
   // or, beside a full-screen conversation (where the dock has no `对话` tab), switches the main area to it.
   const openDockConversation = useCallback((sessionId: string, title: string) => {
@@ -596,6 +603,7 @@ export function Workbench(props: {
       activeRefs={dockScope.chatHidden && convBridge ? convBridge.refs : agent.refs}
       quickCapture={quickCapture}
       onCiteToChat={citeToChat}
+      onUnciteFromChat={unciteFromChat}
       recordsVersion={recordsVersion}
       currentSessionId={(dockScope.chatHidden ? dockScope.activeConversationSessionId : agent.sessionId) ?? null}
       onOpenConversation={openDockConversation}

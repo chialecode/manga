@@ -217,8 +217,8 @@ export function DockAllList(props: {
                   className={`icon-button dock-card-icon dock-all-cite ${cited ? "is-cited" : ""}`}
                   data-testid={`dock-all-cite-${row.kind}-${row.id}`}
                   aria-pressed={cited}
-                  aria-label={cited ? t("dock.cited") : t("dock.citeToChat")}
-                  title={cited ? t("dock.cited") : t("dock.citeToChat")}
+                  aria-label={t("dock.citeToChat")}
+                  title={cited ? t("dock.uncite") : t("dock.citeToChat")}
                   onClick={() => cite(row)}
                 >
                   {cited ? <Check size={13} aria-hidden="true" /> : <AtSign size={13} aria-hidden="true" />}

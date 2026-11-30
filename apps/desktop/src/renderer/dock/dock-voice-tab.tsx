@@ -157,6 +157,7 @@ function VoiceCard(props: {
           <button
             type="button"
             className={`dock-card-btn ${props.cited ? "is-cited" : ""}`}
+            title={props.cited ? t("dock.uncite") : undefined}
             data-testid={`dock-voice-cite-${item.id}`}
             disabled={busy}
             onClick={() => props.onCite(item)}

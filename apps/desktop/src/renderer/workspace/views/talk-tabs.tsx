@@ -15,6 +15,7 @@ export type ActiveConversationTabBridge = {
   label: string | null;
   refs: readonly SessionRefView[];
   citeRef: (input: SessionRefInput, label: string) => Promise<boolean>;
+  unciteRef: (ref: Pick<SessionRefView, "kind" | "targetId">) => Promise<boolean>;
 };
 
 const activeConvMap = new Map<string, ActiveConversationTabBridge>();
@@ -118,6 +119,7 @@ export function ConversationTab() {
       label: scopeEntityLabel,
       refs: agent.refs,
       citeRef: agent.citeRef,
+      unciteRef: agent.unciteRef,
     });
     notifyConvBridge();
     return () => {
@@ -126,7 +128,7 @@ export function ConversationTab() {
         notifyConvBridge();
       }
     };
-  }, [sessionId, scopeSig, scopeEntityLabel, agent.refs, agent.citeRef]);
+  }, [sessionId, scopeSig, scopeEntityLabel, agent.refs, agent.citeRef, agent.unciteRef]);
 
   // An Agent task that is running shows on the tab's title (A-95).
   useEffect(() => {

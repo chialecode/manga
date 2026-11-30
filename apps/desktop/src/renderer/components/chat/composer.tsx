@@ -422,7 +422,7 @@ export function Composer(props: ComposerProps) {
             }}
           />
         </div>
-        {(props.plus.allowOnline || props.plus.allowSemantic || props.plus.allowWebpage || props.plus.allowWebSearch) ? (
+        {(props.plus.allowOnline || props.plus.allowSemantic || props.plus.allowWebpage || (props.plus.allowWebSearch && !showSearchPill)) ? (
           <ul className="chat-tags" data-testid="chat-opt-in-tags" aria-label={t("chat.optIn")}>
             {props.plus.allowOnline ? (
               <li className="chat-tag" data-testid="chat-opt-in-online">
@@ -436,7 +436,8 @@ export function Composer(props: ComposerProps) {
                 <button type="button" className="icon-button" data-testid="chat-opt-in-remove-semantic" aria-label={t("chat.optIn.remove", { label: t("chat.optIn.semantic") })} onClick={props.onToggleSemantic}><X size={12} /></button>
               </li>
             ) : null}
-            {props.plus.allowWebSearch && props.onToggleWebSearch ? (
+            {/* The bar's 联网搜索 pill already shows it is on (and says why on hover); a second chip would only take room. */}
+            {props.plus.allowWebSearch && props.onToggleWebSearch && !showSearchPill ? (
               <li className="chat-tag" data-testid="chat-opt-in-websearch" title={searchRaisesThink ? t("chat.pill.searchRaisesThink") : t("chat.optIn.webSearchHint")}>
                 <span className="chat-tag-label">{t("chat.optIn.webSearch")}</span>
                 <button type="button" className="icon-button" data-testid="chat-opt-in-remove-websearch" aria-label={t("chat.optIn.remove", { label: t("chat.optIn.webSearch") })} onClick={props.onToggleWebSearch}><X size={12} /></button>

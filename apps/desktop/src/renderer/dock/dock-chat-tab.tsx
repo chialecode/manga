@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, Eye, Maximize2, MessageSquarePlus, Pencil, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, Eye, Maximize2, MessageSquarePlus, Pencil, Plus, Trash2, X } from "lucide-react";
 import type { ConversationScope, SessionRefView } from "@manga/contracts";
 import type { Translator } from "@manga/i18n";
 import { Modal } from "../components/modal.tsx";
@@ -359,22 +359,45 @@ export function DockTopicBar(props: {
   );
 }
 
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
 /**
  * Two-layer context reference strip rendered above the chat input box:
- * 1. Dismissible lightweight `正在看：作品名 · 位置 ×` chip when a media reader is open.
+ * 1. Dismissible lightweight `正在看：作品名 · 位置 ×` chip when a media reader is open. Taken off, it stays as a faint
+ *    `+ 正在看：…` chip, so what the next question carries can be put back with one click.
  * 2. Persisted `@` reference chip strip backed by `conversation.setRefs` (or pending refs before session creation).
  */
 export function DockContextStrip(props: {
   t: T;
-  watching?: { label: string; onDismiss: () => void } | null;
+  watching?: { label: string; dismissed?: boolean; onDismiss: () => void; onRestore?: () => void } | null;
   refs: readonly SessionRefView[];
   onRemoveRef: (ref: SessionRefView) => void;
+  /** Dates in the person's locale: a recording is named by when it was made. */
+  formatDate?: (value: string) => string;
 }) {
   const { t, watching, refs } = props;
+  // A recording's stored name is the moment it was made (an ISO time): it is shown as "录音 <date>", never as the raw time.
+  const refLabel = (ref: SessionRefView): string => (
+    ref.kind === "recording" && ISO_TIME.test(ref.label) && props.formatDate
+      ? t("dock.refs.recording", { time: props.formatDate(ref.label) })
+      : ref.label
+  );
   if (!watching && refs.length === 0) return null;
   return (
     <div className="dock-context-strip" data-testid="dock-context-strip">
-      {watching ? (
+      {watching?.dismissed ? (
+        <button
+          type="button"
+          className="dock-watching-chip is-off"
+          data-testid="dock-watching-restore"
+          aria-label={t("dock.watching.restore", { label: watching.label })}
+          title={t("dock.watching.restore", { label: watching.label })}
+          onClick={watching.onRestore}
+        >
+          <Plus size={12} aria-hidden="true" />
+          <span className="dock-watching-label">{t("dock.watching.prefix", { label: watching.label })}</span>
+        </button>
+      ) : watching ? (
         <span className="dock-watching-chip" data-testid="dock-watching-chip">
           <Eye size={12} aria-hidden="true" />
           <span className="dock-watching-label" title={watching.label}>{t("dock.watching.prefix", { label: watching.label })}</span>
@@ -399,13 +422,13 @@ export function DockContextStrip(props: {
               data-testid={`dock-ref-${ref.kind}-${ref.targetId}`}
             >
               <RefKindIcon kind={ref.kind} size={11} />
-              <span className="dock-ref-label" title={`${refKindLabel(t, ref.kind)} · ${ref.label}`}>@{ref.label}</span>
+              <span className="dock-ref-label" title={`${refKindLabel(t, ref.kind)} · ${refLabel(ref)}`}>@{refLabel(ref)}</span>
               <button
                 type="button"
                 className="icon-button dock-chip-close"
                 data-testid={`dock-ref-remove-${ref.kind}-${ref.targetId}`}
-                aria-label={t("dock.refs.remove", { label: ref.label })}
-                title={t("dock.refs.remove", { label: ref.label })}
+                aria-label={t("dock.refs.remove", { label: refLabel(ref) })}
+                title={t("dock.refs.remove", { label: refLabel(ref) })}
                 onClick={() => props.onRemoveRef(ref)}
               >
                 <X size={11} aria-hidden="true" />
