@@ -140,6 +140,29 @@ describe("a long conversation's list (AT-143)", () => {
     render(<List items={many(0, 10)} reveal={{ id: "gone", token: 2 }} onRevealed={onRevealed} />);
     expect(onRevealed).toHaveBeenCalledWith(false);
   });
+
+  it("ends the box of the rows where the newest row ends, below the button for older messages", async () => {
+    // The rows start 40 px down the log (the button and the padding above them); the virtualizer counts that margin into each row's start.
+    const layout = Element.prototype.getBoundingClientRect;
+    const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this.classList.contains("chat-rows")) return DOMRect.fromRect({ x: 0, y: 40, width: 300, height: 0 });
+      if (this.parentElement?.getAttribute("data-testid") === "chat-log") return DOMRect.fromRect({ x: 0, y: 0, width: 300, height: 300 });
+      return layout.call(this);
+    });
+    try {
+      // Opened as the application opens it: no messages yet, then the newest page.
+      const view = render(<List items={[]} hasMore />);
+      view.rerender(<List items={many(0, 3)} hasMore />);
+      const box = screen.getByTestId("chat-rows");
+      await waitFor(() => expect(box.style.height).toBe(`${3 * ROW_ESTIMATE}px`));
+      const rows = [...box.querySelectorAll<HTMLElement>(".chat-row")].map((row) => Number(/translateY\((-?[\d.]+)px\)/.exec(row.style.transform)?.[1]));
+      expect(rows).toEqual([0, ROW_ESTIMATE, 2 * ROW_ESTIMATE]);
+      // The newest row is inside the box: the content the list keeps at the bottom ends with it, not 40 px above its end.
+      expect(rows[2]! + ROW_ESTIMATE).toBe(parseFloat(box.style.height));
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 describe("the stream of a session keeps the pages already loaded (LOOP-07)", () => {
