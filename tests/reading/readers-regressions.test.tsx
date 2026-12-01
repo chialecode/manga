@@ -282,7 +282,7 @@ describe("video playback, source, and keyboard regressions", () => {
     render(
       <KeyTableProvider value={customKeys}>
         <TabProvider value={{ tabId: "t1", focused: true, visible: true }}>
-          <VideoPlayer t={i18n.t} doc={doc} settings={settings} onSettings={vi.fn()} onBack={vi.fn()} onNext={vi.fn()} onEpisode={vi.fn()} onProgress={vi.fn()} onBackToNote={vi.fn()} onRepair={vi.fn()} />
+          <VideoPlayer t={i18n.t} doc={doc} settings={settings} onMatch={vi.fn()} onSettings={vi.fn()} onBack={vi.fn()} onNext={vi.fn()} onEpisode={vi.fn()} onProgress={vi.fn()} onBackToNote={vi.fn()} onRepair={vi.fn()} />
         </TabProvider>
       </KeyTableProvider>,
     );

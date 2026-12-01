@@ -118,6 +118,7 @@ function mount(props: Props = {}, wrap: (node: ReactNode) => ReactNode = (node) 
 const element = () => screen.getByTestId("video-element") as HTMLVideoElement;
 /** What is set once and rarely used sits in the "…" panel above the controls (A-47). */
 const openMore = () => fireEvent.click(screen.getByTestId("video-more"));
+const openContext = () => { fireEvent.contextMenu(screen.getByTestId("video-stage"), { clientX: 40, clientY: 50 }); expect(screen.getByTestId("video-context")).toBeTruthy(); };
 const text = (id: string) => screen.getByTestId(id).textContent;
 
 /** Mount and wait until the file is playable: the source resolved and the element reported its metadata. */
@@ -253,7 +254,6 @@ describe("video player: sources", () => {
         : plan("direct"),
     });
     await ready();
-    openMore();
     fireEvent.click(screen.getByTestId("video-audio"));
     fireEvent.click(screen.getByTestId("video-audio-2"));
     await waitFor(() => expect(screen.getByTestId("video-needs-copy")).toBeTruthy());
@@ -361,7 +361,6 @@ describe("video player: playing and seeking", () => {
 
   it("opens the time field with the T key and has no frame number field", async () => {
     await ready();
-    openMore();
     expect(screen.queryByTestId("video-frame-input")).toBeNull();
     expect(screen.queryByTestId("video-frame-go")).toBeNull();
     fireEvent.keyDown(window, { key: "t" });
@@ -417,10 +416,9 @@ describe("video player: frames", () => {
 
   it("steps to the next and previous frame through the index and checks the picture that was presented", async () => {
     const host = await ready();
-    openMore();
     void host;
     await waitFor(() => expect(text("video-frame")).toContain("第 1 /"));
-    fireEvent.click(screen.getByTestId("video-next-frame"));
+    fireEvent.keyDown(window, { key: "." });
     await waitFor(() => expect(text("video-frame")).toBe("第 2 / 2880 帧"));
     // The seek lands in the middle of frame 2's interval, not on its edge.
     const target = media.state(element()).seeks.at(-1)!;
@@ -435,9 +433,8 @@ describe("video player: frames", () => {
 
   it("flags a presented frame that is not the one the index promised", async () => {
     await ready();
-    openMore();
     await waitFor(() => expect(text("video-frame")).toContain("第 1 /"));
-    fireEvent.click(screen.getByTestId("video-next-frame"));
+    fireEvent.keyDown(window, { key: "." });
     await waitFor(() => expect(text("video-frame")).toBe("第 2 / 2880 帧"));
     act(() => media.frame(element(), ptsOf(0) / 1000));
     await waitFor(() => expect(screen.getByTestId("video-frame").getAttribute("data-verified")).toBe("false"));
@@ -446,11 +443,10 @@ describe("video player: frames", () => {
   it("pauses a playing video when stepping, and names the frame a typed time lands on", async () => {
     const host = installHost();
     await ready();
-    openMore();
     fireEvent.click(screen.getByTestId("video-toggle"));
     await waitFor(() => expect(media.state(element()).paused).toBe(false));
     expect(text("video-frame")).toBe("");
-    fireEvent.click(screen.getByTestId("video-next-frame"));
+    fireEvent.keyDown(window, { key: "." });
     await waitFor(() => expect(media.state(element()).paused).toBe(true));
     await waitFor(() => expect(host.of("video.frameIndex").some((call) => call.input.delta === 1)).toBe(true));
     fireEvent.click(screen.getByTestId("video-time"));
@@ -462,7 +458,6 @@ describe("video player: frames", () => {
 
   it("keeps the frame number of a time jump when the seek finishes before the new picture is presented", async () => {
     await ready();
-    openMore();
     await waitFor(() => expect(text("video-frame")).toContain("第 1 /"));
     // A picture was presented earlier; after the jump the element still reports that old one until the new one arrives.
     act(() => media.frame(element(), 0.6));
@@ -521,7 +516,6 @@ describe("video player: rate", () => {
 
   it("has no rate field in the player: a rate is picked from the list and the list is edited in the settings (AT-90)", async () => {
     await ready();
-    openMore();
     expect(screen.queryByTestId("video-rate-input")).toBeNull();
     expect(screen.queryByText("自定义倍速")).toBeNull();
   });
@@ -671,10 +665,24 @@ describe("video player: rate", () => {
   });
 
   it("shows no shortcut list in the player: the keys are in the settings (AT-90)", async () => {
-    await ready();
+    await ready({ onMatch: vi.fn() });
     openMore();
     for (const gone of ["video-shortcuts", "video-shortcuts-panel"]) expect(screen.queryByTestId(gone), gone).toBeNull();
     expect(screen.getByTestId("video-more-panel").textContent).not.toContain("快捷键");
+  });
+
+  it("keeps playback out of the \"…\": no seek or frame buttons and no marks, and no \"…\" when a wide bar has nothing for it (A-147)", async () => {
+    await ready();
+    expect(screen.queryByTestId("video-more")).toBeNull();
+    cleanup();
+    // A module's tool (the rough cut's "add") is not in the "…" either: it goes with a marked stretch.
+    await ready({ onMatch: vi.fn(), tools: () => <button type="button" data-testid="add-to-roughcut">加入粗剪</button> });
+    openMore();
+    const panel = screen.getByTestId("video-more-panel");
+    for (const gone of ["video-step-back", "video-step-forward", "video-prev-frame", "video-next-frame", "video-mark-a", "video-mark-b", "video-clear-marks", "add-to-roughcut"]) {
+      expect(screen.queryByTestId(gone), gone).toBeNull();
+    }
+    expect(panel.contains(screen.getByTestId("reader-match"))).toBe(true);
   });
 });
 
@@ -685,43 +693,61 @@ describe("video player: marks and notes", () => {
     fireEvent.keyDown(window, { key: "o" });
     act(() => { media.state(element()).time = 10; media.advance(element(), 0); });
     fireEvent.keyDown(window, { key: "i" });
-    openMore();
-    await waitFor(() => expect(text("video-interval")).toBe("区间 0:10 – 0:20"));
+    await waitFor(() => expect(screen.getByTestId("selection-bubble")).toBeTruthy());
     // The player only reads: the interval is a tag waiting in the right pane's input, and there is no note button.
     expect(quoteTags.all()).toEqual([expect.objectContaining({ kind: "interval", resourceId: "res_v", revisionId: "rev_v", startMs: 10_000, endMs: 20_000 })]);
     expect(screen.queryByTestId("video-note-interval")).toBeNull();
-    fireEvent.click(screen.getByTestId("video-clear-marks"));
-    expect(screen.queryByTestId("video-interval")).toBeNull();
+    // The right-click menu says where each end is and clears both (A-147).
+    openContext();
+    expect(text("video-context-mark-a")).toBe("标记起点（I）0:10");
+    expect(text("video-context-mark-b")).toBe("标记终点（O）0:20");
+    fireEvent.click(screen.getByTestId("video-context-clear-marks"));
+    expect(screen.queryByTestId("video-context")).toBeNull();
+    expect(screen.queryByTestId("selection-bubble")).toBeNull();
     expect(quoteTags.all()).toEqual([]);
   });
 
-  it("hands the marked stretch and the position to the tools other modules add after the marks", async () => {
+  it("marks A and B from the right-click menu, with the keys in the labels and no clearing before a mark (A-147)", async () => {
+    await ready();
+    act(() => media.advance(element(), 20));
+    openContext();
+    expect(text("video-context-mark-a")).toBe("标记起点（I）");
+    expect(screen.queryByTestId("video-context-clear-marks")).toBeNull();
+    fireEvent.click(screen.getByTestId("video-context-mark-b"));
+    expect(screen.queryByTestId("video-context")).toBeNull();
+    act(() => { media.state(element()).time = 10; media.advance(element(), 0); });
+    openContext();
+    fireEvent.click(screen.getByTestId("video-context-mark-a"));
+    await waitFor(() => expect(quoteTags.all()).toEqual([expect.objectContaining({ kind: "interval", startMs: 10_000, endMs: 20_000 })]));
+  });
+
+  it("hands the marked stretch and the position to the tools other modules add, in the bar over the marked stretch", async () => {
     const seen: Array<{ currentMs: number; durationMs: number; interval: { startMs: number; endMs: number } | null }> = [];
     await ready({ tools: (state) => { seen.push(state); return <button type="button" data-testid="extra-tool">{state.interval ? `${state.interval.startMs}-${state.interval.endMs}` : "none"}</button>; } });
     expect(screen.queryByTestId("extra-tool")).toBeNull();
-    openMore();
-    expect(text("extra-tool")).toBe("none");
     act(() => media.advance(element(), 20));
-    fireEvent.click(screen.getByTestId("video-mark-b"));
+    fireEvent.keyDown(window, { key: "o" });
     act(() => { media.state(element()).time = 10; media.advance(element(), 0); });
-    fireEvent.click(screen.getByTestId("video-mark-a"));
+    fireEvent.keyDown(window, { key: "i" });
     await waitFor(() => expect(text("extra-tool")).toBe("10000-20000"));
+    expect(screen.getByTestId("selection-bubble").contains(screen.getByTestId("extra-tool"))).toBe(true);
     expect(seen.at(-1)).toMatchObject({ durationMs: 120_000, interval: { startMs: 10_000, endMs: 20_000 } });
-    fireEvent.click(screen.getByTestId("video-clear-marks"));
-    await waitFor(() => expect(text("extra-tool")).toBe("none"));
+    fireEvent.click(screen.getByTestId("selection-bubble-clear"));
+    await waitFor(() => expect(screen.queryByTestId("extra-tool")).toBeNull());
   });
 
   it("clears the marks when the tag is removed in the right pane", async () => {
     await ready();
-    openMore();
     act(() => media.advance(element(), 20));
-    fireEvent.click(screen.getByTestId("video-mark-b"));
+    fireEvent.keyDown(window, { key: "o" });
     act(() => { media.state(element()).time = 10; media.advance(element(), 0); });
-    fireEvent.click(screen.getByTestId("video-mark-a"));
+    fireEvent.keyDown(window, { key: "i" });
     await waitFor(() => expect(quoteTags.all()).toHaveLength(1));
     act(() => quoteTags.remove(quoteTags.all()[0]!.id));
-    await waitFor(() => expect(screen.queryByTestId("video-interval")).toBeNull());
-    expect(screen.getByTestId("video-mark-a").getAttribute("aria-pressed")).toBe("false");
+    await waitFor(() => expect(screen.queryByTestId("selection-bubble")).toBeNull());
+    openContext();
+    expect(text("video-context-mark-a")).toBe("标记起点（I）");
+    expect(screen.queryByTestId("video-context-clear-marks")).toBeNull();
   });
 
   it("keeps bottom controls read-only while offering Plan D context menu actions, and leaves no tag behind when it closes", async () => {
@@ -923,7 +949,6 @@ describe("video player: ending and episodes", () => {
 
   it("lists the episodes of the work and opens the chosen one", async () => {
     const { handlers } = await ready();
-    openMore();
     fireEvent.click(screen.getByTestId("video-episodes"));
     fireEvent.click(screen.getByTestId("video-episodes-res_v2"));
     expect(handlers.onEpisode).toHaveBeenCalledWith("res_v2");
@@ -950,7 +975,6 @@ describe("video player: subtitles", () => {
   it("draws a text subtitle in the player's own layer while its cue lasts, and clears it when turned off", async () => {
     withSubtitle(SRT);
     await ready();
-    openMore();
     at(1.5);
     await waitFor(() => expect(lines().map((line) => line.textContent)).toEqual(["你好"]));
     at(2.5);
@@ -1070,7 +1094,6 @@ describe("video player: subtitles", () => {
       "video.subtitleHandle": (input) => srtHandle(String(input.trackId)),
     });
     await ready();
-    openMore();
     at(1.5);
     await waitFor(() => expect(lines().map((line) => line.textContent)).toEqual(["你好"]));
     // One button, two groups (AT-107): the second track is chosen in the same menu as the first.
@@ -1093,7 +1116,6 @@ describe("video player: subtitles", () => {
       "video.subtitleHandle": (input) => srtHandle(String(input.trackId)),
     });
     await ready();
-    openMore();
     at(1.5);
     await waitFor(() => expect(lines()).toHaveLength(1));
     // The bar has the one button; the old second button is gone.
@@ -1166,7 +1188,6 @@ describe("video player: subtitles", () => {
   it("offers no second track when the file has only one text track", async () => {
     withSubtitle(SRT);
     await ready();
-    openMore();
     await waitFor(() => expect(screen.getByTestId("video-subtitles")).toBeTruthy());
     expect(screen.queryByTestId("video-subtitles-secondary")).toBeNull();
   });
@@ -1178,7 +1199,6 @@ describe("video player: subtitles", () => {
       "video.subtitleHandle": () => srtHandle("s2"),
     });
     await ready();
-    openMore();
     await waitFor(() => expect(screen.getByTestId("video-subtitle-notice").textContent).toContain("network down"));
     fireEvent.click(screen.getByTestId("video-toggle"));
     await waitFor(() => expect(media.state(element()).paused).toBe(false));
@@ -1209,8 +1229,8 @@ describe("video player: a file that starts late", () => {
   it("moves the element by the file's own time plus the start, for keys, the timeline and typed times", async () => {
     late();
     await lateReady();
-    openMore();
-    fireEvent.click(screen.getByTestId("video-step-forward"));
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    fireEvent.keyUp(window, { key: "ArrowRight" });
     expect(media.state(element()).time).toBe(ORIGIN / 1000 + 5);
     fireEvent.click(screen.getByTestId("video-time"));
     fireEvent.change(screen.getByTestId("video-time-input"), { target: { value: "0:08" } });
@@ -1228,7 +1248,6 @@ describe("video player: a file that starts late", () => {
   it("jumps to a frame by the index and checks the picture against the file's time", async () => {
     late();
     await lateReady();
-    openMore();
     await waitFor(() => expect(text("video-frame")).toContain("第 1 /"));
     fireEvent.click(screen.getByTestId("video-time"));
     fireEvent.change(screen.getByTestId("video-time-input"), { target: { value: String(ptsOf(57) / 1000 + 0.005) } });
@@ -1344,8 +1363,7 @@ describe("video player: the frame table is built when a step asks for it (AT-80)
   it("builds the table at the first frame step, shows that it is working, and lands on the frame", async () => {
     const host = lazyHost({ slow: true });
     await ready();
-    openMore();
-    fireEvent.click(screen.getByTestId("video-next-frame"));
+    fireEvent.keyDown(window, { key: "." });
     await waitFor(() => expect(text("video-frame")).toBe("帧号计算中…"));
     expect(builds(host)).toHaveLength(1);
     // A typed time while the table is being built does not wait for it.
@@ -1363,8 +1381,7 @@ describe("video player: the frame table is built when a step asks for it (AT-80)
   it("stops a table that is still being built when the player goes away", async () => {
     const host = lazyHost({ slow: true });
     const view = await ready();
-    openMore();
-    fireEvent.click(screen.getByTestId("video-next-frame"));
+    fireEvent.keyDown(window, { key: "." });
     await waitFor(() => expect(builds(host)).toHaveLength(1));
     view.unmount();
     await waitFor(() => expect(host.of("video.cancelFrameIndex")).toHaveLength(1));

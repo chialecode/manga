@@ -690,7 +690,6 @@ describe("sidebar active row highlight: single-context and 1-to-1 work vs resour
     expect(markedIn(sidebar)).toHaveLength(1);
 
     // Switch to episode 2 inside 最近: the same merged 最近 work row remains highlighted.
-    fireEvent.click(screen.getByTestId("video-more"));
     fireEvent.click(screen.getByTestId("video-episodes"));
     fireEvent.click(screen.getByTestId("video-episodes-res_v2"));
     await waitFor(() => expect(focusedTitle()).toContain("第 2 话"));
@@ -882,8 +881,7 @@ describe("sidebar active row highlight: single-context and 1-to-1 work vs resour
 
     // Switch to episode 2 inside prj_b (no explicit resource:res_v2 row): highlight falls back cleanly to prj_b's work:wv row alone (count === 1).
     const visibleTestId = (id: string) => screen.queryAllByTestId(id).find((node) => !node.closest('[data-hidden-layer="true"]'));
-    await waitFor(() => expect(visibleTestId("video-more")).toBeTruthy());
-    fireEvent.click(visibleTestId("video-more")!);
+    await waitFor(() => expect(visibleTestId("video-episodes")).toBeTruthy());
     fireEvent.click(visibleTestId("video-episodes")!);
     fireEvent.click(visibleTestId("video-episodes-res_v2")!);
     await waitFor(() => expect(focusedTitle()).toContain("第 2 话"));

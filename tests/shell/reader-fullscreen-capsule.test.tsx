@@ -345,6 +345,7 @@ describe("window-fullscreen bottom function bar: mouse/drag reveal and hidden no
             doc={videoDoc}
             settings={videoSettings}
             markers={[{ id: "rec-1", startMs: 30_000, endMs: 35_000, label: "笔记锚点" }]}
+            onMatch={vi.fn()}
             onSettings={vi.fn()}
             onBack={vi.fn()}
             onNext={vi.fn()}
@@ -509,10 +510,11 @@ describe("header-docked capsule: recording & note controls never obstruct the pi
     expect(screen.getByTestId("edge-screenshot")).toBeTruthy();
     expect(screen.getByTestId("edge-dock")).toBeTruthy();
 
-    // Entering window fullscreen (W) keeps EdgeHandle active with temporary dock drawer support.
+    // Entering window fullscreen (W) keeps EdgeHandle active, without a button that opens the dock over the picture (A-147).
     fireEvent.click(screen.getByTestId("video-window-fullscreen"));
     expect(screen.getByTestId("edge-handle-zone")).toBeTruthy();
-    expect(screen.getByTestId("edge-dock")).toBeTruthy();
+    expect(screen.queryByTestId("edge-dock")).toBeNull();
+    expect(screen.getByTestId("edge-note")).toBeTruthy();
 
     // Entering screen fullscreen (F) portals EdgeHandle directly into document.fullscreenElement and omits dock drawer button.
     const videoShell = screen.getByTestId("video-shell");

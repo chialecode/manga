@@ -16,7 +16,7 @@ import { resetVideoSupport } from "../../apps/desktop/src/renderer/readers/video
 import { captureEditableTarget } from "../../apps/desktop/src/renderer/voice/editable-target.ts";
 import { installCapture, installMatchMedia, installMediaElement, installPointerEvent, removeMatchMedia } from "../helpers/dom.ts";
 import { installHost, workDetail, type Handler } from "../helpers/app-host.ts";
-import { openShelf, openWorkPage } from "../helpers/workspace-ui.ts";
+import { openDockKind, openShelf, openWorkPage } from "../helpers/workspace-ui.ts";
 
 Element.prototype.scrollIntoView = () => {};
 
@@ -449,7 +449,7 @@ describe("QuickNoteModal: anchor freeze, pauseOnQuickNote, draft persistence, ex
 });
 
 describe("Dual fullscreen consistency (W & F) and temporary right-dock overlay drawer", () => {
-  it("opens dock overlay drawer inside window fullscreen via EdgeHandle and Ctrl+Alt+B, and Esc closes layers in order without exiting W prematurely", async () => {
+  it("opens the dock overlay inside window fullscreen only by Ctrl+Alt+B (the handle has no dock button there, A-147), and Esc closes layers in order without exiting W prematurely", async () => {
     await openVideo();
     const shellRoot = screen.getByTestId("shell-root");
 
@@ -465,9 +465,10 @@ describe("Dual fullscreen consistency (W & F) and temporary right-dock overlay d
     expect(screen.queryByTestId("quick-note-modal")).toBeNull();
     expect(shellRoot.getAttribute("data-immersive")).toBe("true");
 
-    // Open temporary right-dock overlay drawer via EdgeHandle dock button WITHOUT exiting window fullscreen.
+    // The handle does not open the dock over the picture in window fullscreen (A-147); the key does, WITHOUT exiting window fullscreen.
     fireEvent.click(screen.getByTestId("edge-handle-hotzone"));
-    fireEvent.click(screen.getByTestId("edge-dock"));
+    expect(screen.queryByTestId("edge-dock")).toBeNull();
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true, altKey: true });
     expect(screen.getByTestId("shell-dock").getAttribute("data-shell-state")).toBe("overlay");
     expect(shellRoot.getAttribute("data-immersive")).toBe("true");
     // Esc closes dock overlay drawer first, keeping window fullscreen active!
@@ -648,8 +649,56 @@ describe("Plan D context triggers across Novel, Comic, and Video", () => {
     fireEvent.click(within(roughcutDialog).getByTestId("add-to-roughcut-cancel"));
     await waitFor(() => expect(screen.queryByTestId("add-to-roughcut-dialog")).toBeNull());
 
+    // The same stretch goes to a rough cut from beside its tag in the dock's quick-note bar (A-147).
+    openDockKind("note");
+    const dockRoughcut = await within(screen.getByTestId("shell-dock")).findByTestId("dock-note-roughcut");
+    fireEvent.click(dockRoughcut);
+    const fromDock = await screen.findByTestId("add-to-roughcut-dialog");
+    expect((within(fromDock).getByTestId("add-to-roughcut-in") as HTMLInputElement).value).toBe("0:22.000");
+    expect((within(fromDock).getByTestId("add-to-roughcut-out") as HTMLInputElement).value).toBe("0:32.000");
+    fireEvent.click(within(fromDock).getByTestId("add-to-roughcut-cancel"));
+    await waitFor(() => expect(screen.queryByTestId("add-to-roughcut-dialog")).toBeNull());
+
     fireEvent.click(screen.getByTestId("selection-bubble-clear"));
     expect(screen.queryByTestId("selection-bubble")).toBeNull();
+    expect(within(screen.getByTestId("shell-dock")).queryByTestId("dock-note-roughcut")).toBeNull();
+  });
+
+  it("offers 加入粗剪 on the right-edge handle for the video in front in window fullscreen, taking the marked stretch (A-147)", async () => {
+    const { video } = await openVideo();
+    fireEvent.keyDown(window, { key: "w" });
+    expect(screen.getByTestId("shell-root").getAttribute("data-immersive")).toBe("true");
+    fireEvent.click(screen.getByTestId("edge-handle-hotzone"));
+    expect(screen.getByTestId("edge-roughcut").getAttribute("title")).toBe("加入粗剪");
+    // Without marks it starts where the video is (the saved 12 s), and the handle folds away behind the dialog and stays folded after it.
+    fireEvent.click(screen.getByTestId("edge-roughcut"));
+    const fromHere = await screen.findByTestId("add-to-roughcut-dialog");
+    expect(within(fromHere).getByTestId("add-to-roughcut-source").textContent).toContain("没有标记");
+    expect((within(fromHere).getByTestId("add-to-roughcut-in") as HTMLInputElement).value).toBe("0:12.000");
+    expect((within(fromHere).getByTestId("add-to-roughcut-out") as HTMLInputElement).value).toBe("0:17.000");
+    expect(screen.getByTestId("edge-handle-zone").getAttribute("data-expanded")).toBe("false");
+    fireEvent.pointerEnter(screen.getByTestId("edge-handle-hotzone"));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, EDGE_DWELL_MS + 50)); });
+    expect(screen.getByTestId("edge-handle-zone").getAttribute("data-expanded")).toBe("false");
+    fireEvent.click(within(fromHere).getByTestId("add-to-roughcut-cancel"));
+    await waitFor(() => expect(screen.queryByTestId("add-to-roughcut-dialog")).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, EDGE_GRACE_MS + 50));
+    expect(screen.getByTestId("edge-handle-zone").getAttribute("data-expanded")).toBe("false");
+    fireEvent.click(screen.getByTestId("edge-handle-hotzone"));
+    act(() => media.advance(video(), 10));
+    fireEvent.keyDown(window, { key: "i" });
+    act(() => media.advance(video(), 10));
+    fireEvent.keyDown(window, { key: "o" });
+    await screen.findByTestId("selection-bubble");
+    fireEvent.click(screen.getByTestId("edge-roughcut"));
+    const dialog = await screen.findByTestId("add-to-roughcut-dialog");
+    // The video opens at its saved 12 s: the marks are at 22 s and 32 s.
+    expect((within(dialog).getByTestId("add-to-roughcut-in") as HTMLInputElement).value).toBe("0:22.000");
+    expect((within(dialog).getByTestId("add-to-roughcut-out") as HTMLInputElement).value).toBe("0:32.000");
+    expect(within(dialog).getByTestId("add-to-roughcut-source").textContent).toContain("已用你标记的起点和终点");
+    fireEvent.click(within(dialog).getByTestId("add-to-roughcut-cancel"));
+    await waitFor(() => expect(screen.queryByTestId("add-to-roughcut-dialog")).toBeNull());
+    expect(screen.getByTestId("shell-root").getAttribute("data-immersive")).toBe("true");
   });
 });
 

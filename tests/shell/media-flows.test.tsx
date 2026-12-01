@@ -76,7 +76,6 @@ describe("media pages in the app", () => {
     expect(media.state(element()).seeks).toContain(65);
     expect(media.state(element()).rate).toBe(1);
     expect(calls.of("works.open")[0]!.input).toMatchObject({ resourceId: "res_v1" });
-    fireEvent.click(screen.getByTestId("video-more"));
     fireEvent.click(screen.getByTestId("video-episodes"));
     expect(screen.getByTestId("video-episodes-res_v2").textContent).toContain("第 2 话");
     // Comics of the same work are not episodes of the video.
@@ -131,7 +130,6 @@ describe("media pages in the app", () => {
     });
     await openVideo();
     act(() => media.advance(element(), 10));
-    fireEvent.click(screen.getByTestId("video-more"));
     fireEvent.click(screen.getByTestId("video-episodes"));
     fireEvent.click(screen.getByTestId("video-episodes-res_v2"));
     await waitFor(() => expect(calls.of("video.probe").some((call) => call.input.resourceId === "res_v2")).toBe(true));

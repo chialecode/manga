@@ -34,6 +34,8 @@
 .video-context > button { text-align: left; padding: 6px 10px; border-radius: 6px; font-size: 13px; }
 .video-context > button:hover { background: var(--color-accent-soft); }
 .video-context > button[aria-checked="true"]::before { content: "✓ "; }
+/* A marked end in the menu says where it is, after its label. */
+.video-context-detail { margin-left: 12px; color: var(--color-subtle); font-variant-numeric: tabular-nums; }
 
 .video-controls { position: relative; flex-shrink: 0; display: flex; flex-direction: column; gap: 4px; padding: 6px 16px 8px; background: var(--color-player-bar); color: var(--color-player-ink); border-top: 1px solid var(--color-player-line); transition: opacity 160ms ease; }
 .video-shell[data-idle] .video-controls { opacity: 0; pointer-events: none; }
@@ -61,7 +63,6 @@ button.video-time:hover:not(:disabled) { border-color: var(--color-player-line);
 .video-volume { writing-mode: vertical-lr; direction: rtl; width: 20px; height: 120px; margin: 0; accent-color: var(--color-player-progress); cursor: pointer; }
 .video-volume-pop .icon-button { color: var(--color-player-ink); }
 .video-volume-pop .icon-button:hover { background: var(--color-player-hover); color: var(--color-player-ink-strong); }
-.video-tools { gap: 8px; padding-top: 4px; font-size: 12px; }
 /* What is set once and rarely used sits in a panel above the controls; it is capped to the window so it is never cut off in a short one. */
 .video-more-panel { position: absolute; right: 12px; bottom: calc(100% + 6px); z-index: 20; display: flex; flex-direction: column; gap: 6px; width: min(560px, calc(100% - 24px)); max-height: calc(100vh - 160px); overflow: auto; padding: 8px 12px; background: var(--color-surface); color: var(--color-player-ink); border: 1px solid var(--color-player-line); border-radius: 12px; box-shadow: 0 8px 24px var(--color-player-pop-shadow); text-shadow: none; }
 .video-controls .secondary-button { background: transparent; color: var(--color-player-ink-strong); border-color: var(--color-player-line); padding: 4px 10px; font-size: 12px; }
@@ -69,7 +70,6 @@ button.video-time:hover:not(:disabled) { border-color: var(--color-player-line);
 .video-controls .secondary-button[aria-pressed="true"] { color: var(--color-player-selected-ink); background: var(--color-player-selected); border-color: var(--color-player-progress); }
 .video-controls .secondary-button:disabled { opacity: .4; }
 .video-controls .link-button { color: var(--color-player-selected-ink); }
-.video-interval { font-variant-numeric: tabular-nums; color: var(--color-player-selected-ink); }
 .video-input-error { color: var(--color-danger-text); font-size: 12px; }
 
 /* timeline */

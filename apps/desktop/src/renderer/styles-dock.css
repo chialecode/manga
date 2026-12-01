@@ -506,6 +506,10 @@
 
 /* Quick-note bottom composer */
 .dock-note-anchor-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+/* "加入粗剪" beside a marked stretch's tag (A-147): as small as the tag, in the accent so it reads as an action, not another tag. */
+.dock-note-roughcut { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--color-accent); font-size: 12px; cursor: pointer; }
+.dock-note-roughcut:hover { background: var(--color-accent-soft); }
+.dock-note-roughcut:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .dock-anchor-pill {
   display: inline-flex;
   align-items: center;
