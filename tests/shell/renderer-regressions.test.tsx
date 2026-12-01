@@ -347,7 +347,7 @@ describe("P0/P1 renderer regressions", () => {
     const view = render(<PdfPageView {...shared} pageNumber={1} storedText="ALPHA BETA GAMMA" highlight={null} />);
     await waitFor(() => expect(screen.getByTestId("reading-pdf-text").textContent).toBe("ALPHA BETA GAMMA"));
     expect(pdfFake.getDocument).toHaveBeenCalledTimes(1);
-    // The text layer is in the page before its render finishes and counts itself: wait for that, or a slow run reads 0 and then sees 1.
+    // The text layer is in the page before the view counts the paint (after the layer's render returns): wait for the count, or a slow run reads 0 and then sees 1.
     const renderEpoch = () => Number(screen.getByTestId("reading-page-render").getAttribute("data-pdf-epoch"));
     await waitFor(() => expect(renderEpoch()).toBe(1));
     const epochBefore = renderEpoch();
