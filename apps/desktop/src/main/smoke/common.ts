@@ -73,6 +73,38 @@ export async function js<T>(view: BrowserWindow, code: string): Promise<T> {
   }
 }
 
+/**
+ * The window a tool window (A-149: 对话, 速记, the screenshot just taken, 加入粗剪) is drawn in: one of its own, a child of the app window, or
+ * the app window itself when the page could not open one and drew it inside. `inner` asks for something in it as well. `null` when it is in
+ * neither within the time.
+ */
+export async function popoutHost(view: BrowserWindow, testId: string, timeoutMs = 8000, inner?: string): Promise<BrowserWindow | null> {
+  const selector = `[data-testid="${testId}"]${inner ? ` [data-testid="${inner}"]` : ""}`;
+  const probe = `Boolean(document.querySelector(${JSON.stringify(selector)}))`;
+  const started = Date.now();
+  for (;;) {
+    for (const child of view.getChildWindows()) {
+      if (child.isDestroyed()) continue;
+      if (await child.webContents.executeJavaScript(probe).catch(() => false)) return child;
+    }
+    if (await js<boolean>(view, probe)) return view;
+    if (Date.now() - started > timeoutMs) return null;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+/** Closes a tool window with its close button and waits until it is gone, from its own window or from the page. */
+export async function closePopout(view: BrowserWindow, host: BrowserWindow, testId: string, closeTestId: string, timeoutMs = 3000): Promise<boolean> {
+  if (!await clickTestId(host, closeTestId, 1500)) return false;
+  if (host === view) return waitUntil(view, `!document.querySelector('[data-testid="${testId}"]')`, timeoutMs);
+  const started = Date.now();
+  while (!host.isDestroyed()) {
+    if (Date.now() - started > timeoutMs) return false;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return true;
+}
+
 /** Poll a renderer expression until it is truthy; returns its value, or null on timeout. */
 export async function until<T>(view: BrowserWindow, expression: string, timeoutMs = 15_000): Promise<T | null> {
   return js<T | null>(view, `new Promise((resolve) => {

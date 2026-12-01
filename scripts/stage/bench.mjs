@@ -576,7 +576,7 @@ fs.writeFileSync(path.join(evidence, "bench.json"), `${JSON.stringify({
     ok: scanPane.ok === true,
     scan: scanPane.scan,
     covers: scanPane.covers && { covers: scanPane.covers.covers, source: scanPane.covers.source },
-    pane: scanPane.pane && { ok: scanPane.pane.ok, kind: scanPane.pane.kind, notes: scanPane.pane.notes, loaded: scanPane.pane.loaded, domNodes: scanPane.pane.domNodes, scrollHeight: scanPane.pane.scrollHeight, waits: scanPane.pane.waits },
+    pane: scanPane.pane && { ok: scanPane.pane.ok, kind: scanPane.pane.kind, messages: scanPane.pane.messages, loaded: scanPane.pane.loaded, domNodes: scanPane.pane.domNodes, scrollHeight: scanPane.pane.scrollHeight, waits: scanPane.pane.waits },
     requirement: {
       scanEventLoopP99Ms: "14.6 5000 个文件扫描：主进程事件循环延迟 p99 ≤ 100 ms",
       scanInteractionP95Ms: "14.6 5000 个文件扫描期间：书架与设置所用命令的响应 p95 ≤ 100 ms",
