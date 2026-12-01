@@ -1417,16 +1417,16 @@ function relaunchTurn(
   const origSnapshot = (orig.snapshot_json ? safeJsonValue(orig.snapshot_json) : {}) as Record<string, unknown>;
   const readResourceIds = (orig.read_resource_ids_json ? safeJsonValue(orig.read_resource_ids_json) : []) as string[];
   const projectId = typeof origSnapshot.contextId === "string" && app.projects.exists(origSnapshot.contextId) ? origSnapshot.contextId : null;
-  const allowCommands = input.allowCommands !== undefined
+  const asked = input.allowCommands !== undefined
     ? input.allowCommands
     : (origGrant?.allowedCommands ?? []).filter((cmd) => AGENT_OPT_IN_COMMANDS.includes(cmd));
+  // The one 联网 switch asks for every outside lookup at once (A-146). Reading web pages into a project exists only in a project conversation, so
+  // outside one it is left out of the task rather than refusing the whole task (a tab can outlive its conversation's move out of a project).
+  const allowCommands = projectId ? asked : asked.filter((commandId) => commandId !== "webpage.fetch");
 
   if (allowCommands.includes("metadata.search")) app.requireModule("metadata.search", "online metadata search");
   if (allowCommands.includes("semantic.search")) app.requireModule("semantic.search", "semantic search");
-  if (allowCommands.includes("webpage.fetch")) {
-    app.requireModule("webpage.fetch", "web page fetch");
-    if (!projectId) throw new MangaError("FORBIDDEN", "webpage.fetch is only available in a project conversation", { details: { reason: "no-project" } });
-  }
+  if (allowCommands.includes("webpage.fetch")) app.requireModule("webpage.fetch", "web page fetch");
 
   const newRunId = createId("run");
   const now = new Date().toISOString();

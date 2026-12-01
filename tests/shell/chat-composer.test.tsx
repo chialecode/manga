@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { createTranslator } from "@manga/i18n";
 import { BUILTIN_QUICK_TASKS, type QuickTask } from "@manga/contracts";
 import { Composer, QuickChips, QuoteTags, type ComposerProps } from "../../apps/desktop/src/renderer/components/chat/composer.tsx";
-import { MaterialsDialog, MAX_TASK_RECORDINGS } from "../../apps/desktop/src/renderer/components/chat/materials-dialog.tsx";
+import { networkSwitchFor } from "../../apps/desktop/src/renderer/components/chat/chat-view.tsx";
 import { anchorFromContext, anchorFromTag, quickPageFor, quickValues, renderQuick } from "../../apps/desktop/src/renderer/lib/chat-model.ts";
 import { quoteTags, type QuoteTag } from "../../apps/desktop/src/renderer/lib/quote-tags.ts";
 import { mediaContextFor, readerContext, useReaderContext, type ReaderContext } from "../../apps/desktop/src/renderer/lib/reader-context.ts";
@@ -54,14 +54,15 @@ const image = (id: string, patch: Partial<AttachedImage> = {}): AttachedImage =>
 const tasksFor = (page: string): QuickTask[] => BUILTIN_QUICK_TASKS.filter((task) => (task.pages as readonly string[]).includes(page))
   .map((task, order) => ({ ...task, id: `qt_${task.builtinKey}`, builtin: true, enabled: true, order }) as QuickTask);
 
-type Probe = { composer: ComposerState; quick: QuickTask[]; attached: Array<"page" | "frame">; sent: number; online: number; ahead: number[]; materials: number; removedTags: string[]; mode: "note" | "ask" };
-const newProbe = (): Probe => ({ composer: emptyComposer(), quick: [], attached: [], sent: 0, online: 0, ahead: [], materials: 0, removedTags: [], mode: "ask" });
+type Probe = { composer: ComposerState; quick: QuickTask[]; attached: Array<"page" | "frame">; sent: number; removedTags: string[]; mode: "note" | "ask" };
+const newProbe = (): Probe => ({ composer: emptyComposer(), quick: [], attached: [], sent: 0, removedTags: [], mode: "ask" });
 
 /** The input as the pane builds it: the page, the open reader's place, the tags and the choices for the next send. */
 function Harness(props: {
   page?: string;
   context?: ReaderContext | null;
-  online?: boolean;
+  /** What the 联网 switch can reach here. */
+  network?: { webSearch?: boolean; webpage?: boolean; online?: boolean };
   initial?: Partial<ComposerState>;
   probe: Probe;
   running?: boolean;
@@ -91,11 +92,9 @@ function Harness(props: {
     onStop: () => undefined,
     onSend: () => { props.probe.sent += 1; },
     sending: props.sending ?? false,
-    plus: { attach, online: props.online ?? false, subtitle: context?.kind === "video", allowOnline: composer.allowOnline, subtitleAheadMin: composer.subtitleAheadMin, materials: composer.materials.length + composer.noteMaterials.length + composer.recordings.length },
+    plus: { attach },
     onAttach: (what) => props.probe.attached.push(what),
-    onToggleOnline: () => setComposer((current) => ({ ...current, allowOnline: !current.allowOnline })),
-    onSubtitleAhead: (minutes) => { props.probe.ahead.push(minutes); setComposer((current) => ({ ...current, subtitleAheadMin: minutes })); },
-    onMaterials: () => { props.probe.materials += 1; },
+    network: networkSwitchFor(t, props.network ?? {}, Boolean(composer.allowNetwork), () => setComposer((current) => ({ ...current, allowNetwork: !current.allowNetwork }))),
     mic: null,
   };
   return <Composer {...composerProps} />;
@@ -108,10 +107,10 @@ beforeEach(() => { readerContext.reset(); quoteTags.reset(); installHost(); });
 afterEach(() => { cleanup(); readerContext.reset(); quoteTags.reset(); vi.restoreAllMocks(); });
 
 describe("the right pane's input: what goes with the next task", () => {
-  it("offers no picture or subtitle choice when no reader is open, no built-in shelf task by default, and renders a custom library task with materials", () => {
+  it("offers no picture when no reader is open (the \"+\" has nothing to add here), no built-in shelf task by default, and renders a custom library task with materials", () => {
     render(<Harness page="library" context={null} probe={newProbe()} />);
-    openPlus();
-    expect(plusIds()).toEqual(["materials"]);
+    // Materials are cited with @ (A-146): the "+" only adds the picture of an open reader, a file, or semantic search.
+    expect(screen.queryByTestId("chat-plus")).toBeNull();
     expect(screen.queryByTestId("chat-quick")).toBeNull();
     expect(screen.queryByTestId("chat-tags")).toBeNull();
     cleanup();
@@ -128,7 +127,7 @@ describe("the right pane's input: what goes with the next task", () => {
     expect(screen.queryByTestId("quick-summarize-page")).toBeNull();
     expect(screen.queryByTestId("quick-read-text")).toBeNull();
     openPlus();
-    expect(plusIds()).toEqual(["attach", "materials"]);
+    expect(plusIds()).toEqual(["attach"]);
     fireEvent.click(screen.getByTestId("chat-plus-attach"));
     expect(probe.attached).toEqual(["page"]);
     fireEvent.click(screen.getByTestId("quick-introduce-work"));
@@ -169,19 +168,11 @@ describe("the right pane's input: what goes with the next task", () => {
     expect(screen.getByTestId("line").textContent).toBe("1:06");
   });
 
-  it("widens the subtitle window only by an explicit choice, and the choice is a number of minutes", () => {
-    const probe = newProbe();
-    render(<Harness page="video" context={videoPlace()} probe={probe} />);
+  it("reads subtitles only up to where the person has watched: there is no choice to read further (A-146)", () => {
+    render(<Harness page="video" context={videoPlace()} probe={newProbe()} />);
     openPlus();
-    expect(screen.getByTestId("chat-plus-ahead-0").getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(screen.getByTestId("chat-plus-ahead-3"));
-    expect(probe.ahead).toEqual([3]);
-    expect(probe.composer.subtitleAheadMin).toBe(3);
-    // The send reads the widening from the composer and counts it from the position, in milliseconds.
-    expect(mediaContextFor(videoPlace(), { subtitleAheadMs: probe.composer.subtitleAheadMin * 60_000 })).toEqual({
-      video: { resourceId: "res_v1", resourceRevisionId: "rev_v1", positionMs: 65_400, subtitleAheadMs: 180_000 },
-    });
-    expect(mediaContextFor(videoPlace(), { subtitleAheadMs: 0 })!.video).not.toHaveProperty("subtitleAheadMs");
+    expect(plusIds()).toEqual(["attach"]);
+    expect(mediaContextFor(videoPlace())).toEqual({ video: { resourceId: "res_v1", resourceRevisionId: "rev_v1", positionMs: 65_400 } });
   });
 
   it("lists attached pictures as tags, removes one, and stops offering to attach at the limit", () => {
@@ -209,29 +200,36 @@ describe("the right pane's input: what goes with the next task", () => {
     expect(screen.queryByTestId("agent-send")).toBeNull();
   });
 
-  it("offers online search only with the metadata module, as a choice for the next task", () => {
+  it("has one 联网 switch for everything outside, naming what it opens here, for the next task only (A-146)", () => {
     const probe = newProbe();
-    const view = render(<Harness context={comicPlace()} probe={probe} online={false} />);
-    openPlus();
-    expect(plusIds()).not.toContain("online");
+    // Nothing outside can be reached: no switch.
+    const view = render(<Harness context={comicPlace()} probe={probe} />);
+    expect(screen.queryByTestId("chat-pill-search")).toBeNull();
     view.unmount();
-    render(<Harness context={comicPlace()} probe={probe} online />);
+    render(<Harness context={comicPlace()} probe={probe} network={{ webSearch: true, webpage: true, online: true }} />);
+    const pill = screen.getByTestId("chat-pill-search");
+    expect(pill.getAttribute("aria-pressed")).toBe("false");
+    expect(pill.getAttribute("title")).toContain("搜索网页、读取网页并存进本项目、查作品资料（Bangumi）");
+    expect(pill.getAttribute("title")).toContain("不放入资料库里的文件名与正文");
+    fireEvent.click(pill);
+    expect(probe.composer.allowNetwork).toBe(true);
+    expect(screen.getByTestId("chat-pill-search").getAttribute("aria-pressed")).toBe("true");
+    // The "+" holds no network items, and no second chip repeats the switch.
     openPlus();
-    const item = screen.getByTestId("chat-plus-online");
-    expect(item.getAttribute("aria-checked")).toBe("false");
-    fireEvent.click(item);
-    expect(probe.composer.allowOnline).toBe(true);
-    openPlus();
-    expect(screen.getByTestId("chat-plus-online").getAttribute("aria-checked")).toBe("true");
+    expect(plusIds()).toEqual(["attach"]);
+    expect(screen.queryByTestId("chat-opt-in-tags")).toBeNull();
   });
 
-  it("says how many materials are chosen in the menu, and opens the chooser", () => {
-    const probe = newProbe();
-    render(<Harness context={comicPlace()} probe={probe} initial={{ materials: ["a", "b"], noteMaterials: ["n"], recordings: ["c"] }} />);
-    openPlus();
-    expect(screen.getByTestId("chat-plus-materials").textContent).toContain("4");
-    fireEvent.click(screen.getByTestId("chat-plus-materials"));
-    expect(probe.materials).toBe(1);
+  it("keeps the 联网 switch usable for what can be reached when web search cannot, and says what search needs", () => {
+    render(<Harness context={comicPlace()} probe={newProbe()} network={{ webSearch: false, online: true }} />);
+    const pill = screen.getByTestId("chat-pill-search") as HTMLButtonElement;
+    expect(pill.disabled).toBe(false);
+    expect(pill.title).toContain("查作品资料（Bangumi）");
+    expect(pill.title).not.toContain("搜索网页、");
+    expect(pill.title).toContain("搜索网页需要 DeepSeek");
+    cleanup();
+    render(<Harness context={comicPlace()} probe={newProbe()} network={{ webSearch: false }} />);
+    expect((screen.getByTestId("chat-pill-search") as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("sends with Enter, not while an input method is composing, and a tag alone is enough for a note", () => {
@@ -262,38 +260,6 @@ describe("the right pane's input: what goes with the next task", () => {
     render(<Harness context={comicPlace()} probe={busyRunning} initial={{ draft: "追问" }} running />);
     fireEvent.keyDown(screen.getByTestId("agent-composer"), { key: "Enter" });
     expect(busyRunning.sent).toBe(0);
-  });
-});
-
-describe("the materials chooser: recordings of the open resource", () => {
-  const row = (n: number, patch: Record<string, unknown> = {}) => ({ id: `cap_${n}`, createdAt: "2026-10-01T08:00:00.000Z", durationMs: 10_000, stage: "done", segments: { done: 1 }, ...patch });
-
-  function Chooser(props: { recordingsOf: string | null; probe: { recordings: string[] } }) {
-    const [recordings, setRecordings] = useState<string[]>([]);
-    props.probe.recordings = recordings;
-    return <MaterialsDialog t={t} resources={[]} materials={[]} noteMaterials={[]} onMaterials={() => undefined} onNoteMaterials={() => undefined} recordingsOf={props.recordingsOf} recordings={recordings} onRecordings={setRecordings} formatDate={i18n.formatDate} onClose={() => undefined} />;
-  }
-
-  it("lists finished recordings of the open video and keeps at most three for a task", async () => {
-    installHost({ "capture.list": () => ({ sessions: [1, 2, 3, 4, 5].map((n) => row(n)).concat([row(9, { id: "cap_pending", stage: "recognizing", segments: { done: 0 } })]) }) });
-    const probe = { recordings: [] as string[] };
-    render(<Chooser recordingsOf="res_v1" probe={probe} />);
-    await waitFor(() => expect(screen.getByTestId("agent-recording-cap_1")).toBeTruthy());
-    // A recording still being recognized has no transcript to send.
-    expect(screen.queryByTestId("agent-recording-cap_pending")).toBeNull();
-    expect(MAX_TASK_RECORDINGS).toBe(3);
-    for (const n of [1, 2, 3, 4]) fireEvent.click(screen.getByTestId(`agent-recording-cap_${n}`));
-    expect(probe.recordings).toEqual(["cap_1", "cap_2", "cap_3"]);
-    fireEvent.click(screen.getByTestId("agent-recording-cap_2"));
-    expect(probe.recordings).toEqual(["cap_1", "cap_3"]);
-  });
-
-  it("asks for no recordings when the voice module is off or no reader is open", async () => {
-    const host = installHost();
-    render(<Chooser recordingsOf={null} probe={{ recordings: [] }} />);
-    await Promise.resolve();
-    expect(host.of("capture.list")).toHaveLength(0);
-    expect(screen.queryByTestId("material-recordings")).toBeNull();
   });
 });
 

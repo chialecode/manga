@@ -1,11 +1,11 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
+import type { Translator } from "@manga/i18n";
 import { useChat, type ChatDeps } from "../../hooks/use-chat.ts";
 import type { DictationHandle } from "../../voice/use-dictation.ts";
 import type { StreamNote, StreamState, StreamVoice } from "../../hooks/use-session-stream.ts";
 import type { BubbleActions } from "./bubbles.tsx";
-import type { ComposerMentionConfig, ComposerProps, ComposerThinkingControl } from "./composer.tsx";
+import type { ComposerContextToggle, ComposerMentionConfig, ComposerNetworkSwitch, ComposerProps, ComposerThinkingControl } from "./composer.tsx";
 import { ChatPane } from "./chat-pane.tsx";
-import { MaterialsDialog } from "./materials-dialog.tsx";
 import { TraceDialog } from "../trace-dialog.tsx";
 
 export type ChatViewProps = ChatDeps & {
@@ -17,8 +17,10 @@ export type ChatViewProps = ChatDeps & {
   modelPicker?: ReactNode;
   /** Quick reasoning toggle pill shown beside the model picker. */
   thinking?: ComposerThinkingControl | null;
-  /** Optional two-layer context strip rendered above the composer (`正在看` + `@` persisted refs). */
+  /** The `@` references shown above the composer while there are any. */
   contextStrip?: ReactNode | ((stream: StreamState) => ReactNode);
+  /** What the person is watching, carried with the question while the bar's pointer button is pressed. */
+  context?: ComposerContextToggle | null;
   /** Optional `@` mention picker integration. */
   mention?: ComposerMentionConfig | ((stream: StreamState) => ComposerMentionConfig) | null;
   onStop: () => void;
@@ -28,21 +30,18 @@ export type ChatViewProps = ChatDeps & {
   onEditUser?: (runId: string, text: string) => Promise<boolean>;
   onPickFile?: () => void;
   onDropFiles?: (files: File[]) => void;
-  /** Whether online search can be offered for the next task (the metadata module). */
+  /** Whether Bangumi can be looked up by the 联网 switch (the metadata module). */
   online: boolean;
   /** Whether semantic search can be offered for the next task (the semantic module is on and an embedding connection is configured). */
   semantic?: boolean;
-  /** Whether webpage fetching can be offered for the next task (the research module is on and the conversation belongs to a project). */
+  /** Whether the 联网 switch also reads web pages (the research module is on and the conversation belongs to a project). */
   webpage?: boolean;
-  /** Whether "联网搜索" can be used for the next task (计划 4.4); when not, the item says why. */
+  /** Whether the 联网 switch can search the web (计划 4.4); when not, its hover text says why. */
   webSearch?: boolean;
   /** Whether finished answers can be read aloud (计划 4.7). */
   readAloud?: boolean;
   /** Whether WebSocket streaming TTS is available on the active speech service. */
   streamingTts?: boolean;
-  resources: Array<{ id: string; title: string }>;
-  /** The open resource whose recordings can be taken along, when the voice module is on. */
-  recordingsOf?: string | null;
   onAttach: (what: "page" | "frame") => void;
   onJumpNote?: (note: StreamNote) => void;
   onJumpVoice?: (voice: StreamVoice, source?: StreamVoice["sources"][number]) => void;
@@ -53,14 +52,40 @@ export type ChatViewProps = ChatDeps & {
 };
 
 /**
+ * The one 联网 switch (A-146): web search, reading web pages and Bangumi, whichever can be reached here, on or off together for the
+ * next question — as one switch in other chat apps covers searching and opening pages. Null where none of them exists.
+ * `webSearch` false means search is known to be unavailable (the hover text says what it needs); undefined means it is not offered.
+ */
+export function networkSwitchFor(
+  t: Translator["t"],
+  can: { webSearch?: boolean; webpage?: boolean; online?: boolean },
+  on: boolean,
+  onToggle: () => void,
+): ComposerNetworkSwitch | null {
+  if (can.webSearch === undefined && !can.online && !can.webpage) return null;
+  const allows = [
+    ...(can.webSearch ? [t("chat.network.webSearch")] : []),
+    ...(can.webpage ? [t("chat.network.webpage")] : []),
+    ...(can.online ? [t("chat.network.metadata")] : []),
+  ];
+  return {
+    allows,
+    on: on && allows.length > 0,
+    webSearch: Boolean(can.webSearch),
+    ...(can.webSearch === false ? { missing: t("chat.network.webSearchMissing") } : {}),
+    onToggle,
+  };
+}
+
+/**
  * Pure AI chat view shared by the right-dock `对话` tab and full-screen conversation tabs:
- * message stream, two-layer context strip, `@` mention picker, quick tasks, "+" menu, and in-app dictation.
+ * message stream, `正在看` toggle and `@` reference strip, `@` mention picker, quick tasks, "+" menu, and in-app dictation.
  */
 export function useChatView(props: ChatViewProps) {
   const { i18n, composer } = props;
   const t = i18n.t;
   const chat = useChat(props);
-  const [materials, setMaterials] = useState(false);
+  const networkSwitch = networkSwitchFor(t, { webSearch: props.webSearch, webpage: props.webpage, online: props.online }, Boolean(composer.allowNetwork), () => props.updateComposer((current) => ({ allowNetwork: !current.allowNetwork })));
   const [traceRun, setTraceRun] = useState<string | null>(null);
   const context = chat.context;
 
@@ -135,25 +160,13 @@ export function useChatView(props: ChatViewProps) {
     sending: chat.sending,
     plus: {
       attach,
-      online: props.online,
       semantic: Boolean(props.semantic),
-      webpage: Boolean(props.webpage),
-      webSearch: props.webSearch,
-      subtitle: context?.kind === "video",
-      allowOnline: composer.allowOnline,
       allowSemantic: Boolean(composer.allowSemantic) && Boolean(props.semantic),
-      allowWebpage: Boolean(composer.allowWebpage) && Boolean(props.webpage),
-      allowWebSearch: Boolean(composer.allowWebSearch) && Boolean(props.webSearch),
-      subtitleAheadMin: composer.subtitleAheadMin,
-      materials: composer.materials.length + composer.noteMaterials.length + composer.recordings.length,
     },
     onAttach: props.onAttach,
-    onToggleOnline: () => props.updateComposer((current) => ({ allowOnline: !current.allowOnline })),
     onToggleSemantic: () => props.updateComposer((current) => ({ allowSemantic: !current.allowSemantic })),
-    onToggleWebpage: () => props.updateComposer((current) => ({ allowWebpage: !current.allowWebpage })),
-    onToggleWebSearch: () => props.updateComposer((current) => ({ allowWebSearch: !current.allowWebSearch })),
-    onSubtitleAhead: (minutes) => props.patchComposer({ subtitleAheadMin: minutes }),
-    onMaterials: () => setMaterials(true),
+    context: props.context ?? null,
+    network: networkSwitch,
     dictation: props.dictation
       ? {
         active: props.dictation.active,
@@ -176,21 +189,6 @@ export function useChatView(props: ChatViewProps) {
         actions={actions}
         scrollSignal={chat.scrollSignal}
       />
-      {materials ? (
-        <MaterialsDialog
-          t={t}
-          resources={props.resources}
-          materials={composer.materials}
-          noteMaterials={composer.noteMaterials}
-          onMaterials={(ids) => props.patchComposer({ materials: ids })}
-          onNoteMaterials={(ids) => props.patchComposer({ noteMaterials: ids })}
-          recordingsOf={props.recordingsOf}
-          recordings={composer.recordings}
-          onRecordings={(ids) => props.patchComposer({ recordings: ids })}
-          formatDate={props.formatDate}
-          onClose={() => setMaterials(false)}
-        />
-      ) : null}
       {traceRun ? <TraceDialog t={t} runId={traceRun} formatNumber={i18n.formatNumber} onNotice={props.setNotice} onClose={() => setTraceRun(null)} /> : null}
     </>
   );

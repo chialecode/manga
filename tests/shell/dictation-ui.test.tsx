@@ -516,11 +516,8 @@ describe("Dictation controller, capsule, and inline revert/suggestion pill (U1)"
         onStop={() => undefined}
         onSend={onSend}
         sending={false}
-        plus={{ attach: null, online: false, subtitle: false, allowOnline: false, subtitleAheadMin: 0, materials: 0 }}
+        plus={{ attach: null }}
         onAttach={() => undefined}
-        onToggleOnline={() => undefined}
-        onSubtitleAhead={() => undefined}
-        onMaterials={() => undefined}
         dictation={{
           active: false,
           onToggle: onDictationToggle,
