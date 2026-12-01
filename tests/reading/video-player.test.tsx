@@ -9,6 +9,7 @@ import { videoFacts } from "../../apps/desktop/src/renderer/lib/video-facts.ts";
 import { quoteTags } from "../../apps/desktop/src/renderer/lib/quote-tags.ts";
 import { KeyTableProvider } from "../../apps/desktop/src/renderer/lib/key-table.tsx";
 import { WindowFullscreenProvider } from "../../apps/desktop/src/renderer/readers/window-fullscreen.tsx";
+import { TabProvider } from "../../apps/desktop/src/renderer/workspace/tab-context.tsx";
 import { resolveKeys } from "@manga/contracts/keys";
 import type { ReactNode } from "react";
 import { installCapture, installMatchMedia, installMediaElement, installPicture, installPointerEvent, removeMatchMedia } from "../helpers/dom.ts";
@@ -475,7 +476,8 @@ describe("video player: frames", () => {
   it("says the frame number is unavailable when the index cannot be built, and playback still works", async () => {
     installHost({ "video.frameIndex": () => { throw Object.assign(new Error("the media tool is not installed"), { code: "CAPABILITY_UNAVAILABLE" }); } });
     await ready();
-    await waitFor(() => expect(text("video-frame")).toBe("帧号暂不可用"));
+    await waitFor(() => expect(text("video-frame")).toBe("帧号不可用"));
+    expect(screen.getByTestId("video-frame").getAttribute("title")).toBe("the media tool is not installed");
     fireEvent.click(screen.getByTestId("video-toggle"));
     await waitFor(() => expect(media.state(element()).paused).toBe(false));
   });
@@ -1313,17 +1315,20 @@ describe("video player: keys come from the key table (AT-90)", () => {
   });
 });
 
-describe("video player: the frame table is built when a step asks for it (AT-80)", () => {
-  /** A host whose frame table does not exist until a call without `build: false` makes it. */
-  function lazyHost(options: { slow?: boolean } = {}) {
-    const state = { built: false, release: () => undefined as void };
+describe("video player: the frame table is built when a frame number is first needed (AT-80)", () => {
+  /** A host whose frame table does not exist until a call without `build: false` makes it; `fail` makes every build fail. */
+  function lazyHost(options: { slow?: boolean; fail?: boolean } = {}) {
+    const state = { built: false, building: false, release: () => undefined as void };
     const gate = options.slow ? new Promise<void>((resolve) => { state.release = resolve; }) : Promise.resolve();
     const host = installHost({
       "video.frameIndex": async (input) => {
         if (!state.built) {
-          if (input.build === false) return { revisionId: "rev_v", ready: false, state: "absent" };
+          if (input.build === false) return { revisionId: "rev_v", ready: false, state: state.building ? "building" : "absent" };
+          if (options.fail) throw Object.assign(new Error("no frame times could be read from the file"), { code: "UNSUPPORTED_FORMAT" });
+          state.building = true;
           await gate;
           state.built = true;
+          state.building = false;
         }
         const frame = typeof input.frame === "number" ? input.frame : Math.min(FRAMES - 1, Math.floor(((input.timeMs as number) + 0.5) / (1000 / FPS)));
         const at = Math.max(0, Math.min(FRAMES - 1, frame + ((input.delta as number | undefined) ?? 0)));
@@ -1335,29 +1340,107 @@ describe("video player: the frame table is built when a step asks for it (AT-80)
   const asked = (host: ReturnType<typeof lazyHost>) => host.of("video.frameIndex");
   const builds = (host: ReturnType<typeof lazyHost>) => asked(host).filter((call) => call.input.build !== false);
 
-  it("does not ask for a build when the video opens or pauses, and says the number comes with the first step", async () => {
+  it("asks for the table once the picture stays paused, stops that build when the video plays, and shows the number when it is ready", async () => {
+    const host = lazyHost({ slow: true });
+    await ready();
+    // Nothing is said while the picture has only just stopped; then the build is asked for in the background.
+    expect(text("video-frame")).toBe("");
+    await waitFor(() => expect(builds(host)).toHaveLength(1), { timeout: 3000 });
+    await waitFor(() => expect(text("video-frame")).toBe("帧号计算中…"));
+    expect(host.of("video.cancelFrameIndex")).toEqual([]);
+    // Playing again stops the build the paused picture asked for.
+    fireEvent.click(screen.getByTestId("video-toggle"));
+    await waitFor(() => expect(media.state(element()).paused).toBe(false));
+    await waitFor(() => expect(host.of("video.cancelFrameIndex")).toHaveLength(1));
+    expect(host.of("video.cancelFrameIndex")[0]!.input).toMatchObject({ resourceId: "res_v", revisionId: "rev_v" });
+    expect(text("video-frame")).toBe("");
+    // Pausing again asks again; once the table exists the paused picture names its frame.
+    fireEvent.click(screen.getByTestId("video-toggle"));
+    await waitFor(() => expect(media.state(element()).paused).toBe(true));
+    await waitFor(() => expect(builds(host)).toHaveLength(2), { timeout: 3000 });
+    host.state.release();
+    await waitFor(() => expect(text("video-frame")).toMatch(/^第 \d+ \/ 2880 帧$/));
+    expect(host.state.built).toBe(true);
+  });
+
+  it("a quick pause and play asks for no build", async () => {
     const host = lazyHost();
     await ready();
-    await waitFor(() => expect(text("video-frame")).toBe("逐帧时计算帧号"));
+    fireEvent.click(screen.getByTestId("video-toggle"));
+    await waitFor(() => expect(media.state(element()).paused).toBe(false));
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(builds(host)).toEqual([]);
+    expect(host.of("video.cancelFrameIndex")).toEqual([]);
+  });
+
+  it("shows why a table could not be built, and does not try again on every pause", async () => {
+    const host = lazyHost({ fail: true });
+    await ready();
+    await waitFor(() => expect(text("video-frame")).toBe("帧号不可用"), { timeout: 3000 });
+    expect(screen.getByTestId("video-frame").getAttribute("title")).toBe("no frame times could be read from the file");
+    expect(builds(host)).toHaveLength(1);
     fireEvent.click(screen.getByTestId("video-toggle"));
     await waitFor(() => expect(media.state(element()).paused).toBe(false));
     fireEvent.click(screen.getByTestId("video-toggle"));
     await waitFor(() => expect(media.state(element()).paused).toBe(true));
-    await waitFor(() => expect(text("video-frame")).toBe("逐帧时计算帧号"));
-    expect(asked(host).length).toBeGreaterThan(0);
-    expect(builds(host)).toEqual([]);
-    expect(host.state.built).toBe(false);
+    await waitFor(() => expect(text("video-frame")).toBe("帧号不可用"));
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(builds(host)).toHaveLength(1);
   });
 
-  it("goes to a typed time at once while no table exists, and never builds one for it", async () => {
-    const host = lazyHost();
+  it("waits for a table a frame step is building without making it its own, so playing does not stop the step's build", async () => {
+    const host = lazyHost({ slow: true });
+    await ready();
+    fireEvent.keyDown(window, { key: "." });
+    await waitFor(() => expect(builds(host).filter((call) => call.input.delta === 1)).toHaveLength(1));
+    // Play and pause while the step's table is still being built: the paused picture waits for it at once.
+    fireEvent.click(screen.getByTestId("video-toggle"));
+    await waitFor(() => expect(media.state(element()).paused).toBe(false));
+    fireEvent.click(screen.getByTestId("video-toggle"));
+    await waitFor(() => expect(media.state(element()).paused).toBe(true));
+    await waitFor(() => expect(text("video-frame")).toBe("帧号计算中…"));
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    fireEvent.click(screen.getByTestId("video-toggle"));
+    await waitFor(() => expect(media.state(element()).paused).toBe(false));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(host.of("video.cancelFrameIndex")).toEqual([]);
+    fireEvent.click(screen.getByTestId("video-toggle"));
+    await waitFor(() => expect(media.state(element()).paused).toBe(true));
+    host.state.release();
+    await waitFor(() => expect(text("video-frame")).toMatch(/^第 \d+ \/ 2880 帧$/));
+    expect(host.of("video.cancelFrameIndex")).toEqual([]);
+  });
+
+  it("a paused picture in a tab nobody can see asks for no table, asks once it is shown, and stops its build when hidden again", async () => {
+    const host = lazyHost({ slow: true });
+    let visible = false;
+    const wrap = (node: ReactNode) => <TabProvider value={{ tabId: "tab_v", contextId: null, focused: visible, visible }}>{node}</TabProvider>;
+    const view = await ready({}, 120, wrap);
+    const again = () => view.rerender(<>{wrap(<VideoPlayer t={i18n.t} doc={baseDoc} settings={baseSettings} {...view.handlers} />)}</>);
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(builds(host)).toEqual([]);
+    expect(text("video-frame")).toBe("");
+    visible = true;
+    again();
+    await waitFor(() => expect(builds(host)).toHaveLength(1), { timeout: 3000 });
+    await waitFor(() => expect(text("video-frame")).toBe("帧号计算中…"));
+    visible = false;
+    again();
+    await waitFor(() => expect(host.of("video.cancelFrameIndex")).toHaveLength(1));
+    expect(host.of("video.cancelFrameIndex")[0]!.input).toMatchObject({ resourceId: "res_v", revisionId: "rev_v" });
+  });
+
+  it("goes to a typed time at once while no table exists, without waiting for one to be built", async () => {
+    // The table never finishes here: the jump must not depend on it.
+    const host = lazyHost({ slow: true });
     await ready();
     fireEvent.click(screen.getByTestId("video-time"));
     fireEvent.change(screen.getByTestId("video-time-input"), { target: { value: "1:23.456" } });
     fireEvent.keyDown(screen.getByTestId("video-time-input"), { key: "Enter" });
     await waitFor(() => expect(media.state(element()).time).toBeCloseTo(83.456, 3));
     expect(screen.queryByTestId("video-input-error")).toBeNull();
-    expect(builds(host)).toEqual([]);
+    expect(asked(host).some((call) => call.input.timeMs === 83_456 && call.input.build === false)).toBe(true);
+    expect(host.state.built).toBe(false);
   });
 
   it("builds the table at the first frame step, shows that it is working, and lands on the frame", async () => {
@@ -1365,7 +1448,7 @@ describe("video player: the frame table is built when a step asks for it (AT-80)
     await ready();
     fireEvent.keyDown(window, { key: "." });
     await waitFor(() => expect(text("video-frame")).toBe("帧号计算中…"));
-    expect(builds(host)).toHaveLength(1);
+    expect(builds(host).filter((call) => call.input.delta === 1)).toHaveLength(1);
     // A typed time while the table is being built does not wait for it.
     fireEvent.click(screen.getByTestId("video-time"));
     fireEvent.change(screen.getByTestId("video-time-input"), { target: { value: "30" } });

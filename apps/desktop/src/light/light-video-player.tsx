@@ -255,7 +255,7 @@ export function LightVideoPlayer(props: { t: T; opened: VideoOpened; resume: unk
 
   const frameText = playback.playing ? "" : playback.frame.status === "ready"
     ? t("video.frameOf", { frame: displayFrame(playback.frame.frame), total: playback.frame.totalFrames })
-    : playback.frame.status === "loading" ? t("video.frameLoading") : playback.frame.status === "absent" ? t("video.frameOnDemand") : playback.frame.status === "unavailable" ? t("video.frameUnavailable") : "";
+    : playback.frame.status === "loading" ? t("video.frameLoading") : playback.frame.status === "unavailable" ? t("video.frameUnavailable") : "";
   const copyBadge = source.state.phase === "ready" && source.state.via === "play_copy";
   const alternateAudio = audioIndex !== undefined && audioIndex !== defaultAudio?.index;
   const showPlayButton = ready && playback.ready && !playback.playing && !playback.ended;
@@ -302,7 +302,7 @@ export function LightVideoPlayer(props: { t: T; opened: VideoOpened; resume: unk
             {compact ? null : episodes}
             <VideoTime t={t} currentMs={playback.currentMs} durationMs={duration} playing={playback.playing} disabled={!ready} openAsk={timeAsk} onGo={goTime} />
             {copyBadge ? <span className="chip" data-testid="video-copy-badge">{t("video.copyBadge")}</span> : null}
-            <span className="video-frame" data-testid="video-frame" data-frame={playback.frame.status === "ready" ? displayFrame(playback.frame.frame) : undefined}>{frameText}</span>
+            <span className="video-frame" data-testid="video-frame" data-frame={playback.frame.status === "ready" ? displayFrame(playback.frame.frame) : undefined} title={playback.frame.status === "unavailable" ? playback.frame.message : undefined}>{frameText}</span>
             <span className="flex-1" />
             {compact ? null : menus}
             <VolumeControl t={t} volume={settings.volume} muted={settings.muted} open={volumeOpen} onOpen={setVolumeOpen} onChange={(patch) => onSettings(patch)} />

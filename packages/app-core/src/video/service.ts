@@ -46,7 +46,7 @@ export type VideoImportResult = {
 
 export type { FrameAnswer, FrameIndex } from "./frames.ts";
 
-/** Where the frame table of a revision stands. Nothing builds it until a frame-by-frame operation asks. */
+/** Where the frame table of a revision stands. Nothing builds it until a frame number is needed: a frame step, or a paused picture's frame number. */
 export type FrameIndexState = "ready" | "building" | "absent";
 
 type Row = { revisionId: string; resourceId: string; title: string; probe: VideoProbe; path: string; available: boolean };
@@ -80,7 +80,7 @@ export class VideoService {
 
   /**
    * Probe a file for import: streams, chapters and the sidecar subtitles next to it. This reads the container header only.
-   * Keyframes arrive later, with the frame table, and only when a frame-by-frame operation asks for it.
+   * Keyframes arrive later, with the frame table, and only when a frame number is first needed (a frame step or a paused picture).
    */
   async probeFile(file: string, signal?: AbortSignal, background = false): Promise<VideoProbe> {
     if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new MangaError("NOT_FOUND", "the video is not available");
@@ -386,7 +386,7 @@ export class VideoService {
 
   /**
    * Which frame is on screen at a time, or at a frame number, or `delta` frames from either. Uses the stored presentation times, never an average frame rate.
-   * With `build: false` a missing table is not built: the answer says it is not ready, so showing a frame number never costs a read of the file.
+   * With `build: false` a missing table is not built: the answer says whether it is absent or being built, so a jump to a typed time never costs a read of the file.
    */
   async frame(resourceId: string, revisionId: string | undefined, query: { timeMs?: number; frame?: number; delta?: number; build?: boolean }, signal?: AbortSignal): Promise<(FrameAnswer & { revisionId: string; ready: true }) | { revisionId: string; ready: false; state: FrameIndexState }> {
     if (query.build === false) {

@@ -524,7 +524,7 @@
         "scale": {
           "videos": 50
         },
-        "requirement": "AT-80：同一次导入里，媒体工具读取整个文件全部数据包（帧时间表）的次数 = 0；帧时间表只在第一次逐帧操作时才建"
+        "requirement": "AT-80：同一次导入里，媒体工具读取整个文件全部数据包（帧时间表）的次数 = 0；帧时间表只在第一次需要帧号时（逐帧操作，或画面暂停后显示帧号）才建"
       },
       "danmaku3000": {
         "metric": "danmaku3000LateFramePct",
@@ -2272,7 +2272,7 @@
       "kind": "automated",
       "tests": [
         "^an import only identifies a video \\(AT-80\\) ",
-        "^video player: the frame table is built when a step asks for it \\(AT-80\\) "
+        "^video player: the frame table is built when a frame number is first needed \\(AT-80\\) "
       ]
     },
     {

@@ -466,7 +466,7 @@ export class LightMediaService {
     }
   }
 
-  /** As the library's `video.frameIndex`: the table lives in memory only, is built when a frame step asks for it, and one at a time. */
+  /** As the library's `video.frameIndex`: the table lives in memory only, is built when a frame number is first needed (a step or a paused picture), and one at a time. */
   private async frame(session: VideoSession, query: Record<string, unknown>, signal?: AbortSignal) {
     const known = this.frameIndexes.get(session.key);
     if (!known && query.build === false) {
