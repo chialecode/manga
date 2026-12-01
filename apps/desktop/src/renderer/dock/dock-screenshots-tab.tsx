@@ -108,7 +108,7 @@ export function DockScreenshotsTab(props: {
     version: s.shelfKey + props.recordsVersion + s.listsVersion,
     conversationVersion: s.conversationVersion,
   });
-  const flashId = useCardFocus(listRef, "dock-screenshot-card-", props.focus, items.length, props.onFocusConsumed);
+  const flashId = useCardFocus(listRef, "dock-screenshot-card-", props.focus, items, props.onFocusConsumed);
 
   const activeShot = focusedShot && dockScope.resourceId === focusedShot.resourceId ? focusedShot : null;
   const shotKey = activeShot

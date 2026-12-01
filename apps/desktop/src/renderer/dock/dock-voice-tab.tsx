@@ -245,7 +245,7 @@ export function DockVoiceTab(props: {
     conversationVersion: s.conversationVersion,
     enabled: s.voiceOn,
   });
-  const flashId = useCardFocus(listRef, "dock-voice-card-", props.focus, items.length, props.onFocusConsumed);
+  const flashId = useCardFocus(listRef, "dock-voice-card-", props.focus, items, props.onFocusConsumed);
 
   if (!s.voiceOn) {
     return (

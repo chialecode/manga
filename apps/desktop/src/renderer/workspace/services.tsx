@@ -45,6 +45,11 @@ export type Openers = {
   resumeConversation(sessionId: string): Promise<void>;
   /** Something the sidebar or the search found, in the context it belongs to and as the tab of its kind (交互设计 2.10); one of another context makes that context the one on screen first. */
   item(found: { open: SidebarOpen; contextId?: ContextId; title?: string }, options?: { background?: boolean }): Promise<void>;
+  /**
+   * A conversation or a note of the home at its place (A-148): the project, work or file it belongs to in the main area, the thing in the right dock.
+   * Without a place it opens as `item` opens it.
+   */
+  atPlace(found: { open: SidebarOpen; contextId?: ContextId; title?: string }): Promise<void>;
   /** The settings view (A-101): not a tab; the workspace stays mounted behind it. */
   settings(page?: SettingsPageId): void;
   /** The records tab of one type (the conversations or the notes, or all); the records of one work when it is given. */
