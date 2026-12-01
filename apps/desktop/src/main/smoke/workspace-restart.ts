@@ -361,20 +361,22 @@ export async function runMigratedSmoke(input: { view: BrowserWindow; call: Call;
   if (columns.sidebar === null || Math.abs(columns.sidebar - 300) > 3) problems.push(`the sidebar is ${columns.sidebar === null ? "gone" : Math.round(columns.sidebar)}px wide, not the 300 the old layout kept`);
   if (columns.dock) problems.push("the dock is open although the old layout had folded it");
 
-  // Conversations: nothing was deleted, the two of one target in two modes are one and a general conversation, the project's belong to it.
+  // Conversations: those with turns and the general and project ones stay, the two of one target in two modes are one and a general conversation, the
+  // project's belong to it; the bound conversations without a single turn are cleaned on the way to v18 (domain model, Schema v18), like the unit test of
+  // the same library (`tests/library/schema-v12-migration.test.ts`).
   const recent = await rows(null);
   const projectA = await rows("proj-a");
   const projectB = await rows("proj-b");
   const byId = (list: typeof recent, id: string) => list.find((row) => row.sessionId === id);
   detail.counts = { recent: recent.length, projectA: projectA.length, projectB: projectB.length };
-  if (recent.length !== 8 || projectA.length !== 1 || projectB.length !== 1) problems.push(`conversations by context are ${recent.length}, ${projectA.length}, ${projectB.length}, not 8, 1, 1`);
+  if (recent.length !== 4 || projectA.length !== 1 || projectB.length !== 1) problems.push(`conversations by context are ${recent.length}, ${projectA.length}, ${projectB.length}, not 4, 1, 1`);
   const older = byId(recent, "ses-cre-res");
   if (!older || older.kind !== "shared" || older.title !== "书（工作）（原工作模式）") problems.push("the older conversation of the book is not a general conversation that says where it came from");
-  const newer = byId(recent, "ses-ent-res");
-  if (!newer || newer.kind !== "resource") problems.push("the newer conversation of the book is no longer the book's conversation");
+  if (!byId(recent, "ses-work-ent") || !byId(recent, "ses-shared-ent") || !byId(recent, "ses-shared-cre")) problems.push("a general conversation of the old library is gone");
   if (!byId(projectA, "ses-proj-a") || !byId(projectB, "ses-proj-b")) problems.push("a project lost its own conversation");
-  // The one that was closed from the left rail is a conversation again like the others.
-  if (!byId(recent, "ses-closed-res")) problems.push("the conversation closed from the old rail is gone");
+  const kept = [...recent, ...projectA, ...projectB].map((row) => row.sessionId);
+  const empty = ["ses-ent-res", "ses-closed-res", "ses-work-cre", "ses-note"].filter((id) => kept.includes(id));
+  if (empty.length) problems.push(`bound conversations without a turn are still listed: ${empty.join(", ")}`);
 
   // In 最近: the book that was open comes back as a tab, and the conversations are on the sidebar.
   if (!(await clickTestId(view, "context-open-recent", 5000)) || !(await waitContext(view, ""))) problems.push("最近 could not be opened");
