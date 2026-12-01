@@ -24,6 +24,10 @@
 - **“只处理一次”的请求编号要单调递增，不能从上一个状态 +1。** 请求用完后状态被清空，下一个又从 1 开始，而一直挂着的接收方记着“1 已处理”，新请求就被静默丢掉；用 `useRef` 计数器发号。接收方也要在列表每次重读时再找一次，不能只看条数（换了范围、条数相同就不再找）。证据：#175，2026-12-01。出现 1 次。
 - **画进另一个窗口的元素不要用 `instanceof` 判断类型，也不要只在 `window` 上监听。** 用 `createPortal` 画进 `window.open` 打开的窗口时，元素由那个窗口创建，`el instanceof HTMLElement` 为假、`document.activeElement` 看不到它、`window` 上的按键与输入法事件收不到；按 `tagName` 或 `nodeType` 判断，监听挂在元素所在窗口（`ownerDocument.defaultView`）或所有打开的窗口上，写剪贴板用那个窗口的 `navigator.clipboard`。证据：A-149 的小窗口，2026-12-01。出现 1 次。
 
+## 数据
+
+- **存下来的记录用严格校验（`.strict()`）时，加字段会让旧版本读不了整份记录。** 旧版本读到新字段校验失败，整份退回默认值：更新失败回到上一版、开发版换回较早的构建，都会丢掉用户的设置。读取时先丢掉不认识的字段、读不了的部分各自用默认值（外壳偏好的 `readShellPreference`）；写入仍按严格校验。证据：#153 的 `quickNote`、#178 的 `popouts`，2026-12-01。出现 2 次。
+
 ## 打包与安装
 
 - **electron-builder 的卸载项不写 `InstallLocation`。** 它只把目录写进 `HKCU\Software\<guid>`；要让卸载项自己带目录，在 `customInstall`（在它自己的注册表写入之后运行）里写 `WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" InstallLocation "$INSTDIR"`。卸载项的名字来自 `nsis.guid`（不设时由 `appId` 算出一个 UUID）。证据：[#96](https://github.com/chialecode/manga/issues/96)。出现 1 次。

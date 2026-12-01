@@ -245,6 +245,32 @@ export const DEFAULT_SHELL_PREFERENCE: ShellPreference = {
   reading: { measurePx: 680, fontSizePx: 18, fontFamily: "sans", lineHeight: 1.7, marginPx: 24, paragraphSpacingPx: 0, theme: "white", pageMode: "single", pageRatio: "book", flow: "paged", panelPx: READER_PANEL_WIDTH.initial },
 };
 
+const isObject = (value: unknown): value is Record<PropertyKey, unknown> => typeof value === "object" && value !== null;
+
+/**
+ * Reads a saved shell preference; null when it is not a version 2 record. A record a newer version wrote may hold what this version does
+ * not know (going back a version after a failed update, or a dev build without the change): the fields it does not know are dropped, at any
+ * depth, and a part that still does not read (a value it does not know) takes its default, so the rest of the record is kept instead of all
+ * of it going back to the defaults.
+ */
+export function readShellPreference(json: unknown): ShellPreference | null {
+  const exact = ShellPreferenceSchema.safeParse(json);
+  if (exact.success) return exact.data;
+  if (!isObject(json) || Array.isArray(json) || json.version !== 2) return null;
+  const record = structuredClone(json);
+  for (const issue of exact.error.issues) {
+    if (issue.code !== "unrecognized_keys") continue;
+    const owner = issue.path.reduce<unknown>((node, key) => (isObject(node) ? node[key] : undefined), record);
+    if (isObject(owner)) for (const key of issue.keys) delete owner[key];
+  }
+  const parts = Object.fromEntries(Object.entries(ShellPreferenceSchema.shape).map(([key, part]) => {
+    const read = part.safeParse(record[key]);
+    return [key, read.success ? read.data : structuredClone(DEFAULT_SHELL_PREFERENCE[key as keyof ShellPreference])];
+  }));
+  const kept = ShellPreferenceSchema.safeParse(parts);
+  return kept.success ? kept.data : null;
+}
+
 /** Candidate parsers are reversible adapters. `accepted` stays false until a separate decision. */
 export const PARSER_CANDIDATES = [
   {
