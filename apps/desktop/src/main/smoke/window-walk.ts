@@ -5,7 +5,7 @@ import type { MangaProductApp } from "@manga/app-core";
 import { testHooks } from "../test-hooks.ts";
 import { activeWindowTray } from "../tray.ts";
 import { productWindow } from "../window-options.ts";
-import { clickTestId, closeTabs, openFromShelf, openShelf, revealNovelControls, setField, setSelect, sleep, waitDrawn, waitForTestId, waitFrames, waitText, waitUntil } from "./driver.ts";
+import { clickTestId, closeTabs, openDockKind, openFromShelf, openShelf, revealNovelControls, setField, setSelect, sleep, waitDrawn, waitForTestId, waitFrames, waitText, waitUntil } from "./driver.ts";
 import { READER_CONTROL_OBSERVATIONS, walkComicControls, walkNovelControls, walkPlayerControls } from "./reader-controls-walk.ts";
 import { PLAYER_MENU_OBSERVATIONS, walkPlayerFullscreen, walkPlayerMenus } from "./player-menus-walk.ts";
 import { DANMAKU_OBSERVATIONS, walkDanmaku } from "./danmaku-walk.ts";
@@ -218,13 +218,13 @@ export async function runWindowWalkSmoke(input: { appService: MangaProductApp; g
   observe("work-home-open", Boolean(homeShown) && Boolean(readEnabled) && readerClosed && title.length > 0, { homeShown, readEnabled, readerClosed, title });
   await shot("work-home-wide", "page-work");
 
-  // ---- 4. a note from the dock, on the work's page ---------------------------------------------------------------------
+  // ---- 4. a note from the right-dock Notes tab, on the work's page -----------------------------------------------------
   const pane = await ensureDock(view);
-  await clickTestId(view, "chat-mode-note");
-  await setField(view, "agent-composer", "作品页笔记");
-  await waitUntil(view, `!document.querySelector('[data-testid="agent-send"]')?.disabled`, 2000);
-  const sent = pane && await clickTestId(view, "agent-send");
-  const bubble = sent && await waitUntil(view, `[...document.querySelectorAll('[data-testid^="bubble-note-"]')].some((el) => (el.textContent || "").includes("作品页笔记")) || (document.querySelector('[data-testid="chat-log"]')?.textContent ?? "").includes("作品页笔记")`, 15_000);
+  await openDockKind(view, "note");
+  await setField(view, "dock-note-input", "作品页笔记");
+  await waitUntil(view, `!document.querySelector('[data-testid="dock-note-save"]')?.disabled`, 2000);
+  const sent = pane && await clickTestId(view, "dock-note-save");
+  const bubble = sent && await waitUntil(view, `[...document.querySelectorAll('[data-testid^="dock-note-card-"]')].some((el) => (el.textContent || "").includes("作品页笔记")) || (document.querySelector('[data-testid="dock-notes-list"]')?.textContent ?? "").includes("作品页笔记")`, 15_000);
   const workspace = await call("workspace.get", {});
   const noteRow = (((workspace.value as { notes?: Array<{ id: string; title: string }> } | undefined)?.notes) ?? []).find((note) => note.title.includes("作品页笔记"));
   observe("right-pane-note", Boolean(bubble) && Boolean(noteRow), { pane, bubble: Boolean(bubble), noteSaved: Boolean(noteRow) });

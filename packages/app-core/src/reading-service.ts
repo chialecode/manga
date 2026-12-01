@@ -8,6 +8,7 @@ import {
   applyRailPatch,
   createId,
   type CommandEnvelope,
+  type DockTab,
   type NoteDocument,
   type Ordinal,
   type WorkMediaKind,
@@ -44,7 +45,7 @@ export function readShell(store: DrizzleStore): ShellPreference {
 export function writeShell(store: DrizzleStore, current: ShellPreference, patch: {
   spoilerGuard?: boolean;
   sidebar?: { visible?: boolean; width?: number };
-  dock?: { visible?: boolean; width?: number };
+  dock?: { visible?: boolean; width?: number; tab?: DockTab };
   lastContext?: string | null;
   rail?: RailPatch;
   window?: Partial<ShellPreference["window"]>;

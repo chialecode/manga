@@ -432,59 +432,19 @@ describe("Live IPC Stream Patching & Draft Isolation", () => {
   });
 });
 
-describe("Composer Pills, Note-While-Running, Drag/Paste, Balance & Dark Danger Tokens", () => {
-  it("keeps Note send enabled while running=true, exposes direct DeepSeek pills, and handles drag/paste files", () => {
+describe("Composer Pills, Pure-AI Running Stop, Drag/Paste, Balance & Dark Danger Tokens", () => {
+  it("shows Stop while running=true, exposes direct DeepSeek pills, and handles drag/paste files", () => {
     const onSend = vi.fn();
     const onStop = vi.fn();
     const onToggleThink = vi.fn();
     const onToggleSearch = vi.fn();
     const onDropFiles = vi.fn();
 
-    const { rerender } = render(
-      <Composer
-        t={t}
-        value="一条新笔记"
-        onChange={() => {}}
-        mode="note"
-        onMode={() => {}}
-        tags={[]}
-        images={[]}
-        onRemoveTag={() => {}}
-        onRemoveImage={() => {}}
-        onDropFiles={onDropFiles}
-        quick={[]}
-        onQuick={() => {}}
-        noModel={false}
-        onSettings={() => {}}
-        thinking={{ supported: true, enabled: false, levelLabel: "", onToggle: onToggleThink }}
-        running
-        onStop={onStop}
-        onSend={onSend}
-        sending={false}
-        plus={{ attach: null, online: false, webSearch: true, allowWebSearch: false, subtitle: false, allowOnline: false, subtitleAheadMin: 0, materials: 0 }}
-        onAttach={() => {}}
-        onToggleOnline={() => {}}
-        onToggleWebSearch={onToggleSearch}
-        onSubtitleAhead={() => {}}
-        onMaterials={() => {}}
-        mic={null}
-      />,
-    );
-
-    // Note mode while running keeps BOTH Note Send enabled AND Stop reachable.
-    expect(screen.getByTestId("agent-send")).toBeTruthy();
-    expect(screen.getByTestId("agent-stop")).toBeTruthy();
-    fireEvent.click(screen.getByTestId("agent-send"));
-    expect(onSend).toHaveBeenCalledTimes(1);
-
-    // Ask mode while running shows stop and direct DeepSeek quick pills.
-    rerender(
+    render(
       <Composer
         t={t}
         value="提问"
         onChange={() => {}}
-        mode="ask"
-        onMode={() => {}}
         tags={[]}
         images={[]}
         onRemoveTag={() => {}}
@@ -505,11 +465,16 @@ describe("Composer Pills, Note-While-Running, Drag/Paste, Balance & Dark Danger 
         onToggleWebSearch={onToggleSearch}
         onSubtitleAhead={() => {}}
         onMaterials={() => {}}
-        mic={null}
       />,
     );
+
+    // Pure AI composer shows Stop while running (notes live in their own DockNotesTab), plus direct DeepSeek quick pills.
+    expect(screen.queryByTestId("chat-mode-note")).toBeNull();
+    expect(screen.queryByTestId("chat-mode-ask")).toBeNull();
     expect(screen.queryByTestId("agent-send")).toBeNull();
     expect(screen.getByTestId("agent-stop")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("agent-stop"));
+    expect(onStop).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByTestId("chat-pill-think"));
     expect(onToggleThink).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByTestId("chat-pill-search"));

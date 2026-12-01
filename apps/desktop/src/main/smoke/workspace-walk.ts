@@ -959,73 +959,71 @@ async function walkDock(env: WorkspaceEnv, opened: Opened): Promise<void> {
   const { view, call, observe, shot, projectId } = env;
   const problems: string[] = [];
   const detail: Record<string, unknown> = {};
-  const titleOfDock = () => js<string>(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="conversation-title"]')?.textContent ?? ""`);
+  const scopeOfDock = () => js<string>(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-scope-header"]')?.textContent ?? ""`);
   const dockDrawn = () => js<boolean>(view, `${DRAWN}(document.querySelector('[data-testid="shell-dock"]'))`);
   await clickTestId(view, "context-open-recent");
   await waitContext(view, "");
   await closeTabs(view, "all");
   await openLibrary(view, 6000);
   await waitDrawn(view, "agent-composer", 6000);
-  const libraryDock = { drawn: await dockDrawn(), title: await titleOfDock() };
+  const libraryDock = { drawn: await dockDrawn(), scope: await scopeOfDock() };
   detail.library = libraryDock;
   if (!libraryDock.drawn) problems.push("the dock is not on screen with the library in front");
 
-  // A reader: the dock shows that resource's conversation in this context, named after the tab.
+  // A reader outside a project: the dock follows the implicit Work scope, showing the work's title in its scope header.
   const reader = await openReader(env, "comic", env.comicId);
-  await waitUntil(view, `(document.querySelector('[data-testid="shell-dock"] [data-testid="conversation-title"]')?.textContent ?? "").includes(${JSON.stringify(env.titles.comic)})`, 3000);
-  const readerDock = { drawn: await dockDrawn(), title: await titleOfDock() };
+  await waitUntil(view, `(document.querySelector('[data-testid="shell-dock"] [data-testid="dock-scope-header"]')?.textContent ?? "").includes(${JSON.stringify(env.titles.comic)})`, 3000);
+  const readerDock = { drawn: await dockDrawn(), scope: await scopeOfDock() };
   detail.reader = { ...readerDock, tab: reader?.title };
-  if (!reader || !readerDock.drawn || !readerDock.title.includes(env.titles.comic)) problems.push(`with the comic in front the dock says "${readerDock.title}"`);
-  const sessions = ((await call("workspace.sessions", { contextId: null })).value as Array<{ kind: string; targetId: string | null; contextId: string | null }> | undefined) ?? [];
-  const forComic = sessions.some((row) => row.kind === "resource" && row.targetId === env.comicId && row.contextId === null);
-  detail.sessionForComic = forComic;
-  if (!forComic) problems.push("no conversation about the comic exists in 最近 after it was in front");
+  if (!reader || !readerDock.drawn || !readerDock.scope.includes(env.titles.comic)) problems.push(`with the comic in front the dock scope says "${readerDock.scope}"`);
 
-  // The library again: back to the context's own conversation.
+  // The library again: back to the work's page (same work scope) or overview (global scope).
   await showTab(view, { kind: "library" });
   await waitFrames(view, 2);
-  // The library tab is on the work's page, where the conversation is the work's; on its overview the dock is the context's own conversation again.
   const onWork = await js<boolean>(view, `${DRAWN}(${FRONT}?.querySelector('[data-testid="page-work"]'))`);
-  const back = { drawn: await dockDrawn(), title: await titleOfDock(), onWork };
+  const back = { drawn: await dockDrawn(), scope: await scopeOfDock(), onWork };
   detail.libraryAgain = back;
   if (!back.drawn) problems.push("the dock is not on screen with the library in front again");
-  else if (onWork && !back.title.includes(env.titles.comic)) problems.push(`with the library on the work's page the dock says "${back.title}", not the work's "${env.titles.comic}"`);
-  else if (!onWork && back.title !== libraryDock.title) problems.push(`with the library in front again the dock says "${back.title}", it said "${libraryDock.title}"`);
+  else if (onWork && !back.scope.includes(env.titles.comic)) problems.push(`with the library on the work's page the dock scope says "${back.scope}", not the work's "${env.titles.comic}"`);
+  else if (!onWork && back.scope !== libraryDock.scope) problems.push(`with the library in front again the dock scope says "${back.scope}", it said "${libraryDock.scope}"`);
   await openLibrary(view, 6000);
-  await waitUntil(view, `(document.querySelector('[data-testid="shell-dock"] [data-testid="conversation-title"]')?.textContent ?? "") === ${JSON.stringify(libraryDock.title)}`, 3000);
-  const overview = { drawn: await dockDrawn(), title: await titleOfDock() };
+  await waitUntil(view, `(document.querySelector('[data-testid="shell-dock"] [data-testid="dock-scope-header"]')?.textContent ?? "") === ${JSON.stringify(libraryDock.scope)}`, 3000);
+  const overview = { drawn: await dockDrawn(), scope: await scopeOfDock() };
   detail.libraryOverview = overview;
-  if (!overview.drawn || overview.title !== libraryDock.title) problems.push(`on the library's overview the dock says "${overview.title}", it said "${libraryDock.title}"`);
+  if (!overview.drawn || overview.scope !== libraryDock.scope) problems.push(`on the library's overview the dock scope says "${overview.scope}", it said "${libraryDock.scope}"`);
 
-  // A conversation tab: the dock folds away (the same conversation is not shown twice), and comes back when the tab is left.
+  // A full-screen conversation tab: the right dock stays open for asset tabs only (`data-chat-hidden="true"`, no duplicate Chat tab), and restores Chat when leaving.
   const row = ((await call("conversation.history", { contextId: null })).value as { items?: Array<{ sessionId: string }>; conversations?: Array<{ sessionId: string }> } | undefined);
   const listed = row?.items ?? row?.conversations ?? [];
   let conv = await viaSidebar(view, "conversation", "sidebar-new-conversation", 3000) && await waitUntil(view, `${HOST}.querySelector('[data-testid="tab"][data-kind="conversation"]')`, 5000);
   if (!conv && listed[0]) conv = false;
   if (!conv) problems.push("a new conversation opened no conversation tab");
   else {
-    await waitUntil(view, `!${DRAWN}(document.querySelector('[data-testid="shell-dock"]'))`, 3000);
-    const hidden = !(await dockDrawn()) && !(await js<boolean>(view, `Boolean(document.querySelector('[data-testid="shell-dock-toggle"]'))`));
-    detail.conversationTab = { dockHidden: hidden };
-    if (!hidden) problems.push("the dock stays when a conversation tab is in front");
-    // The new conversation opened in the conversations' view, which has no library tab; 主页 has both.
+    await waitUntil(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-panel"]')?.getAttribute("data-chat-hidden") === "true"`, 3000);
+    const assetOnly = (await dockDrawn())
+      && await js<boolean>(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-panel"]')?.getAttribute("data-chat-hidden") === "true" && !document.querySelector('[data-testid="shell-dock"] [data-testid="dock-tab-chat"]') && Boolean(document.querySelector('[data-testid="shell-dock"] [data-testid="dock-tab-note"]'))`);
+    detail.conversationTab = { assetOnly };
+    if (!assetOnly) problems.push("with a full-screen conversation tab in front, the right dock must stay open for asset tabs without duplicating Chat");
     await railTo(view, "home");
     await showTab(view, { kind: "library" });
-    const returned = await waitUntil(view, `${DRAWN}(document.querySelector('[data-testid="shell-dock"]'))`, 4000);
-    if (!returned) problems.push("the dock did not come back when the conversation tab was left");
+    const returned = await waitUntil(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-panel"]')?.getAttribute("data-chat-hidden") === "false" && Boolean(document.querySelector('[data-testid="shell-dock"] [data-testid="dock-tab-chat"]'))`, 4000);
+    if (!returned) problems.push("the dock Chat tab did not come back when the conversation tab was left");
   }
 
-  // In a project: the project page and the whiteboard say the project's name; the project's conversation is a project one.
+  // In a project: the project page and the whiteboard show the project's scope header.
   await clickTestId(view, `context-open-${projectId}`);
   await waitContext(view, projectId);
   const projectName = String(((await call("project.get", { projectId })).value as { project?: { name?: string } } | undefined)?.project?.name ?? "");
   await openProjectsPage(view);
   await waitUntil(view, `${HOST}.querySelector('[data-testid="tab"][data-kind="project"]')`, 5000);
   await showTab(view, { kind: "project" });
-  await waitUntil(view, `(document.querySelector('[data-testid="shell-dock"] [data-testid="conversation-title"]')?.textContent ?? "").includes(${JSON.stringify(projectName)})`, 3000);
-  const projectDock = { drawn: await dockDrawn(), title: await titleOfDock() };
+  await waitUntil(view, `(document.querySelector('[data-testid="shell-dock"] [data-testid="dock-scope-header"]')?.textContent ?? "").includes(${JSON.stringify(projectName)})`, 3000);
+  const projectDock = { drawn: await dockDrawn(), scope: await scopeOfDock() };
   detail.project = projectDock;
-  if (!projectDock.drawn || !projectDock.title.includes(projectName)) problems.push(`with the project page in front the dock says "${projectDock.title}", not "${projectName}"`);
+  if (!projectDock.drawn || !projectDock.scope.includes(projectName)) problems.push(`with the project page in front the dock scope says "${projectDock.scope}", not "${projectName}"`);
+  // Project conversations are lazy; starting a topic in place from the right dock creates a project-scoped session without replacing the project tab.
+  await clickTestId(view, "conversation-new", 3000);
+  await waitUntil(view, `Boolean(document.querySelector('[data-testid="shell-dock"] [data-testid="dock-chat-expand"]'))`, 4000);
   const projectSessions = ((await call("workspace.sessions", { contextId: projectId })).value as Array<{ kind: string; contextId: string | null }> | undefined) ?? [];
   if (!projectSessions.some((entry) => entry.kind === "project" && entry.contextId === projectId)) problems.push("the project has no conversation of the project kind");
   // The whiteboard's tab is behind the project page: none of its parts may be drawn through the page (the dock hides a tab by `visibility`, which a part can set back).
@@ -1042,7 +1040,7 @@ async function walkDock(env: WorkspaceEnv, opened: Opened): Promise<void> {
   if (behind.drawn > 0) problems.push(`${behind.drawn} parts of tabs that are out of sight are drawn through the page in front`);
   // The dock follows the tabs, and the tabs are not the settings or the search: the dock's tab strip has neither kind. The settings view takes the window and the dock
   // folds away, its conversation kept; leaving the settings brings it back, saying the same.
-  const titleBefore = await titleOfDock();
+  const scopeBefore = await scopeOfDock();
   const kinds = new Set((await tabsOf(view)).map((tab) => tab.kind));
   if (kinds.has("settings") || kinds.has("search") || kinds.has("keys") || kinds.has("plugins")) problems.push("a settings, search, shortcuts or plug-ins tab is among the tabs the dock follows");
   const settingsUp = await clickTestId(view, "nav-settings", 4000) && await waitDrawn(view, "settings-area", 6000);
@@ -1053,10 +1051,10 @@ async function walkDock(env: WorkspaceEnv, opened: Opened): Promise<void> {
   if (dockInSettings) problems.push("the dock stays on screen while the settings view is up");
   const settingsLeft = await leaveSettings(view);
   const dockBack = await waitUntil(view, `${DRAWN}(document.querySelector('[data-testid="shell-dock"]'))`, 4000);
-  const titleAfter = dockBack ? await titleOfDock() : "";
-  detail.settings = { ...(detail.settings as object), left: settingsLeft, dockBack, same: titleAfter === titleBefore };
+  const scopeAfter = dockBack ? await scopeOfDock() : "";
+  detail.settings = { ...(detail.settings as object), left: settingsLeft, dockBack, same: scopeAfter === scopeBefore };
   if (!settingsLeft || !dockBack) problems.push("the dock did not come back when the settings were left");
-  else if (titleAfter !== titleBefore) problems.push(`the dock says "${titleAfter}" after the settings, it said "${titleBefore}"`);
+  else if (scopeAfter !== scopeBefore) problems.push(`the dock scope says "${scopeAfter}" after the settings, it said "${scopeBefore}"`);
   await shot("workspace-dock");
   await clickTestId(view, "context-open-recent");
   await waitContext(view, "");

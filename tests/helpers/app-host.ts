@@ -40,6 +40,8 @@ export type HostOptions = {
   lastContext?: string | null;
   /** Saved dragged position of QuickNoteModal in shell preference. */
   quickNote?: ShellPreference["quickNote"];
+  /** Initial dock preference (visible, width, tab) in shell preference. */
+  dock?: Partial<ShellPreference["dock"]>;
   channel?: "release" | "development" | "test";
   appVersion?: string;
   buildInfo?: { version: string; channel: "release" | "development" | "test"; commit: string; builtAt: string; schemaVersion: number };
@@ -51,7 +53,7 @@ export type HostOptions = {
  * What the renderer needs to run: one video work and one comic work, their pages and the position that is saved when the player reports it.
  * The saved position and the saved tabs of each context live here, so a test can leave a resource and come back to what was kept.
  */
-export function contextHandlers(options: Pick<HostOptions, "facets" | "projects" | "workspaces" | "lastContext" | "quickNote" | "items"> & { sessions?: SessionRow[] } = {}) {
+export function contextHandlers(options: Pick<HostOptions, "facets" | "projects" | "workspaces" | "lastContext" | "quickNote" | "dock" | "items"> & { sessions?: SessionRow[] } = {}) {
   const state = {
     /** context id ("" for "recent") → the saved tabs and layout, as `workspace.saveContext` last got them. */
     workspaces: new Map<string, unknown>(Object.entries(options.workspaces ?? {})),
@@ -60,12 +62,30 @@ export function contextHandlers(options: Pick<HostOptions, "facets" | "projects"
     rail: structuredClone(DEFAULT_RAIL_PREFERENCE) as RailPreference,
     /** Saved viewport position of QuickNoteModal, as `settings.setShell` last got it. */
     quickNote: (options.quickNote ?? null) as ShellPreference["quickNote"],
+    /** Saved dock panel preferences (visible, width, tab), as `settings.setShell` last got them. */
+    dock: { ...DEFAULT_SHELL_PREFERENCE.dock, ...(options.dock ?? {}) } as ShellPreference["dock"],
+    /** Active conversation id per scope key (e.g. `global`, `project:p1`, `work:w1`, `resource:r1`). */
+    currentByScope: new Map<string, string>(),
+    /** Persisted `@` references per sessionId. */
+    sessionRefs: new Map<string, unknown[]>(),
   };
   const sessions: SessionRow[] = options.sessions ?? [
     { sessionId: "ses_shared", title: "会话 1", kind: "shared", targetId: null, contextId: null, runCount: 0, activeRunId: null, activeRunStatus: null },
   ];
   const facets = options.facets ?? ["agent", "library", "settings", "comic", "video", "notes"];
-  const shellOf = (): ShellPreference => ({ ...DEFAULT_SHELL_PREFERENCE, lastContext: state.lastContext, rail: state.rail, quickNote: state.quickNote });
+  const shellOf = (): ShellPreference => ({ ...DEFAULT_SHELL_PREFERENCE, dock: { ...state.dock }, lastContext: state.lastContext, rail: state.rail, quickNote: state.quickNote });
+  const scopeKeyOf = (scope?: { kind: "global" | "project" | "work" | "resource"; id?: string }, contextId?: string | null) => {
+    if (scope) return scope.kind === "global" ? "global" : `${scope.kind}:${scope.id ?? ""}`;
+    return contextId ? `project:${contextId}` : "global";
+  };
+  const matchesScope = (row: SessionRow, scope?: { kind: "global" | "project" | "work" | "resource"; id?: string }, contextId?: string | null) => {
+    if (scope) {
+      if (scope.kind === "global") return row.kind === "shared" && (row.contextId ?? null) === null;
+      if (scope.kind === "project") return row.kind === "project" && row.contextId === scope.id;
+      return row.kind === scope.kind && row.targetId === scope.id && (row.contextId ?? null) === null;
+    }
+    return (row.kind === "shared" || row.kind === "project") && (row.contextId ?? null) === (contextId ?? null);
+  };
   const contexts = (): ContextRow[] => [
     { contextId: null, kind: "recent", name: "最近", status: "active", conversationCount: sessions.filter((row) => row.contextId === null).length, tabCount: 0, lastActivityAt: null },
     ...(options.projects ?? []).map((project) => ({ contextId: project.id, kind: "project" as const, name: project.name, status: "active" as const, conversationCount: sessions.filter((row) => row.contextId === project.id).length, tabCount: 0, lastActivityAt: null })),
@@ -159,12 +179,14 @@ export function contextHandlers(options: Pick<HostOptions, "facets" | "projects"
     "workspace.setLastContext": (input) => { state.lastContext = (input.contextId as string | null) ?? null; return {}; },
     "conversation.current": (input) => {
       const scope = input.scope as { kind: "global" | "project" | "work" | "resource"; id?: string } | undefined;
-      if (scope) {
-        if (scope.kind === "global") return { conversation: sessions.find((row) => row.kind === "shared" && (row.contextId ?? null) === null) ?? null };
-        if (scope.kind === "project") return { conversation: sessions.find((row) => row.kind === "project" && row.contextId === scope.id) ?? null };
-        return { conversation: sessions.find((row) => row.kind === scope.kind && row.targetId === scope.id && (row.contextId ?? null) === null) ?? null };
+      const contextId = (input.contextId as string | null | undefined) ?? null;
+      const key = scopeKeyOf(scope, contextId);
+      const pinned = state.currentByScope.get(key);
+      if (pinned) {
+        const hit = sessions.find((row) => row.sessionId === pinned);
+        if (hit) return { conversation: hit };
       }
-      return { conversation: sessions.find((row) => (row.kind === "shared" || row.kind === "project") && row.contextId === (input.contextId ?? null)) ?? null };
+      return { conversation: sessions.find((row) => matchesScope(row, scope, contextId)) ?? null };
     },
     "conversation.new": (input) => {
       const scope = input.scope as { kind: "global" | "project" | "work" | "resource"; id?: string } | undefined;
@@ -173,19 +195,92 @@ export function contextHandlers(options: Pick<HostOptions, "facets" | "projects"
         : ((input.contextId as string | null | undefined) ?? null);
       const kind = scope ? (scope.kind === "global" ? "shared" : scope.kind) : (contextId ? "project" : "shared");
       const targetId = scope ? (scope.kind === "global" ? null : scope.id!) : contextId;
+      const key = scopeKeyOf(scope, contextId);
       const baseId = kind === "shared"
         ? `ses_shared_${sessions.length + 1}`
         : `ses_${contextId ?? "recent"}_${kind}_${String(targetId)}`;
       const existing = sessions.find((row) => row.sessionId === baseId && Number(row.runCount ?? 0) === 0);
-      if (existing) return { sessionId: String(existing.sessionId), title: String(existing.title), kind, targetId, contextId, reused: true };
+      if (existing) {
+        state.currentByScope.set(key, String(existing.sessionId));
+        return { sessionId: String(existing.sessionId), title: String(existing.title), kind, targetId, contextId, reused: true };
+      }
       const id = sessions.some((row) => row.sessionId === baseId) ? `${baseId}_${sessions.length + 1}` : baseId;
-      const title = kind === "shared" ? `对话 ${sessions.length + 1}` : String(targetId);
+      const title = kind === "shared" ? `对话 ${sessions.length + 1}` : `${String(targetId)} 对话 ${sessions.length + 1}`;
       sessions.push({ sessionId: id, title, kind, targetId, contextId, runCount: 0, activeRunId: null, activeRunStatus: null });
+      state.currentByScope.set(key, id);
       return { sessionId: id, title, kind, targetId, contextId, reused: false };
     },
+    "conversation.history": (input) => {
+      const scope = input.scope as { kind: "global" | "project" | "work" | "resource"; id?: string } | undefined;
+      const contextId = (input.contextId as string | null | undefined) ?? null;
+      const key = scopeKeyOf(scope, contextId);
+      const matching = sessions.filter((row) => matchesScope(row, scope, contextId));
+      const currentId = state.currentByScope.get(key) ?? (matching[0] ? String(matching[0].sessionId) : null);
+      return {
+        current: currentId,
+        items: matching
+          .filter((row) => String(row.sessionId) !== currentId)
+          .map((row) => ({
+            sessionId: String(row.sessionId),
+            title: String(row.title),
+            excerpt: String(row.excerpt ?? ""),
+            runCount: Number(row.runCount ?? 0),
+            updatedAt: String(row.updatedAt ?? "2026-01-01T00:00:00.000Z"),
+          })),
+      };
+    },
+    "conversation.resume": (input) => {
+      const id = String(input.sessionId);
+      const found = sessions.find((row) => row.sessionId === id);
+      if (!found) return { conversation: null };
+      const scope = found.kind === "shared"
+        ? { kind: "global" as const }
+        : found.kind === "project"
+          ? { kind: "project" as const, id: String(found.contextId ?? found.targetId ?? "") }
+          : { kind: found.kind as "work" | "resource", id: String(found.targetId ?? "") };
+      state.currentByScope.set(scopeKeyOf(scope, (found.contextId as string | null) ?? null), id);
+      return { conversation: found };
+    },
+    "conversation.rename": (input) => {
+      const id = String(input.sessionId);
+      const title = String(input.title ?? "").trim();
+      const found = sessions.find((row) => row.sessionId === id);
+      if (found && title) found.title = title;
+      return { conversation: { sessionId: id, title } };
+    },
+    "conversation.delete": (input) => {
+      const ids = new Set((input.sessionIds as string[] | undefined) ?? []);
+      for (let i = sessions.length - 1; i >= 0; i -= 1) {
+        if (ids.has(String(sessions[i]!.sessionId))) sessions.splice(i, 1);
+      }
+      for (const [k, v] of state.currentByScope.entries()) {
+        if (ids.has(v)) state.currentByScope.delete(k);
+      }
+      return { removed: [...ids], skipped: [], counts: {}, replaced: {} };
+    },
+    "conversation.setRefs": (input) => {
+      const sessionId = String(input.sessionId);
+      const refs = ((input.refs as Array<Record<string, unknown>> | undefined) ?? []).map((ref, idx) => ({
+        id: `ref_${idx}_${String(ref.targetId)}`,
+        kind: String(ref.kind),
+        targetId: String(ref.targetId),
+        label: String(ref.label ?? ref.ordinalLabel ?? ref.targetId),
+        ...(ref.workId ? { workId: String(ref.workId) } : {}),
+        ...(ref.ordinalType ? { ordinalType: ref.ordinalType } : {}),
+        ...(ref.ordinalNumber !== undefined ? { ordinalNumber: ref.ordinalNumber } : {}),
+        ...(ref.ordinalLabel ? { ordinalLabel: ref.ordinalLabel } : {}),
+        available: true,
+      }));
+      state.sessionRefs.set(sessionId, refs);
+      return { sessionId, refs };
+    },
+    "scope.mentionCandidates": (input) => ({ scope: input.scope, items: [] }),
     "settings.setShell": (input) => {
       state.rail = applyRailPatch(state.rail, input.rail as RailPatch | undefined);
       if ("quickNote" in input) state.quickNote = (input.quickNote as ShellPreference["quickNote"]) ?? null;
+      if (input.dock && typeof input.dock === "object") {
+        state.dock = { ...state.dock, ...(input.dock as Partial<ShellPreference["dock"]>) };
+      }
       return {};
     },
   };
@@ -273,8 +368,25 @@ export function installHost(options: HostOptions = {}) {
       if (!sessions.some((row) => row.sessionId === id)) sessions.push({ sessionId: id, title: String(input.targetId), kind: input.kind, targetId: input.targetId, contextId, runCount: 0, activeRunId: null, activeRunStatus: null });
       return { id, kind: input.kind, targetId: input.targetId };
     },
-    "session.stream": () => ({ items: [], hasMore: false, session: { id: "ses", kind: "work", targetId: null, workId: null, resourceId: null } }),
+    "session.stream": (input) => {
+      const sid = String(input.sessionId ?? "ses");
+      const found = sessions.find((row) => row.sessionId === sid);
+      const scope = !found || found.kind === "shared"
+        ? { kind: "global" }
+        : found.kind === "project"
+          ? { kind: "project", id: String(found.contextId ?? found.targetId ?? "") }
+          : { kind: String(found.kind), id: String(found.targetId ?? "") };
+      return {
+        items: [],
+        hasMore: false,
+        session: { id: sid, kind: String(found?.kind ?? "work"), targetId: found?.targetId ?? null, workId: found?.kind === "work" ? found.targetId : null, resourceId: found?.kind === "resource" ? found.targetId : null },
+        scope,
+        refs: state.sessionRefs.get(sid) ?? [],
+      };
+    },
     "scope.records": (input) => ({ scope: input.scope, items: [], total: 0, counts: { all: 0, note: 0, recording: 0, screenshot: 0 } }),
+    "screenshot.image": (input) => ({ url: `manga-media://h/shot/${String(input.screenshotId ?? input.id ?? "1")}`, mediaType: "image/png" }),
+    "screenshot.delete": () => ({ deleted: true }),
     "works.list": (input) => {
       const items = input.kind === "video" || !input.kind ? [work("wv", "video", "res_v1")] : input.kind === "comic" ? [work("wc", "comic", "res_c1")] : [];
       return { items, total: items.length, nextCursor: null };

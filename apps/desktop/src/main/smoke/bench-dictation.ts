@@ -108,7 +108,7 @@ export async function measureDictationBench(
   if (!dockReady) {
     return { ok: false, failures: ["agent composer dock did not open"], raw, modelRecords };
   }
-  await clickTestId(view, "chat-mode-ask", 3000);
+  await clickTestId(view, "dock-tab-chat", 3000);
 
   const holdMs = Math.max(2500, Math.round(spec.audioSeconds * 1000));
   const runs = Math.max(1, spec.runs);

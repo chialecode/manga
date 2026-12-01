@@ -136,7 +136,7 @@ describe("two-layer scope model, scope.records, @ refs & screenshots", () => {
     ok(await run(ctx, "conversation.resume", { sessionId: workConv.sessionId }));
     expect(ok(await run(ctx, "conversation.current", { scope: { kind: "work", id: ep1B.workId } })).conversation?.sessionId).toBe(workConv.sessionId);
 
-    // session.stream exposes scope & refs and honors includeRecords: false
+    // session.stream exposes scope & refs and always returns a pure AI conversation stream (notes live in scope.records)
     ok(await run(ctx, "notes.create", {
       title: "第一集笔记",
       text: "时间点记录",
@@ -144,18 +144,18 @@ describe("two-layer scope model, scope.records, @ refs & screenshots", () => {
       resourceRevisionId: ep1A.revisionId,
       locator: { kind: "temporal", startMs: 12_000 },
     }));
-    const withRecords = ok<{ scope: { kind: string; id: string }; refs: unknown[]; items: Array<{ kind: string }> }>(
+    const stream = ok<{ scope: { kind: string; id: string }; refs: unknown[]; items: Array<{ kind: string }> }>(
       await run(ctx, "session.stream", { sessionId: workConv.sessionId, includeRecords: true }),
     );
-    expect(withRecords.scope).toEqual({ kind: "work", id: ep1A.workId });
-    expect(withRecords.refs).toEqual([]);
-    expect(withRecords.items.some((item) => item.kind === "note")).toBe(true);
+    expect(stream.scope).toEqual({ kind: "work", id: ep1A.workId });
+    expect(stream.refs).toEqual([]);
+    expect(stream.items.some((item) => item.kind === "note")).toBe(false);
+    expect(stream.items.some((item) => item.kind === "user" || item.kind === "agent")).toBe(true);
 
-    const chatOnly = ok<{ items: Array<{ kind: string }> }>(
-      await run(ctx, "session.stream", { sessionId: workConv.sessionId, includeRecords: false }),
+    const workNotes = ok<{ items: Array<{ kind: string; title: string }> }>(
+      await run(ctx, "scope.records", { scope: { kind: "work", id: ep1A.workId }, filter: { type: "note" } }),
     );
-    expect(chatOnly.items.some((item) => item.kind === "note")).toBe(false);
-    expect(chatOnly.items.some((item) => item.kind === "user" || item.kind === "assistant")).toBe(true);
+    expect(workNotes.items.some((item) => item.title === "第一集笔记")).toBe(true);
   });
 
   it("aggregates notes, recordings, and screenshots in scope.records with logical unit filtering across fansub swaps and Bangumi siblings", async () => {
