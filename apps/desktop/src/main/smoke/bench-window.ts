@@ -500,13 +500,13 @@ export async function measureScaleWindowBench(appService: MangaProductApp, grant
 }
 
 /**
- * The right pane with a long conversation: 1000 notes in one work's stream, scrolled and typed into. Each figure is the time the page
+ * The right pane with a long conversation: 1000 messages (questions to the Agent and its answers) in one work's conversation, scrolled and typed into. Each figure is the time the page
  * takes to do the work and lay it out (a forced layout read), not paint:
  *  - scroll: set the list's position and read its layout
  *  - input: type into the box (React's commit of the controlled value) and read the layout
  * The list pages in 200 messages at a time; "older" is pressed until all are on screen. These are measurements, not limits.
  */
-export async function measurePaneBench(view: BrowserWindow, resourceId: string, notes: number, rounds = 3): Promise<Record<string, unknown>> {
+export async function measurePaneBench(view: BrowserWindow, resourceId: string, messages: number, rounds = 3): Promise<Record<string, unknown>> {
   view.showInactive();
   const opened = await openFromShelf(view, "novel", resourceId);
   const bodyShown = opened && await waitForTestId(view, "reading-body", "data-present", null, 10_000);
@@ -517,7 +517,7 @@ export async function measurePaneBench(view: BrowserWindow, resourceId: string, 
   let pages = 0;
   for (let round = 0; round < 12; round += 1) {
     const count = await js<number>(view, `Number(document.querySelector('[data-testid="chat-rows"]')?.getAttribute("data-count") ?? 0)`);
-    if (count >= notes) break;
+    if (count >= messages) break;
     if (!(await waitUntil(view, `Boolean(document.querySelector('[data-testid="chat-older"]:not([disabled])'))`, 1500))) break;
     await clickTestId(view, "chat-older");
     pages += 1;
@@ -564,8 +564,8 @@ export async function measurePaneBench(view: BrowserWindow, resourceId: string, 
   })`);
   await js(view, `(() => { const area = document.querySelector('[data-testid="agent-composer"]'); const set = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set; set.call(area, ""); area.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   return {
-    ok: Boolean(bodyShown) && paneShown && loaded >= Math.min(notes, 1000) && measured.scrollMs.length >= 30 && measured.height > measured.client,
-    notes,
+    ok: Boolean(bodyShown) && paneShown && loaded >= Math.min(messages, 1000) && measured.scrollMs.length >= 30 && measured.height > measured.client,
+    messages,
     loaded,
     pages,
     scrollMs: measured.scrollMs,

@@ -160,8 +160,24 @@ export async function runFormatsSmoke(appService: MangaProductApp, grant: string
   }
   // Context switch: "最近" and a project each keep their own draft and their own tabs. The readers above are tabs of "最近"; a project made in the sidebar becomes the
   // window's context, shows none of them and none of the draft, and going back brings both back as they were.
+  // The dock's own input: a conversation tab of the context draws an input with the same test id, and the first one in the page may be that.
+  const dockComposer = `document.querySelector('[data-testid="shell-dock"] [data-testid="agent-composer"]')`;
   await ensureDock(view);
-  const drafted = await setField(view, "agent-composer", "formats recent draft");
+  const drafted = await js<boolean>(view, `(() => {
+    const el = ${dockComposer};
+    const set = el ? Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")?.set : undefined;
+    if (!el || !set) return false;
+    set.call(el, "formats recent draft");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  })()`).catch(() => false);
+  // What the dock showed: the focused tab, the dock's open page and the conversation's title (the draft belongs to that conversation).
+  const dockState = () => js<Record<string, unknown>>(view, `(() => ({
+    focused: document.querySelector('[data-testid="tab"][data-focused="true"]')?.getAttribute("data-kind") ?? null,
+    dockTab: document.querySelector('[data-testid="shell-dock"] [data-testid^="dock-tab-"][aria-selected="true"]')?.getAttribute("data-testid") ?? null,
+    title: (document.querySelector('[data-testid="shell-dock"] [data-testid="conversation-title"]')?.textContent ?? null)?.slice(0, 40) ?? null,
+  }))()`).catch(() => null);
+  const dockBefore = await dockState();
   const recentTabs = (await tabsOf(view)).length;
   const created = await clickTestId(view, "sidebar-new-project")
     && await setField(view, "project-name", "格式烟测项目")
@@ -169,15 +185,16 @@ export async function runFormatsSmoke(appService: MangaProductApp, grant: string
   const inProject = created && await waitUntil(view, `document.querySelector('[data-testid^="context-"][data-current="true"]')?.getAttribute("data-testid") !== "context-recent" && document.querySelector('[data-testid="context-host"][data-active="true"]')?.getAttribute("data-context")`, 10_000);
   const projectTabs = await tabsOf(view);
   const switched = Boolean(inProject) && projectTabs.length > 0 && projectTabs.every((tab) => tab.kind !== "reader")
-    && await waitUntil(view, `(document.querySelector('[data-testid="agent-composer"]')?.value ?? "") !== "formats recent draft"`, 8000);
-  const composerNow = () => js<string | null>(view, `document.querySelector('[data-testid="agent-composer"]')?.value ?? null`).catch(() => null);
+    && await waitUntil(view, `(${dockComposer}?.value ?? "") !== "formats recent draft"`, 8000);
+  const composerNow = () => js<string | null>(view, `${dockComposer}?.value ?? null`).catch(() => null);
+  const composers = () => js<Array<{ dock: boolean; shown: boolean; value: string }>>(view, `[...document.querySelectorAll('[data-testid="agent-composer"]')].map((el) => ({ dock: Boolean(el.closest('[data-testid="shell-dock"]')), shown: el.getClientRects().length > 0, value: el.value }))`).catch(() => []);
   const inProjectComposer = await composerNow();
   const back = await clickTestId(view, "context-open-recent");
-  const draftBack = back && await waitUntil(view, `(document.querySelector('[data-testid="agent-composer"]')?.value ?? "") === "formats recent draft"`, 8000);
+  const draftBack = back && await waitUntil(view, `(${dockComposer}?.value ?? "") === "formats recent draft"`, 8000);
   const tabsBack = await tabsOf(view);
   const returned = draftBack && tabsBack.length === recentTabs;
   // Where the switch went wrong, when it did: each step and what the composer and the tabs held.
-  const contextDebug = { drafted, recentTabs, created, inProject: Boolean(inProject), projectTabs: projectTabs.map((tab) => tab.kind), inProjectComposer, back, draftBack, composerBack: await composerNow(), tabsBack: tabsBack.map((tab) => tab.kind) };
+  const contextDebug = { drafted, recentTabs, created, inProject: Boolean(inProject), projectTabs: projectTabs.map((tab) => tab.kind), inProjectComposer, back, draftBack, composerBack: await composerNow(), composersBack: await composers(), dockBefore, dockBack: await dockState(), tabsBack: tabsBack.map((tab) => tab.kind) };
   // A damaged file inside a library path is reported by the scan, on the library page (the interface has no import dialog).
   const badFolder = path.join(dir, "bad-library");
   fs.mkdirSync(badFolder, { recursive: true });

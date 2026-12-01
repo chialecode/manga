@@ -194,15 +194,29 @@ export async function runLibraryWalk(env: LibraryEnv): Promise<{ manyPathId: str
       // Every list: the works, the library's resources, the sidebar of the novels and the search box.
       const listedWorks = await works();
       const library = await value<{ items: Array<{ id: string }> }>("library.list", {});
-      const sidebar = JSON.stringify(await value("workspace.sidebar", { view: "novel" }));
-      const home = JSON.stringify(await value("workspace.sidebar", { view: "home" }));
+      // A row that opens the work or the resource; a note about it keeps its row, and the place it opens at (A-148) names its work or resource.
+      const opensOutside = (listed: unknown): boolean => {
+        const rows: Array<{ open?: { kind?: string; id?: string; workId?: string | null } }> = [];
+        const walk = (node: unknown) => {
+          if (Array.isArray(node)) { for (const item of node) walk(item); return; }
+          if (!node || typeof node !== "object") return;
+          if ("open" in node && "key" in node) rows.push(node as (typeof rows)[number]);
+          for (const item of Object.values(node)) walk(item);
+        };
+        walk(listed);
+        // A list whose rows changed shape would find none and say nothing is outside: that is a problem of its own.
+        if (rows.length === 0) problems.push("a list the walk reads has no rows it recognises");
+        return rows.some(({ open }) => (open?.kind === "work" && open.id === outsideWork.id) || (open?.kind === "resource" && (open.id === outsideResource || open.workId === outsideWork.id)));
+      };
+      const sidebar = await value("workspace.sidebar", { view: "novel" });
+      const home = await value("workspace.sidebar", { view: "home" });
       const found = JSON.stringify(await value("workspace.find", { q: "库外" }));
       const missingCard = listedWorks.find((item) => item.id === missingWork.id);
       detail.lists = {
         works: listedWorks.some((item) => item.id === outsideWork.id),
         library: library.items.some((item) => item.id === outsideResource),
-        sidebar: sidebar.includes(outsideWork.id) || sidebar.includes(outsideResource),
-        home: home.includes(outsideWork.id) || home.includes(outsideResource),
+        sidebar: opensOutside(sidebar),
+        home: opensOutside(home),
         find: found.includes(outsideResource) || found.includes(outsideWork.id),
         missing: missingCard ? { listed: true, missingCount: missingCard.missingCount } : { listed: false },
       };

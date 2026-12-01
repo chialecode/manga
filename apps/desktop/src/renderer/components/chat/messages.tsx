@@ -220,8 +220,10 @@ function VirtualRows(props: ListProps) {
   }, [items, scrollRef, virtualizer, keepAnchor]);
 
   // use-stick-to-bottom follows growth a frame later (its resize observer sits on an ancestor of the measured rows and waits a frame):
-  // a list that was at the bottom is put back there before this commit is painted, so it never shows a frame off the bottom.
+  // a list that was at the bottom is put back there before this commit is painted, so it never shows a frame off the bottom. That is
+  // also after a row is measured taller than its estimate (the rows' total size changes, the items do not).
   // Only an explicit upward move unpins; height changes from read-aloud, KaTeX, Mermaid, or <details> never unpin (fixes #91).
+  const totalSize = virtualizer.getTotalSize();
   useLayoutEffect(() => {
     const node = scrollRef.current;
     if (!node || node.clientHeight === 0) return;
@@ -233,7 +235,7 @@ function VirtualRows(props: ListProps) {
     }
     lastScrollTop.current = node.scrollTop;
     leftAt.current = { top: node.scrollTop, height: node.scrollHeight };
-  }, [items, props.memoryKey, margin, scrollRef, state]);
+  }, [items, props.memoryKey, margin, totalSize, scrollRef, state]);
 
   // Near the top the next older page is read on its own; the button stays for the keyboard.
   const older = useRef({ hasMore: props.hasMore, loading: props.loadingOlder, onOlder: props.onOlder });
@@ -287,8 +289,10 @@ function VirtualRows(props: ListProps) {
     return () => window.clearTimeout(timer);
   }, [highlight]);
 
+  // The rows' box is as tall as the rows (the total size already leaves the margin above them out): the newest row ends inside it, so the list's
+  // content grows with it and use-stick-to-bottom, which watches the content, follows it to the very bottom.
   return (
-    <div ref={rows} className="chat-rows" data-testid="chat-rows" data-count={items.length} style={{ height: Math.max(0, virtualizer.getTotalSize() - margin) }}>
+    <div ref={rows} className="chat-rows" data-testid="chat-rows" data-count={items.length} style={{ height: totalSize }}>
       {virtualizer.getVirtualItems().map((row) => {
         const item = items[row.index];
         if (!item) return null;

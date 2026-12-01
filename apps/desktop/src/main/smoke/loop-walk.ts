@@ -133,7 +133,26 @@ async function longSession(appService: MangaProductApp, call: Call, view: Browse
     detail.firstScreen = { drawn, nodes, loaded: firstLoaded, gap: await bottomGap(view) };
     if (!drawn) problems.push("the newest screen of the long conversation was not drawn");
     if (nodes > 60) problems.push(`${nodes} message rows are in the page, more than 60`);
-    if (!(await atBottom(view))) problems.push("the long conversation did not open at its newest message");
+    if (!(await atBottom(view))) {
+      problems.push("the long conversation did not open at its newest message");
+      // What is below the newest message, and whether the list itself takes itself for being at the bottom (its button to the newest shows when not).
+      detail.notAtBottom = await js<Record<string, unknown>>(view, `(() => {
+        const s = ${SCROLLER};
+        if (!s) return { scroller: false };
+        const box = s.getBoundingClientRect();
+        const rows = [...s.querySelectorAll(".chat-row")];
+        const last = rows[rows.length - 1];
+        const content = s.firstElementChild;
+        return {
+          scrollTop: Math.round(s.scrollTop), scrollHeight: s.scrollHeight, clientHeight: s.clientHeight,
+          lastRowToBottom: last ? Math.round(box.bottom - last.getBoundingClientRect().bottom) : null,
+          lastRow: last?.firstElementChild?.getAttribute("data-testid") ?? null,
+          content: content ? [...content.children].map((el) => (el.getAttribute("data-testid") || String(el.className).slice(0, 40)) + ":" + Math.round(el.getBoundingClientRect().height)) : [],
+          contentHeight: content ? Math.round(content.getBoundingClientRect().height) : null,
+          toNewestButton: Boolean(${DOCK}?.querySelector('[data-testid="chat-scroll-bottom"]')),
+        };
+      })()`);
+    }
 
     // Up to the top: the next older page comes on its own, and the message at the top of the viewport stays where it was.
     await js(view, `(() => { const s = ${SCROLLER}; s.scrollTop = 600; s.dispatchEvent(new Event("scroll")); return true; })()`);

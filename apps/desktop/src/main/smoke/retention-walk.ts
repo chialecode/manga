@@ -2,7 +2,7 @@ import fs from "node:fs";
 import type { BrowserWindow } from "electron";
 import { readPngText, type MangaProductApp } from "@manga/app-core";
 import { DRAWN, clickScreenshot, clickTestId, pressKey, setField, waitFrames, waitUntil } from "./driver.ts";
-import { caller, ensureDock, js, leaveSettings } from "./common.ts";
+import { caller, ensureDock, js, leaveSettings, popoutHost } from "./common.ts";
 import { centreOf, hitTestOpenPopup, realClick } from "./player-menus-walk.ts";
 import type { Observe } from "./reader-controls-walk.ts";
 
@@ -139,16 +139,20 @@ function newestSince(appService: MangaProductApp, known: Set<string>): Saved | n
   return { id: view.id, workId: view.workId, resourceId: view.resourceId, width: view.width, height: view.height, kind: view.mediaKind, text, fileOk };
 }
 
-/** What the notice after a screenshot says, read before it goes away. */
-const noticeOf = (view: BrowserWindow) => js<{ text: string; thumb: boolean; actions: string[] }>(view, `(() => {
-  const notice = document.querySelector('[data-testid="toast-notice"]');
-  return { text: notice?.textContent ?? "", thumb: Boolean(notice?.querySelector('[data-testid="toast-thumb"]')), actions: [...(notice?.querySelectorAll('[data-testid^="toast-action-"]') ?? [])].map((el) => el.getAttribute("data-testid")) };
+/** What the screenshot's window shows: the picture, the ways on from it, and whether it is a window of its own. */
+const shownIn = (host: BrowserWindow) => js<{ image: boolean; actions: string[]; windowed: boolean }>(host, `(() => {
+  const frame = document.querySelector('[data-testid="shot-popout"]');
+  return {
+    image: Boolean(frame?.querySelector('[data-testid="shot-popout-image"]')),
+    actions: [...(frame?.querySelectorAll('[data-testid^="shot-popout-"]') ?? [])].map((el) => el.getAttribute("data-testid")).filter((id) => id === "shot-popout-folder" || id === "shot-popout-note" || id === "shot-popout-board"),
+    windowed: frame?.getAttribute("data-windowed") === "true",
+  };
 })()`);
 
-/** The picture from the notice onto the whiteboard: choose the board, then look for a reference card to the picture on the board. */
-async function putOnBoard(view: BrowserWindow, call: Call, boardId: string, shotId: string): Promise<boolean> {
-  if (!await clickTestId(view, "toast-action-board", 3000)) return false;
-  if (!await clickTestId(view, `screenshot-target-${boardId}`, 4000)) return false;
+/** The picture from its window onto the whiteboard: choose the board there, then look for a reference card to the picture on the board. */
+async function putOnBoard(view: BrowserWindow, host: BrowserWindow, call: Call, boardId: string, shotId: string): Promise<boolean> {
+  if (!await clickTestId(host, "shot-popout-board", 3000)) return false;
+  if (!await clickTestId(host, `screenshot-target-${boardId}`, 4000)) return false;
   for (let attempt = 0; attempt < 20; attempt += 1) {
     const board = (await call("whiteboard.get", { boardId })).value;
     if (JSON.stringify(board ?? {}).includes(shotId)) return true;
@@ -157,9 +161,21 @@ async function putOnBoard(view: BrowserWindow, call: Call, boardId: string, shot
   return false;
 }
 
+/** The screenshot saved since the walk last looked, once the app holds it. */
+async function savedSince(view: BrowserWindow, appService: MangaProductApp, known: Set<string>, timeoutMs = 8000): Promise<Saved | null> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const saved = newestSince(appService, known);
+    if (saved) return saved;
+    await waitFrames(view);
+  }
+  return null;
+}
+
 /**
  * AT-91 and AT-92 in the window. A film frame is saved with the S key and a comic page from the button of its reader; each at the size of its source, with
- * the PNG's own text and the database record telling the same story, in the folder of the work, and each put on a whiteboard from the notice. The three steps
+ * the PNG's own text and the database record telling the same story, in the folder of the work, and each put on a whiteboard from the window the picture
+ * shows in (A-149). The three steps
  * run while the reader they are about is in front; the last one looks at the board.
  */
 export function screenshotWalk(input: { view: BrowserWindow; appService: MangaProductApp; call: Call; observe: Observe; shot: Shot; boardId: string; comicId: string | null }) {
@@ -174,28 +190,30 @@ export function screenshotWalk(input: { view: BrowserWindow; appService: MangaPr
     const middle = await settleAtMiddle(view);
     await waitFrames(view);
     await pressKey(view, "s");
-    const noticed = await waitUntil(view, `(document.querySelector('[data-testid="toast-notice"]')?.textContent ?? "").includes("截图")`, 8000);
-    const notice = await noticeOf(view);
-    const saved = noticed ? newestSince(appService, known) : null;
+    const saved = await savedSince(view, appService, known);
     if (!saved) { problems.push("the key saved no screenshot of the film"); return; }
+    const host = await popoutHost(view, "shot-popout", 8000, "shot-popout-board");
+    const shown = host ? await shownIn(host) : { image: false, actions: [], windowed: false };
     known.add(saved.id);
     made.push(saved.id);
     detail.video = {
       width: saved.width, height: saved.height, frame: [middle.width, middle.height],
       text: saved.text ? { positionMs: saved.text.positionMs, work: Boolean(saved.text.work), size: [saved.text.width, saved.text.height] } : null,
-      thumb: notice.thumb, actions: notice.actions,
+      shown,
     };
     if (saved.kind !== "video") problems.push("the record of the film's screenshot is not a video's");
     if (!(middle.width > 0) || saved.width !== middle.width || saved.height !== middle.height) problems.push(`the film's screenshot is ${saved.width}x${saved.height}, not the frame's ${middle.width}x${middle.height}`);
     if (!saved.fileOk) problems.push("the film's screenshot file is not a PNG");
     if (!saved.text || saved.text.id !== saved.id || !saved.text.work || !saved.text.resourceRevisionId) problems.push("the film's screenshot carries no PNG text of its own");
     else if (typeof saved.text.positionMs !== "number" || Math.abs(saved.text.positionMs / 1000 - middle.time) > 0.6) problems.push("the time in the PNG's text is not the moment of the frame");
-    if (!notice.thumb || !notice.actions.includes("toast-action-board")) problems.push("the notice after the screenshot shows no picture or no way to the whiteboard");
+    if (!host) problems.push("the film's screenshot shows in no window of its own");
+    else if (!shown.windowed) problems.push("the film's screenshot is drawn inside the page, not in a window of its own");
+    if (!shown.image || !shown.actions.includes("shot-popout-board")) problems.push("the window of the film's screenshot shows no picture or no way to the whiteboard");
     const folder = appService.workFolders.folderFor({ resourceId: saved.resourceId }, { create: false });
     const inFolder = appService.workFolders.filesOfResource(saved.resourceId).some((file) => file.refId === saved.id && file.subDir === "截图");
     detail.folder = { relDir: folder?.relDir ?? null, inFolder };
     if (!inFolder) problems.push("the film's screenshot is not in the 截图 folder of its resource");
-    if (!await putOnBoard(view, call, boardId, saved.id)) problems.push("the film's screenshot did not get onto the whiteboard");
+    if (!host || !await putOnBoard(view, host, call, boardId, saved.id)) problems.push("the film's screenshot did not get onto the whiteboard");
     await shot("screenshots-video");
   }
 
@@ -205,18 +223,19 @@ export function screenshotWalk(input: { view: BrowserWindow; appService: MangaPr
     await waitUntil(view, `document.querySelector('.comic-page[data-state="ready"]')`, 20_000);
     await waitFrames(view);
     const clicked = await clickScreenshot(view, 4000);
-    const noticed = clicked && await waitUntil(view, `(document.querySelector('[data-testid="toast-notice"]')?.textContent ?? "").includes("截图")`, 8000);
-    const notice = await noticeOf(view);
-    const saved = noticed ? newestSince(appService, known) : null;
+    const saved = clicked ? await savedSince(view, appService, known) : null;
     if (!saved) { problems.push("the button saved no screenshot of the comic page"); return; }
+    const host = await popoutHost(view, "shot-popout", 8000, "shot-popout-board");
+    const shown = host ? await shownIn(host) : { image: false, actions: [], windowed: false };
     known.add(saved.id);
     made.push(saved.id);
     const first = pages[0];
-    detail.comic = { width: saved.width, height: saved.height, page: first ? [first.width, first.height] : null, text: saved.text ? { pageId: Boolean(saved.text.pageId), size: [saved.text.width, saved.text.height] } : null, thumb: notice.thumb };
+    detail.comic = { width: saved.width, height: saved.height, page: first ? [first.width, first.height] : null, text: saved.text ? { pageId: Boolean(saved.text.pageId), size: [saved.text.width, saved.text.height] } : null, shown };
     if (saved.kind !== "comic") problems.push("the record of the comic's screenshot is not a comic's");
     if (!first || saved.width !== first.width || saved.height !== first.height) problems.push(`the comic's screenshot is ${saved.width}x${saved.height}, not the page's own ${first ? `${first.width}x${first.height}` : "size"}`);
     if (!saved.fileOk || !saved.text || !saved.text.pageId) problems.push("the comic's screenshot carries no page in its PNG text");
-    if (!await putOnBoard(view, call, boardId, saved.id)) problems.push("the comic's screenshot did not get onto the whiteboard");
+    if (!host || !shown.image) problems.push("the comic's screenshot shows in no window with its picture");
+    if (!host || !await putOnBoard(view, host, call, boardId, saved.id)) problems.push("the comic's screenshot did not get onto the whiteboard");
     await shot("screenshots-comic");
   }
 

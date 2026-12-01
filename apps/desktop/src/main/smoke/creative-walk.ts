@@ -369,22 +369,31 @@ export async function runCreativeSmoke(input: { appService: MangaProductApp; gra
     for (const tab of TABS) {
       const shown = await openTab(tab);
       await waitFrames(view, 2);
+      // The right-edge handle (shown while the dock is folded) waits beyond the main area's edge to slide in, clipped by it; it is not content wider than the area.
       const measured = shown ? await js<{ overflowX: boolean; tabbar: boolean; canvas: number | null; body: boolean }>(view, `(() => {
-        const main = document.querySelector('[data-testid="shell-main"]') ?? document.body;
-        const bar = document.querySelector('[data-testid="project-tabs"]');
-        const barBox = bar ? bar.getBoundingClientRect() : null;
-        const body = document.querySelector('[data-testid="project-body"]');
-        const canvas = document.querySelector('.wb-canvas');
-        const box = canvas ? canvas.getBoundingClientRect() : null;
-        return {
-          overflowX: document.documentElement.scrollWidth > window.innerWidth + 1 || main.scrollWidth > main.clientWidth + 1,
-          tabbar: Boolean(barBox) && barBox.left >= -1 && barBox.right <= window.innerWidth + 1,
-          canvas: box ? Math.round(box.height) : null,
-          body: Boolean(body) && body.getBoundingClientRect().height > 40,
-          // What reaches past the main area, when something does: the widest few, seen or not.
-          wide: main.scrollWidth > main.clientWidth + 1 ? [...main.querySelectorAll("*")].map((el) => ({ el, right: el.getBoundingClientRect().right })).filter((row) => row.right > main.getBoundingClientRect().right + 1).sort((x, y) => y.right - x.right).slice(0, 4).map(({ el, right }) => ({ tag: el.tagName, test: el.getAttribute("data-testid"), cls: String(el.className).slice(0, 60), right: Math.round(right), shown: el.checkVisibility({ visibilityProperty: true }) })) : [],
-          sizes: { doc: document.documentElement.scrollWidth, inner: window.innerWidth, mainScroll: main.scrollWidth, mainClient: main.clientWidth, overflow: getComputedStyle(main).overflowX },
-        };
+        const handle = document.querySelector('[data-testid="edge-handle-zone"]');
+        const handleDisplay = handle ? handle.style.display : "";
+        if (handle) handle.style.display = "none";
+        try {
+          const main = document.querySelector('[data-testid="shell-main"]') ?? document.body;
+          const bar = document.querySelector('[data-testid="project-tabs"]');
+          const barBox = bar ? bar.getBoundingClientRect() : null;
+          const body = document.querySelector('[data-testid="project-body"]');
+          const canvas = document.querySelector('.wb-canvas');
+          const box = canvas ? canvas.getBoundingClientRect() : null;
+          return {
+            overflowX: document.documentElement.scrollWidth > window.innerWidth + 1 || main.scrollWidth > main.clientWidth + 1,
+            tabbar: Boolean(barBox) && barBox.left >= -1 && barBox.right <= window.innerWidth + 1,
+            canvas: box ? Math.round(box.height) : null,
+            body: Boolean(body) && body.getBoundingClientRect().height > 40,
+            // What reaches past the main area, when something does: the widest few, seen or not.
+            wide: main.scrollWidth > main.clientWidth + 1 ? [...main.querySelectorAll("*")].map((el) => ({ el, right: el.getBoundingClientRect().right })).filter((row) => row.right > main.getBoundingClientRect().right + 1).sort((x, y) => y.right - x.right).slice(0, 4).map(({ el, right }) => ({ tag: el.tagName, test: el.getAttribute("data-testid"), cls: String(el.className).slice(0, 60), right: Math.round(right), shown: el.checkVisibility({ visibilityProperty: true }) })) : [],
+            sizes: { doc: document.documentElement.scrollWidth, inner: window.innerWidth, mainScroll: main.scrollWidth, mainClient: main.clientWidth, overflow: getComputedStyle(main).overflowX },
+            handle: Boolean(handle),
+          };
+        } finally {
+          if (handle) handle.style.display = handleDisplay;
+        }
       })()`) : { overflowX: true, tabbar: false, canvas: null, body: false };
       const needsCanvas = tab === "whiteboard" || tab === "mindmap";
       rows.push({ tab, shown, ...measured, ok: shown && !measured.overflowX && measured.body && (!needsCanvas || (measured.canvas ?? 0) >= 120) });

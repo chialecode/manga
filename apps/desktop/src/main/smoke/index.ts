@@ -184,9 +184,9 @@ export async function runSmoke(input: { appService: MangaProductApp | undefined;
       fs.mkdirSync(layout.partitions.logs, { recursive: true });
       fs.writeFileSync(path.join(layout.partitions.logs, "bench-dictation-window.json"), `${JSON.stringify(measured, null, 2)}\n`);
     } else if (phaseName === "bench-pane") {
-      const spec = JSON.parse(fs.readFileSync(String(process.env.MANGA_SMOKE_PANE_SPEC), "utf8")) as { resourceId: string; notes: number };
+      const spec = JSON.parse(fs.readFileSync(String(process.env.MANGA_SMOKE_PANE_SPEC), "utf8")) as { resourceId: string; messages: number };
       await toRail(window);
-      const measured = await measurePaneBench(window, spec.resourceId, spec.notes);
+      const measured = await measurePaneBench(window, spec.resourceId, spec.messages);
       reportExtras.paneOk = measured.ok;
       markerRestored = measured.ok === true;
       fs.mkdirSync(layout.partitions.logs, { recursive: true });
