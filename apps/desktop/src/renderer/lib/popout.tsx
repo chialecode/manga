@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import type { PopoutKind } from "@manga/contracts/reading";
@@ -125,13 +125,6 @@ function mirrorStyles(from: Document, to: Document): () => void {
   const theme = new MutationObserver(copyTheme);
   theme.observe(from.documentElement, { attributes: true });
   return () => { styles.disconnect(); theme.disconnect(); };
-}
-
-/** Inside a popout's window: its window and document, for what has to listen there or put something there. `null` in the app window. */
-export const PopoutContext = createContext<{ win: Window; doc: Document } | null>(null);
-
-export function usePopout(): { win: Window; doc: Document } | null {
-  return useContext(PopoutContext);
 }
 
 export type PopoutWindowProps = {
@@ -273,7 +266,7 @@ export function PopoutWindow(props: PopoutWindowProps) {
     </div>
   );
   if (host.root) {
-    return createPortal(<PopoutContext.Provider value={{ win: host.win, doc: host.win.document }}>{frame}</PopoutContext.Provider>, host.root);
+    return createPortal(frame, host.root);
   }
   return (
     <FullscreenPortal container={typeof document !== "undefined" ? document.body : null}>
