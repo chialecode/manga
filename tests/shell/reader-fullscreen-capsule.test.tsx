@@ -411,7 +411,9 @@ describe("header-docked capsule: recording & note controls never obstruct the pi
     expect(workspaceCss).not.toMatch(/\.chat-capsule\b/);
     expect(frameCss).not.toMatch(/--capsule-room|--capsule-bar-w|\.chat-capsule/);
     expect(workspaceCss).toMatch(/\.edge-handle-zone \{[^}]*top: 25%; height: 50%; width: 12px;/);
-    expect(workspaceCss).toMatch(/\.quick-note-modal \{[^}]*position: fixed;/);
+    // The quick note is a tool window of its own (A-149); drawn inside a page that cannot open one, it floats over the page.
+    expect(workspaceCss).not.toMatch(/\.quick-note-modal \{[^}]*position: fixed;/);
+    expect(readCss("styles-popout.css")).toMatch(/\.popout-inline \{[^}]*position: fixed;/);
     expect(frameCss).toMatch(/--dv-tabs-and-actions-container-height:\s*var\(--column-top-h\)/);
     expect(frameCss).toMatch(/\.shell-main \{ --main-top-end: var\(--title-end-w, 0px\); \}/);
     expect(frameCss).toMatch(/\.dv-tabs-and-actions-container:has\(\.tab-actions\[data-top-right="true"\]\) \{ padding-right: var\(--main-top-end\); \}/);

@@ -1,0 +1,27 @@
+/* ---- tool windows (A-149): 对话, 速记, the screenshot just taken and 加入粗剪, each a window of its own ---- */
+/* In its own window the frame fills it; the top row is where the window is dragged by (its buttons are not). */
+.popout-body { overflow: hidden; }
+.popout-root { height: 100%; }
+.popout-frame { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--color-bg); color: var(--color-text); }
+.popout-frame[data-windowed="true"] { box-sizing: border-box; border: 1px solid var(--color-border); }
+.popout-head { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--color-border); flex: none; user-select: none; -webkit-app-region: drag; app-region: drag; }
+.popout-head button, .popout-head input, .popout-head select, .popout-head a { -webkit-app-region: no-drag; app-region: no-drag; }
+.popout-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; color: var(--color-subtle); }
+.popout-close { width: 26px; height: 26px; cursor: pointer; }
+.popout-content { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: auto; }
+.popout-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--color-border); flex: none; }
+/* What a popout holds, with room around it (加入粗剪, the screenshot). */
+.popout-pad { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; }
+/* Drawn inside the page (a page that cannot open a window): a panel over the right of the page. */
+.popout-inline { position: fixed; top: 72px; right: 24px; z-index: 65; display: flex; width: min(440px, calc(100vw - 48px)); max-height: calc(100vh - 96px); border: 1px solid var(--color-border); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow-float); }
+.popout-inline .popout-frame { height: auto; width: 100%; }
+.popout-inline .popout-head { -webkit-app-region: no-drag; app-region: no-drag; }
+.popout-inline[data-popout="chat"] { height: min(640px, calc(100vh - 96px)); }
+.popout-inline[data-popout="chat"] .popout-frame { height: 100%; }
+/* 对话 in its own window: the conversation fills it; the dock's `对话` says where it went. */
+.chat-popout { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.dock-chat-away { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; flex: 1 1 auto; padding: 24px; text-align: center; }
+/* The screenshot just taken: the picture, then what can be done with it; picking a note or a whiteboard happens in the same window. */
+.shot-popout-image { display: block; width: 100%; max-height: 60vh; object-fit: contain; border-radius: 8px; border: 1px solid var(--color-border); background: var(--color-muted); }
+.shot-popout-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.shot-target-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

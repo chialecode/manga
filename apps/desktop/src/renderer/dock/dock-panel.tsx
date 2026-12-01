@@ -17,7 +17,8 @@ type T = Translator["t"];
 
 type ProjectOption = { id: string; name: string };
 
-function scopeHeadingText(t: T, dockScope: DockScope): string {
+/** The scope the dock is about, in words: its top row, and the title of 对话 in a window of its own (A-149). */
+export function scopeHeadingText(t: T, dockScope: DockScope): string {
   switch (dockScope.scope.kind) {
     case "project": return dockScope.label ? t("dock.scope.project", { name: dockScope.label }) : t("dock.scope.projectDefault");
     case "work": return dockScope.label ? t("dock.scope.work", { name: dockScope.label }) : t("dock.scope.workDefault");
@@ -79,8 +80,8 @@ export function DockPanel(props: {
   onOpenConversation: (sessionId: string, title: string) => void;
   /** Starts a new topic in the dock's `对话` tab (not offered beside a full-screen conversation). */
   onNewConversation?: () => void;
-  expandedNoteDraft?: { text: string; nonce: number } | null;
-  onConsumeExpandedNoteDraft?: () => void;
+  /** 对话 is in a window of its own (A-149): `对话` says so and can take it back, instead of drawing it twice. */
+  chatAway?: { onBack: () => void } | null;
   /** A note to show in `笔记` (the home opened its place, A-148): the list widens to the whole scope and its card is brought into sight. */
   showNote?: { id: string; nonce: number } | null;
   /** The note asked for is on its way to the card (`showNote` can be dropped). */
@@ -289,8 +290,6 @@ export function DockPanel(props: {
           filterMode={mode}
           focus={focusFor("note")}
           onFocusConsumed={consumeFocus}
-          expandedDraft={props.expandedNoteDraft}
-          onConsumeExpandedDraft={props.onConsumeExpandedNoteDraft}
         />
       ) : null}
       {shownKind === "voice" ? (
@@ -416,7 +415,12 @@ export function DockPanel(props: {
             className="dock-tabpanel"
             data-testid={chatShown ? "dock-tabpanel-chat" : "dock-tabpanel-assets"}
           >
-            {chatShown ? props.chatPane : assets}
+            {chatShown ? (props.chatAway ? (
+              <div className="dock-chat-away" data-testid="dock-chat-away">
+                <p className="detail-muted">{t("popout.chat.away")}</p>
+                <button type="button" className="secondary-button" data-testid="dock-chat-back" onClick={props.chatAway.onBack}>{t("popout.chat.back")}</button>
+              </div>
+            ) : props.chatPane) : assets}
           </div>
         </>
       )}

@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEventHandler, type ReactNode, type RefObject } from "react";
+import { isNodeLike } from "../lib/popout.tsx";
 
 /** Whether a popup is open anywhere: a bar that would fade, or an Esc that would leave full screen, leaves it to the popup first. */
 export function popupOpen(): boolean {
@@ -52,17 +53,23 @@ export function Popup(props: {
     const away = (event: Event) => {
       if (closed) return;
       const target = event.target;
-      if (!(target instanceof Node)) return;
+      if (!isNodeLike(target)) return;
       if (box.current?.contains(target) || anchor.current?.contains(target)) return;
       closed = true;
       onClose();
     };
     // Capture phase ensures clicks on stopPropagation() controls (e.g. tab close) still dismiss the popup; mousedown stays for synthetic test events.
-    document.addEventListener("pointerdown", away, true);
-    document.addEventListener("mousedown", away, true);
+    // In a tool window of its own (A-149: 对话's "+" menu) a click there is in that window's document, so it listens there as well.
+    const docs = new Set<Document>([document, box.current?.ownerDocument ?? document]);
+    for (const doc of docs) {
+      doc.addEventListener("pointerdown", away, true);
+      doc.addEventListener("mousedown", away, true);
+    }
     return () => {
-      document.removeEventListener("pointerdown", away, true);
-      document.removeEventListener("mousedown", away, true);
+      for (const doc of docs) {
+        doc.removeEventListener("pointerdown", away, true);
+        doc.removeEventListener("mousedown", away, true);
+      }
     };
   }, [anchor, box, onClose]);
 

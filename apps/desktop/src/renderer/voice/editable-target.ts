@@ -1,3 +1,4 @@
+import { focusedDocument, isElementLike, listenEverywhere } from "../lib/popout.tsx";
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { EditorView, ViewUpdate } from "@codemirror/view";
@@ -75,10 +76,11 @@ const compositionEndWaiters = new Set<() => void>();
 function ensureCompositionListeners(): void {
   if (compositionInstalled || typeof window === "undefined") return;
   compositionInstalled = true;
-  window.addEventListener("compositionstart", () => {
+  // In the app window and in its tool windows (A-149): typing in the quick note's own window composes there.
+  listenEverywhere("compositionstart", () => {
     windowComposing = true;
   }, true);
-  window.addEventListener("compositionend", () => {
+  listenEverywhere("compositionend", () => {
     windowComposing = false;
     const waiters = [...compositionEndWaiters];
     compositionEndWaiters.clear();
@@ -105,7 +107,7 @@ function getTiptapDom(editor: Editor | null | undefined): HTMLElement | null {
 export function isImeComposing(target?: Element | null): boolean {
   ensureCompositionListeners();
   if (windowComposing) return true;
-  const active = target ?? (typeof document !== "undefined" ? document.activeElement : null);
+  const active = target ?? (typeof document !== "undefined" ? focusedDocument().activeElement : null);
   if (!active) return false;
   for (const entry of tiptapRegistry) {
     const editor = entry.getEditor();
@@ -150,17 +152,21 @@ export function waitForCompositionEnd(abort?: { readonly aborted: boolean; onAbo
 
 const TEXT_INPUT_TYPES = new Set(["", "text", "search", "url", "tel", "email"]);
 
+// By tag, not `instanceof`: an input in a tool window of its own (A-149) was made by that window, whose element types are its own.
 function isEditableInput(el: Element): el is HTMLInputElement | HTMLTextAreaElement {
-  if (el instanceof HTMLTextAreaElement) return !el.disabled && !el.readOnly;
-  if (el instanceof HTMLInputElement) {
-    if (el.disabled || el.readOnly) return false;
-    return TEXT_INPUT_TYPES.has((el.type || "text").toLowerCase());
+  if (el.tagName === "TEXTAREA") return !(el as HTMLTextAreaElement).disabled && !(el as HTMLTextAreaElement).readOnly;
+  if (el.tagName === "INPUT") {
+    const input = el as HTMLInputElement;
+    if (input.disabled || input.readOnly) return false;
+    return TEXT_INPUT_TYPES.has((input.type || "text").toLowerCase());
   }
   return false;
 }
 
 function writeNativeInputValue(el: HTMLInputElement | HTMLTextAreaElement, nextValue: string, caret: number): void {
-  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  // The value setter of the window the input belongs to, so the page's own change tracking sees the new text.
+  const view = (el.ownerDocument?.defaultView ?? window) as typeof window;
+  const proto = el.tagName === "TEXTAREA" ? view.HTMLTextAreaElement.prototype : view.HTMLInputElement.prototype;
   const descriptor = Object.getOwnPropertyDescriptor(proto, "value");
   if (descriptor?.set) descriptor.set.call(el, nextValue);
   else el.value = nextValue;
@@ -563,7 +569,7 @@ function createContentEditableHandle(el: HTMLElement): EditableTargetHandle {
       } else if (currentSel && currentSel.rangeCount > 0 && el.contains(currentSel.getRangeAt(0).commonAncestorContainer)) {
         range = currentSel.getRangeAt(0).cloneRange();
       }
-      const node = document.createTextNode(text);
+      const node = el.ownerDocument.createTextNode(text);
       if (range) {
         range.deleteContents();
         range.insertNode(node);
@@ -630,8 +636,10 @@ function createContentEditableHandle(el: HTMLElement): EditableTargetHandle {
  * and observing 60-second user edits for automatic dictionary term learning.
  */
 export function captureEditableTarget(preferredElement?: HTMLElement | null): EditableTargetHandle | null {
-  const active = preferredElement ?? (typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null);
-  if (!active || active === document.body || active === document.documentElement) return null;
+  const doc = typeof document !== "undefined" ? focusedDocument() : null;
+  const focused = doc?.activeElement ?? null;
+  const active = preferredElement ?? (isElementLike(focused) ? focused as HTMLElement : null);
+  if (!active || !doc || active === doc.body || active === doc.documentElement) return null;
 
   for (const entry of tiptapRegistry) {
     const editor = entry.getEditor();

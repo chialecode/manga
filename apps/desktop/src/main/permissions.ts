@@ -13,6 +13,8 @@ export type PermissionFacts = {
   appUrl: string;
   /** The request came from the app's main window, not from some other frame or window. */
   fromAppWindow: boolean;
+  /** The request came from one of the app window's tool windows (A-149): a blank page the app window draws into. */
+  fromPopout?: boolean;
 };
 
 import fs from "node:fs";
@@ -59,6 +61,10 @@ export function isAppPage(url: string, appUrl: string): boolean {
  * fails with "Write permission denied" and the copy buttons only say that the copy failed.
  */
 export function permissionAllowed(facts: PermissionFacts): boolean {
+  // A tool window only copies (the copy buttons of an answer in 对话); it asks for nothing else.
+  if (facts.fromPopout && !facts.fromAppWindow) {
+    return facts.permission === "clipboard-sanitized-write" && (facts.requestingUrl === "about:blank" || isAppPage(facts.requestingUrl, facts.appUrl));
+  }
   if (!facts.fromAppWindow || !isAppPage(facts.requestingUrl, facts.appUrl)) return false;
   if (facts.permission === "local-fonts" || facts.permission === "fullscreen" || facts.permission === "clipboard-sanitized-write") return true;
   if (facts.permission === "media") {

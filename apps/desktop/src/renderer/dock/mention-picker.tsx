@@ -4,6 +4,7 @@ import type { ConversationScope, SessionRefInput, SessionRefKind } from "@manga/
 import type { MessageKey, Translator } from "@manga/i18n";
 import { asArray, attempt } from "../lib/api.ts";
 import { isImeEvent } from "../lib/ime.ts";
+import { isElementLike, isNodeLike, windowOf } from "../lib/popout.tsx";
 
 type T = Translator["t"];
 
@@ -117,14 +118,16 @@ export function MentionPicker(props: {
   useEffect(() => {
     if (!open) return;
     const onDown = (event: MouseEvent) => {
-      const target = event.target instanceof Node ? event.target : null;
+      const target = isNodeLike(event.target) ? event.target : null;
       if (!target) return;
       if (rootRef.current?.contains(target)) return;
-      if (target instanceof Element && target.closest('[data-testid="chat-mention-trigger"], [data-testid="agent-composer"]')) return;
+      if (isElementLike(target) && target.closest('[data-testid="chat-mention-trigger"], [data-testid="agent-composer"]')) return;
       props.onClose();
     };
-    window.addEventListener("mousedown", onDown);
-    return () => window.removeEventListener("mousedown", onDown);
+    // In the window the picker is shown in: the app window, or 对话's own (A-149).
+    const view = windowOf(rootRef.current);
+    view.addEventListener("mousedown", onDown);
+    return () => view.removeEventListener("mousedown", onDown);
   }, [open, props.onClose]);
 
   if (!open) return null;

@@ -1,4 +1,5 @@
-import { memo, useEffect, useId, useRef, useState } from "react";
+import { memo, useEffect, useId, useRef, useState, type MouseEvent } from "react";
+import { copyText } from "../../lib/clipboard.ts";
 import { Check, Code2, Copy, GitBranch, WrapText } from "lucide-react";
 import type { Translator } from "@manga/i18n";
 
@@ -265,30 +266,6 @@ function enqueueMermaidRender(id: string, code: string, dark: boolean): Promise<
   return job;
 }
 
-async function copyText(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fallback below.
-  }
-  try {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "true");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(area);
-    return ok;
-  } catch {
-    return false;
-  }
-}
 
 export type CodeBlockProps = {
   t: T;
@@ -369,8 +346,8 @@ export const CodeBlock = memo(function CodeBlock(props: CodeBlockProps) {
     return () => { active = false; };
   }, [code, isMermaid, view, streaming, mermaidId, darkTheme]);
 
-  const onCopy = () => {
-    void copyText(code).then((ok) => {
+  const onCopy = (event: MouseEvent<HTMLButtonElement>) => {
+    void copyText(code, event.currentTarget).then((ok) => {
       if (!ok) return;
       setCopied(true);
       window.clearTimeout(copyTimer.current);

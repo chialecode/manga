@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ChevronDown, ChevronUp, ExternalLink, Globe, X } from "lucide-react";
 import type { AgentCitation, AgentSearchStep, AgentServerToolStep } from "@manga/contracts";
 import type { Translator } from "@manga/i18n";
+import { windowOf } from "../../lib/popout.tsx";
 
 type T = Translator["t"];
 
@@ -164,16 +165,18 @@ export const CitationBadge = memo(function CitationBadge(props: {
         setOpen(false);
       }
     };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    const view = windowOf(triggerRef.current);
+    view.addEventListener("keydown", onKey, true);
+    return () => view.removeEventListener("keydown", onKey, true);
   }, [open]);
 
   useLayoutEffect(() => {
     if (!open || !triggerRef.current) return;
     const rect = triggerRef.current.getBoundingClientRect();
     const cardHeight = cardRef.current?.offsetHeight ?? 136;
-    const vw = window.innerWidth || 1024;
-    const vh = window.innerHeight || 768;
+    const view = windowOf(triggerRef.current);
+    const vw = view.innerWidth || 1024;
+    const vh = view.innerHeight || 768;
     const left = Math.max(CARD_MARGIN, Math.min(rect.left + rect.width / 2 - CARD_WIDTH / 2, vw - CARD_WIDTH - CARD_MARGIN));
     const spaceBelow = vh - rect.bottom - CARD_MARGIN;
     const above = spaceBelow < cardHeight && rect.top > cardHeight + CARD_MARGIN;
@@ -238,7 +241,7 @@ export const CitationBadge = memo(function CitationBadge(props: {
           </button>
           {source.snippet ? <p className="cite-hover-snippet">{source.snippet}</p> : null}
         </div>,
-        document.body,
+        triggerRef.current?.ownerDocument.body ?? document.body,
       ) : null}
     </>
   );

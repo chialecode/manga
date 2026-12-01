@@ -17,6 +17,7 @@
 @import "./styles-research.css";
 @import "./styles-roughcut.css";
 @import "./styles-note.css";
+@import "./styles-popout.css";
 
 @theme {
   --font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;

@@ -12,7 +12,7 @@ import { useDictation } from "./voice/use-dictation.ts";
 import { useReaderContext } from "./lib/reader-context.ts";
 import { usePackage } from "./hooks/use-package.ts";
 import { useScan } from "./hooks/use-scan.ts";
-import { useScreenshots, type RichNotice } from "./hooks/use-screenshots.tsx";
+import { useScreenshots } from "./hooks/use-screenshots.tsx";
 import { useUpdate } from "./hooks/use-update.ts";
 import { asArray, attempt, type HostState } from "./lib/api.ts";
 import { createPatchQueue, type PatchQueue } from "./lib/patch-queue.ts";
@@ -33,10 +33,8 @@ import { RailContext, createSidebarCache } from "./sidebar-data.ts";
 import { Workbench } from "./workbench.tsx";
 
 const NOTICE_MS = 5000;
-/** A notice that carries follow-ups (a screenshot just taken) stays long enough to use them. */
-const RICH_NOTICE_MS = 10_000;
 
-type Notice = { text: string; n: number; action?: { label: string; onClick: () => void }; rich?: RichNotice };
+type Notice = { text: string; n: number; action?: { label: string; onClick: () => void } };
 export type Reviewing = { sessionId?: string; workId?: string; resourceId?: string };
 
 /** The name a tab has before its content has named it. */
@@ -91,17 +89,15 @@ export function App() {
   const started = useRef(false);
 
   const setNotice = useCallback((message?: string, action?: { label: string; onClick: () => void }) => setNoticeState((current) => (message ? { text: message, n: (current?.n ?? 0) + 1, ...(action ? { action } : {}) } : undefined)), []);
-  const setRichNotice = useCallback((message: string, rich: RichNotice) => setNoticeState((current) => ({ text: message, n: (current?.n ?? 0) + 1, rich })), []);
   const bump = useCallback(() => setShelfKey((key) => key + 1), []);
   const conversationsChanged = useCallback(() => setConversationVersion((value) => value + 1), []);
   // A result is told for a few seconds and goes away; a new one restarts the time.
   const noticeId = notice?.n;
-  const noticeRich = Boolean(notice?.rich);
   useEffect(() => {
     if (noticeId === undefined) return;
-    const timer = window.setTimeout(() => setNoticeState(undefined), noticeRich ? RICH_NOTICE_MS : NOTICE_MS);
+    const timer = window.setTimeout(() => setNoticeState(undefined), NOTICE_MS);
     return () => window.clearTimeout(timer);
-  }, [noticeId, noticeRich]);
+  }, [noticeId]);
 
   // ---- the workspace: the tabs and layouts of every context ------------------------------------------------------------------
   const latest = useRef<{ t: typeof t; setNotice: typeof setNotice; setError: typeof setError; changeRail?: (patch: RailPatch) => void }>({ t, setNotice, setError });
@@ -294,7 +290,7 @@ export function App() {
   // ---- the things the tabs share ----------------------------------------------------------------------------------------------
   const scan = useScan(Boolean(host?.writable));
   const pkg = usePackage({ i18n, setError, setNotice, refresh });
-  const shots = useScreenshots({ i18n, setError, setRichNotice, setNotice, contextId: context });
+  const shots = useScreenshots({ i18n, setError, setNotice, contextId: context });
   const recorder = useRecorder({ i18n, setError, setNotice, enabled: voiceOn, contextId: context });
   const keyBindings = useKeyBindings();
   const keyTable = keyBindings.table;

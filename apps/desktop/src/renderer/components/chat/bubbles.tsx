@@ -38,6 +38,7 @@ import {
   useReadAloudVoice,
 } from "../../voice/read-aloud.ts";
 import { collectSources, SourcesFooter } from "./citations.tsx";
+import { copyText } from "../../lib/clipboard.ts";
 import { ChatMarkdown } from "./markdown.tsx";
 import { ProposalGroup } from "./proposal-cards.tsx";
 import { ThinkingTimeline } from "./timeline.tsx";
@@ -76,30 +77,6 @@ export type BubbleActions = {
   canSaveNote?: boolean;
 };
 
-async function copyToClipboard(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fallback below.
-  }
-  try {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "true");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(area);
-    return ok;
-  } catch {
-    return false;
-  }
-}
 
 export const Bubble = memo(function Bubble(props: { t: T; item: StreamItem; actions: BubbleActions; formatDate: (value: string) => string }) {
   const { item } = props;
@@ -404,8 +381,8 @@ const UserBubble = memo(function UserBubble(props: { t: T; item: StreamUser; act
             data-testid={`bubble-user-copy-${item.id}`}
             aria-label={copied ? t("chat.action.copied") : t("chat.action.copy")}
             title={copied ? t("chat.action.copied") : t("chat.action.copy")}
-            onClick={() => {
-              void copyToClipboard(item.text).then((ok) => {
+            onClick={(event) => {
+              void copyText(item.text, event.currentTarget).then((ok) => {
                 if (!ok) return;
                 setCopied(true);
                 window.clearTimeout(copyTimer.current);
@@ -601,8 +578,8 @@ const AgentBubble = memo(function AgentBubble(props: { t: T; item: StreamAgent; 
               data-testid={`bubble-copy-${item.id}`}
               aria-label={copied ? t("chat.action.copied") : t("chat.action.copy")}
               title={copied ? t("chat.action.copied") : t("chat.action.copy")}
-              onClick={() => {
-                void copyToClipboard(item.text).then((ok) => {
+              onClick={(event) => {
+                void copyText(item.text, event.currentTarget).then((ok) => {
                   if (!ok) return;
                   setCopied(true);
                   window.clearTimeout(copyTimer.current);

@@ -157,8 +157,6 @@ export function QuickNoteComposer(props: {
   /** Shows the dictation microphone (the `全部` list leaves dictation to Right `Alt`, so its recording button is the only microphone there). */
   dictation?: boolean;
   extraActions?: ReactNode;
-  expandedDraft?: { text: string; nonce: number } | null;
-  onConsumeExpandedDraft?: () => void;
   onSaved?: () => void;
 }) {
   const s = useServices();
@@ -169,15 +167,6 @@ export function QuickNoteComposer(props: {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const liveReader = useReaderContext();
   const activeTags = useQuoteTags(dockScope.resourceId ?? undefined);
-
-  useEffect(() => {
-    if (!props.expandedDraft) return;
-    if (props.expandedDraft.text.trim()) {
-      setDraft((prev) => (prev.trim() ? `${prev}\n${props.expandedDraft!.text}` : props.expandedDraft!.text));
-    }
-    props.onConsumeExpandedDraft?.();
-    requestAnimationFrame(() => inputRef.current?.focus());
-  }, [props.expandedDraft?.nonce]);
 
   const liveLocationHint = useMemo(() => {
     if (!liveReader || !dockScope.resourceId || liveReader.resourceId !== dockScope.resourceId) return null;
@@ -316,8 +305,6 @@ export function DockNotesTab(props: {
   filterMode: DockRecordFilterMode;
   focus?: DockCardFocus | null;
   onFocusConsumed?: (nonce: number) => void;
-  expandedDraft?: { text: string; nonce: number } | null;
-  onConsumeExpandedDraft?: () => void;
 }) {
   const s = useServices();
   const { t, i18n } = s;
@@ -394,8 +381,6 @@ export function DockNotesTab(props: {
       <QuickNoteComposer
         dockScope={dockScope}
         quickCapture={quickCapture}
-        expandedDraft={props.expandedDraft}
-        onConsumeExpandedDraft={props.onConsumeExpandedDraft}
         onSaved={() => { void reload(); }}
       />
     </div>
