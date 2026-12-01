@@ -347,13 +347,16 @@ describe("P0/P1 renderer regressions", () => {
     const view = render(<PdfPageView {...shared} pageNumber={1} storedText="ALPHA BETA GAMMA" highlight={null} />);
     await waitFor(() => expect(screen.getByTestId("reading-pdf-text").textContent).toBe("ALPHA BETA GAMMA"));
     expect(pdfFake.getDocument).toHaveBeenCalledTimes(1);
-    const epochBefore = Number(screen.getByTestId("reading-page-render").getAttribute("data-pdf-epoch"));
+    // The text layer is in the page before its render finishes and counts itself: wait for that, or a slow run reads 0 and then sees 1.
+    const renderEpoch = () => Number(screen.getByTestId("reading-page-render").getAttribute("data-pdf-epoch"));
+    await waitFor(() => expect(renderEpoch()).toBe(1));
+    const epochBefore = renderEpoch();
 
     // Highlight change does NOT reload document or re-render page canvas.
     view.rerender(<PdfPageView {...shared} pageNumber={1} storedText="ALPHA BETA GAMMA" highlight={{ start: 6, end: 10 }} highlightQuote="BETA" />);
     await waitFor(() => expect(screen.getByTestId("reading-pdf-text").querySelector("[data-testid='reading-quote-hit']")).toBeTruthy());
     expect(pdfFake.getDocument).toHaveBeenCalledTimes(1);
-    expect(Number(screen.getByTestId("reading-page-render").getAttribute("data-pdf-epoch"))).toBe(epochBefore);
+    expect(renderEpoch()).toBe(epochBefore);
 
     // Turning page reuses the already-loaded PDF document without destroying it.
     view.rerender(<PdfPageView {...shared} pageNumber={2} storedText="SECOND PAGE TEXT" highlight={null} />);
