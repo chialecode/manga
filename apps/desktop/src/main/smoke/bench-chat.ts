@@ -34,8 +34,8 @@ export async function measureChatBench(appService: MangaProductApp, grant: strin
   const memory: Record<string, number> = {};
   for (const [label, seeded] of [["1000", small], ["5000", large]] as const) {
     const opened = await openFromShelf(view, "novel", seeded.resourceId, 12_000, ["library"]);
-    // The dock shows the conversation in its ask mode (its note mode lists only the book's notes), as the person has it when asking.
-    const docked = opened && await ensureDock(view) && (await clickTestId(view, "chat-mode-ask", 4000), true);
+    // Ensure the right dock is on its Chat tab so the long conversation stream is rendered.
+    const docked = opened && await ensureDock(view) && (await clickTestId(view, "dock-tab-chat", 4000), true);
     const last = seeded.runIds.at(-1);
     const drawn = docked && await waitUntil(view, `${DRAWN}(${DOCK}?.querySelector('[data-testid="bubble-user-${last}:user"]'))`, 15_000);
     if (!drawn) {

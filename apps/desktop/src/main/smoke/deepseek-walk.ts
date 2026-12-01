@@ -95,7 +95,6 @@ export async function runDeepSeekSmoke(input: { appService: MangaProductApp; gra
     return running && await waitForTestId(view, "agent-send", "data-present", null, wait);
   };
   const onChat = await viaSidebar(view, "conversation", "sidebar-new-conversation", 10_000) && await waitDrawn(view, "page-agent", 8000);
-  await clickTestId(view, "chat-mode-ask");
   const looped = onChat && await send("查三次资源库");
   const answered = looped && await waitUntil(view, `document.body.innerText.includes("三步都查完了")`, 10_000);
   const thinking = answered && await waitUntil(view, `document.querySelector('[data-testid^="bubble-thinking-"]')`, 6000);
@@ -103,10 +102,10 @@ export async function runDeepSeekSmoke(input: { appService: MangaProductApp; gra
   chatDetail.loop = { looped, answered, thinking, expanded };
   await shot("chat-thinking", "page-agent");
   const plus = await clickTestId(view, "chat-plus", 4000) && await waitUntil(view, present("chat-plus-websearch"), 4000);
-  const ticked = plus && await clickTestId(view, "chat-plus-websearch", 3000) && await waitUntil(view, present("chat-opt-in-websearch"), 4000);
+  const ticked = plus && await clickTestId(view, "chat-plus-websearch", 3000) && await waitUntil(view, `document.querySelector('[data-testid="chat-pill-search"]')?.getAttribute("aria-pressed") === "true"`, 4000);
   const searched = ticked && await send("联网搜索一下示例来源");
   const sources = searched && await waitUntil(view, `document.querySelector('[data-testid^="bubble-sources-"]') && document.querySelector('[data-testid^="bubble-sources-"]').textContent.includes("示例来源")`, 10_000);
-  const tickCleared = await js<boolean>(view, `!document.querySelector('[data-testid="chat-opt-in-websearch"]')`);
+  const tickCleared = await js<boolean>(view, `document.querySelector('[data-testid="chat-pill-search"]')?.getAttribute("aria-pressed") !== "true"`);
   const followed = sources && await send("刚才的来源是哪个网站？");
   chatDetail.search = { plus, ticked, searched, sources, tickCleared, followed };
   await shot("chat-sources", "page-agent");
@@ -140,7 +139,7 @@ export async function runDeepSeekSmoke(input: { appService: MangaProductApp; gra
   const onPage = moved && await js<boolean>(view, `(() => { const mark = document.querySelector('[data-testid="reading-body"] mark'); const clip = document.querySelector('.reader-pages-clip') ?? document.querySelector('[data-testid="reading-scroll"]'); if (!mark || !clip) return false; const a = mark.getBoundingClientRect(), b = clip.getBoundingClientRect(); return a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1; })()`);
   await shot("novel-reading", "reading-page");
   // Dictation into the composer: the reading pauses, the words come from the fake DeepSeek recognition, and the reading stays paused.
-  await clickTestId(view, "chat-mode-ask");
+  await clickTestId(view, "dock-tab-chat");
   await setField(view, "agent-composer", "");
   const micAt = await js<number>(view, "Math.round(performance.now())");
   const micOn = await clickTestId(view, "chat-mic", 3000);
@@ -183,7 +182,6 @@ export async function runDeepSeekSmoke(input: { appService: MangaProductApp; gra
   const flagged = off && await openSettingsPage(view, "models") && await waitUntil(view, present(`account-disabled-${accountId}`), 6000);
   await leaveSettings(view);
   const backToChat = await viaSidebar(view, "conversation", "sidebar-new-conversation", 10_000) && await waitDrawn(view, "page-agent", 8000);
-  await clickTestId(view, "chat-mode-ask");
   await setField(view, "agent-composer", "插件停用后再问一次");
   await clickTestId(view, "agent-send");
   const refused = backToChat && await waitUntil(view, `document.body.innerText.includes("插件已停用")`, 15_000);

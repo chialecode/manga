@@ -122,11 +122,17 @@ export async function capturePage(view: BrowserWindow, evidenceDir: string | und
   }
 }
 
-/** The dock (the Agent's column) is shown, or the window is too narrow for it and its button brings it as an overlay: the composer is drawn when this answers true. */
+/** The dock (the Agent's column) is shown and switched to its Chat tab when needed so the composer is drawn when this answers true. */
 export async function ensureDock(view: BrowserWindow): Promise<boolean> {
+  const panelDrawn = `${DRAWN}(document.querySelector('[data-testid="shell-dock"] [data-testid="dock-panel"]'))`;
   const composerDrawn = `${DRAWN}(document.querySelector('[data-testid="shell-dock"] [data-testid="agent-composer"]'))`;
-  if (await waitUntil(view, composerDrawn, 1500)) return true;
-  await clickTestId(view, "shell-dock-toggle", 1500);
+  if (!(await waitUntil(view, panelDrawn, 1500))) {
+    await clickTestId(view, "shell-dock-toggle", 1500);
+    if (!(await waitUntil(view, panelDrawn, 4000))) return false;
+  }
+  if (await waitUntil(view, composerDrawn, 300)) return true;
+  const hasChatTab = await js<boolean>(view, `Boolean(document.querySelector('[data-testid="shell-dock"] [data-testid="dock-tab-chat"]'))`);
+  if (hasChatTab) await clickTestId(view, "dock-tab-chat", 2000);
   return waitUntil(view, composerDrawn, 4000);
 }
 

@@ -9,34 +9,31 @@ import { callOk as value, type SmokeCall as Call } from "./common.ts";
 
 export { value, type Call };
 
-/** A conversation of `total` messages on a book: notes spread through it and the rest questions and answers of every length (synthetic, LOOP-07). */
-export async function seedLongSession(appService: MangaProductApp, call: Call, total: number): Promise<{ resourceId: string; sessionId: string; noteIds: string[]; runIds: string[] }> {
-  const imported = await value<{ resourceId: string }>(call, "library.importDocument", { title: total === 5000 ? "长对话的书" : `长对话的书（${total}）`, format: "txt", bytes: [...new TextEncoder().encode("长对话用的合成正文。".repeat(200))] });
-  const sessionId = (await value<{ id: string }>(call, "session.open", { kind: "resource", targetId: imported.resourceId, contextId: null })).id;
+/** A conversation of `total` messages on a book: pure AI questions and answers of every length, plus sample notes on the book (synthetic, LOOP-07). */
+export async function seedLongSession(appService: MangaProductApp, call: Call, total: number): Promise<{ resourceId: string; workId: string | null; sessionId: string; noteIds: string[]; runIds: string[] }> {
+  const imported = await value<{ resourceId: string; workId?: string }>(call, "library.importDocument", { title: total === 5000 ? "长对话的书" : `长对话的书（${total}）`, format: "txt", bytes: [...new TextEncoder().encode("长对话用的合成正文。".repeat(200))] });
+  const sqlite = appService.store.sqlite;
+  const workId = imported.workId ?? (sqlite.prepare("SELECT work_id FROM resources WHERE id = ?").pluck().get(imported.resourceId) as string | null);
+  const sessionId = (await value<{ id: string }>(call, "session.open", { kind: workId ? "work" : "resource", targetId: workId ?? imported.resourceId, contextId: null })).id;
   const notes = Math.max(1, Math.round(total / 50));
   const noteIds: string[] = [];
   for (let index = 0; index < notes; index += 1) noteIds.push((await value<{ objectId: string }>(call, "notes.create", { title: `第${index}条笔记`, text: `合成笔记 ${index}：${"想法".repeat(5 + (index % 9) * 6)}`, resourceId: imported.resourceId })).objectId);
-  const sqlite = appService.store.sqlite;
   const base = Date.UTC(2026, 0, 1);
-  const runs = Math.ceil((total - notes) / 2);
-  const step = Math.floor(((total - notes) / 2 + notes) / notes);
+  // Each run produces 2 stream rows (`user` + `agent`), so total / 2 runs yields `total` messages in pure-AI session.stream.
+  const runs = Math.ceil(total / 2);
   const at = (index: number) => new Date(base + index * 1000).toISOString();
   const runIds: string[] = [];
   const insert = sqlite.prepare("INSERT INTO agent_runs(id, session_id, status, grant_handle, budget_json, input_text, live_text, created_at, updated_at) VALUES (?, ?, 'succeeded', 'smoke', '{}', ?, ?, ?, ?)");
   const move = sqlite.prepare("UPDATE content_objects SET created_at = ? WHERE id = ?");
   sqlite.transaction(() => {
-    let slot = 0;
-    let noteAt = 0;
     for (let index = 0; index < runs; index += 1) {
-      if (noteAt < noteIds.length && index % step === 0) { move.run(at(slot), noteIds[noteAt]!); noteAt += 1; slot += 1; }
       const id = total === 5000 ? `run_long_${String(index).padStart(5, "0")}` : `run_long${total}_${String(index).padStart(5, "0")}`;
       runIds.push(id);
-      insert.run(id, sessionId, `第${index}个问题${"？".repeat(index % 4)}`, `第${index}个回答。${"这一段回答有长有短。".repeat(1 + (index % 13) * 3)}`, at(slot), at(slot));
-      slot += 1;
+      insert.run(id, sessionId, `第${index}个问题${"？".repeat(index % 4)}`, `第${index}个回答。${"这一段回答有长有短。".repeat(1 + (index % 13) * 3)}`, at(index), at(index));
     }
-    for (; noteAt < noteIds.length; noteAt += 1, slot += 1) move.run(at(slot), noteIds[noteAt]!);
+    noteIds.forEach((id, idx) => move.run(at(idx), id));
   })();
-  return { resourceId: imported.resourceId, sessionId, noteIds, runIds };
+  return { resourceId: imported.resourceId, workId, sessionId, noteIds, runIds };
 }
 
 /** A zip that stores its entries, which is all an EPUB's reader needs of one. */

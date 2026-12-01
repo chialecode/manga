@@ -323,6 +323,13 @@ describe("the rail", () => {
       expect(RailPreferenceSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
     }
     expect(ShellPreferenceSchema.parse({ ...DEFAULT_SHELL_PREFERENCE, rail: undefined })).toEqual(DEFAULT_SHELL_PREFERENCE);
+    // Right dock view (对话 tab, or 全部 tab with its kind chip) persists via settings.setShell({ dock: { tab } }) with zero DB migration.
+    for (const tab of ["chat", "all", "conversation", "note", "voice", "screenshot"] as const) {
+      expect(ShellPreferenceSchema.parse({ ...DEFAULT_SHELL_PREFERENCE, dock: { ...DEFAULT_SHELL_PREFERENCE.dock, tab } }).dock.tab).toBe(tab);
+      expect(() => validateCommandInput("settings.setShell", { dock: { tab } })).not.toThrow();
+    }
+    expect(ShellPreferenceSchema.safeParse({ ...DEFAULT_SHELL_PREFERENCE, dock: { ...DEFAULT_SHELL_PREFERENCE.dock, tab: "unknown" } }).success).toBe(false);
+    expect(() => validateCommandInput("settings.setShell", { dock: { tab: "unknown" } })).toThrow();
   });
 });
 

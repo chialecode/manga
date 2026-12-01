@@ -13,6 +13,7 @@ import {
   PICK,
   clickTestId,
   closeTabs,
+  openDockKind,
   openFromShelf,
   openProjectsPage,
   openRecords,
@@ -251,10 +252,10 @@ export async function runDictationSmoke(input: {
     // =========================================================================
     // 1. dictation-insert (AT-174)
     // =========================================================================
-    await clickTestId(view, "chat-mode-ask");
+    await clickTestId(view, "dock-tab-chat");
     await waitUntil(view, `${PICK}("chat-mic")?.getAttribute("data-mode") === "dictation"`, 4000);
 
-    // 1a. Chat mic in "ask" mode triggers dictation into draft without sending; "note" mode uses recorder.
+    // 1a. Chat mic triggers dictation into draft without sending; Voice tab controls long-form recording.
     await setField(view, "agent-composer", "");
     nextTranscript = "提问栏语音草稿";
     await clickTestId(view, "chat-mic");
@@ -274,9 +275,9 @@ export async function runDictationSmoke(input: {
       `!document.querySelector('[data-testid="agent-stop"]') && (${PICK}("agent-composer")?.value ?? "").includes("提问栏语音草稿")`,
     );
 
-    await clickTestId(view, "chat-mode-note");
-    await waitUntil(view, `${PICK}("chat-mic")?.getAttribute("data-mode") !== "dictation"`, 3000);
-    await clickTestId(view, "chat-mic");
+    await openDockKind(view, "voice");
+    await waitUntil(view, `Boolean(${PICK}("dock-voice-record-toggle"))`, 3000);
+    await clickTestId(view, "dock-voice-record-toggle");
     const noteModeUsesRecorder = await waitUntil(
       view,
       `Boolean(document.querySelector('[data-testid="record-indicator"]')) && !document.querySelector('[data-testid="dictation-capsule"]')`,
@@ -285,7 +286,7 @@ export async function runDictationSmoke(input: {
     await sleep(300); // real time: 等待录音悬浮窗完成初始加载后再停止录音
     await clickTestId(view, "record-stop");
     await waitUntil(view, `!document.querySelector('[data-testid="record-indicator"]')`, 5000);
-    await clickTestId(view, "chat-mode-ask");
+    await clickTestId(view, "dock-tab-chat");
 
     // 1b. Surface #1 (Chat Composer): solo RightAlt hold >= 250ms, menu bar stays hidden, recognizing capsule screenshot.
     await setField(view, "agent-composer", "");

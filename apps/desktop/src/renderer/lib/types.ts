@@ -1,3 +1,4 @@
+import type { SessionRefView } from "@manga/contracts";
 import type { NoteBlock } from "@manga/contracts/reading";
 import { DEFAULT_MODEL_PROFILE } from "@manga/contracts/models";
 import { profileForm, type ProfileForm } from "./model-profile.ts";
@@ -56,6 +57,8 @@ export type ComposerState = {
   allowWebSearch?: boolean;
   /** How many minutes past the spoiler limit the next task may read subtitles; 0 keeps the default limit. */
   subtitleAheadMin: number;
+  /** Pending `@` references queued before a conversation session is lazily created. */
+  pendingRefs?: SessionRefView[];
 };
 
 export type AttachedImage = {
@@ -82,7 +85,7 @@ export type ComposerFileAttachment = {
   purpose?: "user_data" | "text_recognition" | "rich_layout_recognition";
 };
 
-export const emptyComposer = (): ComposerState => ({ draft: "", materials: [], noteMaterials: [], images: [], files: [], recordings: [], allowOnline: false, allowSemantic: false, allowWebpage: false, allowWebSearch: false, subtitleAheadMin: 0 });
+export const emptyComposer = (): ComposerState => ({ draft: "", materials: [], noteMaterials: [], images: [], files: [], recordings: [], allowOnline: false, allowSemantic: false, allowWebpage: false, allowWebSearch: false, subtitleAheadMin: 0, pendingRefs: [] });
 
 export type AgentSelection = { resourceId: string; resourceRevisionId: string; partId?: string; start: number; end: number; quote: string };
 

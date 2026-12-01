@@ -1919,7 +1919,7 @@
         "^notes in the message list: four kinds of source \\(A-48\\) ",
         "^the floating capsule: the same note and microphone as the pane \\(A-47\\) ",
         "^where a note can be written: a resource or a work, never nowhere \\(A-48\\) ",
-        "^recording in the app puts the microphone in the dock, not in the player or the top row, and shows a recording as a bubble that opens its review$",
+        "^recording in the app puts recording in the right-dock Voice tab, not in the player or the top row, and opens its review from the recording card$",
         "^recording in the app jumps from a recorded sentence to the video time it was said at"
       ]
     },
@@ -2229,7 +2229,7 @@
       "tests": [
         "^the general conversation of 最近 \\(AT-75\\) ",
         "^the conversation bar at the top of the dock \\(AT-75\\) ",
-        "^App restore shows the current conversation in the dock, starts a new one from its top into a tab, and continues one from the history \\(AT-75\\)$",
+        "^App restore shows the current conversation in the dock, starts a new topic and switches history in place without replacing the main tab, and can expand to a tab \\(AT-75\\)$",
         "^AT-111 AT-114 AT-119 the home view of the sidebar starts a project from the projects' title, lists the projects before the recent things, and names the one on screen \\(A-110\\)$",
         "^AT-111 AT-114 AT-119 a view of one kind starts a conversation from the conversations' view, in a tab of the context on screen \\(AT-75, A-110\\)$"
       ]
@@ -2732,9 +2732,10 @@
         "^agent surface binding ",
         "^a task knows the context it runs in ",
         "^AT-60 AT-61 AT-62 AT-111 shell has no dock where a conversation tab is in front: ",
-        "^App restore shows the current conversation in the dock, starts a new one from its top into a tab, and continues one from the history \\(AT-75\\)$",
+        "^App restore shows the current conversation in the dock, starts a new topic and switches history in place without replacing the main tab, and can expand to a tab \\(AT-75\\)$",
         "^App restore sends from a conversation tab, shows the same conversation in the dock on another page, stops, and restores after remount$",
-        "^the dock after its conversation was deleted "
+        "^the dock after its conversation was deleted ",
+        "^Right Dock Chat and All Tabs "
       ]
     },
     {
@@ -3171,7 +3172,7 @@
         "^Dictation controller, capsule, and inline revert/suggestion pill \\(U1\\) supports final_only mode, <350ms double-tap hands-free lock with 结束 button, Esc cancel, and combo key abort$",
         "^Dictation controller, capsule, and inline revert/suggestion pill \\(U1\\) shows copy notice when target unmounts mid-recognition and surfaces inline learned suggestion after user edit$",
         "^Dictation controller, capsule, and inline revert/suggestion pill \\(U1\\) switches DictationCapsule to 2-state sound/silent indicator under prefers-reduced-motion$",
-        "^Dictation controller, capsule, and inline revert/suggestion pill \\(U1\\) separates Chat Composer mic behavior: ask mode triggers dictation into draft without sending, note mode uses recorder$",
+        "^Dictation controller, capsule, and inline revert/suggestion pill \\(U1\\) keeps Chat Composer mic strictly as dictation into draft without sending \\(recording lives in DockVoiceTab / MicButton\\)$",
         "^EditableTargetAdapter across all 6 surfaces \\(U1\\) ",
         "^dictation shortcut and recording key conflict rules ",
         "^voice dictation end-to-end integration AT-174 / AT-182: "

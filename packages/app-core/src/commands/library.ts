@@ -440,7 +440,8 @@ export function libraryModule(app: LibraryHost): MangaModule {
           } catch { /* the picture is still worth keeping without the line */ }
         }
         const { subtitleTrackId: _track, ...rest } = video ?? {};
-        return { screenshot: app.screenshots.save({ ...input, ...(video ? { video: rest as NonNullable<typeof input.video> } : {}) }) };
+        const saved = app.screenshots.save({ ...input, ...(video ? { video: rest as NonNullable<typeof input.video> } : {}) });
+        return { screenshot: saved };
       });
       app.runtime.registerCommand("manga.library", "screenshot.list", (envelope) => {
         const grant = app.grantOf(envelope);

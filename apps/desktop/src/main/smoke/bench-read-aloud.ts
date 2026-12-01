@@ -36,7 +36,6 @@ export async function measureReadAloudBench(appService: MangaProductApp, grant: 
   // ---- answers ----
   const onChat = await viaSidebar(view, "conversation", "sidebar-new-conversation", 10_000) && await waitDrawn(view, "page-agent", 8000);
   if (!onChat) failures.push("the conversation did not open");
-  await clickTestId(view, "chat-mode-ask");
   // Each answer is read aloud as soon as it is there: the conversation draws only the bubbles in view, so a long list would hide the earlier ones.
   const read: string[] = [];
   for (let index = 0; index < spec.answers && onChat; index += 1) {

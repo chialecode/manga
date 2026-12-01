@@ -7,18 +7,18 @@ import {
   type AgentStreamEvent,
   type AgentToolStep,
   type ConversationScope,
-  type SourceLocator,
+  type SessionRefView,
   type StreamAgent,
   type StreamItem,
-  type StreamNote,
-  type StreamVoice,
 } from "@manga/contracts";
 import { attempt } from "../lib/api.ts";
 
 export type { StreamAgent, StreamItem, StreamNote, StreamUser, StreamVoice } from "@manga/contracts";
-export type StreamSession = { id: string; kind: string; targetId: string | null; workId: string | null; resourceId: string | null };
+export type StreamSession = { id: string; kind: string; targetId: string | null; workId: string | null; resourceId: string | null; scope?: ConversationScope };
 export type StreamState = {
   items: StreamItem[];
+  refs: SessionRefView[];
+  scope: ConversationScope | null;
   hasMore: boolean;
   session: StreamSession | null;
   status: "idle" | "loading" | "ready" | "error";
@@ -30,6 +30,8 @@ export type StreamState = {
   loadingOlder: boolean;
   /** Optional title generated live by the backend for this session. */
   liveTitle?: string;
+  /** Optimistically replaces persisted refs after `conversation.setRefs`. */
+  setRefs: (next: SessionRefView[]) => void;
 };
 
 const PAGE = 200;
@@ -223,96 +225,24 @@ function isAgentStreamEvent(value: unknown): value is AgentStreamEvent {
   return typeof record.kind === "string" && typeof record.sessionId === "string" && typeof record.runId === "string";
 }
 
-type ScopeRecordRow = {
-  kind: "note" | "recording" | "screenshot";
-  id: string;
-  title?: string;
-  preview?: string;
-  at: string;
-  resourceId?: string | null;
-  tags?: string[];
-  stage?: string | null;
-  audioState?: string | null;
-  durationMs?: number | null;
-  positionMs?: number | null;
-  pageId?: string | null;
-};
-
-function mapScopeRecordsToStreamItems(rows: ScopeRecordRow[]): StreamItem[] {
-  const mapped: StreamItem[] = [];
-  for (const row of rows) {
-    if (row.kind === "note") {
-      const locator: SourceLocator | null = typeof row.positionMs === "number"
-        ? { kind: "temporal", startMs: row.positionMs }
-        : row.pageId
-          ? { kind: "image", pageId: row.pageId }
-          : null;
-      const note: StreamNote = {
-        kind: "note",
-        id: row.id,
-        at: row.at,
-        title: row.title ?? "",
-        text: row.preview ?? "",
-        quote: "",
-        tags: Array.isArray(row.tags) ? row.tags : [],
-        revision: 1,
-        resourceId: row.resourceId ?? null,
-        resourceRevisionId: null,
-        anchorId: null,
-        locator,
-        pageNumber: null,
-      };
-      mapped.push(note);
-    } else if (row.kind === "recording") {
-      const stage = row.stage ?? "done";
-      const audioState = row.audioState ?? "none";
-      const locator: SourceLocator | null = typeof row.positionMs === "number"
-        ? { kind: "temporal", startMs: row.positionMs }
-        : null;
-      const voice: StreamVoice = {
-        kind: "voice",
-        id: row.id,
-        at: row.at,
-        stage,
-        audioState,
-        playable: audioState === "retained" || audioState === "staged",
-        durationMs: typeof row.durationMs === "number" ? row.durationMs : 0,
-        text: row.preview ?? "",
-        segments: {
-          total: 1,
-          done: stage === "done" ? 1 : 0,
-          failed: stage === "failed" ? 1 : 0,
-          pending: stage === "done" || stage === "failed" ? 0 : 1,
-        },
-        sources: locator ? [{ startMs: typeof row.positionMs === "number" ? row.positionMs : 0, locator, resourceId: row.resourceId ?? null }] : [],
-        resourceId: row.resourceId ?? null,
-      };
-      mapped.push(voice);
-    }
-  }
-  mapped.sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
-  return mapped;
-}
-
 /**
- * The right pane's and the chat page's message list for one session (A-48): notes, voice and the Agent's turns, oldest first.
- * When no conversation exists yet for a work/resource/project scope, falls back to read-only `scope.records` so notes and
- * recordings taken without chatting remain visible without eagerly spawning empty sessions.
+ * Pure AI conversation stream for one session: user turns, assistant answers, tool timelines, proposals, and persisted `@` refs.
+ * Notes, recordings, and screenshots live in their dedicated right-dock tabs (`scope.records`) and are never mixed here.
  */
 export function useSessionStream(
   sessionId: string | undefined,
   options: { scope?: ConversationScope; version: number; running: boolean; onTitle?: (title: string) => void },
 ): StreamState {
   const [items, setItems] = useState<StreamItem[]>([]);
+  const [refs, setRefs] = useState<SessionRefView[]>([]);
+  const [scope, setScope] = useState<ConversationScope | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [session, setSession] = useState<StreamSession | null>(null);
   const [status, setStatus] = useState<StreamState["status"]>("idle");
   const [error, setError] = useState<string>();
   const [liveTitle, setLiveTitle] = useState<string | undefined>();
   const request = useRef(0);
-  const scope = options.scope;
-  const fallbackScope = !sessionId && scope && scope.kind !== "global" ? scope : undefined;
-  const streamKey = sessionId ? `ses:${sessionId}` : fallbackScope ? `scope:${fallbackScope.kind}:${fallbackScope.id}` : "";
+  const streamKey = sessionId ? `ses:${sessionId}` : "";
   const current = useRef<string>("");
   /** The oldest message loaded once an older page was read: a refresh reads from it to the newest and keeps those pages (LOOP-07). */
   const oldest = useRef<string | undefined>(undefined);
@@ -326,32 +256,13 @@ export function useSessionStream(
   const rafId = useRef<number | null>(null);
   const onTitleRef = useRef(options.onTitle);
   onTitleRef.current = options.onTitle;
-  const fallbackScopeRef = useRef(fallbackScope);
-  fallbackScopeRef.current = fallbackScope;
 
   const load = useCallback(async () => {
-    if (!sessionId) {
-      const targetScope = fallbackScopeRef.current;
-      if (!targetScope) return;
-      const myKey = `scope:${targetScope.kind}:${targetScope.id}`;
-      const mine = ++request.current;
-      refreshing.current = true;
-      const result = await attempt<{ items?: ScopeRecordRow[] }>("scope.records", { scope: targetScope });
-      if (mine === request.current) refreshing.current = false;
-      if (mine !== request.current || current.current !== myKey) return;
-      if (!result.ok) { setItems([]); setHasMore(false); setSession(null); setStatus("ready"); return; }
-      const rows = Array.isArray(result.value.items) ? result.value.items : [];
-      setItems(mapScopeRecordsToStreamItems(rows));
-      setHasMore(false);
-      setSession(null);
-      setError(undefined);
-      setStatus("ready");
-      return;
-    }
+    if (!sessionId) return;
     const mine = ++request.current;
     refreshing.current = true;
     const from = oldest.current;
-    const result = await attempt<{ items: StreamItem[]; hasMore: boolean; session: StreamSession }>("session.stream", from ? { sessionId, from } : { sessionId, limit: PAGE });
+    const result = await attempt<{ items: StreamItem[]; refs?: SessionRefView[]; scope?: ConversationScope; hasMore: boolean; session: StreamSession }>("session.stream", from ? { sessionId, from } : { sessionId, limit: PAGE });
     if (mine === request.current) refreshing.current = false;
     // An answer for a session the pane has already left is dropped.
     if (mine !== request.current || current.current !== `ses:${sessionId}`) return;
@@ -360,11 +271,13 @@ export function useSessionStream(
     // Past the cap the newest are kept; the next refresh reads from the oldest of them.
     if (from) oldest.current = next[0]?.at;
     setItems(next);
+    setRefs(Array.isArray(result.value.refs) ? result.value.refs : []);
+    setScope(result.value.scope ?? result.value.session?.scope ?? null);
     setHasMore(result.value.hasMore === true);
     setSession(result.value.session ?? null);
     setError(undefined);
     setStatus("ready");
-  }, [sessionId, streamKey]);
+  }, [sessionId]);
 
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -386,9 +299,10 @@ export function useSessionStream(
     setLoadingOlder(false);
     setLiveTitle(undefined);
     loadedFor.current = { key: streamKey, version: versionRef.current };
-    if (!streamKey) { setItems([]); setHasMore(false); setSession(null); setStatus("idle"); return; }
+    if (!streamKey) { setItems([]); setRefs([]); setScope(null); setHasMore(false); setSession(null); setStatus("idle"); return; }
     // The previous session's messages are not shown under the new one while it loads.
     setItems([]);
+    setRefs([]);
     setHasMore(false);
     setStatus("loading");
     void load();
@@ -509,5 +423,5 @@ export function useSessionStream(
     }
   }, [sessionId, hasMore, items]);
 
-  return { items, hasMore, session, status, error, reload: load, loadOlder, loadingOlder, liveTitle };
+  return { items, refs, scope, hasMore, session, status, error, reload: load, loadOlder, loadingOlder, liveTitle, setRefs };
 }

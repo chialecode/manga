@@ -74,11 +74,12 @@ export class Drafts {
     const to = this.map.get(toKey);
     const fromHasContent = Boolean(
       from.draft || from.materials.length || from.noteMaterials.length || from.images.length || (from.files?.length ?? 0) || from.recordings.length
+      || (from.pendingRefs?.length ?? 0)
       || from.allowOnline || from.allowSemantic || from.allowWebpage || from.allowWebSearch || from.subtitleAheadMin,
     );
     if (!fromHasContent) return;
     const toHasContent = Boolean(
-      to && (to.draft || to.materials.length || to.noteMaterials.length || to.images.length || (to.files?.length ?? 0) || to.recordings.length),
+      to && (to.draft || to.materials.length || to.noteMaterials.length || to.images.length || (to.files?.length ?? 0) || to.recordings.length || (to.pendingRefs?.length ?? 0)),
     );
     if (toHasContent) return;
     this.map.set(toKey, { ...from });
@@ -111,6 +112,7 @@ export class Drafts {
       || next.allowWebpage !== existing.allowWebpage
       || next.allowWebSearch !== existing.allowWebSearch
       || next.subtitleAheadMin !== existing.subtitleAheadMin
+      || next.pendingRefs !== existing.pendingRefs
     );
     if (!textChanged && !metaChanged) return;
     this.map.set(key, next);
@@ -119,6 +121,19 @@ export class Drafts {
     }
     this.counter += 1;
     this.emit(key, textChanged, metaChanged);
+  }
+
+  /** Removes a deleted recording id from every open composer draft (recordings & pendingRefs). */
+  pruneRecording(recordingId: string): void {
+    for (const [key, state] of this.map.entries()) {
+      const hasRec = state.recordings.includes(recordingId);
+      const hasPending = (state.pendingRefs ?? []).some((ref) => ref.kind === "recording" && ref.targetId === recordingId);
+      if (!hasRec && !hasPending) continue;
+      this.update(key, (cur) => ({
+        ...(hasRec ? { recordings: cur.recordings.filter((id) => id !== recordingId) } : {}),
+        ...(hasPending ? { pendingRefs: (cur.pendingRefs ?? []).filter((ref) => !(ref.kind === "recording" && ref.targetId === recordingId)) } : {}),
+      }));
+    }
   }
 
   private emit(key: string, textChanged: boolean, metaChanged: boolean): void {

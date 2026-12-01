@@ -48,7 +48,6 @@ export async function runTraceSmoke(input: { appService: MangaProductApp; grant:
     // A new conversation is made from the conversations' view (the home has no 新对话, A-110).
     const onChat = await toRail(view) && await viaSidebar(view, "conversation", "sidebar-new-conversation", 10_000) && await waitDrawn(view, "page-agent", 8000);
     if (!onChat) problems.push("the conversation tab did not open");
-    await clickTestId(view, "chat-mode-ask");
     await setField(view, "agent-composer", PROMPT);
     const sent = await clickTestId(view, "agent-send");
     // A loopback answer can finish between two polls of the stop button: wait for the reply text and the idle send button.

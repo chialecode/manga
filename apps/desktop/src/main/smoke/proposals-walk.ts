@@ -226,7 +226,7 @@ export async function runProposalObservations(input: {
     await clickTestId(view, `context-open-${projectId}`, 6000);
     await waitUntil(view, `${HOST}?.getAttribute("data-context") === ${JSON.stringify(projectId)}`, 6000);
     await ensureDock(view);
-    await clickTestId(view, "chat-mode-ask", 3000);
+    await clickTestId(view, "dock-tab-chat", 3000);
 
     const projectSession = await ok<{ id: string }>(call, "session.open", { kind: "project", targetId: projectId, contextId: projectId });
     const sessionId = projectSession.id;
@@ -246,8 +246,8 @@ export async function runProposalObservations(input: {
       const clicked = await waitUntil(view, `(() => {
         const dock = ${DOCK};
         if (!dock) return false;
-        const ask = dock.querySelector('[data-testid="chat-mode-ask"]');
-        if (ask && ask.getAttribute("aria-pressed") !== "true") { ask.click(); return false; }
+        const chatTab = dock.querySelector('[data-testid="dock-tab-chat"]');
+        if (chatTab && chatTab.getAttribute("aria-selected") !== "true") { chatTab.click(); return false; }
         const area = dock.querySelector('[data-testid="agent-composer"]');
         if (!area) return false;
         const set = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")?.set;

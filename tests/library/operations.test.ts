@@ -458,42 +458,43 @@ describe("quick tasks", () => {
 });
 
 describe("the message stream of a session", () => {
-  it("lists the notes, questions and answers of a resource in order, with page numbers, and leaves out what was deleted", async () => {
+  it("lists only the AI questions and answers of a session in order, never mixing notes, and returns NOT_FOUND for an unknown session", async () => {
     const ctx = await startApp();
     try {
       const comic = seedComic(ctx.app, { title: "消息漫画", pageCount: 5 });
-      const first = ok<{ objectId: string }>(await run(ctx, "notes.create", { title: "第三页", text: "这一页的想法", resourceId: comic.resourceId, resourceRevisionId: comic.revisionId, locator: { kind: "image", pageId: comic.pageIds[2] }, quoteText: "第 3 页" }));
+      ok<{ objectId: string }>(await run(ctx, "notes.create", { title: "第三页", text: "这一页的想法", resourceId: comic.resourceId, resourceRevisionId: comic.revisionId, locator: { kind: "image", pageId: comic.pageIds[2] }, quoteText: "第 3 页" }));
       await new Promise((resolve) => setTimeout(resolve, 5));
       const session = ok<{ id: string; reused: boolean }>(await run(ctx, "session.open", { kind: "resource", targetId: comic.resourceId, contextId: null }));
       const sent = ok<{ runId: string }>(await run(ctx, "agent.send", { sessionId: session.id, text: "这页讲了什么", quickTask: { id: null, name: "解释这一页" } }));
       await waitForRun(ctx.app, ctx.actor, ctx.grant.handle, sent.runId);
       await new Promise((resolve) => setTimeout(resolve, 5));
-      const second = ok<{ objectId: string }>(await run(ctx, "notes.create", { title: "没有来源", text: "随手记", resourceId: comic.resourceId }));
+      ok<{ objectId: string }>(await run(ctx, "notes.create", { title: "没有来源", text: "随手记", resourceId: comic.resourceId }));
       const stream = ok<{ items: Array<Record<string, any>>; hasMore: boolean; session: { resourceId: string; workId: string } }>(await run(ctx, "session.stream", { sessionId: session.id }));
       expect(stream.session).toMatchObject({ resourceId: comic.resourceId, workId: comic.workId });
-      expect(stream.items.map((item) => item.kind)).toEqual(["note", "user", "agent", "note"]);
-      expect(stream.items[0]).toMatchObject({ id: first.objectId, text: "这一页的想法", quote: "第 3 页", pageNumber: 3, anchorId: expect.any(String) });
-      expect(stream.items[1]).toMatchObject({ text: "这页讲了什么", quickTask: { name: "解释这一页" } });
-      expect(stream.items[2]).toMatchObject({ status: "succeeded" });
-      expect(stream.items[3]).toMatchObject({ id: second.objectId, pageNumber: null, quote: "" });
-      ok(await run(ctx, "notes.delete", { objectId: first.objectId }));
-      const after = ok<{ items: Array<Record<string, any>> }>(await run(ctx, "session.stream", { sessionId: session.id }));
-      expect(after.items.map((item) => item.kind)).toEqual(["user", "agent", "note"]);
+      expect(stream.items.map((item) => item.kind)).toEqual(["user", "agent"]);
+      expect(stream.items[0]).toMatchObject({ text: "这页讲了什么", quickTask: { name: "解释这一页" } });
+      expect(stream.items[1]).toMatchObject({ status: "succeeded" });
       expect(ok<{ items: unknown[] }>(await run(ctx, "session.stream", { sessionId: session.id, limit: 1 })).items).toHaveLength(1);
       expect((await run(ctx, "session.stream", { sessionId: "none" })).error?.code).toBe("NOT_FOUND");
     } finally { ctx.app.close(); }
   });
 
-  it("says there are older messages when a source holds more than a page, and pages back through every one of them", async () => {
+  it("says there are older messages when a session holds more than a page, and pages back through every one of them", async () => {
     const ctx = await startApp();
     try {
-      const comic = seedComic(ctx.app, { title: "很多笔记", pageCount: 2 });
-      const ids: string[] = [];
-      for (let index = 0; index < 7; index += 1) ids.push(ok<{ objectId: string }>(await run(ctx, "notes.create", { title: `笔记${index}`, text: `第${index}条`, resourceId: comic.resourceId })).objectId);
-      // Each note has a time of its own, so paging by time never meets two notes at one instant.
-      const update = sql(ctx).prepare("UPDATE content_objects SET created_at = ? WHERE id = ?");
-      sql(ctx).transaction(() => { ids.forEach((id, index) => update.run(new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(), id)); })();
+      const comic = seedComic(ctx.app, { title: "很多对话", pageCount: 2 });
       const session = ok<{ id: string }>(await run(ctx, "session.open", { kind: "resource", targetId: comic.resourceId, contextId: null }));
+      const insert = sql(ctx).prepare("INSERT INTO agent_runs(id, session_id, status, grant_handle, budget_json, input_text, created_at, updated_at) VALUES (?, ?, 'succeeded', 'h', '{}', ?, ?, ?)");
+      const expectedIds: string[] = [];
+      sql(ctx).transaction(() => {
+        for (let index = 0; index < 4; index += 1) {
+          const id = `run-page-${index}`;
+          const createdAt = new Date(Date.UTC(2026, 0, 1, 0, 0, index * 2)).toISOString();
+          const updatedAt = new Date(Date.UTC(2026, 0, 1, 0, 0, index * 2 + 1)).toISOString();
+          insert.run(id, session.id, `第${index}问`, createdAt, updatedAt);
+          expectedIds.push(`${id}:user`, `${id}:agent`);
+        }
+      })();
       type Page = { items: Array<{ id: string; at: string }>; hasMore: boolean };
       const seen: string[] = [];
       const more: boolean[] = [];
@@ -505,40 +506,44 @@ describe("the message stream of a session", () => {
         if (!page.hasMore) break;
         before = page.items[0]!.at;
       }
-      expect(seen).toEqual(ids);
-      expect(more).toEqual([true, true, false]);
-      // A page that is exactly full is not "more"; one note over is.
-      expect(ok<Page>(await run(ctx, "session.stream", { sessionId: session.id, limit: 7 })).hasMore).toBe(false);
-      expect(ok<Page>(await run(ctx, "session.stream", { sessionId: session.id, limit: 6 })).hasMore).toBe(true);
+      expect(seen).toEqual(expectedIds);
+      // Pair-atomic pagination keeps (user, agent) pairs together, so limit: 3 returns 1 pair (2 items) per page.
+      expect(more).toEqual([true, true, true, false]);
+      // A page that is exactly full is not "more"; one message over is.
+      expect(ok<Page>(await run(ctx, "session.stream", { sessionId: session.id, limit: 8 })).hasMore).toBe(false);
+      expect(ok<Page>(await run(ctx, "session.stream", { sessionId: session.id, limit: 7 })).hasMore).toBe(true);
     } finally { ctx.app.close(); }
   });
 
-  it("reads from a loaded message to the newest for a refresh: the deleted ones gone, older ones still said to exist, at most 5000 (LOOP-07)", async () => {
+  it("reads from a loaded message to the newest for a refresh: older ones still said to exist, at most 5000 (LOOP-07)", async () => {
     const ctx = await startApp();
     try {
       const comic = seedComic(ctx.app, { title: "从这条起", pageCount: 2 });
-      const ids: string[] = [];
-      for (let index = 0; index < 7; index += 1) ids.push(ok<{ objectId: string }>(await run(ctx, "notes.create", { title: `笔记${index}`, text: `第${index}条`, resourceId: comic.resourceId })).objectId);
-      const update = sql(ctx).prepare("UPDATE content_objects SET created_at = ? WHERE id = ?");
-      sql(ctx).transaction(() => { ids.forEach((id, index) => update.run(new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(), id)); })();
       const session = ok<{ id: string }>(await run(ctx, "session.open", { kind: "resource", targetId: comic.resourceId, contextId: null }));
+      const insert = sql(ctx).prepare("INSERT INTO agent_runs(id, session_id, status, grant_handle, budget_json, input_text, created_at, updated_at) VALUES (?, ?, 'succeeded', 'h', '{}', ?, ?, ?)");
+      const expectedIds: string[] = [];
+      sql(ctx).transaction(() => {
+        for (let index = 0; index < 4; index += 1) {
+          const id = `run-from-${index}`;
+          const createdAt = new Date(Date.UTC(2026, 0, 1, 0, 0, index * 2)).toISOString();
+          const updatedAt = new Date(Date.UTC(2026, 0, 1, 0, 0, index * 2 + 1)).toISOString();
+          insert.run(id, session.id, `第${index}问`, createdAt, updatedAt);
+          expectedIds.push(`${id}:user`, `${id}:agent`);
+        }
+      })();
       type Page = { items: Array<{ id: string; at: string }>; hasMore: boolean };
       const from = new Date(Date.UTC(2026, 0, 1, 0, 0, 2)).toISOString();
       const kept = ok<Page>(await run(ctx, "session.stream", { sessionId: session.id, from }));
-      expect(kept.items.map((item) => item.id)).toEqual(ids.slice(2));
+      expect(kept.items.map((item) => item.id)).toEqual(expectedIds.slice(2));
       expect(kept.hasMore).toBe(true);
-      // A note deleted in between is not in the next refresh; the oldest loaded one stays the start.
-      ok(await run(ctx, "notes.delete", { objectId: ids[4]! }));
-      expect(ok<Page>(await run(ctx, "session.stream", { sessionId: session.id, from })).items.map((item) => item.id)).toEqual([ids[2], ids[3], ids[5], ids[6]]);
       // From the very first one: nothing older.
       expect(ok<Page>(await run(ctx, "session.stream", { sessionId: session.id, from: new Date(Date.UTC(2026, 0, 1)).toISOString() })).hasMore).toBe(false);
 
       // Past 5000 the newest 5000 are kept and "older messages" comes back. Each run is a question and an answer.
-      const insert = sql(ctx).prepare("INSERT INTO agent_runs(id, session_id, status, grant_handle, budget_json, input_text, created_at, updated_at) VALUES (?, ?, 'succeeded', 'h', '{}', '问', ?, ?)");
       sql(ctx).transaction(() => {
         for (let index = 0; index < 2501; index += 1) {
           const at = new Date(Date.UTC(2026, 1, 1) + index * 1000).toISOString();
-          insert.run(`run-${String(index).padStart(5, "0")}`, session.id, at, at);
+          insert.run(`run-${String(index).padStart(5, "0")}`, session.id, "问", at, at);
         }
       })();
       const capped = ok<Page>(await run(ctx, "session.stream", { sessionId: session.id, from: new Date(Date.UTC(2026, 0, 1)).toISOString() }));
@@ -550,7 +555,7 @@ describe("the message stream of a session", () => {
     } finally { ctx.app.close(); }
   });
 
-  it("gathers a work's notes from every one of its resources for the work page", async () => {
+  it("gathers a work's notes from every one of its resources via scope.records while keeping work session.stream pure AI", async () => {
     const ctx = await startApp();
     try {
       const one = seedComic(ctx.app, { title: "第一卷", pageCount: 2 });
@@ -563,8 +568,12 @@ describe("the message stream of a session", () => {
       const session = ok<{ id: string; kind: string }>(await run(ctx, "session.open", { kind: "work", targetId: one.workId, contextId: null }));
       expect(session.kind).toBe("work");
       expect(ok<{ id: string; reused: boolean }>(await run(ctx, "session.open", { kind: "work", targetId: one.workId, contextId: null })).id).toBe(session.id);
-      const stream = ok<{ items: Array<{ kind: string; text: string }> }>(await run(ctx, "session.stream", { sessionId: session.id }));
-      expect(stream.items.map((item) => item.text).sort()).toEqual(["第一卷的笔记", "第二卷的笔记", "在作品主页写的笔记"].sort());
+      const stream = ok<{ items: Array<{ kind: string }> }>(await run(ctx, "session.stream", { sessionId: session.id }));
+      expect(stream.items).toEqual([]);
+      const records = ok<{ items: Array<{ kind: string; text?: string; preview: string }> }>(
+        await run(ctx, "scope.records", { scope: { kind: "work", id: one.workId }, filter: { type: "note" } }),
+      );
+      expect(records.items.map((item) => item.text ?? item.preview).sort()).toEqual(["第一卷的笔记", "第二卷的笔记", "在作品主页写的笔记"].sort());
       expect((await run(ctx, "session.open", { kind: "work", targetId: "work-none", contextId: null })).error?.code).toBe("NOT_FOUND");
     } finally { ctx.app.close(); }
   });
