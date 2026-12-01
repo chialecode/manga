@@ -50,6 +50,7 @@ export function writeShell(store: DrizzleStore, current: ShellPreference, patch:
   rail?: RailPatch;
   window?: Partial<ShellPreference["window"]>;
   quickNote?: ShellPreference["quickNote"];
+  popouts?: Partial<ShellPreference["popouts"]>;
   reading?: Partial<ShellPreference["reading"]>;
 }, envelope: CommandEnvelope): ShellPreference {
   const rail = patch.rail;
@@ -62,6 +63,7 @@ export function writeShell(store: DrizzleStore, current: ShellPreference, patch:
     rail: applyRailPatch(current.rail, rail),
     window: { ...current.window, ...patch.window },
     quickNote: patch.quickNote === undefined ? current.quickNote : patch.quickNote,
+    popouts: { ...current.popouts, ...patch.popouts },
     reading: { ...current.reading, ...patch.reading },
   });
   const row = store.sqlite.prepare("SELECT revision FROM config WHERE key = 'shell.layout'").get() as { revision: number } | undefined;

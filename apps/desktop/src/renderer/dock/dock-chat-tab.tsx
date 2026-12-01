@@ -5,6 +5,7 @@ import type { Translator } from "@manga/i18n";
 import { Modal } from "../components/modal.tsx";
 import { asArray, attempt } from "../lib/api.ts";
 import { isImeEvent } from "../lib/ime.ts";
+import { isNodeLike, windowOf } from "../lib/popout.tsx";
 import { RefKindIcon, refKindLabel } from "./mention-picker.tsx";
 
 type T = Translator["t"];
@@ -95,16 +96,18 @@ export function DockTopicBar(props: {
     };
     const onDown = (event: MouseEvent) => {
       if (deleteTarget) return;
-      if (rootRef.current && event.target instanceof Node && !rootRef.current.contains(event.target)) {
+      if (rootRef.current && isNodeLike(event.target) && !rootRef.current.contains(event.target)) {
         setOpen(false);
         setRenamingId(null);
       }
     };
-    window.addEventListener("keydown", onKey, true);
-    window.addEventListener("mousedown", onDown);
+    // In the window the list is shown in: the app window, or 对话's own (A-149).
+    const view = windowOf(rootRef.current);
+    view.addEventListener("keydown", onKey, true);
+    view.addEventListener("mousedown", onDown);
     return () => {
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("mousedown", onDown);
+      view.removeEventListener("keydown", onKey, true);
+      view.removeEventListener("mousedown", onDown);
     };
   }, [open, deleteTarget, renamingId]);
 
