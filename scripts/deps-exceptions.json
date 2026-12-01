@@ -8,16 +8,10 @@
       "reviewBy": "2027-02-14"
     },
     {
-      "advisory": "GHSA-3g3m-2fjr-6pw4",
-      "package": "glob",
-      "reason": "Dev-only: @electron/asar inside the packaging toolchain globs the repository's own build output; the fix needs glob 14, a major the toolchain does not accept yet.",
-      "reviewBy": "2027-02-14"
-    },
-    {
-      "advisory": "GHSA-g3hv-75wg-m249",
-      "package": "minimatch",
-      "reason": "Dev-only: electron-builder's @electron/universal matches fixed patterns from the repository's own build config; the fix needs minimatch 11, a major the toolchain does not accept yet.",
-      "reviewBy": "2027-02-14"
+      "advisory": "GHSA-ghv9-86vm-4v8m",
+      "package": "cross-spawn",
+      "reason": "Fixed in 7.1.0 (published 2026-11-28), younger than the 7-day minimum release age (pnpm-workspace.yaml), which is not bypassed; on or after 2026-12-06 add a cross-spawn@7 override to the fixed 7.1.x and remove this entry. The flaw needs attacker-controlled arguments to a Windows batch file. Build time: @electron/rebuild, @electron/packager and electron-forge (via @malept/cross-spawn-promise) and builder-util run the repository's own build tools. Run time: the BitTorrent plugin's webtorrent > @silentbot1/nat-api > default-gateway > execa runs wmic.exe with fixed arguments and an interface index read from wmic's own output, never anything from a peer or the user.",
+      "reviewBy": "2026-12-06"
     }
   ]
 }
