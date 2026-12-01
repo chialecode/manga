@@ -196,6 +196,25 @@ describe("a reader mounted again starts where the viewer is, not where the resou
     expect(result.current.focus?.startMs).toBe(10_000);
   });
 
+  it("video: clearFocus clears only matching focus nonce and keeps sourceCard intact", async () => {
+    installHost();
+    const { result } = renderHook(() => { const viewRequest = useRef(0); return useVideo({ ...deps(), viewRequest }); });
+    await act(async () => {
+      await result.current.openFromNote(
+        { resourceId: "res_v1", resourceRevisionId: "rev_res_v1", locator: { kind: "temporal", startMs: 30_000, endMs: 40_000 }, card: { status: "resolved", title: "合成动画" } },
+        "n1",
+      );
+    });
+    const nonce = result.current.focus!.nonce;
+    // Mismatched nonce is ignored.
+    act(() => result.current.clearFocus(nonce + 99));
+    expect(result.current.focus?.nonce).toBe(nonce);
+    // Matching nonce clears focus while keeping the note's sourceCard usable.
+    act(() => result.current.clearFocus(nonce));
+    expect(result.current.focus).toBeNull();
+    expect(result.current.sourceCard).toEqual({ status: "resolved", title: "合成动画" });
+  });
+
   it("comic: the last page the reader recorded is the page the next reader starts at", async () => {
     installHost();
     const { result, rerender } = renderHook(() => { const viewRequest = useRef(0); return useComic({ ...deps(), viewRequest }); });
@@ -261,12 +280,14 @@ describe("AT-87 AT-112 two contexts are two workspaces", () => {
     act(() => media.loaded(element(), 120));
     await waitFor(() => expect(shown(element())).toBe(true));
     await waitFor(() => expect(screen.getByTestId("conversation-title").textContent).toContain("合成动画"));
-    const opened = host.of("session.open").filter((call) => call.input.contextId === "prj_1");
-    expect(opened.map((call) => call.input.kind)).toContain("resource");
-    // The project's own page has the project's conversation beside it.
+    // Two-layer scope model: any tab inside a project reads the project's conversation lazily without eagerly calling session.open.
+    await waitFor(() => expect(host.of("conversation.current").some((call) => call.input.contextId === "prj_1" && (call.input.scope as { kind?: string; id?: string } | undefined)?.kind === "project")).toBe(true));
+    expect(host.of("session.open").filter((call) => call.input.contextId === "prj_1")).toHaveLength(0);
+    // The project's own page reads the project's current conversation without eagerly spawning an empty session.
     await showTab("合集解说");
     await waitFor(() => expect(screen.getByTestId("conversation-title").textContent).toContain("合集解说"));
-    expect(host.of("session.open").filter((call) => call.input.contextId === "prj_1").map((call) => call.input.kind)).toContain("project");
+    await waitFor(() => expect(host.of("conversation.current").map((call) => call.input.contextId)).toContain("prj_1"));
+    expect(host.of("session.open").filter((call) => call.input.contextId === "prj_1").map((call) => call.input.kind)).not.toContain("project");
     // The progress is the one the resource has: it opens where 最近 left it.
     const mine = element();
     expect(mine).not.toBe(player);

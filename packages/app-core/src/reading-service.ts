@@ -8,6 +8,7 @@ import {
   applyRailPatch,
   createId,
   type CommandEnvelope,
+  type DockTab,
   type NoteDocument,
   type Ordinal,
   type WorkMediaKind,
@@ -18,7 +19,10 @@ import {
 } from "@manga/contracts";
 import type { DrizzleStore, Mutation } from "@manga/storage-drizzle";
 import { findQuoteMatches, resolveTextLocator } from "./domain/anchors.ts";
+import { projectedValue, type WorkProjection } from "./domain/metadata-projection.ts";
+import { formatResourceDisplayName } from "./domain/resource-label.ts";
 import { layoutFromPayload } from "./domain/revision-layout.ts";
+import { virtualCoordsForResource } from "./domain/virtual-entry.ts";
 import { relinkByFingerprint } from "./domain/relink.ts";
 import { assertOpenable, insertLocation, keepInManagedLibrary, moveLocation, requireInLibrary, resolveLocation, resolveResourceLocations, type PlacedPath } from "./library-locations.ts";
 import { resolveMediaLocator } from "./domain/media-anchors.ts";
@@ -41,11 +45,12 @@ export function readShell(store: DrizzleStore): ShellPreference {
 export function writeShell(store: DrizzleStore, current: ShellPreference, patch: {
   spoilerGuard?: boolean;
   sidebar?: { visible?: boolean; width?: number };
-  dock?: { visible?: boolean; width?: number };
+  dock?: { visible?: boolean; width?: number; tab?: DockTab };
   lastContext?: string | null;
   rail?: RailPatch;
   window?: Partial<ShellPreference["window"]>;
   quickNote?: ShellPreference["quickNote"];
+  popouts?: Partial<ShellPreference["popouts"]>;
   reading?: Partial<ShellPreference["reading"]>;
 }, envelope: CommandEnvelope): ShellPreference {
   const rail = patch.rail;
@@ -58,6 +63,7 @@ export function writeShell(store: DrizzleStore, current: ShellPreference, patch:
     rail: applyRailPatch(current.rail, rail),
     window: { ...current.window, ...patch.window },
     quickNote: patch.quickNote === undefined ? current.quickNote : patch.quickNote,
+    popouts: { ...current.popouts, ...patch.popouts },
     reading: { ...current.reading, ...patch.reading },
   });
   const row = store.sqlite.prepare("SELECT revision FROM config WHERE key = 'shell.layout'").get() as { revision: number } | undefined;
@@ -741,11 +747,76 @@ export function commitNoteOp(store: DrizzleStore, input: {
   return { objectId: input.objectId, revision: next, document };
 }
 
+function pageNumberOf(store: DrizzleStore, revisionId: string, locatorJson: string): number | null {
+  try {
+    const parsed = JSON.parse(locatorJson) as { kind?: string; pageId?: string };
+    if (parsed.kind !== "image" || typeof parsed.pageId !== "string") return null;
+    const rev = store.sqlite.prepare("SELECT layout_json, payload_json FROM resource_revisions WHERE id = ?").get(revisionId) as
+      { layout_json: string | null; payload_json: string } | undefined;
+    if (!rev) return null;
+    const layout = rev.layout_json ? (JSON.parse(rev.layout_json) as { pages?: string[] }) : layoutFromPayload(JSON.parse(rev.payload_json));
+    const index = layout.pages?.indexOf(parsed.pageId) ?? -1;
+    return index >= 0 ? index + 1 : null;
+  } catch {
+    return null;
+  }
+}
+
 export function readNote(store: DrizzleStore, objectId: string): Record<string, unknown> {
   const row = loadNote(store, objectId);
   const document = coerceNoteDocument(JSON.parse(row.payload));
-  const sources = store.sqlite.prepare(`SELECT r.from_block_id AS blockId, r.to_id AS anchorId, a.resource_id AS resourceId, a.resource_revision_id AS revisionId, a.locator_json AS locator
-    FROM refs r JOIN anchors a ON a.id = r.to_id WHERE r.from_object_id = ? AND r.to_kind = 'anchor'`).all(objectId);
+  const rawSources = store.sqlite.prepare(
+    `SELECT r.from_block_id AS blockId, r.to_id AS anchorId, a.resource_id AS resourceId, a.resource_revision_id AS revisionId,
+            a.locator_json AS locator, a.created_at AS createdAt,
+            res.title AS rawResourceTitle, res.ordinal_label AS ordinalLabel, res.work_id AS workId,
+            COALESCE(w.title, remw.title) AS rawWorkTitle, w.projection_json AS workProjection,
+            COALESCE(w.media_kind, remw.media_kind, res.kind) AS mediaKind
+     FROM refs r
+     JOIN anchors a ON a.id = r.to_id
+     LEFT JOIN resources res ON res.id = a.resource_id
+     LEFT JOIN works w ON w.id = res.work_id
+     LEFT JOIN removed_works remw ON remw.id = res.work_id
+     WHERE r.from_object_id = ? AND r.to_kind = 'anchor'`,
+  ).all(objectId) as Array<{
+    blockId: string | null;
+    anchorId: string;
+    resourceId: string;
+    revisionId: string;
+    locator: string;
+    createdAt: string | null;
+    rawResourceTitle: string | null;
+    ordinalLabel: string | null;
+    workId: string | null;
+    rawWorkTitle: string | null;
+    workProjection: string | null;
+    mediaKind: string | null;
+  }>;
+  const sources = rawSources.map((src) => {
+    let projection: WorkProjection = {};
+    if (src.workProjection) {
+      try { projection = JSON.parse(src.workProjection) as WorkProjection; } catch { projection = {}; }
+    }
+    const projected = src.rawWorkTitle ? projectedValue(projection, "title") : null;
+    const workTitle = typeof projected === "string" && projected.trim() ? projected : src.rawWorkTitle;
+    const ordinalLabel = src.ordinalLabel?.trim() ? src.ordinalLabel : null;
+    const resourceTitle = src.rawResourceTitle
+      ? formatResourceDisplayName({ resourceTitle: src.rawResourceTitle, workTitle, ordinalLabel })
+      : null;
+    return {
+      blockId: src.blockId,
+      anchorId: src.anchorId,
+      resourceId: src.resourceId,
+      revisionId: src.revisionId,
+      locator: src.locator,
+      workId: src.workId ?? null,
+      workTitle: workTitle ?? null,
+      resourceTitle,
+      ordinalLabel,
+      mediaKind: src.mediaKind ?? null,
+      pageNumber: pageNumberOf(store, src.revisionId, src.locator),
+      createdAt: src.createdAt ?? null,
+    };
+  });
   const tags = store.sqlite.prepare("SELECT tags_json FROM content_objects WHERE id = ?").get(objectId) as { tags_json?: string } | undefined;
   return {
     objectId,
@@ -755,7 +826,7 @@ export function readNote(store: DrizzleStore, objectId: string): Record<string, 
     tags: tags?.tags_json ? JSON.parse(tags.tags_json) as string[] : [],
     document,
     sources,
-    sourceStatus: describeNoteSource(store, sources as Array<{ resourceId: string; revisionId: string }>),
+    sourceStatus: describeNoteSource(store, sources),
   };
 }
 
@@ -892,10 +963,23 @@ export function setBookmark(store: DrizzleStore, input: { bookmarkId?: string; r
   if (!revision) throw new MangaError("NOT_FOUND", "resource revision does not belong to this resource");
   const id = input.bookmarkId ?? createId("bm");
   const now = new Date().toISOString();
+  const coords = virtualCoordsForResource(store, { resourceId: input.resourceId, resourceRevisionId: input.resourceRevisionId, locator: input.locator });
   store.commit({
     mutations: [{
-      sql: "INSERT INTO bookmarks(id, resource_id, resource_revision_id, label, locator_json, created_at) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET label = excluded.label, locator_json = excluded.locator_json",
-      params: [id, input.resourceId, input.resourceRevisionId, input.label, JSON.stringify(input.locator), now],
+      sql: `INSERT INTO bookmarks(id, resource_id, resource_revision_id, label, locator_json, created_at, work_id, unit_kind, unit_type, unit_number, unit_label, source_duration_ms, source_page_index, source_page_count)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET
+              label = excluded.label,
+              locator_json = excluded.locator_json,
+              work_id = excluded.work_id,
+              unit_kind = excluded.unit_kind,
+              unit_type = excluded.unit_type,
+              unit_number = excluded.unit_number,
+              unit_label = excluded.unit_label,
+              source_duration_ms = excluded.source_duration_ms,
+              source_page_index = excluded.source_page_index,
+              source_page_count = excluded.source_page_count`,
+      params: [id, input.resourceId, input.resourceRevisionId, input.label, JSON.stringify(input.locator), now, coords.workId, coords.unitKind, coords.unitType, coords.unitNumber, coords.unitLabel, coords.sourceDurationMs, coords.sourcePageIndex, coords.sourcePageCount],
     }],
     events: [{ type: "reading.bookmarkSet", payload: { bookmarkId: id, resourceId: input.resourceId } }],
     idempotencyKey: input.idempotencyKey,

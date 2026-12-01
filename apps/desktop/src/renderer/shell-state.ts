@@ -4,16 +4,20 @@ import type { SettingsPageId } from "./lib/shell-model.ts";
 /**
  * What the window is showing beside its tabs (A-100, A-101): the settings view, which takes the sidebar and the main area, and the search box, which floats
  * over the window. Neither is a tab and neither belongs to a project; the workspace stays mounted behind them. A small store, so the openers (which are made
- * once, outside any component) and the frame (which draws it) read and change the same state.
+ * once, outside any component) and the frame (which draws it) read and change the same state. It also carries what the right dock was last asked to show
+ * (A-148): an opener names it, the workbench shows it once (`n` counts the asks).
  */
 export type SettingsShell = { on: boolean; page: SettingsPageId; trail: SettingsPageId[]; index: number };
 export type SearchShell = { open: boolean; query: string; scope: string | null; n: number };
-export type ShellSnapshot = { settings: SettingsShell; search: SearchShell };
+/** A conversation of the place on screen, continued in the dock's `对话`; or a note, shown in the dock's `笔记`. */
+export type DockAsk = { kind: "conversation"; sessionId: string } | { kind: "note"; objectId: string };
+export type DockShell = { ask: DockAsk | null; n: number };
+export type ShellSnapshot = { settings: SettingsShell; search: SearchShell; dock: DockShell };
 
 const OFF: SettingsShell = { on: false, page: "general", trail: [], index: -1 };
 
 export class ShellState {
-  private snapshot: ShellSnapshot = { settings: OFF, search: { open: false, query: "", scope: null, n: 0 } };
+  private snapshot: ShellSnapshot = { settings: OFF, search: { open: false, query: "", scope: null, n: 0 }, dock: { ask: null, n: 0 } };
   private readonly listeners = new Set<() => void>();
   private readonly env: {
     /** The page the settings were on last, for a way in that names none. */
@@ -104,6 +108,13 @@ export class ShellState {
   closeSearch(): void {
     if (!this.snapshot.search.open) return;
     this.set({ search: { ...this.snapshot.search, open: false } });
+  }
+
+  // ------------------------------------------------------------------------------------------------------------------- the right dock
+
+  /** The right dock is to show this (A-148), once the place it belongs to is on screen. */
+  showInDock(ask: DockAsk): void {
+    this.set({ dock: { ask, n: this.snapshot.dock.n + 1 } });
   }
 }
 

@@ -55,22 +55,44 @@ const EMPTY_KEY: Record<SidebarItemType | "download", MessageKey> = {
 };
 const OBJECT_VIEWS: readonly RailView[] = ["whiteboard", "mindmap", "draft", "roughcut"];
 const isObjectView = (view: RailView): view is ObjectListKind => (OBJECT_VIEWS as readonly string[]).includes(view);
+const isMediaType = (type: SidebarItem["type"]): type is "novel" | "comic" | "video" => type === "novel" || type === "comic" || type === "video";
 const TIP_MS = 450;
+
+/** The Home mixed-list pill: works (and merged "最近" works) keep the medium label, while standalone episodes show 剧集/单话/分卷. */
+export function sidebarPillKey(item: SidebarItem): MessageKey {
+  if (item.open.kind === "resource" && !item.key.startsWith("work:") && isMediaType(item.type)) {
+    return `sidebar.pill.episode.${item.type}` as MessageKey;
+  }
+  return VIEW_LABEL[(item.type === "download" ? "downloads" : item.type) as RailView];
+}
 
 type Target = { kind: "project"; group: SidebarGroup } | { kind: "item"; item: SidebarItem };
 type Renaming = { type: "project" | "conversation" | "object"; id: string; objectKind?: ObjectListKind; text: string };
 type Tip = { item: SidebarItem; left: number; top: number };
 
 const str = (value: unknown) => (typeof value === "string" ? value : "");
+export type TabShowsOptions = {
+  /** Whether the active context's rendered items already contain an explicit resource row for the focused reader tab. */
+  hasExplicitResource?: boolean;
+};
+
 /** Whether a tab shows a thing of the sidebar: the row of what is in front of the main area is marked (A-107). A work of "最近" is shown by any of its resources. */
-export function tabShows(tab: Pick<WorkspaceTab, "kind" | "target"> | undefined, item: SidebarItem): boolean {
+export function tabShows(
+  tab: Pick<WorkspaceTab, "kind" | "target"> | undefined,
+  item: SidebarItem,
+  currentContext?: ContextId,
+  options?: TabShowsOptions,
+): boolean {
   if (!tab) return false;
+  if (currentContext !== undefined && contextKey(item.contextId) !== contextKey(currentContext)) return false;
   const target = tab.target ?? {};
   const { open } = item;
   switch (open.kind) {
     case "conversation": return tab.kind === "conversation" && str(target.sessionId) === open.id;
     case "resource": return tab.kind === "reader" && (str(target.resourceId) === open.id || (item.key.startsWith("work:") && Boolean(open.workId) && str(target.workId) === open.workId));
-    case "work": return (tab.kind === "library" && str(target.page) === "work" && str(target.workId) === open.id) || (tab.kind === "reader" && str(target.workId) === open.id);
+    case "work":
+      if (tab.kind === "library" && str(target.page) === "work" && str(target.workId) === open.id) return true;
+      return options?.hasExplicitResource === false && tab.kind === "reader" && Boolean(open.id) && str(target.workId) === open.id;
     case "note": return tab.kind === "note" && str(target.objectId) === open.id;
     case "download": case "project": return false;
     default: return tab.kind === open.kind && str(target.objectId) === open.id;
@@ -90,13 +112,21 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
   const { data, status, more, loadMore, collapse, reload } = useSidebarData(view);
   const display = isCoverView(view) ? (rail.display[view] ?? "cover") : "list";
   const focusedTab = useWorkspaceValue((c) => c.focusedTab());
-  const shows = (item: SidebarItem) => tabShows(focusedTab, item);
+  const current = s.currentContext;
+  const currentKey = contextKey(current);
+  const activeResourceId = focusedTab?.kind === "reader" ? str(focusedTab.target?.resourceId) : "";
+  const currentGroup = (data?.groups ?? []).find((group) => contextKey(group.contextId) === currentKey);
+  const hasExplicitResource = Boolean(
+    activeResourceId && currentGroup?.sections.some((section) =>
+      shownOf(section, more[sectionKey(view, currentGroup.contextId, section.type)]).items.some(
+        (entry) => entry.open.kind === "resource" && entry.open.id === activeResourceId,
+      )),
+  );
+  const shows = (item: SidebarItem) => contextKey(item.contextId) === currentKey && tabShows(focusedTab, item, current, { hasExplicitResource });
   const coverIds = display === "cover" ? (data?.groups ?? []).flatMap((group) => group.sections.flatMap((section) => shownOf(section, more[sectionKey(view, group.contextId, section.type)]).items.map((item) => item.coverId))) : [];
   const cover = useCovers(coverIds, "grid");
   const coverRatio = display === "cover" ? portraitCoverRatio(coverIds, "grid", 4 / 3) : 4 / 3;
   const coverStyle = coverRatio !== 4 / 3 ? { aspectRatio: `1 / ${coverRatio}` } : undefined;
-  const current = s.currentContext;
-  const currentKey = contextKey(current);
   const own = itemTypeOfView(view);
   const [menu, setMenu] = useState<{ x: number; y: number; target: Target } | null>(null);
   const [chooser, setChooser] = useState<{ x: number; y: number; kind: ObjectListKind } | null>(null);
@@ -116,10 +146,15 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
   };
 
   const done = () => props.onDone?.();
-  /** Opens a thing in the context it belongs to; a card goes first, so it is not left standing over what opens. */
+  /**
+   * Opens a thing in the context it belongs to; a card goes first, so it is not left standing over what opens. The home opens a conversation or a note
+   * at its place, with the thing in the right dock (A-148); the views of their own kind open them in the main area, and so does "在后台打开".
+   */
   const open = (item: SidebarItem, options?: { background?: boolean }) => {
     done();
-    void s.open.item({ open: item.open, contextId: item.contextId, title: item.title }, options);
+    const found = { open: item.open, contextId: item.contextId, title: item.title };
+    if (view === "home" && item.open.place && !options?.background) { void s.open.atPlace(found); return; }
+    void s.open.item(found, options);
   };
 
   // ---------------------------------------------------------------------------------------------------------------------- the entries
@@ -215,8 +250,10 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
     setAsking(null);
     if (!result.ok) { s.setError(result.error.message); return; }
     if (objectKind) { s.changedProjects(); return; }
-    const value = result.value as { removed: string[] };
-    s.setNotice(value.removed.length ? t("records.conv.done", { count: value.removed.length }) : t("records.conv.skipped", { count: 1 }));
+    const value = result.value as { removed: string[]; skipped?: Array<{ reason?: string }> };
+    const running = (value.skipped ?? []).filter((entry) => entry.reason === "running").length;
+    if (value.removed.length) s.setNotice(t("records.conv.done", { count: value.removed.length }));
+    else if (running) s.setNotice(t("records.conv.skipped", { count: running }));
     s.conversationsChanged();
   }
 
@@ -327,7 +364,7 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
           <button type="button" className="sidebar-row" {...rowProps(item)}>
             <span className="truncate">{item.title}</span>
             {/* The kind, after the name, only where kinds are mixed (A-103). */}
-            {own ? null : <span className="sidebar-pill" data-testid="sidebar-pill">{t(VIEW_LABEL[(item.type === "download" ? "downloads" : item.type) as RailView])}</span>}
+            {own ? null : <span className="sidebar-pill" data-testid="sidebar-pill">{t(sidebarPillKey(item))}</span>}
             {progress ? <span className="sidebar-row-note">{progress}</span> : null}
             {item.running ? <span className="tab-mark" data-mark="running" role="img" aria-label={t("tab.mark.running")} /> : null}
           </button>

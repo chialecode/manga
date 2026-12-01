@@ -9,6 +9,7 @@ import { Composer, type ComposerProps } from "../../apps/desktop/src/renderer/co
 import { useAgent } from "../../apps/desktop/src/renderer/workspace/agent.tsx";
 import { ServicesProvider, type Services } from "../../apps/desktop/src/renderer/workspace/services.tsx";
 import { contextSurface } from "../../apps/desktop/src/renderer/agent-surface.ts";
+import { networkSwitchFor } from "../../apps/desktop/src/renderer/components/chat/chat-view.tsx";
 
 const i18n = createTranslator("zh-CN");
 const t = i18n.t;
@@ -114,16 +115,9 @@ describe("Settings › 智能体 tools catalog and switches", () => {
   });
 });
 
-describe("Chat composer '+' menu discoverability and disabled opt-in reflection", () => {
-  function ComposerHarness(props: {
-    onlineDisabled?: boolean;
-    semanticDisabled?: boolean;
-    webpageDisabled?: boolean;
-    webSearchDisabled?: boolean;
-    onManageTools?: () => void;
-  }) {
-    const [allowOnline, setAllowOnline] = useState(true);
-    const [allowWebSearch, setAllowWebSearch] = useState(true);
+describe("tools turned off in 设置 › 智能体, in the chat (A-146: one 联网 switch, the \"+\" only adds attachments)", () => {
+  function ComposerHarness(props: { off: { webSearch?: boolean; webpage?: boolean; online?: boolean }; semanticOff?: boolean }) {
+    const [allowNetwork, setAllowNetwork] = useState(false);
     const composerProps: ComposerProps = {
       t,
       value: "",
@@ -142,73 +136,44 @@ describe("Chat composer '+' menu discoverability and disabled opt-in reflection"
       onStop: () => undefined,
       onSend: () => undefined,
       sending: false,
-      plus: {
-        attach: null,
-        online: true,
-        semantic: true,
-        webpage: true,
-        webSearch: true,
-        onlineDisabledInSettings: props.onlineDisabled,
-        semanticDisabledInSettings: props.semanticDisabled,
-        webpageDisabledInSettings: props.webpageDisabled,
-        webSearchDisabledInSettings: props.webSearchDisabled,
-        subtitle: false,
-        allowOnline,
-        allowSemantic: false,
-        allowWebpage: false,
-        allowWebSearch,
-        subtitleAheadMin: 0,
-        materials: 0,
-      },
+      plus: { attach: null, semantic: true, allowSemantic: true, semanticDisabledInSettings: props.semanticOff },
       onAttach: () => undefined,
-      onToggleOnline: () => setAllowOnline((v) => !v),
       onToggleSemantic: () => undefined,
-      onToggleWebpage: () => undefined,
-      onToggleWebSearch: () => setAllowWebSearch((v) => !v),
-      onSubtitleAhead: () => undefined,
-      onMaterials: () => undefined,
-      onManageTools: props.onManageTools,
+      network: networkSwitchFor(t, { webSearch: true, webpage: true, online: true }, allowNetwork, () => setAllowNetwork((on) => !on), props.off),
       mic: null,
     };
     return <Composer {...composerProps} />;
   }
 
-  it("disables opt-in menu items and search pill when disabled in Settings, and opens Settings › 智能体 from '+' menu", () => {
-    const onManageTools = vi.fn();
-    render(
-      <ComposerHarness
-        onlineDisabled
-        semanticDisabled
-        webpageDisabled
-        webSearchDisabled
-        onManageTools={onManageTools}
-      />,
-    );
-
-    // Stale opt-in tags are suppressed and search pill is disabled with Settings hint.
-    expect(screen.queryByTestId("chat-opt-in-online")).toBeNull();
-    expect(screen.queryByTestId("chat-opt-in-websearch")).toBeNull();
-    const searchPill = screen.getByTestId("chat-pill-search") as HTMLButtonElement;
-    expect(searchPill.disabled).toBe(true);
-    expect(searchPill.title).toContain("智能体设置");
-
+  it("the 联网 switch leaves out what was turned off and says where; semantic search in \"+\" is shown off; no tool entry in \"+\"", () => {
+    const { unmount } = render(<ComposerHarness off={{ webSearch: true, online: true }} semanticOff />);
+    const pill = screen.getByTestId("chat-pill-search") as HTMLButtonElement;
+    expect(pill.disabled).toBe(false);
+    expect(pill.title).toContain("本次可以联网：读取网页并存进本项目");
+    expect(pill.title).not.toContain("本次可以联网：搜索网页");
+    expect(pill.title).toContain("已在设置 › 智能体中停用：搜索网页、查作品资料（Bangumi）");
+    // A stale tick of semantic search does not show as a tag while it is off.
+    expect(screen.queryByTestId("chat-opt-in-semantic")).toBeNull();
     fireEvent.click(screen.getByTestId("chat-plus"));
-    expect((screen.getByTestId("chat-plus-online") as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByTestId("chat-plus-online").textContent).toContain("已在智能体设置中停用");
-    expect((screen.getByTestId("chat-plus-semantic") as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByTestId("chat-plus-webpage") as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByTestId("chat-plus-websearch") as HTMLButtonElement).disabled).toBe(true);
+    const semantic = screen.getByTestId("chat-plus-semantic") as HTMLButtonElement;
+    expect(semantic.disabled).toBe(true);
+    expect(semantic.textContent).toContain("已在智能体设置中停用");
+    expect(screen.queryByTestId("chat-plus-tools")).toBeNull();
+    unmount();
 
-    const manageItem = screen.getByTestId("chat-plus-tools");
-    expect(manageItem.textContent).toBe("管理智能体工具…");
-    fireEvent.click(manageItem);
-    expect(onManageTools).toHaveBeenCalledTimes(1);
+    // Everything turned off: the switch cannot be used and its hover text says why.
+    render(<ComposerHarness off={{ webSearch: true, webpage: true, online: true }} />);
+    const none = screen.getByTestId("chat-pill-search") as HTMLButtonElement;
+    expect(none.disabled).toBe(true);
+    expect(none.title).toBe("已在设置 › 智能体中停用：搜索网页、读取网页并存进本项目、查作品资料（Bangumi）");
   });
 
-  it("wires useAgent '+' menu directly to open.settings('agent') and syncs disabledTools from settings.getAgent", async () => {
-    const openSettings = vi.fn();
+  it("the agent pane reads what is turned off and sends the 联网 switch without it", async () => {
+    const off = ["web.search"];
+    const sent: Array<Record<string, unknown>> = [];
     (window as unknown as { manga: unknown }).manga = {
-      async command(payload: { commandId: string }) {
+      async command(payload: { commandId: string; input?: Record<string, unknown> }) {
+        if (payload.commandId === "agent.send") sent.push(payload.input ?? {});
         if (payload.commandId === "settings.getAgent") {
           return {
             status: "ok",
@@ -217,7 +182,7 @@ describe("Chat composer '+' menu discoverability and disabled opt-in reflection"
               trace: DEFAULT_AGENT_TRACE_SETTINGS,
               media: DEFAULT_AGENT_MEDIA_SETTINGS,
               chat: { connectionId: null, reasoningEffort: null, contextWindow: null },
-              disabledTools: ["metadata.search", "web.search"],
+              disabledTools: off,
               tools: SAMPLE_TOOLS,
             },
           };
@@ -277,7 +242,7 @@ describe("Chat composer '+' menu discoverability and disabled opt-in reflection"
       conversationsChanged: vi.fn(),
       listsVersion: 0,
       open: {
-        settings: openSettings,
+        settings: vi.fn(),
         newConversation: vi.fn(async () => undefined),
         resumeConversation: vi.fn(async () => undefined),
         anchor: vi.fn(async () => undefined),
@@ -295,12 +260,13 @@ describe("Chat composer '+' menu discoverability and disabled opt-in reflection"
       </ServicesProvider>,
     );
 
-    await waitFor(() => expect((screen.getByTestId("chat-pill-search") as HTMLButtonElement).disabled).toBe(true));
-
-    fireEvent.click(screen.getByTestId("chat-plus"));
-    expect((screen.getByTestId("chat-plus-online") as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByTestId("chat-plus-websearch") as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByTestId("chat-plus-tools"));
-    expect(openSettings).toHaveBeenCalledWith("agent");
+    await waitFor(() => expect(screen.getByTestId("chat-pill-search").getAttribute("title")).toContain("已在设置 › 智能体中停用：搜索网页"));
+    const pill = screen.getByTestId("chat-pill-search") as HTMLButtonElement;
+    expect(pill.title).toContain("本次可以联网：查作品资料（Bangumi）");
+    fireEvent.click(pill);
+    fireEvent.change(screen.getByTestId("agent-composer"), { target: { value: "这部作品的导演是谁" } });
+    fireEvent.click(screen.getByTestId("agent-send"));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]!.allowCommands).toEqual(["metadata.search"]);
   });
 });

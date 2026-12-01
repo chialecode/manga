@@ -2,10 +2,26 @@ import { z } from "zod";
 import { SourceLocatorSchema } from "./location.ts";
 import { DEFAULT_RAIL_PREFERENCE, RailPreferenceSchema } from "./sidebar.ts";
 
+/**
+ * What the right dock shows (A-144): `chat` is the `对话` tab; every other value is the `全部` tab with that kind chip
+ * selected (`all` mixes every kind of the scope; `conversation` / `note` / `voice` / `screenshot` show one kind).
+ * New kinds are appended here as chips, so the top of the dock never grows beyond its two tabs.
+ */
+export const DOCK_TABS = ["chat", "all", "conversation", "note", "voice", "screenshot"] as const;
+export type DockTab = (typeof DOCK_TABS)[number];
+export const DockTabSchema = z.enum(DOCK_TABS);
+/** The kind chips of the dock's `全部` tab: every dock view except the chat itself. */
+export type DockKind = Exclude<DockTab, "chat">;
+
 /** Visual shell preference. Distinct from storage-location layout (`settings.setLayout`). */
 export const ShellPanelSchema = z.object({
   visible: z.boolean(),
   width: z.number().int().min(160).max(720),
+}).strict();
+
+/** Right dock shell preference: visibility, width, and persisted active tab (defaults to `"chat"` when absent). */
+export const DockPanelSchema = ShellPanelSchema.extend({
+  tab: DockTabSchema.optional(),
 }).strict();
 
 /** Reader backgrounds: white, book yellow, eye-care green, teal and dark. Only the reading column takes the color, never the app shell. */
@@ -48,13 +64,40 @@ export const WindowPreferenceSchema = z.object({
 
 export type WindowPreference = z.infer<typeof WindowPreferenceSchema>;
 
-/** Saved viewport position of the centered Quick-Note popup, in integer CSS pixels relative to the active viewport or fullscreen container. */
+/**
+ * Where the quick note was dragged inside the app window, before it became a window of its own (A-149). Still read, so a saved
+ * record stays valid; nothing writes it any more.
+ */
 export const QuickNotePositionSchema = z.object({
   x: z.number().int().min(0).max(32768),
   y: z.number().int().min(0).max(32768),
 }).strict();
 
 export type QuickNotePosition = z.infer<typeof QuickNotePositionSchema>;
+
+/** The tool windows that pop out of the app window (A-149): 对话, 速记, the screenshot just taken, and 加入粗剪. */
+export const POPOUT_KINDS = ["chat", "note", "shot", "roughcut"] as const;
+export type PopoutKind = (typeof POPOUT_KINDS)[number];
+
+/** Where a popout was left: screen pixels (negative on a screen left of or above the main one) and its size. */
+export const PopoutBoundsSchema = z.object({
+  x: z.number().int().min(-65536).max(65536),
+  y: z.number().int().min(-65536).max(65536),
+  width: z.number().int().min(160).max(16384),
+  height: z.number().int().min(120).max(16384),
+}).strict();
+
+export type PopoutBounds = z.infer<typeof PopoutBoundsSchema>;
+
+/** Each popout's last place; one never opened has none and opens beside the app window. */
+export const PopoutPlacesSchema = z.object({
+  chat: PopoutBoundsSchema.optional(),
+  note: PopoutBoundsSchema.optional(),
+  shot: PopoutBoundsSchema.optional(),
+  roughcut: PopoutBoundsSchema.optional(),
+}).strict();
+
+export type PopoutPlaces = z.infer<typeof PopoutPlacesSchema>;
 
 /**
  * The shell preference (A-94). One workspace, so one set of widths: the sidebar (projects and conversations) and the dock (the conversation on the right).
@@ -64,14 +107,16 @@ export const ShellPreferenceSchema = z.object({
   version: z.literal(2),
   spoilerGuard: z.boolean(),
   sidebar: ShellPanelSchema,
-  dock: ShellPanelSchema,
+  dock: DockPanelSchema,
   lastContext: z.string().min(1).max(256).nullable(),
   /** The icon rail and the settings page last visited (A-99, A-101). Version 2 was not released before these were added, so a saved record without them reads with their defaults. */
   rail: RailPreferenceSchema.default(() => structuredClone(DEFAULT_RAIL_PREFERENCE)),
   /** The window's close button (A-136); a record saved before it reads with the default, into the tray. */
   window: WindowPreferenceSchema.default(() => ({ closeToTray: true })),
-  /** Saved dragged position of QuickNoteModal (`null` uses the default centered placement). */
+  /** Where the quick note was dragged inside the window before A-149; read, never written. */
   quickNote: QuickNotePositionSchema.nullable().default(null),
+  /** Where each tool window was left (A-149); a record saved before them reads with none. */
+  popouts: PopoutPlacesSchema.default(() => ({})),
   reading: ReadingPreferenceSchema,
 }).strict();
 
@@ -103,6 +148,7 @@ export function shellFromV1(old: ShellPreferenceV1, lastContext: string | null):
     rail: structuredClone(DEFAULT_RAIL_PREFERENCE),
     window: { closeToTray: true },
     quickNote: null,
+    popouts: {},
     reading: old.reading,
   };
 }
@@ -195,6 +241,7 @@ export const DEFAULT_SHELL_PREFERENCE: ShellPreference = {
   rail: structuredClone(DEFAULT_RAIL_PREFERENCE),
   window: { closeToTray: true },
   quickNote: null,
+  popouts: {},
   reading: { measurePx: 680, fontSizePx: 18, fontFamily: "sans", lineHeight: 1.7, marginPx: 24, paragraphSpacingPx: 0, theme: "white", pageMode: "single", pageRatio: "book", flow: "paged", panelPx: READER_PANEL_WIDTH.initial },
 };
 

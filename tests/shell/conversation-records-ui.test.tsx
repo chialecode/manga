@@ -298,4 +298,94 @@ describe("the dock after its conversation was deleted", () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ sessionId: "ses-new", text: "删除之后的第一句" });
   });
+
+  it("clears to empty state when deleting the last conversation of 最近, and lazily creates a new session on next send", async () => {
+    let current: string | null = "ses-only";
+    const sent: Array<Record<string, unknown>> = [];
+    const host = installHost({
+      "conversation.current": () => ({ conversation: current ? { sessionId: current, title: "对话" } : null }),
+      "conversation.new": () => { current = "ses-lazy"; return { sessionId: "ses-lazy", title: "新对话", reused: false }; },
+      "conversation.history": () => ({ current, items: [] }),
+      "workspace.sessions": () => (current ? [{ sessionId: current, title: "对话", kind: "shared", targetId: null, contextId: null, runCount: 0, activeRunId: null, activeRunStatus: null }] : []),
+      "session.stream": () => ({ items: [], hasMore: false, session: current ? { id: current, kind: "shared", targetId: null, workId: null, resourceId: null } : null }),
+      "agent.send": (input) => { sent.push(input); return { runId: "run-1", id: "run-1", status: "running", sessionId: input.sessionId, grantHandle: "g" }; },
+      "agent.getRun": () => ({ status: "running" }),
+    });
+    render(<App />);
+    await screen.findByTestId("conversation-bar");
+    await waitFor(() => expect(host.of("conversation.current").length).toBeGreaterThan(0));
+    const before = host.of("conversation.current").length;
+
+    current = null;
+    host.notify({ topic: "conversation.deleted", payload: { sessionIds: ["ses-only"], replaced: {} } });
+    await waitFor(() => expect(host.of("conversation.current").length).toBeGreaterThan(before));
+    // No replacement session is eagerly created after deleting the last conversation.
+    expect(host.of("conversation.new")).toHaveLength(0);
+
+    const composer = within(screen.getByTestId("shell-dock")).getByTestId("agent-composer");
+    await userEvent.type(composer, "空态后再发一句");
+    await userEvent.click(within(screen.getByTestId("shell-dock")).getByTestId("agent-send"));
+    await waitFor(() => expect(host.of("conversation.new")).toHaveLength(1));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ sessionId: "ses-lazy", text: "空态后再发一句" });
+  });
+
+  it("does not respawn a project session when deleting a project's last conversation on a project tab, and lazily opens one on send", async () => {
+    const project = {
+      id: "prj_1", name: "合成项目", goal: "目标", status: "active", modelConnectionId: null,
+      createdAt: "2026-10-01T10:00:00.000Z", updatedAt: "2026-10-02T10:00:00.000Z",
+      counts: { materials: 0, terms: 0, sessions: 1, whiteboards: 0, mindmaps: 0, drafts: 0, excerpts: 0, roughCuts: 0 },
+    };
+    let projectCurrent: string | null = "ses-prj-1";
+    const sent: Array<Record<string, unknown>> = [];
+    const host = installHost({
+      ...contextHandlers({ facets: ["agent", "library", "settings", "projects"], projects: [{ id: "prj_1", name: "合成项目" }] }).handlers,
+      "project.overview": () => ({ recent: [project], objects: [], suggestions: [], totals: { active: 1, archived: 0 } }),
+      "project.list": () => ({ projects: [project] }),
+      "project.get": () => ({ project, materials: [], terms: [], sessions: [] }),
+      "conversation.current": (input) => {
+        if (input.contextId === "prj_1") return { conversation: projectCurrent ? { sessionId: projectCurrent, title: "合成项目" } : null };
+        return { conversation: null };
+      },
+      "conversation.new": (input) => {
+        if (input.contextId === "prj_1" || (input.scope as { kind?: string; id?: string } | undefined)?.kind === "project") {
+          projectCurrent = "ses-prj-lazy";
+          return { sessionId: "ses-prj-lazy", title: "合成项目", kind: "project", targetId: "prj_1", contextId: "prj_1", reused: false };
+        }
+        return { sessionId: "ses_new", title: "新对话", kind: "shared", targetId: null, contextId: null, reused: false };
+      },
+      "session.open": (input) => {
+        if (input.kind === "project") {
+          projectCurrent = "ses-prj-lazy";
+          return { id: "ses-prj-lazy", title: "合成项目", kind: "project", targetId: input.targetId, contextId: input.contextId, reused: false };
+        }
+        return { id: `ses_${String(input.kind)}_${String(input.targetId)}`, kind: input.kind, targetId: input.targetId, reused: false };
+      },
+      "session.stream": (input) => ({ items: [], hasMore: false, session: { id: String(input.sessionId), kind: "project", targetId: "prj_1", workId: null, resourceId: null } }),
+      "agent.send": (input) => { sent.push(input); return { runId: "run-p1", id: "run-p1", status: "running", sessionId: input.sessionId, grantHandle: "g" }; },
+      "agent.getRun": () => ({ status: "running" }),
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByTestId("context-open-prj_1"));
+    await waitFor(() => expect(screen.getByTestId("page-project")).toBeTruthy());
+    await waitFor(() => expect(host.of("conversation.current").some((call) => call.input.contextId === "prj_1")).toBe(true));
+    // Mounting the project tab must not eagerly call session.open({ kind: "project" }).
+    expect(host.of("session.open").filter((call) => call.input.kind === "project")).toHaveLength(0);
+
+    const before = host.of("conversation.current").filter((call) => call.input.contextId === "prj_1").length;
+    projectCurrent = null;
+    host.notify({ topic: "conversation.deleted", payload: { sessionIds: ["ses-prj-1"], replaced: {} } });
+    await waitFor(() => expect(host.of("conversation.current").filter((call) => call.input.contextId === "prj_1").length).toBeGreaterThan(before));
+    // Deleting the project's last conversation must not respawn an empty project session.
+    expect(host.of("session.open").filter((call) => call.input.kind === "project")).toHaveLength(0);
+
+    // Sending a message lazily creates the project session and sends to it.
+    const composer = within(screen.getByTestId("shell-dock")).getByTestId("agent-composer");
+    await userEvent.type(composer, "项目里的新问题");
+    await userEvent.click(within(screen.getByTestId("shell-dock")).getByTestId("agent-send"));
+    await waitFor(() => expect(host.of("conversation.new").filter((call) => call.input.contextId === "prj_1" || (call.input.scope as { kind?: string } | undefined)?.kind === "project")).toHaveLength(1));
+    expect(host.of("session.open")).toHaveLength(0);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ sessionId: "ses-prj-lazy", text: "项目里的新问题" });
+  });
 });

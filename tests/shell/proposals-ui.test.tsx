@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { createTranslator } from "@manga/i18n";
 import type { ProposalCard } from "@manga/contracts";
 import { Composer, type ComposerProps } from "../../apps/desktop/src/renderer/components/chat/composer.tsx";
+import { networkSwitchFor } from "../../apps/desktop/src/renderer/components/chat/chat-view.tsx";
 import { MessageList, type BubbleActions } from "../../apps/desktop/src/renderer/components/chat/messages.tsx";
 import type { StreamItem } from "../../apps/desktop/src/renderer/hooks/use-session-stream.ts";
 import { emptyComposer, type ComposerState } from "../../apps/desktop/src/renderer/lib/types.ts";
@@ -285,45 +286,33 @@ describe("Composer per-task opt-in menu & tags (W5, AT-155)", () => {
       onStop: () => undefined,
       onSend: () => undefined,
       sending: false,
-      plus: {
-        attach: null,
-        online: props.online,
-        semantic: props.semantic,
-        webpage: props.webpage,
-        subtitle: false,
-        allowOnline: composer.allowOnline,
-        allowSemantic: composer.allowSemantic,
-        allowWebpage: composer.allowWebpage,
-        subtitleAheadMin: null,
-        materials: 0,
-      },
+      plus: { attach: null, semantic: props.semantic, allowSemantic: composer.allowSemantic },
       onAttach: () => undefined,
-      onToggleOnline: () => setComposer((c) => ({ ...c, allowOnline: !c.allowOnline })),
       onToggleSemantic: () => setComposer((c) => ({ ...c, allowSemantic: !c.allowSemantic })),
-      onToggleWebpage: () => setComposer((c) => ({ ...c, allowWebpage: !c.allowWebpage })),
-      onSubtitleAhead: () => undefined,
-      onMaterials: () => undefined,
+      network: networkSwitchFor(t, { online: props.online, webpage: props.webpage }, Boolean(composer.allowNetwork), () => setComposer((c) => ({ ...c, allowNetwork: !c.allowNetwork }))),
       mic: null,
     };
     return <Composer {...composerProps} />;
   }
 
-  it("shows semantic and webpage checkboxes only when enabled, and renders removable opt-in tags below the input", () => {
+  it("offers semantic search in the menu only when enabled with a removable tag, and reading web pages only through the one 联网 switch (A-146)", () => {
     const { rerender } = render(<OptInHarness online={true} semantic={false} webpage={false} />);
-    fireEvent.click(screen.getByTestId("chat-plus"));
-    expect(screen.getByTestId("chat-plus-online")).toBeTruthy();
-    expect(screen.queryByTestId("chat-plus-semantic")).toBeNull();
-    expect(screen.queryByTestId("chat-plus-webpage")).toBeNull();
+    expect(screen.queryByTestId("chat-plus")).toBeNull();
+    expect(screen.getByTestId("chat-pill-search").getAttribute("title")).not.toContain("读取网页");
 
     rerender(<OptInHarness online={true} semantic={true} webpage={true} />);
-    expect(screen.getByTestId("chat-plus-semantic").textContent).toContain("Embedding");
-    expect(screen.getByTestId("chat-plus-webpage").textContent).toContain("会联网");
-
-    fireEvent.click(screen.getByTestId("chat-plus-semantic"));
     fireEvent.click(screen.getByTestId("chat-plus"));
-    fireEvent.click(screen.getByTestId("chat-plus-webpage"));
-
+    expect(screen.getByTestId("chat-plus-semantic").textContent).toContain("Embedding");
+    expect(screen.queryByTestId("chat-plus-webpage")).toBeNull();
+    expect(screen.queryByTestId("chat-plus-online")).toBeNull();
+    fireEvent.click(screen.getByTestId("chat-plus-semantic"));
     expect(screen.getByTestId("chat-opt-in-semantic")).toBeTruthy();
-    expect(screen.getByTestId("chat-opt-in-webpage")).toBeTruthy();
+
+    // Reading web pages comes with the 联网 switch, which names it here.
+    const pill = screen.getByTestId("chat-pill-search");
+    expect(pill.getAttribute("title")).toContain("读取网页并存进本项目");
+    fireEvent.click(pill);
+    expect(screen.getByTestId("chat-pill-search").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByTestId("chat-opt-in-webpage")).toBeNull();
   });
 });

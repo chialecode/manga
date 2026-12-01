@@ -5,6 +5,7 @@ import { defineModule, type MangaModule } from "@manga/plugin-sdk";
 import { commitNoteOp, listNotes, noteHistory, noteRefMutations, noteResourceId, openNoteSourceDetail, readAsset, readNote, restoreNoteRevision, setNoteTags } from "../reading-service.ts";
 import { coerceNoteDocument } from "../domain/note-document.ts";
 import { assertLocatorFits, describeMediaLocator } from "../domain/media-anchors.ts";
+import { virtualCoordsForResource } from "../domain/virtual-entry.ts";
 import type { MangaProductApp } from "../product-app.ts";
 
 /** What these commands use of the application. */
@@ -22,9 +23,13 @@ export function createDraftNote(app: NotesHost, envelope: CommandEnvelope, draft
     if (anchor.locator.kind !== "text") assertLocatorFits(app.store, anchor.resourceRevisionId, anchor.locator);
     const anchorId = createId("anc");
     const quoteText = anchor.locator.kind === "text" ? anchor.locator.quote?.exact ?? "" : describeMediaLocator(anchor.locator);
+    const coords = virtualCoordsForResource(app.store, { resourceId: anchor.resourceId, resourceRevisionId: anchor.resourceRevisionId, locator: anchor.locator });
     quotes.push({ id: `q${index + 1}`, type: "quote", text: quoteText, anchorId });
     mutations.push(
-      { sql: "INSERT INTO anchors(id, resource_id, resource_revision_id, locator_json, preview_json, created_at) VALUES (?,?,?,?,?,?)", params: [anchorId, anchor.resourceId, anchor.resourceRevisionId, JSON.stringify(anchor.locator), JSON.stringify({ text: quoteText, kind: anchor.locator.kind }), now] },
+      {
+        sql: "INSERT INTO anchors(id, resource_id, resource_revision_id, locator_json, preview_json, created_at, work_id, unit_kind, unit_type, unit_number, unit_label, source_duration_ms, source_page_index, source_page_count, source_page_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        params: [anchorId, anchor.resourceId, anchor.resourceRevisionId, JSON.stringify(anchor.locator), JSON.stringify({ text: quoteText, kind: anchor.locator.kind }), now, coords.workId, coords.unitKind, coords.unitType, coords.unitNumber, coords.unitLabel, coords.sourceDurationMs, coords.sourcePageIndex, coords.sourcePageCount, coords.sourcePageHash],
+      },
       { sql: "INSERT INTO refs(id, from_object_id, from_block_id, to_kind, to_id, mode, instance_layout_json, created_at) VALUES (?,?,?,?,?,?,?,?)", params: [createId("ref"), objectId, `q${index + 1}`, "anchor", anchorId, "live", null, now] },
     );
   });
@@ -194,8 +199,12 @@ export function createNote(app: NotesHost, envelope: CommandEnvelope) {
       ...app.store.indexFragment({ id: createId("frag"), objectId, resourceId: input.resourceId, kind: "note", text: `${quoteText}\n${input.text}`.trim() }),
   ];
   if (anchorId && input.resourceId && input.resourceRevisionId && input.locator) {
+    const coords = virtualCoordsForResource(app.store, { resourceId: input.resourceId, resourceRevisionId: input.resourceRevisionId, locator: input.locator });
     mutations.push(
-      { sql: "INSERT INTO anchors(id, resource_id, resource_revision_id, locator_json, preview_json, created_at) VALUES (?,?,?,?,?,?)", params: [anchorId, input.resourceId, input.resourceRevisionId, JSON.stringify(input.locator), JSON.stringify({ text: quoteText, kind: input.locator.kind }), now] },
+      {
+        sql: "INSERT INTO anchors(id, resource_id, resource_revision_id, locator_json, preview_json, created_at, work_id, unit_kind, unit_type, unit_number, unit_label, source_duration_ms, source_page_index, source_page_count, source_page_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        params: [anchorId, input.resourceId, input.resourceRevisionId, JSON.stringify(input.locator), JSON.stringify({ text: quoteText, kind: input.locator.kind }), now, coords.workId, coords.unitKind, coords.unitType, coords.unitNumber, coords.unitLabel, coords.sourceDurationMs, coords.sourcePageIndex, coords.sourcePageCount, coords.sourcePageHash],
+      },
       { sql: "INSERT INTO refs(id, from_object_id, from_block_id, to_kind, to_id, mode, instance_layout_json, created_at) VALUES (?,?,?,?,?,?,?,?)", params: [createId("ref"), objectId, "quote", "anchor", anchorId, "live", null, now] },
     );
   }

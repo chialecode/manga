@@ -101,25 +101,41 @@ describe("deleting a conversation takes the whole of it and only it (AT-103)", (
     expect(ok<{ conversation: { sessionId: string } }>(await run(ctx, "conversation.current", { contextId: null })).conversation.sessionId).toBe(kept);
   }, 60_000);
 
-  it("puts a new conversation in the place of the current one of 最近 that was deleted, and leaves a project's alone", async () => {
+  it("clears the current pointer when deleting the current conversation of 最近 or a project without spawning an empty replacement", async () => {
     const ctx = await boot();
     const project = ok<{ id: string }>(await run(ctx, "project.create", { name: "不受影响的项目" }));
+    const older = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { contextId: null })).sessionId;
+    await say(ctx, older, "最近里的第一段");
     const fun = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { contextId: null })).sessionId;
-    await say(ctx, fun, "最近里的话");
+    await say(ctx, fun, "最近里的第二段");
     const work = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { contextId: project.id })).sessionId;
     await say(ctx, work, "项目里的话");
 
-    const removal = ok<Removal>(await run(ctx, "conversation.delete", { sessionIds: [fun] }));
-    expect(removal.replaced.recent).toMatchObject({ runCount: 0 });
-    expect(removal.replaced.recent!.sessionId).not.toBe(fun);
-    expect(Object.keys(removal.replaced)).toEqual(["recent"]);
-    const now = ok<{ conversation: { sessionId: string; runCount: number } }>(await run(ctx, "conversation.current", { contextId: null })).conversation;
-    expect(now).toMatchObject({ sessionId: removal.replaced.recent!.sessionId, runCount: 0 });
+    // Deleting the current conversation when another remains in 最近 falls back to the newest remaining one (no empty replacement).
+    const firstRemoval = ok<Removal>(await run(ctx, "conversation.delete", { sessionIds: [fun] }));
+    expect(firstRemoval.replaced).toEqual({});
+    expect(ok<{ conversation: { sessionId: string } }>(await run(ctx, "conversation.current", { contextId: null })).conversation.sessionId).toBe(older);
+    expect((await list(ctx, { contextId: null })).items.map((item) => item.sessionId)).toEqual([older]);
+
+    // Deleting the last remaining conversation in 最近 leaves 0 conversations in conversation.list and SidebarService.
+    const secondRemoval = ok<Removal>(await run(ctx, "conversation.delete", { sessionIds: [older] }));
+    expect(secondRemoval.replaced).toEqual({});
+    expect(ok<{ conversation: unknown }>(await run(ctx, "conversation.current", { contextId: null })).conversation).toBeNull();
+    expect((await list(ctx, { contextId: null })).total).toBe(0);
+    const sidebar = ok<{ groups: Array<{ contextId: string | null; sections: Array<{ items: unknown[]; total: number }> }> }>(await run(ctx, "workspace.sidebar", { view: "conversation" }));
+    const recentGroup = sidebar.groups.find((group) => group.contextId === null);
+    expect(recentGroup?.sections[0]?.total).toBe(0);
+    expect(recentGroup?.sections[0]?.items).toEqual([]);
+    // The project's conversation is untouched.
     expect(ok<{ conversation: { sessionId: string } }>(await run(ctx, "conversation.current", { contextId: project.id })).conversation.sessionId).toBe(work);
-    // The new conversation can be spoken in at once.
-    await say(ctx, now.sessionId, "新对话里的话");
-    expect(count(ctx, "SELECT COUNT(*) AS n FROM agent_runs WHERE session_id = ?", now.sessionId)).toBe(1);
-    // A project that loses its current conversation is not given a new one: it has none to show until one is begun.
+
+    // Starting a new conversation lazily afterward works cleanly.
+    const fresh = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { contextId: null })).sessionId;
+    expect(fresh).not.toBe(fun);
+    await say(ctx, fresh, "新对话里的话");
+    expect(count(ctx, "SELECT COUNT(*) AS n FROM agent_runs WHERE session_id = ?", fresh)).toBe(1);
+
+    // A project that loses its current conversation is not given a new one either: it has none until one is begun.
     const removed = ok<Removal>(await run(ctx, "conversation.delete", { sessionIds: [work] }));
     expect(removed.replaced).toEqual({});
     expect(ok<{ conversation: unknown }>(await run(ctx, "conversation.current", { contextId: project.id })).conversation).toBeNull();
@@ -241,10 +257,12 @@ describe("the list of conversations (AT-103)", () => {
     expect((await list(ctx)).total).toBe(4);
     const everything = ok<Removal>(await run(ctx, "conversation.deleteAll", {}));
     expect(everything.removed.sort()).toEqual([s.global, s.projectCurrent, s.projectSession, s.work].sort());
-    // 最近 is left with a new, empty conversation to speak in; the project has none until one is begun.
-    expect(Object.keys(everything.replaced)).toEqual(["recent"]);
+    // Neither 最近 nor the project spawns a replacement empty conversation after deleteAll.
+    expect(everything.replaced).toEqual({});
     const left = await list(ctx);
-    expect(left.items.map((item) => item.runCount)).toEqual([0]);
+    expect(left.total).toBe(0);
+    expect(left.items).toEqual([]);
+    expect(ok<{ conversation: unknown }>(await run(ctx, "conversation.current", { contextId: null })).conversation).toBeNull();
     expect(ok<{ conversation: unknown }>(await run(ctx, "conversation.current", { contextId: s.project.id })).conversation).toBeNull();
     expect(count(ctx, "SELECT COUNT(*) AS n FROM agent_runs")).toBe(0);
     expect(count(ctx, "SELECT COUNT(*) AS n FROM agent_messages")).toBe(0);
@@ -269,7 +287,8 @@ describe("the list of conversations (AT-103)", () => {
     ok(await run(ctx, "conversation.delete", { sessionIds: [session] }));
     expect(notices).toHaveLength(1);
     expect(notices[0]!.payload.sessionIds).toEqual([session]);
-    expect(notices[0]!.payload.replaced.recent.sessionId).toEqual(expect.any(String));
+    expect(notices[0]!.payload.replaced).toEqual({});
+    expect((await list(ctx)).total).toBe(0);
     const logged = ctx.app.store.sqlite.prepare("SELECT action, category FROM operation_log WHERE action = 'conversation.delete'").all();
     expect(logged).toEqual([{ action: "conversation.delete", category: "agent" }]);
   });

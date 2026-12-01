@@ -19,7 +19,7 @@ import { UpdateCommandInputs } from "./update.ts";
 import { OrdinalSchema } from "./media.ts";
 import { PACKAGE_ROW_KINDS } from "./library-package.ts";
 import { LOCATION_PARTITIONS } from "./paths.ts";
-import { NoteBlockSchema, NOTE_TAG_MAX, QuickNotePositionSchema, ReadingStylePatchSchema, ShellPanelSchema, WindowPreferenceSchema } from "./reading.ts";
+import { DockPanelSchema, NoteBlockSchema, NOTE_TAG_MAX, PopoutPlacesSchema, QuickNotePositionSchema, ReadingStylePatchSchema, ShellPanelSchema, WindowPreferenceSchema } from "./reading.ts";
 import { RailPatchSchema } from "./sidebar.ts";
 import { ContextIdSchema } from "./workspace-state.ts";
 
@@ -193,11 +193,13 @@ export const CommandInputs = {
   "settings.setShell": z.object({
     spoilerGuard: z.boolean().optional(),
     sidebar: ShellPanelSchema.partial().optional(),
-    dock: ShellPanelSchema.partial().optional(),
+    dock: DockPanelSchema.partial().optional(),
     /** What is named is replaced; a view named in `open` takes the list it is given. */
     rail: RailPatchSchema.optional(),
     window: WindowPreferenceSchema.partial().optional(),
     quickNote: QuickNotePositionSchema.nullable().optional(),
+    /** A popout named here takes the place given; the others keep theirs (A-149). */
+    popouts: PopoutPlacesSchema.optional(),
     reading: ReadingStylePatchSchema.optional(),
   }).strict(),
   "connections.list": z.object({}).strict(),
@@ -255,6 +257,8 @@ export const CommandInputs = {
     captureSessionIds: z.array(id).max(3).optional(),
     /** Stills prepared with `material.region` / `material.frame`; at most four. */
     imageMaterialIds: z.array(id).max(4).optional(),
+    /** Saved screenshot ids attached to this turn; shares the 4-image cap with `imageMaterialIds` and degrades to text metadata when the model lacks vision. */
+    screenshotIds: z.array(id).max(4).optional(),
     /** Optional ad-hoc file attachments picked, pasted, or dropped in the composer (uploaded via provider Files API when supported). */
     fileAttachments: z.array(z.object({
       pathHandle: id,

@@ -495,60 +495,43 @@ describe("Dictation controller, capsule, and inline revert/suggestion pill (U1)"
     expect(screen.getByTestId("dictation-capsule-mic").style.transform).toBe("");
   });
 
-  it("separates Chat Composer mic behavior: ask mode triggers dictation into draft without sending, note mode uses recorder", () => {
+  it("keeps Chat Composer mic strictly as dictation into draft without sending (recording lives in DockVoiceTab / MicButton)", () => {
     const onSend = vi.fn();
     const onDictationToggle = vi.fn();
-    const onRecorderToggle = vi.fn();
 
-    const baseProps = {
-      t: i18n.t,
-      value: "",
-      onChange: () => undefined,
-      onMode: () => undefined,
-      tags: [],
-      images: [],
-      onRemoveTag: () => undefined,
-      onRemoveImage: () => undefined,
-      quick: [],
-      onQuick: () => undefined,
-      noModel: false,
-      onSettings: () => undefined,
-      running: false,
-      onStop: () => undefined,
-      onSend,
-      sending: false,
-      plus: { attach: null, online: false, subtitle: false, allowOnline: false, subtitleAheadMin: 0, materials: 0 },
-      onAttach: () => undefined,
-      onToggleOnline: () => undefined,
-      onSubtitleAhead: () => undefined,
-      onMaterials: () => undefined,
-      mic: {
-        t: i18n.t,
-        state: { phase: "idle" as const, elapsedMs: 0, level: 0 },
-        enabled: true,
-        toggleKey: "F8",
-        onToggle: onRecorderToggle,
-        onStop: () => undefined,
-      },
-      dictation: {
-        active: false,
-        onToggle: onDictationToggle,
-      },
-    };
+    render(
+      <Composer
+        t={i18n.t}
+        value=""
+        onChange={() => undefined}
+        tags={[]}
+        images={[]}
+        onRemoveTag={() => undefined}
+        onRemoveImage={() => undefined}
+        quick={[]}
+        onQuick={() => undefined}
+        noModel={false}
+        onSettings={() => undefined}
+        running={false}
+        onStop={() => undefined}
+        onSend={onSend}
+        sending={false}
+        plus={{ attach: null }}
+        onAttach={() => undefined}
+        dictation={{
+          active: false,
+          onToggle: onDictationToggle,
+        }}
+      />,
+    );
 
-    const { rerender } = render(<Composer {...baseProps} mode="ask" />);
     const askMic = screen.getByTestId("chat-mic");
     expect(askMic.getAttribute("data-mode")).toBe("dictation");
+    expect(screen.queryByTestId("chat-mode-note")).toBeNull();
     fireEvent.click(askMic);
     expect(onDictationToggle).toHaveBeenCalledTimes(1);
     expect(onDictationToggle.mock.calls[0]![0]).toBe(screen.getByTestId("agent-composer"));
-    expect(onRecorderToggle).not.toHaveBeenCalled();
     expect(onSend).not.toHaveBeenCalled();
-
-    rerender(<Composer {...baseProps} mode="note" />);
-    const noteMic = screen.getByTestId("chat-mic");
-    expect(noteMic.getAttribute("data-mode")).toBeNull();
-    expect(noteMic.getAttribute("aria-label")).toContain("F8");
   });
 });
 

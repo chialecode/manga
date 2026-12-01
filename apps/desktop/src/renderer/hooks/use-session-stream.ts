@@ -6,15 +6,19 @@ import {
   type AgentServerToolStep,
   type AgentStreamEvent,
   type AgentToolStep,
+  type ConversationScope,
+  type SessionRefView,
   type StreamAgent,
   type StreamItem,
 } from "@manga/contracts";
 import { attempt } from "../lib/api.ts";
 
 export type { StreamAgent, StreamItem, StreamNote, StreamUser, StreamVoice } from "@manga/contracts";
-export type StreamSession = { id: string; kind: string; targetId: string | null; workId: string | null; resourceId: string | null };
+export type StreamSession = { id: string; kind: string; targetId: string | null; workId: string | null; resourceId: string | null; scope?: ConversationScope };
 export type StreamState = {
   items: StreamItem[];
+  refs: SessionRefView[];
+  scope: ConversationScope | null;
   hasMore: boolean;
   session: StreamSession | null;
   status: "idle" | "loading" | "ready" | "error";
@@ -26,6 +30,8 @@ export type StreamState = {
   loadingOlder: boolean;
   /** Optional title generated live by the backend for this session. */
   liveTitle?: string;
+  /** Optimistically replaces persisted refs after `conversation.setRefs`. */
+  setRefs: (next: SessionRefView[]) => void;
 };
 
 const PAGE = 200;
@@ -220,22 +226,24 @@ function isAgentStreamEvent(value: unknown): value is AgentStreamEvent {
 }
 
 /**
- * The right pane's and the chat page's message list for one session (A-48): notes, voice and the Agent's turns, oldest first.
- * Subscribes to real-time `AgentStreamEvent` pushes (with rAF coalescing) to patch only the active `StreamAgent` row in place,
- * gracefully falling back to SQLite polling only when live push has not connected, and reconciling on `done`.
+ * Pure AI conversation stream for one session: user turns, assistant answers, tool timelines, proposals, and persisted `@` refs.
+ * Notes, recordings, and screenshots live in their dedicated right-dock tabs (`scope.records`) and are never mixed here.
  */
 export function useSessionStream(
   sessionId: string | undefined,
-  options: { version: number; running: boolean; onTitle?: (title: string) => void },
+  options: { scope?: ConversationScope; version: number; running: boolean; onTitle?: (title: string) => void },
 ): StreamState {
   const [items, setItems] = useState<StreamItem[]>([]);
+  const [refs, setRefs] = useState<SessionRefView[]>([]);
+  const [scope, setScope] = useState<ConversationScope | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [session, setSession] = useState<StreamSession | null>(null);
   const [status, setStatus] = useState<StreamState["status"]>("idle");
   const [error, setError] = useState<string>();
   const [liveTitle, setLiveTitle] = useState<string | undefined>();
   const request = useRef(0);
-  const current = useRef<string | undefined>(undefined);
+  const streamKey = sessionId ? `ses:${sessionId}` : "";
+  const current = useRef<string>("");
   /** The oldest message loaded once an older page was read: a refresh reads from it to the newest and keeps those pages (LOOP-07). */
   const oldest = useRef<string | undefined>(undefined);
   const olderBusy = useRef(false);
@@ -254,15 +262,17 @@ export function useSessionStream(
     const mine = ++request.current;
     refreshing.current = true;
     const from = oldest.current;
-    const result = await attempt<{ items: StreamItem[]; hasMore: boolean; session: StreamSession }>("session.stream", from ? { sessionId, from } : { sessionId, limit: PAGE });
+    const result = await attempt<{ items: StreamItem[]; refs?: SessionRefView[]; scope?: ConversationScope; hasMore: boolean; session: StreamSession }>("session.stream", from ? { sessionId, from } : { sessionId, limit: PAGE });
     if (mine === request.current) refreshing.current = false;
     // An answer for a session the pane has already left is dropped.
-    if (mine !== request.current || current.current !== sessionId) return;
+    if (mine !== request.current || current.current !== `ses:${sessionId}`) return;
     if (!result.ok) { setStatus("error"); setError(result.error.message); return; }
     const next = Array.isArray(result.value.items) ? result.value.items : [];
     // Past the cap the newest are kept; the next refresh reads from the oldest of them.
     if (from) oldest.current = next[0]?.at;
     setItems(next);
+    setRefs(Array.isArray(result.value.refs) ? result.value.refs : []);
+    setScope(result.value.scope ?? result.value.session?.scope ?? null);
     setHasMore(result.value.hasMore === true);
     setSession(result.value.session ?? null);
     setError(undefined);
@@ -273,10 +283,10 @@ export function useSessionStream(
   loadRef.current = load;
   const versionRef = useRef(options.version);
   versionRef.current = options.version;
-  const loadedFor = useRef<{ sessionId: string | undefined; version: number }>({ sessionId: undefined, version: options.version });
+  const loadedFor = useRef<{ key: string; version: number }>({ key: "", version: options.version });
 
   useEffect(() => {
-    current.current = sessionId;
+    current.current = streamKey;
     request.current += 1;
     oldest.current = undefined;
     olderBusy.current = false;
@@ -288,25 +298,26 @@ export function useSessionStream(
     }
     setLoadingOlder(false);
     setLiveTitle(undefined);
-    loadedFor.current = { sessionId, version: versionRef.current };
-    if (!sessionId) { setItems([]); setHasMore(false); setSession(null); setStatus("idle"); return; }
+    loadedFor.current = { key: streamKey, version: versionRef.current };
+    if (!streamKey) { setItems([]); setRefs([]); setScope(null); setHasMore(false); setSession(null); setStatus("idle"); return; }
     // The previous session's messages are not shown under the new one while it loads.
     setItems([]);
+    setRefs([]);
     setHasMore(false);
     setStatus("loading");
     void load();
-  }, [sessionId, load]);
+  }, [streamKey, load]);
 
   useEffect(() => {
-    if (!sessionId) return;
-    if (loadedFor.current.sessionId === sessionId && loadedFor.current.version === options.version) return;
-    loadedFor.current = { sessionId, version: options.version };
+    if (!streamKey) return;
+    if (loadedFor.current.key === streamKey && loadedFor.current.version === options.version) return;
+    loadedFor.current = { key: streamKey, version: options.version };
     void load();
-  }, [options.version, sessionId, load]);
+  }, [options.version, streamKey, load]);
 
   // Real-time IPC push listener with rAF coalescing (dedicated `onAgentStream` or `agent.stream` notice topic).
   useEffect(() => {
-    if (!sessionId) return;
+    if (!streamKey) return;
     const flush = () => {
       rafId.current = null;
       const batch = pendingEvents.current.splice(0);
@@ -333,7 +344,7 @@ export function useSessionStream(
     };
 
     const enqueue = (event: AgentStreamEvent) => {
-      if (event.sessionId !== sessionId) return;
+      if (!sessionId || event.sessionId !== sessionId) return;
       lastLivePushAt.current = performance.now();
       pendingEvents.current.push(event);
       if (event.kind === "done") {
@@ -349,14 +360,14 @@ export function useSessionStream(
       }
     };
 
-    const offStream = window.manga?.onAgentStream?.(enqueue);
+    const offStream = sessionId ? window.manga?.onAgentStream?.(enqueue) : undefined;
     let noticeTimer: number | undefined;
     const offNotice = window.manga?.onNotice?.((notice) => {
-      if (notice.topic === AGENT_STREAM_NOTICE_TOPIC && isAgentStreamEvent(notice.payload)) {
+      if (sessionId && notice.topic === AGENT_STREAM_NOTICE_TOPIC && isAgentStreamEvent(notice.payload)) {
         enqueue(notice.payload);
         return;
       }
-      if (notice.topic === "proposal.changed") {
+      if (sessionId && notice.topic === "proposal.changed") {
         if (!notice.payload.sessionId || notice.payload.sessionId === sessionId) void load();
         return;
       }
@@ -375,7 +386,7 @@ export function useSessionStream(
       offStream?.();
       offNotice?.();
     };
-  }, [sessionId, load]);
+  }, [streamKey, sessionId, load]);
 
   // Graceful polling fallback only when live push is unavailable or silent while a run is active.
   useEffect(() => {
@@ -394,7 +405,7 @@ export function useSessionStream(
     const before = items[0]!.at;
     try {
       const result = await attempt<{ items: StreamItem[]; hasMore: boolean }>("session.stream", { sessionId, limit: PAGE, before });
-      if (current.current !== sessionId || !result.ok) return false;
+      if (current.current !== `ses:${sessionId}` || !result.ok) return false;
       const page = Array.isArray(result.value.items) ? result.value.items : [];
       if (page.length) oldest.current = page[0]!.at;
       // A refresh that answered while this page was read must not drop it: the pages are kept from the oldest loaded.
@@ -408,9 +419,9 @@ export function useSessionStream(
       setHasMore(result.value.hasMore === true);
       return page.length > 0;
     } finally {
-      if (current.current === sessionId) { olderBusy.current = false; setLoadingOlder(false); }
+      if (current.current === `ses:${sessionId}`) { olderBusy.current = false; setLoadingOlder(false); }
     }
   }, [sessionId, hasMore, items]);
 
-  return { items, hasMore, session, status, error, reload: load, loadOlder, loadingOlder, liveTitle };
+  return { items, refs, scope, hasMore, session, status, error, reload: load, loadOlder, loadingOlder, liveTitle, setRefs };
 }

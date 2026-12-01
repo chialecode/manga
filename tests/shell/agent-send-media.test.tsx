@@ -54,8 +54,6 @@ async function openComic() {
   await waitFor(() => expect(screen.getByTestId("comic-reader")).toBeTruthy());
   await waitFor(() => expect(readerContext.get()).toMatchObject({ kind: "comic", pageNumber: 1, pageCount: 6 }));
   await waitFor(() => expect(pane().getByTestId("chat-pane")).toBeTruthy());
-  // Asking the Agent is a choice of the pane; a note is what it starts as.
-  fireEvent.click(pane().getByTestId("chat-mode-ask"));
 }
 
 async function openVideo() {
@@ -65,7 +63,6 @@ async function openVideo() {
   act(() => media.loaded(element(), 120));
   await waitFor(() => expect(readerContext.get()).toMatchObject({ kind: "video", positionMs: 65_000 }));
   await waitFor(() => expect(pane().getByTestId("chat-pane")).toBeTruthy());
-  fireEvent.click(pane().getByTestId("chat-mode-ask"));
 }
 
 const plusItem = (id: string) => {
@@ -99,7 +96,7 @@ describe("tasks sent from the comic and video pages", () => {
     await waitFor(() => expect(host.of("agent.send")).toHaveLength(1));
     const sent = host.of("agent.send")[0]!.input;
     expect(sent).toMatchObject({
-      sessionId: "ses_recent_resource_res_c1", text: "这一页写了什么？",
+      sessionId: "ses_recent_work_wc", text: "这一页写了什么？",
       mediaContext: { comic: { resourceId: "res_c1", resourceRevisionId: "rev_res_c1", pageId: "p0" } },
       imageMaterialIds: ["mat_page"],
     });
@@ -109,10 +106,10 @@ describe("tasks sent from the comic and video pages", () => {
 
   it("lets a picture be attached while a task runs, keeps it out of that task, and sends it with the next one", async () => {
     let status = "running";
-    const run = () => ({ runId: "run_1", id: "run_1", status, sessionId: "ses_recent_resource_res_c1", inputText: "第一问", messages: [] });
+    const run = () => ({ runId: "run_1", id: "run_1", status, sessionId: "ses_recent_work_wc", inputText: "第一问", messages: [] });
     let sent = false;
     const host = installHost({
-      "workspace.get": () => ({ uiFacets: FACETS, sessions: [], runs: sent ? [{ id: "run_1", sessionId: "ses_recent_resource_res_c1", status }] : [], notes: [], resources: [], shell: DEFAULT_SHELL_PREFERENCE }),
+      "workspace.get": () => ({ uiFacets: FACETS, sessions: [], runs: sent ? [{ id: "run_1", sessionId: "ses_recent_work_wc", status }] : [], notes: [], resources: [], shell: DEFAULT_SHELL_PREFERENCE }),
       "agent.send": () => { sent = true; return run(); },
       "agent.getRun": () => run(),
     });
@@ -192,22 +189,20 @@ describe("tasks sent from the comic and video pages", () => {
     expect(String(host.of("agent.send")[0]!.input.text)).toContain("《合成漫画》");
   });
 
-  it("sends the video position, the explicit subtitle widening and the online-search choice for this send only", async () => {
+  it("sends the video position and the 联网 choice for this send only, and never subtitles past the position (A-146)", async () => {
     const host = installHost();
     await openVideo();
-    fireEvent.click(plusItem("ahead-3"));
-    fireEvent.click(plusItem("online"));
+    fireEvent.click(pane().getByTestId("chat-pill-search"));
     fireEvent.change(pane().getByTestId("agent-composer"), { target: { value: "刚才这句是什么意思？" } });
     fireEvent.click(pane().getByTestId("agent-send"));
     await waitFor(() => expect(host.of("agent.send")).toHaveLength(1));
     const sent = host.of("agent.send")[0]!.input;
-    expect(sent.mediaContext.video).toMatchObject({ resourceId: "res_v1", resourceRevisionId: "rev_res_v1", subtitleAheadMs: 180_000 });
+    expect(sent.mediaContext.video).toMatchObject({ resourceId: "res_v1", resourceRevisionId: "rev_res_v1" });
+    expect(sent.mediaContext.video).not.toHaveProperty("subtitleAheadMs");
     expect(sent.mediaContext.video.positionMs).toBe(65_000);
     expect(sent.allowCommands).toEqual(["metadata.search"]);
     // What was chosen for one task does not carry to the next.
-    await waitFor(() => expect(plusItem("ahead-0").getAttribute("aria-checked")).toBe("true"));
-    expect(screen.getByTestId("chat-plus-online").getAttribute("aria-checked")).toBe("false");
-    fireEvent.keyDown(screen.getByTestId("chat-plus-online"), { key: "Escape" });
+    await waitFor(() => expect(pane().getByTestId("chat-pill-search").getAttribute("aria-pressed")).toBe("false"));
     await waitFor(() => expect(pane().getByTestId("agent-send")).toBeTruthy());
     fireEvent.change(pane().getByTestId("agent-composer"), { target: { value: "再问一次" } });
     fireEvent.click(pane().getByTestId("agent-send"));

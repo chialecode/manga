@@ -9,6 +9,7 @@ import { deleteEntry, listUnassigned, previewDeleteEntry } from "../works-delete
 import { ScreenshotService } from "../screenshots.ts";
 import { getWork, listWorks, moveResource, openResource, setOrdinal, setOverride, setResourceKind, setShelf } from "../works-service.ts";
 import { counterpart } from "../works-versions.ts";
+import { resolveVirtualMediaTarget, type VirtualMediaTargetInput } from "../domain/virtual-entry.ts";
 import { resourceContent } from "../resource-content.ts";
 import { exportLibraryPackageCancellable, importLibraryPackage, importLibraryPackageResolved, previewLibraryPackage } from "../domain/library-package.ts";
 import { startParseWorker } from "../parse-client.ts";
@@ -417,6 +418,11 @@ export function libraryModule(app: LibraryHost): MangaModule {
         ownerOnly(envelope);
         return counterpart(app.store, envelope.input as Parameters<typeof counterpart>[1]);
       });
+      app.runtime.registerCommand("manga.library", "library.resolveTarget", (envelope) => {
+        ownerOnly(envelope);
+        const input = envelope.input as VirtualMediaTargetInput & { mode?: "logical" | "exact" };
+        return resolveVirtualMediaTarget(app.store, input, { mode: input.mode ?? "logical" });
+      });
       // Screenshots and the folders of the works (A-79). A task may read what a screenshot says about itself, never see a moment it has not reached.
       app.runtime.registerCommand("manga.library", "screenshot.save", async (envelope, signal) => {
         ownerOnly(envelope);
@@ -434,7 +440,8 @@ export function libraryModule(app: LibraryHost): MangaModule {
           } catch { /* the picture is still worth keeping without the line */ }
         }
         const { subtitleTrackId: _track, ...rest } = video ?? {};
-        return { screenshot: app.screenshots.save({ ...input, ...(video ? { video: rest as NonNullable<typeof input.video> } : {}) }) };
+        const saved = app.screenshots.save({ ...input, ...(video ? { video: rest as NonNullable<typeof input.video> } : {}) });
+        return { screenshot: saved };
       });
       app.runtime.registerCommand("manga.library", "screenshot.list", (envelope) => {
         const grant = app.grantOf(envelope);

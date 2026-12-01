@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { resolveKeys } from "@manga/contracts/keys";
 import {
-  clampRate, closePlayed, displayFrame, drainPlayed, emptyPlayed, formatClock, formatClockMs, frameLanded, intervalOf, parseClock, parseRate,
+  clampRate, closePlayed, displayFrame, drainPlayed, emptyPlayed, FOCUS_RANGE_TOLERANCE_MS, focusMarkerRange, formatClock, formatClockMs, frameLanded, intervalOf, isTimeInFocusRange, parseClock, parseRate,
   parseListRate, percentOf, pickSubtitleTrack, samplePlayed, seekTargetForFrame, stepRate, subtitleRenderer, videoKeyAction, type SubtitleTrack,
 } from "../../apps/desktop/src/renderer/readers/video-model.ts";
 
@@ -151,6 +151,40 @@ describe("video marks and keys", () => {
     expect(videoKeyAction({ key: "f", ctrlKey: true })).toBeNull();
     expect(videoKeyAction({ key: "ArrowLeft", altKey: true })).toBeNull();
     expect(videoKeyAction({ key: "q" })).toBeNull();
+  });
+
+  it("computes clamped focus marker ranges for intervals, zero-width ranges, and point jumps", () => {
+    expect(focusMarkerRange({ startMs: 30_000, endMs: 40_000 }, 120_000)).toEqual({ startMs: 30_000, endMs: 40_000 });
+    expect(focusMarkerRange({ startMs: 30_000, endMs: 30_000 }, 120_000)).toEqual({ startMs: 30_000, endMs: 30_500 });
+    expect(focusMarkerRange({ startMs: 30_000 }, 120_000)).toEqual({ startMs: 30_000, endMs: 30_500 });
+    expect(focusMarkerRange({ startMs: 30_000, endMs: 25_000 }, 120_000)).toEqual({ startMs: 30_000, endMs: 30_500 });
+    expect(focusMarkerRange({ startMs: 119_800 }, 120_000)).toEqual({ startMs: 119_800, endMs: 120_000 });
+    expect(focusMarkerRange({ startMs: 115_000, endMs: 130_000 }, 120_000)).toEqual({ startMs: 115_000, endMs: 120_000 });
+    expect(focusMarkerRange({ startMs: 130_000, endMs: 140_000 }, 120_000)).toEqual({ startMs: 120_000, endMs: 120_000 });
+    expect(focusMarkerRange({ startMs: -1000, endMs: 2000 }, 120_000)).toEqual({ startMs: 0, endMs: 2000 });
+    expect(focusMarkerRange({ startMs: 30_000, endMs: 40_000 }, 0)).toEqual({ startMs: 30_000, endMs: 40_000 });
+    expect(focusMarkerRange({ startMs: 30_000 }, 0)).toEqual({ startMs: 30_000, endMs: 30_500 });
+  });
+
+  it("checks whether playback time is within the focus range including edge tolerance", () => {
+    const span = { startMs: 30_000, endMs: 40_000 };
+    expect(FOCUS_RANGE_TOLERANCE_MS).toBe(250);
+    expect(isTimeInFocusRange(30_000, span, 120_000)).toBe(true);
+    expect(isTimeInFocusRange(35_000, span, 120_000)).toBe(true);
+    expect(isTimeInFocusRange(40_000, span, 120_000)).toBe(true);
+    expect(isTimeInFocusRange(30_000 - FOCUS_RANGE_TOLERANCE_MS, span, 120_000)).toBe(true);
+    expect(isTimeInFocusRange(30_000 - FOCUS_RANGE_TOLERANCE_MS - 1, span, 120_000)).toBe(false);
+    expect(isTimeInFocusRange(40_000 + FOCUS_RANGE_TOLERANCE_MS, span, 120_000)).toBe(true);
+    expect(isTimeInFocusRange(40_000 + FOCUS_RANGE_TOLERANCE_MS + 1, span, 120_000)).toBe(false);
+    // Start near 0 clamps lower bound to 0.
+    expect(isTimeInFocusRange(0, { startMs: 100, endMs: 1000 }, 120_000)).toBe(true);
+    expect(isTimeInFocusRange(-1, { startMs: 100, endMs: 1000 }, 120_000)).toBe(false);
+    expect(isTimeInFocusRange(1250, { startMs: 100, endMs: 1000 }, 120_000)).toBe(true);
+    expect(isTimeInFocusRange(1251, { startMs: 100, endMs: 1000 }, 120_000)).toBe(false);
+    // Point jump uses the 500ms marker span plus edge tolerance.
+    expect(isTimeInFocusRange(30_750, { startMs: 30_000 }, 120_000)).toBe(true);
+    expect(isTimeInFocusRange(30_751, { startMs: 30_000 }, 120_000)).toBe(false);
+    expect(isTimeInFocusRange(Number.NaN, span, 120_000)).toBe(false);
   });
 });
 

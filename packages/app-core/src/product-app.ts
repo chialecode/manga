@@ -455,7 +455,7 @@ export class MangaProductApp {
       maxDurationMs: options.dictationMaxDurationMs,
       ...(options.dictationNow ? { now: () => options.dictationNow!().getTime() } : {}),
     });
-    this.materials = new AgentMaterials({ store: this.store, grants: this.grants, comics: this.comics, videos: this.videos, voice: this.voice, spoilerGuard: () => readShell(this.store).spoilerGuard });
+    this.materials = new AgentMaterials({ store: this.store, grants: this.grants, comics: this.comics, videos: this.videos, voice: this.voice, spoilerGuard: () => readShell(this.store).spoilerGuard, screenshotPath: (id) => this.screenshots.pathOf(id) });
     this.media.jobs.onChange((job) => {
       if (
         job.kind === "play-copy" ||

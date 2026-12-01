@@ -1,4 +1,4 @@
-export const PRODUCT_SCHEMA_VERSION = 17;
+export const PRODUCT_SCHEMA_VERSION = 18;
 export const LEGACY_SCHEMA_VERSION = 1;
 
 export const BASE_SCHEMA_SQL = `
@@ -1567,4 +1567,45 @@ CREATE TABLE IF NOT EXISTS service_usage (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS service_usage_created ON service_usage(created_at);
+`;
+
+/**
+ * v18: virtual-entry coordinates on anchors, bookmarks, screenshots, capture_events and rough_cut_clips;
+ * user version preferences, cross-version video time offsets, and explicit session references for the two-layer scope model.
+ * Columns are added idempotently by `ensureV18Columns` before this block runs.
+ */
+export const V18_TABLES_SQL = `
+CREATE TABLE IF NOT EXISTS entry_preferences (
+  entry_key TEXT PRIMARY KEY,
+  preferred_work_id TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS version_time_offsets (
+  from_key TEXT NOT NULL,
+  to_key TEXT NOT NULL,
+  offset_ms INTEGER NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (from_key, to_key)
+);
+
+CREATE TABLE IF NOT EXISTS agent_session_refs (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES agent_sessions(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  work_id TEXT,
+  unit_kind TEXT,
+  ordinal_type TEXT,
+  ordinal_number REAL,
+  ordinal_label TEXT,
+  added_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_session_refs_session ON agent_session_refs(session_id, added_at);
+
+CREATE INDEX IF NOT EXISTS idx_anchors_work_unit ON anchors(work_id, unit_kind, unit_type, unit_number);
+CREATE INDEX IF NOT EXISTS idx_bookmarks_work_unit ON bookmarks(work_id, unit_kind, unit_type, unit_number);
+CREATE INDEX IF NOT EXISTS idx_screenshots_work_unit ON screenshots(work_id, unit_kind, unit_type, unit_number);
+CREATE INDEX IF NOT EXISTS idx_capture_events_work_unit ON capture_events(work_id, unit_kind, unit_type, unit_number);
+CREATE INDEX IF NOT EXISTS idx_rough_cut_clips_work_unit ON rough_cut_clips(work_id, unit_kind, unit_type, unit_number);
 `;

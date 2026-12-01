@@ -226,7 +226,7 @@ export async function runProposalObservations(input: {
     await clickTestId(view, `context-open-${projectId}`, 6000);
     await waitUntil(view, `${HOST}?.getAttribute("data-context") === ${JSON.stringify(projectId)}`, 6000);
     await ensureDock(view);
-    await clickTestId(view, "chat-mode-ask", 3000);
+    await clickTestId(view, "dock-tab-chat", 3000);
 
     const projectSession = await ok<{ id: string }>(call, "session.open", { kind: "project", targetId: projectId, contextId: projectId });
     const sessionId = projectSession.id;
@@ -246,8 +246,8 @@ export async function runProposalObservations(input: {
       const clicked = await waitUntil(view, `(() => {
         const dock = ${DOCK};
         if (!dock) return false;
-        const ask = dock.querySelector('[data-testid="chat-mode-ask"]');
-        if (ask && ask.getAttribute("aria-pressed") !== "true") { ask.click(); return false; }
+        const chatTab = dock.querySelector('[data-testid="dock-tab-chat"]');
+        if (chatTab && chatTab.getAttribute("aria-selected") !== "true") { chatTab.click(); return false; }
         const area = dock.querySelector('[data-testid="agent-composer"]');
         if (!area) return false;
         const set = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")?.set;
@@ -749,20 +749,19 @@ export async function runProposalObservations(input: {
         await waitFrames(view, 4);
 
         await ensureDock(view);
+        // The "+" offers semantic search; reading web pages comes with the one 联网 switch (A-146), which names it in a project conversation.
         await clickTestId(view, "chat-plus", 4000);
-        const menuOpen = await waitUntil(
-          view,
-          `document.querySelector('[data-testid="chat-plus-semantic"]') && document.querySelector('[data-testid="chat-plus-webpage"]')`,
-          6000,
-        );
-        if (!menuOpen) problems.push("chat-plus menu did not show both semantic and webpage opt-in items in project conversation");
+        const menuOpen = await waitUntil(view, `document.querySelector('[data-testid="chat-plus-semantic"]')`, 6000)
+          && !(await js<boolean>(view, `Boolean(document.querySelector('[data-testid="chat-plus-webpage"]'))`));
+        if (!menuOpen) problems.push("chat-plus menu did not show semantic search alone (web pages belong to the 联网 switch) in the project conversation");
         await waitFrames(view, 2);
-        await capturePage(view, evidenceDir, "ui-chat-opt-in-menu.png", "chat-plus-webpage");
-
-        // Tick only "抓取网页".
-        await clickTestId(view, "chat-plus-webpage", 3000);
+        await capturePage(view, evidenceDir, "ui-chat-opt-in-menu.png", "chat-plus-semantic");
         await pressChord(view, "Escape", []);
-        const webTagShown = await waitUntil(view, `${DOCK}?.querySelector('[data-testid="chat-opt-in-webpage"]')`, 4000);
+
+        // Turn the 联网 switch on for this question.
+        const namesWebpage = await js<boolean>(view, `(${DOCK}?.querySelector('[data-testid="chat-pill-search"]')?.getAttribute("title") ?? "").includes("读取网页")`);
+        await clickTestId(view, "chat-pill-search", 3000);
+        const webTagShown = namesWebpage && await waitUntil(view, `${DOCK}?.querySelector('[data-testid="chat-pill-search"]')?.getAttribute("aria-pressed") === "true"`, 4000);
 
         const beforeWeb = seen.length;
         nextToolCalls = [
@@ -773,9 +772,9 @@ export async function runProposalObservations(input: {
 
         const webTools = ((seen[beforeWeb]?.body.tools as Array<{ function?: { name?: string }; name?: string }> | undefined) ?? []).map((t) => t.function?.name ?? t.name ?? "");
         const pages = (await ok<{ pages: Array<{ title: string }> }>(call, "webpage.list", {})).pages;
-        const tagClearedAfterSend = !(await js<boolean>(view, `Boolean(${DOCK}?.querySelector('[data-testid="chat-opt-in-webpage"]'))`));
+        const tagClearedAfterSend = await js<boolean>(view, `${DOCK}?.querySelector('[data-testid="chat-pill-search"]')?.getAttribute("aria-pressed") !== "true"`);
 
-        // Next turn without ticking "抓取网页": tool list lacks webpage.fetch.
+        // Next turn with the switch off: tool list lacks webpage.fetch.
         const beforeNext = seen.length;
         nextReplyText = "这一轮没有勾选网页抓取。";
         await sendFromDock("现在还有网页抓取工具吗？");
@@ -797,15 +796,13 @@ export async function runProposalObservations(input: {
         const semTools = ((seen[beforeSem]?.body.tools as Array<{ function?: { name?: string }; name?: string }> | undefined) ?? []).map((t) => t.function?.name ?? t.name ?? "");
         const semRequestBodies = seen.slice(beforeSem).map((r) => JSON.stringify(r.body)).join("\n");
 
-        // Switch to "最近" conversation: "抓取网页" is not shown in `+` menu.
+        // Switch to "最近" conversation: the 联网 switch does not offer reading web pages there.
         await railTo(view, "home");
         await clickTestId(view, "context-open-recent", 6000);
         await waitUntil(view, `${HOST}?.getAttribute("data-context") === ""`, 6000);
         await ensureDock(view);
-        await clickTestId(view, "chat-plus", 4000);
-        await waitUntil(view, `document.querySelector('[data-testid="chat-plus-semantic"]')`, 4000);
-        const webpageInRecent = await js<boolean>(view, `Boolean(document.querySelector('[data-testid="chat-plus-webpage"]'))`);
-        await pressChord(view, "Escape", []);
+        await waitUntil(view, `document.querySelector('[data-testid="chat-pill-search"]')`, 4000);
+        const webpageInRecent = await js<boolean>(view, `(document.querySelector('[data-testid="chat-pill-search"]')?.getAttribute("title") ?? "").includes("读取网页")`);
 
         detail.optIn = {
           webTagShown,
@@ -820,9 +817,10 @@ export async function runProposalObservations(input: {
         };
         if (!webTools.includes("webpage_fetch") || webTools.includes("semantic_search")) problems.push(`first turn tools mismatch: ${JSON.stringify(webTools)}`);
         if (pages.length === 0) problems.push("webpage.fetch did not save a webpage version in the project");
-        if (!tagClearedAfterSend || nextTools.includes("webpage_fetch")) problems.push("webpage.fetch opt-in was not cleared on the next turn");
+        if (!webTagShown) problems.push("the 联网 switch did not name reading web pages or did not turn on in the project conversation");
+        if (!tagClearedAfterSend || nextTools.includes("webpage_fetch")) problems.push("the 联网 switch was not cleared on the next turn");
         if (!semTools.includes("semantic_search") || !semRequestBodies.includes("琥珀色的钥匙")) problems.push("semantic.search opt-in did not return results from the fake embedding service");
-        if (webpageInRecent) problems.push("chat-plus-webpage was shown in '最近' conversation");
+        if (webpageInRecent) problems.push("the 联网 switch offered reading web pages in the '最近' conversation");
       } catch (error) {
         problems.push(`walk stopped: ${error instanceof Error ? error.message : String(error)}`);
       }

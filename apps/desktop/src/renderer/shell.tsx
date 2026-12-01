@@ -79,6 +79,8 @@ export function ShellFrame(props: {
   /** The page fills the whole window (window full screen): everything but the page is out of the way, and the top floats over it as glass. */
   immersive: boolean;
   onExitImmersive: () => void;
+  /** The dock's key in window full screen: 对话 in a window of its own instead of the dock over the picture (A-149). Without it the dock comes over. */
+  onImmersiveDock?: () => void;
   running: boolean;
   labels: ShellLabels;
   rail: ShellRail;
@@ -152,15 +154,34 @@ export function ShellFrame(props: {
       ? Math.min(hover.openAt, hover.closeAt)
       : (hover.openAt ?? hover.closeAt);
     if (nextAt === null) return;
+    let observer: MutationObserver | null = null;
     const delay = Math.max(0, nextAt - Date.now());
     const timer = window.setTimeout(() => {
+      // A card or an overlay with a dialog opened from it (e.g. delete confirm) stays until the dialog closes,
+      // then re-checks so an unpinned hover card is never left trapped open.
+      if (document.querySelector('[role="dialog"]')) {
+        if (typeof MutationObserver === "function" && document.body) {
+          observer = new MutationObserver(() => {
+            if (!document.querySelector('[role="dialog"]')) {
+              observer?.disconnect();
+              observer = null;
+              setFocusTick((count) => count + 1);
+            }
+          });
+          observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["role"] });
+        }
+        return;
+      }
       // A card or an overlay with the focus in it stays. The focus in a docked column holds nothing back: a card can still come out of the rail.
       const holds = (panel: HTMLElement | null) => panel?.getAttribute("data-shell-state") === "overlay" && panel.contains(document.activeElement);
       if (holds(sidebarPanel.current) || holds(dockPanel.current)) return;
       // Clamp to nextAt so 1ms OS timer jitter or clock skew cannot leave the transition permanently stalled.
       setHover((state) => reduceHover(state, { type: "tick", now: Math.max(Date.now(), nextAt) }, HOVER_MS));
     }, delay);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      observer?.disconnect();
+    };
   }, [hover.openAt, hover.closeAt, hover.pending, focusTick]);
 
   const onOverlayBlur = useCallback((event: FocusEvent<HTMLElement>) => {
@@ -220,6 +241,13 @@ export function ShellFrame(props: {
   function pin(side: Side) {
     // The settings directory stays while the settings are on: the switch has nothing to fold.
     if (side === "sidebar" && settingsOn && chrome.sidebar === "dock") return;
+    // In either full screen the key opens 对话 in its own window instead of the dock over the picture (A-149); in screen full
+    // screen alone the dock would only change behind the picture.
+    const screenFull = typeof document !== "undefined" && Boolean(document.fullscreenElement);
+    if (side === "dock" && (immersive || screenFull) && dockActive && props.onImmersiveDock && hover.overlay !== "dock") {
+      props.onImmersiveDock();
+      return;
+    }
     if (side === "dock" && immersive) {
       if (!dockActive) return;
       if (hover.overlay === "dock") {

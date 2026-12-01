@@ -1,10 +1,12 @@
 import {
   MangaError, OBJECT_KINDS, SIDEBAR_ITEM_TYPES, contextKey, itemTypeOfView, sidebarShown,
   type CommandEnvelope, type ContextId, type FindGroup, type FindItem, type FindType, type ObjectListKind, type ObjectRow, type RailView, type SidebarGroup, type SidebarItem, type SidebarItemType,
-  type SidebarProgress, type SidebarSection, type SidebarView,
+  type SidebarPlace, type SidebarProgress, type SidebarSection, type SidebarView,
 } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import { checkOpenable, inLibrarySql } from "./library-locations.ts";
+import { formatResourceDisplayName } from "./domain/resource-label.ts";
+import { resolveWorkFamily } from "./domain/virtual-entry.ts";
 import { displayTitle } from "./works-service.ts";
 import { availableResourceSql } from "./works-versions.ts";
 import { escapeLike as escapeLikeRaw } from "./shared/utils.ts";
@@ -25,6 +27,14 @@ const FINISHED = ["done", "failed"];
 const escapeLike = (text: string) => `%${escapeLikeRaw(text)}%`;
 /** The title the library shows for a work: the one the metadata chose, else the file's. */
 const workTitle = (title: unknown, projection: unknown): string => displayTitle({ title: String(title ?? ""), projection_json: String(projection ?? "{}") });
+/** Secondary tooltip line for a resource row: keeps the raw filename when formatted to `作品名 · 第 N 集`, else the work name when distinct. */
+const resourceDetail = (rawTitle: string, formattedTitle: string, parentWorkTitle: string | null, ordinalLabel: string | null): string | null => {
+  const raw = rawTitle.trim();
+  const ordinal = ordinalLabel?.trim() ?? "";
+  if (ordinal) return raw && raw !== formattedTitle && raw !== ordinal ? raw : null;
+  if (raw && raw !== formattedTitle) return raw;
+  return parentWorkTitle && parentWorkTitle !== formattedTitle ? parentWorkTitle : null;
+};
 
 /** What one command works out once and shares between its lists: which conversations hold a task, which files can be opened. */
 class Scan {
@@ -58,9 +68,11 @@ class Scan {
     return known;
   }
 
-  /** The conversations that are listed: the general ones, and the others once something was asked in them. */
-  listedSession(row: { id: string; kind: string }): boolean {
-    return row.kind === "shared" || row.kind === "project" || this.runs().has(row.id);
+  /** The conversations that are listed: topic conversations (project, global, and `最近` work/resource topics), plus legacy bound ones once spoken in. */
+  listedSession(row: { id: string; kind: string; projectId?: string | null }): boolean {
+    if (row.kind === "shared" || row.kind === "project") return true;
+    if ((row.projectId ?? null) === null && (row.kind === "work" || row.kind === "resource")) return true;
+    return this.runs().has(row.id);
   }
 }
 
@@ -156,17 +168,55 @@ export class SidebarService {
     if (type === "conversation") {
       for (const row of this.all<Row>(
         `SELECT s.id AS id, s.title AS title, s.kind AS kind, s.target_id AS targetId, s.updated_at AS updatedAt, COALESCE(s.project_id, '') AS k,
-           (SELECT r.title FROM resources r WHERE r.id = s.target_id AND s.kind = 'resource') AS resourceTitle,
-           (SELECT w.title FROM works w WHERE w.id = s.target_id AND s.kind = 'work') AS workTitle,
-           (SELECT w.projection_json FROM works w WHERE w.id = s.target_id AND s.kind = 'work') AS workProjection
-         FROM agent_sessions s ${one ? "WHERE COALESCE(s.project_id, '') = ?" : ""}`, ...(one ? [only] : []))) {
+           r.title AS resourceTitle, r.ordinal_label AS resourceOrdinal,
+           COALESCE(rw.title, remw.title) AS resourceWorkTitle, rw.projection_json AS resourceWorkProjection,
+           COALESCE(w.title, remw2.title) AS workTitle, w.projection_json AS workProjection,
+           w.id AS liveWork, w.media_kind AS liveWorkMedia, r.work_id AS resourceWork, r.kind AS resourceKind
+         FROM agent_sessions s
+         LEFT JOIN resources r ON s.kind = 'resource' AND r.id = s.target_id
+         LEFT JOIN works rw ON rw.id = r.work_id
+         LEFT JOIN removed_works remw ON remw.id = r.work_id
+         LEFT JOIN works w ON s.kind = 'work' AND w.id = s.target_id
+         LEFT JOIN removed_works remw2 ON s.kind = 'work' AND remw2.id = s.target_id
+         ${one ? "WHERE COALESCE(s.project_id, '') = ?" : ""}`, ...(one ? [only] : []))) {
         const place = places.get(String(row.k));
         const id = String(row.id);
         const kind = String(row.kind);
-        if (!place || !scan.listedSession({ id, kind })) continue;
+        const projectId = row.k ? String(row.k) : null;
+        if (!place || !scan.listedSession({ id, kind, projectId })) continue;
         if (kind === "resource" && row.targetId && !scan.openable(String(row.targetId))) continue;
-        const title = row.resourceTitle ? String(row.resourceTitle) : row.workTitle ? workTitle(row.workTitle, row.workProjection) : String(row.title);
-        add(place.key, this.item(place, { key: `conversation:${id}`, type, title, open: { kind: "conversation", id, general: kind === "shared" || kind === "project" }, updatedAt: String(row.updatedAt), running: scan.active().has(id) }), String(row.updatedAt));
+        const isTopic = kind === "shared" || kind === "project" || (projectId === null && (kind === "work" || kind === "resource"));
+        let title = String(row.title);
+        let detail: string | null = null;
+        if (row.resourceTitle) {
+          const raw = String(row.resourceTitle);
+          const parent = row.resourceWorkTitle ? workTitle(row.resourceWorkTitle, row.resourceWorkProjection) : null;
+          const ordinal = row.resourceOrdinal ? String(row.resourceOrdinal) : null;
+          const formatted = formatResourceDisplayName({ resourceTitle: raw, workTitle: parent, ordinalLabel: ordinal });
+          if (projectId === null && title !== raw && title !== formatted) {
+            detail = formatted;
+          } else {
+            title = formatted;
+            detail = resourceDetail(raw, title, parent, ordinal);
+          }
+        } else if (row.workTitle) {
+          const wTitle = workTitle(row.workTitle, row.workProjection);
+          if (projectId === null && title !== wTitle) {
+            detail = wTitle;
+          } else {
+            title = wTitle;
+          }
+        }
+        // Where its dock shows it as the current conversation (A-148): a project's conversation in the project, one about a work at the work, one about a
+        // file of no work at the file (a file of a work shows the work's conversations in its dock, so its own has no place there).
+        const dockPlace: SidebarPlace | undefined = kind === "project" && projectId
+          ? { kind: "project", id: projectId }
+          : projectId === null && kind === "work" && row.liveWork
+            ? { kind: "work", id: String(row.targetId), mediaKind: row.liveWorkMedia ? String(row.liveWorkMedia) : null }
+            : projectId === null && kind === "resource" && row.resourceKind && !row.resourceWork
+              ? { kind: "resource", id: String(row.targetId), mediaKind: String(row.resourceKind) }
+              : undefined;
+        add(place.key, this.item(place, { key: `conversation:${id}`, type, title, detail, open: { kind: "conversation", id, general: isTopic, ...(dockPlace ? { place: dockPlace } : {}) }, updatedAt: String(row.updatedAt), running: scan.active().has(id) }), String(row.updatedAt));
       }
     } else if (isMedia(type)) {
       const recent = places.get("");
@@ -193,46 +243,99 @@ export class SidebarService {
           }), String(row.at));
         }
       }
-      for (const row of this.all<Row>(
-        `SELECT pm.id AS materialId, pm.kind AS materialKind, pm.target_id AS targetId, pm.added_at AS addedAt, pm.project_id AS k,
+      const projectRows = this.all<Row>(
+        `SELECT pm.id AS materialId, pm.kind AS materialKind, pm.origin AS materialOrigin, pm.target_id AS targetId, pm.added_at AS addedAt, pm.project_id AS k,
            w.title AS wTitle, w.projection_json AS wProjection, w.cover_id AS wCover,
-           r.title AS rTitle, r.work_id AS rWork, rw.title AS rwTitle, rw.projection_json AS rwProjection, rw.cover_id AS rwCover,
+           r.title AS rTitle, r.ordinal_label AS rOrdinal, r.work_id AS rWork,
+           COALESCE(rw.title, remw.title) AS rwTitle, rw.projection_json AS rwProjection, rw.cover_id AS rwCover,
            (SELECT MAX(p.last_interaction_at) FROM progress p JOIN resources pr ON pr.id = p.resource_id
              WHERE p.context_id = pm.project_id AND ((pm.kind = 'work' AND pr.work_id = pm.target_id) OR (pm.kind = 'resource' AND pr.id = pm.target_id))) AS seenAt
          FROM project_materials pm
          LEFT JOIN works w ON pm.kind = 'work' AND w.id = pm.target_id
          LEFT JOIN resources r ON pm.kind = 'resource' AND r.id = pm.target_id
          LEFT JOIN works rw ON rw.id = r.work_id
+         LEFT JOIN removed_works remw ON remw.id = r.work_id
          WHERE ((pm.kind = 'work' AND w.media_kind = ? AND EXISTS (SELECT 1 FROM resources wr WHERE wr.work_id = w.id AND ${inLibrarySql("wr")} AND ${availableResourceSql("wr")}))
-             OR (pm.kind = 'resource' AND COALESCE(rw.media_kind, r.kind) = ? AND ${inLibrarySql("r")}))
-           ${one ? "AND pm.project_id = ?" : ""}`, type, type, ...(one ? [only] : []))) {
+             OR (pm.kind = 'resource' AND COALESCE(rw.media_kind, remw.media_kind, r.kind) = ? AND ${inLibrarySql("r")}))
+           ${one ? "AND pm.project_id = ?" : ""}`, type, type, ...(one ? [only] : []));
+      // Pass 1: emit whole-work rows and record every work family they cover so auto-opened episode rows collapse under the work.
+      const coveredWorks = new Map<string, Set<string>>();
+      for (const row of projectRows) {
+        if (row.materialKind !== "work") continue;
         const place = places.get(String(row.k));
         if (!place) continue;
         const targetId = String(row.targetId);
         const at = String(row.seenAt ?? row.addedAt);
-        if (row.materialKind === "work") {
-          add(place.key, this.item(place, {
-            key: `work:${targetId}`, type, title: workTitle(row.wTitle, row.wProjection), open: { kind: "work", id: targetId, mediaKind: type }, updatedAt: at,
-            materialId: String(row.materialId), coverId: row.wCover ? String(row.wCover) : null, progress: this.progressOf(place.key, null, targetId),
-          }), at);
-          continue;
+        let covered = coveredWorks.get(place.key);
+        if (!covered) {
+          covered = new Set<string>();
+          coveredWorks.set(place.key, covered);
         }
-        if (!scan.openable(targetId)) continue;
-        const parent = row.rWork && row.rwTitle ? workTitle(row.rwTitle, row.rwProjection) : null;
+        for (const familyId of resolveWorkFamily(this.store, targetId)) covered.add(familyId);
         add(place.key, this.item(place, {
-          key: `resource:${targetId}`, type, title: String(row.rTitle), detail: parent && parent !== row.rTitle ? parent : null,
-          open: { kind: "resource", id: targetId, workId: row.rWork ? String(row.rWork) : null, mediaKind: type }, updatedAt: at, materialId: String(row.materialId),
+          key: `work:${targetId}`, type, title: workTitle(row.wTitle, row.wProjection), open: { kind: "work", id: targetId, mediaKind: type }, updatedAt: at,
+          materialId: String(row.materialId), coverId: row.wCover ? String(row.wCover) : null, progress: this.progressOf(place.key, null, targetId),
+        }), at);
+      }
+      // Pass 2: emit standalone or manually pinned resource rows; skip auto-added episodes covered by a work row in the same project.
+      for (const row of projectRows) {
+        if (row.materialKind !== "resource") continue;
+        const place = places.get(String(row.k));
+        if (!place) continue;
+        const targetId = String(row.targetId);
+        const rWork = row.rWork ? String(row.rWork) : null;
+        if (row.materialOrigin === "auto" && rWork && coveredWorks.get(place.key)?.has(rWork)) continue;
+        if (!scan.openable(targetId)) continue;
+        const at = String(row.seenAt ?? row.addedAt);
+        const parent = rWork && row.rwTitle ? workTitle(row.rwTitle, row.rwProjection) : null;
+        const ordinal = row.rOrdinal ? String(row.rOrdinal) : null;
+        const raw = String(row.rTitle);
+        const title = formatResourceDisplayName({ resourceTitle: raw, workTitle: parent, ordinalLabel: ordinal });
+        add(place.key, this.item(place, {
+          key: `resource:${targetId}`, type, title, detail: resourceDetail(raw, title, parent, ordinal),
+          open: { kind: "resource", id: targetId, workId: rWork, mediaKind: type }, updatedAt: at, materialId: String(row.materialId),
           coverId: row.rwCover ? String(row.rwCover) : null, progress: this.progressOf(place.key, targetId, null),
         }), at);
       }
     } else if (type === "note") {
+      const resourceOf = this.store.sqlite.prepare("SELECT work_id AS workId, kind FROM resources WHERE id = ?");
+      const workOf = this.store.sqlite.prepare("SELECT media_kind AS mediaKind FROM works WHERE id = ?");
+      // The sources of every note, read once for the list (as the dock's lists read them): its first source's file, and the first work its sources name.
+      let sources: Map<string, { resourceId: string; workId: string | null }> | null = null;
+      const sourceOf = (noteId: string) => {
+        if (!sources) {
+          sources = new Map();
+          for (const ref of this.all<Row>("SELECT f.from_object_id AS noteId, a.resource_id AS resourceId, a.work_id AS workId FROM refs f JOIN anchors a ON a.id = f.to_id WHERE f.to_kind = 'anchor' ORDER BY f.rowid")) {
+            const id = String(ref.noteId);
+            const known = sources.get(id);
+            if (!known) sources.set(id, { resourceId: String(ref.resourceId), workId: ref.workId ? String(ref.workId) : null });
+            else if (!known.workId && ref.workId) known.workId = String(ref.workId);
+          }
+        }
+        return sources.get(noteId);
+      };
       for (const row of this.all<Row>(
-        `SELECT o.id AS id, o.title AS title, o.updated_at AS updatedAt, pm.id AS materialId, COALESCE(pm.project_id, '') AS k FROM content_objects o
+        `SELECT o.id AS id, o.title AS title, o.updated_at AS updatedAt, pm.id AS materialId, COALESCE(pm.project_id, '') AS k,
+           o.work_id AS ownWork, CASE WHEN json_valid(o.scope_json) THEN json_extract(o.scope_json, '$.resourceId') END AS scopeResource
+         FROM content_objects o
          LEFT JOIN project_materials pm ON pm.kind = 'note' AND pm.target_id = o.id
          WHERE o.type = 'notes.document' AND o.deleted_at IS NULL ${one ? "AND COALESCE(pm.project_id, '') = ?" : ""}`, ...(one ? [only] : []))) {
         const place = places.get(String(row.k));
         if (!place) continue;
-        add(place.key, this.item(place, { key: `note:${row.id}`, type, title: String(row.title), open: { kind: "note", id: String(row.id) }, updatedAt: String(row.updatedAt), materialId: row.materialId ? String(row.materialId) : null }), String(row.updatedAt));
+        // Where its dock lists it (A-148): the project that holds it; in 最近 the work it is about, else the file of no work it is about. The owner is read
+        // as the dock's own lists read it (the note's work, its first source, the file it was written beside).
+        let dockPlace: SidebarPlace | undefined;
+        if (row.k) dockPlace = { kind: "project", id: String(row.k) };
+        else {
+          const source = sourceOf(String(row.id));
+          const resourceId = source?.resourceId ?? (row.scopeResource ? String(row.scopeResource) : null);
+          const resource = resourceId ? resourceOf.get(resourceId) as { workId: string | null; kind: string } | undefined : undefined;
+          const workId = row.ownWork ? String(row.ownWork) : source?.workId ?? resource?.workId ?? null;
+          const work = workId ? workOf.get(workId) as { mediaKind: string | null } | undefined : undefined;
+          if (workId && work) dockPlace = { kind: "work", id: workId, mediaKind: work.mediaKind };
+          else if (resourceId && resource && !resource.workId && scan.openable(resourceId)) dockPlace = { kind: "resource", id: resourceId, mediaKind: resource.kind };
+        }
+        add(place.key, this.item(place, { key: `note:${row.id}`, type, title: String(row.title), open: { kind: "note", id: String(row.id), ...(dockPlace ? { place: dockPlace } : {}) }, updatedAt: String(row.updatedAt), materialId: row.materialId ? String(row.materialId) : null }), String(row.updatedAt));
       }
     } else if (isObjectType(type)) {
       for (const row of this.all<Row>(`SELECT id, title, updated_at AS updatedAt, project_id AS k FROM ${OBJECT_TABLE[type]} WHERE project_id IS NOT NULL ${one ? "AND project_id = ?" : ""}`, ...(one ? [only] : []))) {
@@ -389,17 +492,50 @@ export class SidebarService {
     if (wants("conversation")) {
       const rows = this.all<Row>(
         `SELECT s.id AS id, s.title AS title, s.kind AS kind, s.target_id AS targetId, s.updated_at AS updatedAt, s.project_id AS projectId, p.name AS projectName,
-           (SELECT r.title FROM resources r WHERE r.id = s.target_id AND s.kind = 'resource') AS resourceTitle
-         FROM agent_sessions s LEFT JOIN projects p ON p.id = s.project_id
-         WHERE s.title LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM resources r WHERE r.id = s.target_id AND s.kind = 'resource' AND r.title LIKE ? ESCAPE '\\')
-         ORDER BY s.updated_at DESC, s.id LIMIT 200`, like, like);
+           r.title AS resourceTitle, r.ordinal_label AS resourceOrdinal,
+           COALESCE(rw.title, remw.title) AS resourceWorkTitle, rw.projection_json AS resourceWorkProjection,
+           COALESCE(w.title, remw2.title) AS workTitle, w.projection_json AS workProjection
+         FROM agent_sessions s
+         LEFT JOIN projects p ON p.id = s.project_id
+         LEFT JOIN resources r ON s.kind = 'resource' AND r.id = s.target_id
+         LEFT JOIN works rw ON rw.id = r.work_id
+         LEFT JOIN removed_works remw ON remw.id = r.work_id
+         LEFT JOIN works w ON s.kind = 'work' AND w.id = s.target_id
+         LEFT JOIN removed_works remw2 ON s.kind = 'work' AND remw2.id = s.target_id
+         WHERE s.title LIKE ? ESCAPE '\\'
+            OR (s.kind = 'resource' AND (r.title LIKE ? ESCAPE '\\' OR r.ordinal_label LIKE ? ESCAPE '\\' OR rw.title LIKE ? ESCAPE '\\' OR json_extract(rw.projection_json, '$.title.value') LIKE ? ESCAPE '\\' OR remw.title LIKE ? ESCAPE '\\'))
+            OR (s.kind = 'work' AND (w.title LIKE ? ESCAPE '\\' OR json_extract(w.projection_json, '$.title.value') LIKE ? ESCAPE '\\' OR remw2.title LIKE ? ESCAPE '\\'))
+         ORDER BY s.updated_at DESC, s.id LIMIT 200`, like, like, like, like, like, like, like, like, like);
       const made: FindItem[] = [];
       for (const row of rows) {
         if (made.length >= limit) break;
-        if (!scan.listedSession({ id: String(row.id), kind: String(row.kind) })) continue;
-        if (row.kind === "resource" && row.targetId && !scan.openable(String(row.targetId))) continue;
-        const general = row.kind === "shared" || row.kind === "project";
-        made.push({ key: `conversation:${row.id}`, type: "conversation", title: String(row.resourceTitle ?? row.title), detail: null, open: { kind: "conversation", id: String(row.id), general }, ...named(row.projectId ? String(row.projectId) : null, row.projectName ? String(row.projectName) : null), updatedAt: String(row.updatedAt), running: scan.active().has(String(row.id)), materialId: null, coverId: null, progress: null });
+        const kind = String(row.kind);
+        const projectId = row.projectId ? String(row.projectId) : null;
+        if (!scan.listedSession({ id: String(row.id), kind, projectId })) continue;
+        if (kind === "resource" && row.targetId && !scan.openable(String(row.targetId))) continue;
+        const general = kind === "shared" || kind === "project" || (projectId === null && (kind === "work" || kind === "resource"));
+        let title = String(row.title);
+        let detail: string | null = null;
+        if (row.resourceTitle) {
+          const raw = String(row.resourceTitle);
+          const parent = row.resourceWorkTitle ? workTitle(row.resourceWorkTitle, row.resourceWorkProjection) : null;
+          const ordinal = row.resourceOrdinal ? String(row.resourceOrdinal) : null;
+          const formatted = formatResourceDisplayName({ resourceTitle: raw, workTitle: parent, ordinalLabel: ordinal });
+          if (projectId === null && title !== raw && title !== formatted) {
+            detail = formatted;
+          } else {
+            title = formatted;
+            detail = resourceDetail(raw, title, parent, ordinal);
+          }
+        } else if (row.workTitle) {
+          const wTitle = workTitle(row.workTitle, row.workProjection);
+          if (projectId === null && title !== wTitle) {
+            detail = wTitle;
+          } else {
+            title = wTitle;
+          }
+        }
+        made.push({ key: `conversation:${row.id}`, type: "conversation", title, detail, open: { kind: "conversation", id: String(row.id), general }, ...named(projectId, row.projectName ? String(row.projectName) : null), updatedAt: String(row.updatedAt), running: scan.active().has(String(row.id)), materialId: null, coverId: null, progress: null });
       }
       push("conversation", made);
     }
@@ -413,14 +549,20 @@ export class SidebarService {
       const items: FindItem[] = works.map((row) => ({ key: `work:${row.id}`, type, title: workTitle(row.title, row.projection), detail: null, open: { kind: "work", id: String(row.id), mediaKind: type }, contextName: null, updatedAt: String(row.createdAt), running: false, materialId: null, coverId: row.coverId ? String(row.coverId) : null, progress: null }));
       if (items.length < limit) {
         const resources = this.all<Row>(
-          `SELECT r.id AS id, r.title AS title, r.work_id AS workId, r.created_at AS createdAt, w.title AS wTitle, w.projection_json AS wProjection, w.cover_id AS coverId
-           FROM resources r LEFT JOIN works w ON w.id = r.work_id
-           WHERE COALESCE(w.media_kind, r.kind) = ? AND ${inLibrarySql("r")} AND r.title LIKE ? ESCAPE '\\' ORDER BY r.created_at DESC, r.id LIMIT ?`, type, like, (limit - items.length) * 3 + 6);
+          `SELECT r.id AS id, r.title AS title, r.ordinal_label AS ordinalLabel, r.work_id AS workId, r.created_at AS createdAt,
+             COALESCE(w.title, remw.title) AS wTitle, w.projection_json AS wProjection, w.cover_id AS coverId
+           FROM resources r LEFT JOIN works w ON w.id = r.work_id LEFT JOIN removed_works remw ON remw.id = r.work_id
+           WHERE COALESCE(w.media_kind, remw.media_kind, r.kind) = ? AND ${inLibrarySql("r")}
+             AND (r.title LIKE ? ESCAPE '\\' OR r.ordinal_label LIKE ? ESCAPE '\\')
+           ORDER BY r.created_at DESC, r.id LIMIT ?`, type, like, like, (limit - items.length) * 3 + 6);
         for (const row of resources) {
           if (items.length >= limit) break;
           if (!scan.openable(String(row.id))) continue;
           const parent = row.workId && row.wTitle ? workTitle(row.wTitle, row.wProjection) : null;
-          items.push({ key: `resource:${row.id}`, type, title: String(row.title), detail: parent && parent !== row.title ? parent : null, open: { kind: "resource", id: String(row.id), workId: row.workId ? String(row.workId) : null, mediaKind: type }, contextName: null, updatedAt: String(row.createdAt), running: false, materialId: null, coverId: row.coverId ? String(row.coverId) : null, progress: null });
+          const ordinal = row.ordinalLabel ? String(row.ordinalLabel) : null;
+          const raw = String(row.title);
+          const title = formatResourceDisplayName({ resourceTitle: raw, workTitle: parent, ordinalLabel: ordinal });
+          items.push({ key: `resource:${row.id}`, type, title, detail: resourceDetail(raw, title, parent, ordinal), open: { kind: "resource", id: String(row.id), workId: row.workId ? String(row.workId) : null, mediaKind: type }, contextName: null, updatedAt: String(row.createdAt), running: false, materialId: null, coverId: row.coverId ? String(row.coverId) : null, progress: null });
         }
       }
       push(type, items);

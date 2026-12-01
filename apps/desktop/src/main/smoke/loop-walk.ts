@@ -157,29 +157,29 @@ async function longSession(appService: MangaProductApp, call: Call, view: Browse
     if (loadedAfterNotice < loadedBefore) problems.push(`a refresh folded the loaded pages back (${loadedBefore} → ${loadedAfterNotice})`);
     if (moved(anchor, afterNotice)) problems.push("a refresh moved the message at the top of the viewport");
 
-    // An old message outside the viewport is deleted and the list refreshed: it is gone and the viewport stays.
+    // An old message pair outside the viewport is deleted and the list refreshed: it is gone and the viewport stays.
     const loadedIds = await js<string[]>(view, `[...${DOCK}.querySelectorAll('[data-testid="chat-rows"] .chat-row > [data-testid^="bubble-"]')].map((el) => el.getAttribute("data-testid"))`);
-    const victim = seeded.noteIds.find((id) => !loadedIds.includes(`bubble-note-${id}`) && appService.store.sqlite.prepare("SELECT created_at FROM content_objects WHERE id = ?").pluck().get(id) as string >= new Date(Date.UTC(2026, 0, 1) + (seeded.runIds.length + seeded.noteIds.length - 150) * 1000).toISOString());
-    if (victim) {
-      await value(call, "notes.delete", { objectId: victim });
+    const victimRun = seeded.runIds.slice(-150).find((id) => !loadedIds.includes(`bubble-user-${id}:user`) && !loadedIds.includes(`bubble-agent-${id}:agent`));
+    if (victimRun) {
+      appService.store.sqlite.prepare("DELETE FROM agent_runs WHERE id = ?").run(victimRun);
       const beforeDelete = await anchorRow(view);
       const count = await loadedCount(view);
       appService.notify("work.updated", { resourceId: seeded.resourceId });
-      const dropped = await waitUntil(view, `${loadedCountExpr()} === ${count - 1}`, 5000);
+      const dropped = await waitUntil(view, `${loadedCountExpr()} === ${count - 2}`, 5000);
       await waitUntil(view, `Boolean(${SCROLLER}?.querySelector(".chat-row"))`, 2000);
       await waitFrames(view, 2);
       const afterDelete = beforeDelete ? await offsetOf(view, beforeDelete.id) : null;
       detail.deleted = { dropped, before: beforeDelete, afterOffset: afterDelete };
       if (!dropped) problems.push("the deleted message is still in the list after the refresh");
       if (moved(beforeDelete, afterDelete)) problems.push("deleting a message outside the viewport moved the viewport");
-    } else problems.push("no loaded note outside the viewport to delete");
+    } else problems.push("no loaded run outside the viewport to delete");
     await capturePage(view, evidenceDir, "ui-chat-long-session.png");
 
     // Back at the bottom, a reply streams: the list stays at the bottom; scrolled up in the middle of it, the list is not pulled back.
     await clickTestId(view, "chat-scroll-bottom", 3000);
     await waitUntil(view, `(() => { const s = ${SCROLLER}; return s.scrollHeight - s.scrollTop - s.clientHeight <= 1; })()`, 5000);
     await waitFrames(view, 2);
-    await clickTestId(view, "chat-mode-ask", 3000);
+    await clickTestId(view, "dock-tab-chat", 3000);
     await setField(view, "agent-composer", "流式回答的时候贴着底部吗？");
     const sent = await clickTestId(view, "agent-send", 3000);
     const live = sent && await waitUntil(view, `${DOCK}?.querySelector('[data-testid^="bubble-agent-"][data-status="running"]')`, 10_000);

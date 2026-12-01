@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { startApp } from "../helpers/app.ts";
-import { seedComic } from "../helpers/media-seed.ts";
+import { seedComic, seedVideo } from "../helpers/media-seed.ts";
 
 /**
  * What opening something inside a project adds to it (A-95, Q-33 item 2): a reference with the origin "auto" that the person can take out, and that
@@ -81,5 +81,35 @@ describe("references that opening something adds to a project (Q-33)", () => {
     expect((await run(ctx, "project.addMaterial", { projectId: project.id, kind: "work", targetId: comic.workId, origin: "other" })).error?.code).toBe("VALIDATION_ERROR");
     ok(await run(ctx, "project.delete", { projectId: project.id }));
     expect(exclusions(ctx, project.id)).toEqual([]);
+  });
+
+  it("skips auto-adding an episode when its own work is already in the project, keeps Agent scope bounded to added works, and still allows manual additions", async () => {
+    const ctx = await boot();
+    const versionA = seedVideo(ctx.app, { title: "相反的你和我 [A组]" });
+    const versionB = seedVideo(ctx.app, { title: "相反的你和我 [B组]" });
+    for (const workId of [versionA.workId, versionB.workId]) {
+      ctx.app.store.sqlite.prepare(
+        "INSERT INTO work_links(work_id, provider_id, external_id, snapshot_json, confirmed_at, namespace, link_state) VALUES (?,?,?,?,?,?,?)",
+      ).run(workId, "bangumi", "540900", "{}", "2026-10-01T00:00:00.000Z", "bangumi:subject", "linked");
+    }
+
+    const project = ok<{ id: string }>(await run(ctx, "project.create", { name: "整部作品项目" }));
+    ok<Material>(await run(ctx, "project.addMaterial", { projectId: project.id, kind: "work", targetId: versionA.workId }));
+
+    // Opening an episode of the same work skips adding a redundant flat resource row.
+    expect(ok(await run(ctx, "project.addMaterial", { projectId: project.id, kind: "resource", targetId: versionA.resourceId, origin: "auto" }))).toEqual({ skipped: "covered" });
+    expect(await materials(ctx, project.id)).toHaveLength(1);
+    // Virtual-work project scope covers Bangumi sibling versions sharing the same virtual entry.
+    expect(new Set(ctx.app.projects.scopeResourceIds(project.id))).toEqual(new Set([versionA.resourceId, versionB.resourceId]));
+
+    // Opening an episode of a Bangumi sibling work not in the project still auto-adds that resource so project chat can read it cleanly.
+    const siblingAuto = ok<Material>(await run(ctx, "project.addMaterial", { projectId: project.id, kind: "resource", targetId: versionB.resourceId, origin: "auto" }));
+    expect(siblingAuto).toMatchObject({ kind: "resource", targetId: versionB.resourceId, origin: "auto" });
+    expect(new Set(ctx.app.projects.scopeResourceIds(project.id))).toEqual(new Set([versionA.resourceId, versionB.resourceId]));
+
+    // Explicitly adding a single episode of versionA by hand (origin: "manual") still works.
+    const pinned = ok<Material>(await run(ctx, "project.addMaterial", { projectId: project.id, kind: "resource", targetId: versionA.resourceId }));
+    expect(pinned).toMatchObject({ kind: "resource", targetId: versionA.resourceId, origin: "manual" });
+    expect(await materials(ctx, project.id)).toHaveLength(3);
   });
 });

@@ -25,8 +25,9 @@ export function isImeEvent(event: ImeEventLike, composing = false): boolean {
 
 /** Whether `target` is an element where printable/navigation keys belong to text editing rather than global shortcuts. */
 export function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable) return true;
-  const tag = target.tagName;
+  // By node type, not `instanceof`: a field in a tool window of its own (A-149) was made by that window.
+  if (typeof target !== "object" || target === null || (target as Node).nodeType !== 1) return false;
+  if ((target as HTMLElement).isContentEditable) return true;
+  const tag = (target as Element).tagName;
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 }

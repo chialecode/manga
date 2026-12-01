@@ -83,9 +83,9 @@ export async function runMediaSmoke(input: Input): Promise<Record<string, unknow
     return true;
   }
 
-  /** The subtitle, audio and episode menus sit in the player's "more" panel. */
+  /** The subtitle, audio and episode menus sit in the bar, or in the "…" panel when the bar is narrow (A-147: a wide bar may have no "…"). */
   async function openMore(): Promise<boolean> {
-    if (await js<boolean>(view, `Boolean(document.querySelector('[data-testid="video-more-panel"]'))`)) return true;
+    if (await js<boolean>(view, `Boolean(document.querySelector('[data-testid="video-more-panel"]') || document.querySelector('[data-testid="video-subtitles"]'))`)) return true;
     return clickTestId(view, "video-more");
   }
 

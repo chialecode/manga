@@ -1,6 +1,6 @@
 import type { BrowserWindow } from "electron";
 import type { MangaProductApp } from "@manga/app-core";
-import { clickTestId, openFromShelf, openRecords, revealNovelControls, selectText, setField, waitForTestId, waitFrames, waitUntil } from "./driver.ts";
+import { clickTestId, openDockKind, openFromShelf, openRecords, revealNovelControls, selectText, setField, waitForTestId, waitFrames, waitUntil } from "./driver.ts";
 import { caller, ensureDock, fullscreenRoundTrip, js, type FlowResult } from "./common.ts";
 
 /**
@@ -132,13 +132,13 @@ export async function runReadingLoopSmoke(appService: MangaProductApp, grant: st
   // Plan D: selecting text opens the floating bubble; clicking "问 Agent" attaches the selection tag to the right dock.
   const tagBubbled = await clickTestId(view, "selection-bubble-ask", 4000);
   const tagShown = tagBubbled && await waitUntil(view, `document.querySelector('[data-testid="chat-tag-selection"]')`, 8000);
-  // A note from the right pane: the picked passage is its source, the typed text is the user's own.
-  await clickTestId(view, "chat-mode-note");
-  await setField(view, "agent-composer", NOTE_TEXT);
-  await waitUntil(view, `(document.querySelector('[data-testid="agent-composer"]')?.value ?? "") === ${JSON.stringify(NOTE_TEXT)}`, 3000);
+  // A note from the right-dock Notes tab: the picked passage is its source, the typed text is the user's own.
+  await openDockKind(view, "note");
+  await setField(view, "dock-note-input", NOTE_TEXT);
+  await waitUntil(view, `(document.querySelector('[data-testid="dock-note-input"]')?.value ?? "") === ${JSON.stringify(NOTE_TEXT)}`, 3000);
   const noteAt = Date.now();
-  const noteSent = await clickTestId(view, "agent-send");
-  const bubbleShown = noteSent && await waitUntil(view, `document.querySelector('[data-testid^="bubble-note-"]')`, 20_000);
+  const noteSent = await clickTestId(view, "dock-note-save");
+  const bubbleShown = noteSent && await waitUntil(view, `document.querySelector('[data-testid^="dock-note-card-"]')`, 20_000);
   // The bubble is the receipt the user waits for, so the timing ends there and not at the click.
   const noteMs = Date.now() - noteAt;
   const workspace = await call("workspace.get", {});
@@ -253,12 +253,10 @@ export async function runReadingLoopSmoke(appService: MangaProductApp, grant: st
   askTagShown = askBubbled && await waitUntil(view, `document.querySelector('[data-testid="chat-tag-selection"]')`, 8000);
   if (askTagShown && recorded) {
     await ensureDock(view);
-    await clickTestId(view, "chat-plus");
-    if (await clickTestId(view, "chat-plus-materials")) {
-      await clickTestId(view, `note-material-${recorded.id}`, 8000);
-      await clickTestId(view, "materials-dialog-close");
-    }
-    await clickTestId(view, "chat-mode-ask");
+    // The note goes with the question as an @ reference, cited from the dock's notes (A-146).
+    await openDockKind(view, "note");
+    await clickTestId(view, `dock-note-cite-${recorded.id}`, 8000);
+    await clickTestId(view, "dock-tab-chat");
     await setField(view, "agent-composer", ASK_TEXT);
     await waitUntil(view, `(document.querySelector('[data-testid="agent-composer"]')?.value ?? "") === ${JSON.stringify(ASK_TEXT)}`, 3000);
     await clickTestId(view, "agent-send");

@@ -135,9 +135,11 @@ export function formatReleaseNotesMarkdown({
 }
 
 /**
- * Pure decision function for the weekly release workflow `decide` job (计划 4.9, AT-163):
+ * Pure decision function for the weekly release / build-check workflow `decide` job (计划 4.9, AT-163):
  * - No `v0.1.*` tag yet -> `shouldRelease: true`, `version: "0.1.1"`.
- * - Highest `v0.1.*` tag has 0 commits after it -> `shouldRelease: false`, `reason: "本周没有新的合并"`.
+ * - Highest `v0.1.*` tag has 0 commits after it:
+ *   - default (`alwaysBuild: false`) -> `shouldRelease: false`, `reason: "本周没有新的合并"`.
+ *   - build-check mode (`alwaysBuild: true` / `--build-check`) -> `shouldRelease: true`, `version: "0.1.<nextPatch>"`, `tag: "v0.1.<nextPatch>"`.
  * - Highest `v0.1.*` tag has >= 1 commits after it -> `shouldRelease: true`, `version: "0.1.<highest + 1>"`, lists merged PRs/commits.
  */
 export function decideWeeklyRelease({
@@ -149,6 +151,7 @@ export function decideWeeklyRelease({
   previousSchemaVersion = null,
   willUpgradeSchema = false,
   ciMode = true,
+  alwaysBuild = false,
 } = {}) {
   const sortedTags = parseReleaseTags(tags);
   const highest = sortedTags[0] ?? null;
@@ -190,23 +193,48 @@ export function decideWeeklyRelease({
     };
   }
 
-  if (commits.length === 0) {
-    return {
-      shouldRelease: false,
-      version: null,
-      tag: null,
-      previousTag: highest.tag,
-      headSha: headSha || null,
-      reason: "本周没有新的合并",
-      commits: [],
-      pullRequests: [],
-      notesMarkdown: "",
-    };
-  }
-
   const nextPatch = highest.patch === 0 ? 1 : highest.patch + 1;
   const version = `0.1.${nextPatch}`;
   const tag = `v0.1.${nextPatch}`;
+
+  if (commits.length === 0) {
+    if (!alwaysBuild) {
+      return {
+        shouldRelease: false,
+        version: null,
+        tag: null,
+        previousTag: highest.tag,
+        headSha: headSha || null,
+        reason: "本周没有新的合并",
+        commits: [],
+        pullRequests: [],
+        notesMarkdown: "",
+      };
+    }
+
+    const notesMarkdown = formatReleaseNotesMarkdown({
+      version,
+      previousTag: highest.tag,
+      commits: [],
+      repository,
+      schemaVersion,
+      previousSchemaVersion,
+      willUpgradeSchema,
+      ciMode,
+    });
+    return {
+      shouldRelease: true,
+      version,
+      tag,
+      previousTag: highest.tag,
+      headSha: headSha || null,
+      reason: `每周构建检查（自 ${highest.tag} 以来无新合并，仍以 ${version} 验证构建与演练）`,
+      commits: [],
+      pullRequests: [],
+      notesMarkdown,
+    };
+  }
+
   const notesMarkdown = formatReleaseNotesMarkdown({
     version,
     previousTag: highest.tag,
@@ -253,11 +281,13 @@ export function readGitWeeklyReleaseInputs(cwd = process.cwd()) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const alwaysBuild = process.argv.includes("--build-check");
   const inputs = readGitWeeklyReleaseInputs(process.cwd());
   const decision = decideWeeklyRelease({
     ...inputs,
     repository: process.env.GITHUB_REPOSITORY || "chialecode/manga",
     ciMode: true,
+    alwaysBuild,
   });
 
   if (process.env.GITHUB_OUTPUT) {
@@ -273,6 +303,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 
   console.log(JSON.stringify({
     check: "release-decide",
+    alwaysBuild,
     shouldRelease: decision.shouldRelease,
     version: decision.version,
     tag: decision.tag,

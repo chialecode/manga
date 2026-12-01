@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { NoteBlock } from "@manga/contracts/reading";
 import type { Translator } from "@manga/i18n";
 import { asArray, call, messageOf } from "../lib/api.ts";
-import type { NoteDoc, NoteRevision } from "../lib/types.ts";
+import type { NoteDoc, NoteRevision, NoteSourceMeta } from "../lib/types.ts";
 import { autoAddMaterial } from "../lib/materials.ts";
 import { localStorageDrafts } from "../note-schema.ts";
 
@@ -29,7 +29,7 @@ export function useNotes(deps: NotesDeps) {
 
   async function open(objectId: string, focusBlockId?: string, options?: { remount?: boolean }): Promise<void> {
     const mine = ++request.current;
-    let value: { revision?: number; title?: string; tags?: string[]; document?: { blocks?: NoteBlock[] }; sourceStatus?: string; sources?: Array<{ resourceId?: string }> };
+    let value: { revision?: number; title?: string; tags?: string[]; document?: { blocks?: NoteBlock[] }; sourceStatus?: string; sources?: NoteSourceMeta[] };
     try {
       value = await call("notes.get", { objectId });
     } catch (error) {
@@ -37,6 +37,7 @@ export function useNotes(deps: NotesDeps) {
       return;
     }
     if (mine !== request.current) return;
+    const sources = asArray<NoteSourceMeta>(value.sources);
     setDoc({
       objectId,
       revision: Number(value.revision ?? 1),
@@ -44,7 +45,8 @@ export function useNotes(deps: NotesDeps) {
       tags: value.tags ?? [],
       blocks: value.document?.blocks ?? [],
       sourceStatus: value.sourceStatus,
-      resourceId: value.sources?.[0]?.resourceId ?? null,
+      resourceId: sources[0]?.resourceId ?? null,
+      sources,
     });
     if (options?.remount) setEpoch((current) => current + 1);
     setFocusBlock(focusBlockId ?? null);
@@ -111,6 +113,6 @@ export function useNotes(deps: NotesDeps) {
   }
 
   return {
-    doc, history, showHistory, epoch, renaming, setRenaming, focusBlock, open, close: () => { request.current += 1; setDoc(null); setShowHistory(false); setRenaming(false); }, save, rename, loadHistory, restore,
+    doc, history, showHistory, setShowHistory, epoch, renaming, setRenaming, focusBlock, open, close: () => { request.current += 1; setDoc(null); setShowHistory(false); setRenaming(false); }, save, rename, loadHistory, restore,
   };
 }

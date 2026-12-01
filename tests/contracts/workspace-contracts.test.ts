@@ -216,7 +216,7 @@ describe("the layouts of the views (version 2)", () => {
 describe("the shell preference", () => {
   it("is version 2: a sidebar and a dock, the context to come back to, what the close button does, quick-note position, and no mode", () => {
     expect(ShellPreferenceSchema.parse(DEFAULT_SHELL_PREFERENCE)).toEqual(DEFAULT_SHELL_PREFERENCE);
-    expect(Object.keys(DEFAULT_SHELL_PREFERENCE).sort()).toEqual(["dock", "lastContext", "quickNote", "rail", "reading", "sidebar", "spoilerGuard", "version", "window"]);
+    expect(Object.keys(DEFAULT_SHELL_PREFERENCE).sort()).toEqual(["dock", "lastContext", "popouts", "quickNote", "rail", "reading", "sidebar", "spoilerGuard", "version", "window"]);
     expect(ShellPreferenceSchema.safeParse({ ...DEFAULT_SHELL_PREFERENCE, mode: "creator" }).success).toBe(false);
     expect(ShellPreferenceSchema.safeParse({ ...DEFAULT_SHELL_PREFERENCE, version: 1 }).success).toBe(false);
     // Records saved before `quickNote` existed default cleanly to `null` (default centered placement).
@@ -227,6 +227,17 @@ describe("the shell preference", () => {
     expect(() => validateCommandInput("settings.setShell", { quickNote: null })).not.toThrow();
     for (const bad of [{ x: -1, y: 10 }, { x: 12.5, y: 10 }, { x: 10, y: 99_999 }, { x: 10, y: 10, extra: 1 }]) {
       expect(() => validateCommandInput("settings.setShell", { quickNote: bad }), JSON.stringify(bad)).toThrow();
+    }
+  });
+
+  it("keeps where each tool window was left (A-149): a record saved before them reads with none, and a place is whole screen pixels", () => {
+    const { popouts: _none, ...before } = DEFAULT_SHELL_PREFERENCE;
+    expect(ShellPreferenceSchema.parse(before).popouts).toEqual({});
+    const left = { x: -1600, y: 120, width: 420, height: 640 };
+    expect(ShellPreferenceSchema.parse({ ...DEFAULT_SHELL_PREFERENCE, popouts: { chat: left } }).popouts).toEqual({ chat: left });
+    expect(() => validateCommandInput("settings.setShell", { popouts: { note: { x: 10, y: 20, width: 460, height: 260 } } })).not.toThrow();
+    for (const bad of [{ chat: { x: 1.5, y: 0, width: 400, height: 400 } }, { chat: { x: 0, y: 0, width: 40, height: 400 } }, { dock: { x: 0, y: 0, width: 400, height: 400 } }, { chat: { x: 0, y: 0, width: 400, height: 400, extra: 1 } }]) {
+      expect(() => validateCommandInput("settings.setShell", { popouts: bad }), JSON.stringify(bad)).toThrow();
     }
   });
 
@@ -323,6 +334,13 @@ describe("the rail", () => {
       expect(RailPreferenceSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
     }
     expect(ShellPreferenceSchema.parse({ ...DEFAULT_SHELL_PREFERENCE, rail: undefined })).toEqual(DEFAULT_SHELL_PREFERENCE);
+    // Right dock view (对话 tab, or 全部 tab with its kind chip) persists via settings.setShell({ dock: { tab } }) with zero DB migration.
+    for (const tab of ["chat", "all", "conversation", "note", "voice", "screenshot"] as const) {
+      expect(ShellPreferenceSchema.parse({ ...DEFAULT_SHELL_PREFERENCE, dock: { ...DEFAULT_SHELL_PREFERENCE.dock, tab } }).dock.tab).toBe(tab);
+      expect(() => validateCommandInput("settings.setShell", { dock: { tab } })).not.toThrow();
+    }
+    expect(ShellPreferenceSchema.safeParse({ ...DEFAULT_SHELL_PREFERENCE, dock: { ...DEFAULT_SHELL_PREFERENCE.dock, tab: "unknown" } }).success).toBe(false);
+    expect(() => validateCommandInput("settings.setShell", { dock: { tab: "unknown" } })).toThrow();
   });
 });
 

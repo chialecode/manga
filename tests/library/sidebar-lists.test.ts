@@ -168,6 +168,93 @@ describe("a view of one kind", () => {
     expect(recent.total).toBe(2);
   });
 
+  it("collapses auto-added episode rows covered by a project's work (or Bangumi sibling work) while keeping manual episodes, solo files, and readable episode labels", async () => {
+    const ctx = await boot();
+    const p = await project(ctx, "番剧解说");
+    const longFile = "[SweetSub] Seihantai na Kimi to Boku - 01 [1080p].mkv";
+    const sibFile = "[ANi] Seihantai na Kimi to Boku - 02 [1080p].mkv";
+    const manualFile = "[SweetSub] Seihantai na Kimi to Boku - 03 [1080p].mkv";
+    const workA = seedVideo(ctx.app, { title: "相反的你和我" });
+    const workB = seedVideo(ctx.app, { title: "相反的你和我 [ANi]" });
+    const solo = seedVideo(ctx.app, { title: "孤立单集素材" });
+    // Link workA and workB to the same Bangumi virtual entry.
+    for (const workId of [workA.workId, workB.workId]) {
+      sql(ctx).prepare(
+        "INSERT INTO work_links(work_id, provider_id, external_id, snapshot_json, confirmed_at, namespace, link_state) VALUES (?,?,?,?,?,?,?)",
+      ).run(workId, "bangumi", "540321", "{}", "2026-10-01T00:00:00.000Z", "bangumi:subject", "linked");
+    }
+    // Give workA an extra manual episode and realistic long fansub titles + ordinal labels.
+    sql(ctx).prepare("UPDATE resources SET title = ?, ordinal_label = ? WHERE id = ?").run(longFile, "第 1 集", workA.resourceId);
+    sql(ctx).prepare("UPDATE resources SET title = ?, ordinal_label = ? WHERE id = ?").run(sibFile, "第 2 集", workB.resourceId);
+    const manualEp = seedVideo(ctx.app, { title: manualFile });
+    sql(ctx).prepare("UPDATE resources SET work_id = ?, ordinal_label = ? WHERE id = ?").run(workA.workId, "第 3 集", manualEp.resourceId);
+    // Make solo an ungrouped resource with no parent work.
+    sql(ctx).prepare("UPDATE resources SET work_id = NULL WHERE id = ?").run(solo.resourceId);
+
+    // Pre-existing legacy auto-added episode rows (inserted before workA was added, simulating older projects).
+    ok(await run(ctx, "project.addMaterial", { projectId: p, kind: "resource", targetId: workA.resourceId, origin: "auto" }));
+    ok(await run(ctx, "project.addMaterial", { projectId: p, kind: "resource", targetId: workB.resourceId, origin: "auto" }));
+    // Explicitly pinned single episode (origin: "manual") and ungrouped solo file (origin: "auto").
+    await material(ctx, p, "resource", manualEp.resourceId);
+    ok(await run(ctx, "project.addMaterial", { projectId: p, kind: "resource", targetId: solo.resourceId, origin: "auto" }));
+    // Adding whole workA now collapses both auto-added episodes of workA and Bangumi sibling workB.
+    await material(ctx, p, "work", workA.workId);
+
+    const videoSection = group(await sidebar(ctx, "video"), p).sections[0]!;
+    expect(videoSection.total).toBe(3);
+    expect(new Set(videoSection.items.map((item) => item.key))).toEqual(new Set([
+      `resource:${manualEp.resourceId}`,
+      `resource:${solo.resourceId}`,
+      `work:${workA.workId}`,
+    ]));
+    // The surviving manual episode uses `作品名 · 第 N 集` and preserves the raw fansub filename in `detail`.
+    const manualItem = videoSection.items.find((item) => item.key === `resource:${manualEp.resourceId}`)!;
+    expect(manualItem.title).toBe("相反的你和我 · 第 3 集");
+    expect(manualItem.detail).toBe(manualFile);
+    // The ungrouped solo file has no ordinal label and keeps its title verbatim with no dangling separator.
+    const soloItem = videoSection.items.find((item) => item.key === `resource:${solo.resourceId}`)!;
+    expect(soloItem.title).toBe("孤立单集素材");
+    expect(soloItem.detail).toBeNull();
+    // Home mixed view agrees on the exact collapsed count and items.
+    const homeSection = group(await sidebar(ctx, "home"), p).sections[0]!;
+    expect(homeSection.total).toBe(3);
+    expect(homeSection.items.some((item) => item.key === `resource:${workA.resourceId}` || item.key === `resource:${workB.resourceId}`)).toBe(false);
+
+    // Resource-bound conversations and workspace.find also format episode titles with raw filename in `detail`.
+    const epSession = await openResourceSession(ctx, workA.resourceId, p, { ran: true });
+    const convSection = group(await sidebar(ctx, "conversation"), p).sections[0]!;
+    expect(convSection.items.find((item) => item.open.id === epSession)).toMatchObject({
+      title: "相反的你和我 · 第 1 集",
+      detail: longFile,
+    });
+    const foundByOrdinal = ok<{ groups: FindGroup[] }>(await run(ctx, "workspace.find", { q: "第 1 集" })).groups;
+    expect(foundByOrdinal.find((g) => g.type === "video")?.items.find((item) => item.open.id === workA.resourceId)).toMatchObject({
+      title: "相反的你和我 · 第 1 集",
+      detail: longFile,
+    });
+    expect(foundByOrdinal.find((g) => g.type === "conversation")?.items.find((item) => item.open.id === epSession)).toMatchObject({
+      title: "相反的你和我 · 第 1 集",
+      detail: longFile,
+    });
+
+    // When a resource's work moves to `removed_works`, its formatted title falls back to `removed_works.title`.
+    const removedRes = seedVideo(ctx.app, { title: "[Sub] Removed - 02.mkv" });
+    sql(ctx).prepare("INSERT INTO removed_works(id, title, media_kind, removed_at) VALUES (?,?,?,?)")
+      .run("work-removed-1", "旧归档番剧", "video", "2026-10-08T00:00:00.000Z");
+    sql(ctx).prepare("UPDATE resources SET work_id = ?, ordinal_label = ? WHERE id = ?").run("work-removed-1", "第 2 集", removedRes.resourceId);
+    const pRemoved = await project(ctx, "归档引用项目");
+    await material(ctx, pRemoved, "resource", removedRes.resourceId);
+    const removedItem = group(await sidebar(ctx, "video"), pRemoved).sections[0]!.items[0]!;
+    expect(removedItem).toMatchObject({ title: "旧归档番剧 · 第 2 集", detail: "[Sub] Removed - 02.mkv" });
+
+    // When raw resource title already equals its ordinal label, detail stays null instead of repeating the work title.
+    const plainOrdinal = seedVideo(ctx.app, { title: "第 4 集" });
+    sql(ctx).prepare("UPDATE resources SET work_id = ?, ordinal_label = ? WHERE id = ?").run(workA.workId, "第 4 集", plainOrdinal.resourceId);
+    await material(ctx, pRemoved, "resource", plainOrdinal.resourceId);
+    const plainItem = group(await sidebar(ctx, "video"), pRemoved).sections[0]!.items.find((item) => item.key === `resource:${plainOrdinal.resourceId}`)!;
+    expect(plainItem).toMatchObject({ title: "相反的你和我 · 第 4 集", detail: null });
+  });
+
   it("notes: the notes in a project's materials, and in 最近 the ones that are in no project, newest first", async () => {
     const ctx = await boot();
     const a = await project(ctx, "项目甲");
@@ -193,6 +280,44 @@ describe("a view of one kind", () => {
     const after = await sidebar(ctx, "note");
     expect(titles(group(after, a).sections[0]!.items)).toEqual(["两个项目里"]);
     expect(new Set(group(after, null).sections[0]!.items.map((item) => item.open.id))).toEqual(new Set([loose, inA]));
+  });
+
+  it("names the place whose right dock shows a conversation or a note, for the home to open it there (A-148)", async () => {
+    const ctx = await boot();
+    const a = await project(ctx, "项目甲");
+    const comic = seedComic(ctx.app, { title: "有作品的漫画", pageCount: 2 });
+    const loose = seedComic(ctx.app, { title: "没有作品的漫画", pageCount: 2 });
+    sql(ctx).prepare("UPDATE resources SET work_id = NULL WHERE id = ?").run(loose.resourceId);
+    const inProject = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { contextId: a })).sessionId;
+    const free = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { contextId: null })).sessionId;
+    const aboutWork = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { scope: { kind: "work", id: comic.workId } })).sessionId;
+    const aboutLoose = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { scope: { kind: "resource", id: loose.resourceId } })).sessionId;
+    // A file of a work shows the work's conversations in its dock: its own conversation has no place there.
+    const aboutEpisode = await openResourceSession(ctx, comic.resourceId, null, { ran: true });
+
+    const conversations = await sidebar(ctx, "conversation");
+    const placeOf = (view: SidebarView, contextId: string | null, id: string) => group(view, contextId).sections[0]!.items.find((item) => item.open.id === id)!.open.place;
+    expect(placeOf(conversations, a, inProject)).toEqual({ kind: "project", id: a });
+    expect(placeOf(conversations, null, free)).toBeUndefined();
+    expect(placeOf(conversations, null, aboutWork)).toEqual({ kind: "work", id: comic.workId, mediaKind: "comic" });
+    expect(placeOf(conversations, null, aboutLoose)).toEqual({ kind: "resource", id: loose.resourceId, mediaKind: "comic" });
+    expect(placeOf(conversations, null, aboutEpisode)).toBeUndefined();
+
+    const onPage = ok<{ objectId: string }>(await run(ctx, "notes.create", { title: "第一页", text: "分镜", resourceId: comic.resourceId, resourceRevisionId: comic.revisionId, locator: { kind: "image", pageId: comic.pageIds[0] }, quoteText: "第 1 页" })).objectId;
+    const ofWork = ok<{ objectId: string }>(await run(ctx, "notes.create", { title: "总评", text: "整体不错", workId: comic.workId })).objectId;
+    const ofLoose = ok<{ objectId: string }>(await run(ctx, "notes.create", { title: "散页", text: "一句", resourceId: loose.resourceId })).objectId;
+    const ofNothing = await note(ctx, "随手记");
+    const held = await note(ctx, "项目里的");
+    await material(ctx, a, "note", held);
+    const notes = await sidebar(ctx, "note");
+    expect(placeOf(notes, null, onPage)).toEqual({ kind: "work", id: comic.workId, mediaKind: "comic" });
+    expect(placeOf(notes, null, ofWork)).toEqual({ kind: "work", id: comic.workId, mediaKind: "comic" });
+    expect(placeOf(notes, null, ofLoose)).toEqual({ kind: "resource", id: loose.resourceId, mediaKind: "comic" });
+    expect(placeOf(notes, null, ofNothing)).toBeUndefined();
+    expect(placeOf(notes, a, held)).toEqual({ kind: "project", id: a });
+    // The home's one list carries the same places.
+    const home = await sidebar(ctx, "home");
+    expect(group(home, null).sections[0]!.items.find((item) => item.open.id === ofWork)!.open.place).toEqual({ kind: "work", id: comic.workId, mediaKind: "comic" });
   });
 
   it("whiteboards, maps, drafts and cuts: the objects of each project, and nothing under 最近, which has none", async () => {

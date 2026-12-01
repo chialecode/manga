@@ -27,6 +27,27 @@ export const MangaDoc = Document.extend({
   },
 });
 
+export type MarkdownBlockPatch = {
+  blockType: string;
+  level: number | null;
+  ordered: boolean | null;
+};
+
+/** Typora-style Markdown block prefixes matched on Space at the start of a paragraph block. */
+export function matchMarkdownPrefix(before: string): MarkdownBlockPatch | null {
+  switch (before) {
+    case "#": return { blockType: "heading", level: 1, ordered: null };
+    case "##": return { blockType: "heading", level: 2, ordered: null };
+    case "###": return { blockType: "heading", level: 3, ordered: null };
+    case "-":
+    case "*": return { blockType: "list", level: null, ordered: false };
+    case "1.": return { blockType: "list", level: null, ordered: true };
+    case ">": return { blockType: "quote", level: null, ordered: null };
+    case "```": return { blockType: "code", level: null, ordered: null };
+    default: return null;
+  }
+}
+
 export const MangaBlock = Node.create({
   name: "mangaBlock",
   group: "block",
@@ -50,10 +71,64 @@ export const MangaBlock = Node.create({
     // Heading level and list style are visible in the editor, not just stored attributes.
     "data-level": HTMLAttributes.level ?? undefined,
     "data-ordered": HTMLAttributes.ordered ? "true" : undefined,
+    "data-has-source": HTMLAttributes.anchorId ? "true" : undefined,
     "data-testid": `block-${HTMLAttributes.blockId}`,
   }), 0],
+  addProseMirrorPlugins() {
+    return [new Plugin({
+      props: {
+        handleTextInput(view, from, to, text) {
+          if (view.composing || text !== " " || from !== to) return false;
+          const $from = view.state.doc.resolve(from);
+          const parent = $from.parent;
+          if (parent.type.name !== "mangaBlock" || parent.attrs.blockType !== "paragraph") return false;
+          const before = parent.textBetween(0, $from.parentOffset, "\n", "\n");
+          const patch = matchMarkdownPrefix(before);
+          if (!patch) return false;
+          const blockPos = $from.before($from.depth);
+          const tr = view.state.tr
+            .delete(blockPos + 1, to)
+            .setNodeMarkup(blockPos, undefined, { ...parent.attrs, ...patch });
+          view.dispatch(tr);
+          return true;
+        },
+      },
+    })];
+  },
   addKeyboardShortcuts() {
-    return { Enter: () => this.editor.view.composing ? false : this.editor.commands.splitBlock() };
+    return {
+      Enter: () => {
+        if (this.editor.view.composing) return false;
+        const { selection } = this.editor.state;
+        if (selection.empty) {
+          const { $from } = selection;
+          const parent = $from.parent;
+          if (parent.type.name === "mangaBlock" && parent.attrs.blockType === "paragraph" && parent.textContent === "```") {
+            const blockPos = $from.before($from.depth);
+            const tr = this.editor.state.tr
+              .delete(blockPos + 1, blockPos + 1 + parent.content.size)
+              .setNodeMarkup(blockPos, undefined, { ...parent.attrs, blockType: "code", level: null, ordered: null });
+            this.editor.view.dispatch(tr);
+            return true;
+          }
+        }
+        return this.editor.commands.splitBlock();
+      },
+      Backspace: () => {
+        if (this.editor.view.composing) return false;
+        const { selection } = this.editor.state;
+        if (!selection.empty) return false;
+        const { $from } = selection;
+        const parent = $from.parent;
+        if (parent.type.name !== "mangaBlock" || $from.parentOffset !== 0 || parent.content.size > 0) return false;
+        if (parent.attrs.blockType === "paragraph") return false;
+        const blockPos = $from.before($from.depth);
+        this.editor.view.dispatch(
+          this.editor.state.tr.setNodeMarkup(blockPos, undefined, { ...parent.attrs, blockType: "paragraph", level: null, ordered: null }),
+        );
+        return true;
+      },
+    };
   },
 });
 

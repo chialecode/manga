@@ -27,7 +27,7 @@ import type { ScreenshotPort } from "../hooks/use-screenshots.tsx";
 import { useVideoPlayback, type ProgressReport } from "./use-video-playback.ts";
 import { useVideoSource } from "./use-video-source.ts";
 import {
-  clampRate, displayFrame, DUCK_FACTOR, formatClock, intervalOf, parseClock, stepRate, videoKeyAction,
+  clampRate, displayFrame, DUCK_FACTOR, focusMarkerRange, formatClock, intervalOf, isTimeInFocusRange, parseClock, stepRate, videoKeyAction,
   type TimeRange,
 } from "./video-model.ts";
 import { createArrowKeys, type ArrowSide } from "./video-keys.ts";
@@ -88,6 +88,7 @@ export function VideoPlayer(props: {
   startMs?: number;
   focus?: VideoFocus | null;
   onFocusApplied?: (nonce: number) => void;
+  onFocusClear?: (nonce: number) => void;
   sourceCard?: SourceCard | null;
   /** The next episode, used only when "play the next one when this ends" is on; there is no button for it. */
   next?: { resourceId: string; title: string } | null;
@@ -97,7 +98,7 @@ export function VideoPlayer(props: {
   duck?: { active: boolean; mode: "none" | "lower" | "pause" };
   /** Offered while the work is not linked to an online entry. */
   onMatch?: () => void;
-  /** Other modules' actions on the marked stretch (the rough cut's "add"), drawn after the marks in the tool row. */
+  /** Other modules' actions on the marked stretch (the rough cut's "add"), drawn in the bar that floats over a marked stretch. */
   tools?: (state: { currentMs: number; durationMs: number; interval: TimeRange | null }) => ReactNode;
   onBack: () => void;
   onNext: () => void;
@@ -253,6 +254,9 @@ export function VideoPlayer(props: {
     observer?.observe(node);
     return () => observer?.disconnect();
   }, []);
+  // The "…" holds only the menus a narrow bar cannot show and the offer to match the work (A-147): without either there is no "…".
+  const hasMore = compact || Boolean(props.onMatch);
+  useEffect(() => { if (!hasMore) setMore(false); }, [hasMore]);
 
   // ---- controls fade in full screen while a video plays (shared useAutoHide) ----
   const held = playback.holding || playback.rewinding;
@@ -279,16 +283,45 @@ export function VideoPlayer(props: {
 
   // ---- a note's source: go there (and play it when asked) ----
   const applied = useRef(0);
+  const focusSettledNonce = useRef(0);
+  const [dismissedFocusNonce, setDismissedFocusNonce] = useState<number | null>(null);
   const focus = props.focus ?? null;
+  const activeFocus = focus && dismissedFocusNonce !== focus.nonce ? focus : null;
   const onFocusAppliedRef = useRef(props.onFocusApplied);
   onFocusAppliedRef.current = props.onFocusApplied;
+  const onFocusClearRef = useRef(props.onFocusClear);
+  onFocusClearRef.current = props.onFocusClear;
+  const dismissFocus = useCallback((nonce: number) => {
+    setDismissedFocusNonce(nonce);
+    onFocusClearRef.current?.(nonce);
+  }, []);
   useEffect(() => {
-    if (!focus || focus.applied || !playback.ready || applied.current === focus.nonce) return;
-    applied.current = focus.nonce;
-    if (focus.play && focus.endMs !== undefined) playbackRef.current.playRange(focus.startMs, focus.endMs);
-    else playbackRef.current.seekTo(focus.startMs);
-    onFocusAppliedRef.current?.(focus.nonce);
-  }, [focus, playback.ready]);
+    if (!focus) {
+      applied.current = 0;
+      focusSettledNonce.current = 0;
+      setDismissedFocusNonce(null);
+    }
+  }, [focus]);
+  useEffect(() => {
+    if (!activeFocus || activeFocus.applied || !playback.ready || applied.current === activeFocus.nonce) return;
+    applied.current = activeFocus.nonce;
+    if (activeFocus.play && activeFocus.endMs !== undefined) playbackRef.current.playRange(activeFocus.startMs, activeFocus.endMs);
+    else playbackRef.current.seekTo(activeFocus.startMs);
+    onFocusAppliedRef.current?.(activeFocus.nonce);
+  }, [activeFocus, playback.ready]);
+  useEffect(() => {
+    if (!activeFocus || !playback.ready) return;
+    const appliedHere = applied.current === activeFocus.nonce;
+    const appliedBeforeMount = activeFocus.applied === true && !appliedHere;
+    if (!appliedHere && !appliedBeforeMount) return;
+    if (isTimeInFocusRange(playback.currentMs, activeFocus, duration)) {
+      focusSettledNonce.current = activeFocus.nonce;
+      return;
+    }
+    if (focusSettledNonce.current === activeFocus.nonce || appliedBeforeMount) {
+      dismissFocus(activeFocus.nonce);
+    }
+  }, [activeFocus, playback.ready, playback.currentMs, duration, dismissFocus]);
 
   const defaultAudio = doc.audio.find((track) => track.default) ?? doc.audio[0];
 
@@ -356,11 +389,11 @@ export function VideoPlayer(props: {
 
   const actState = useRef({
     keys, settings, rate, playback, onSettings: props.onSettings, toggleFullscreen,
-    volumeOpen, danmakuOpen, more, menuAt, fullscreen, markA, markB, takeScreenshot, danmakuOn, toggleDanmaku,
+    volumeOpen, danmakuOpen, more, menuAt, fullscreen, markA, markB, activeFocus, dismissFocus, takeScreenshot, danmakuOn, toggleDanmaku,
   });
   actState.current = {
     keys, settings, rate, playback, onSettings: props.onSettings, toggleFullscreen,
-    volumeOpen, danmakuOpen, more, menuAt, fullscreen, markA, markB, takeScreenshot, danmakuOn, toggleDanmaku,
+    volumeOpen, danmakuOpen, more, menuAt, fullscreen, markA, markB, activeFocus, dismissFocus, takeScreenshot, danmakuOn, toggleDanmaku,
   };
 
   // Stable key action handler (reads volatile playback/UI state via ref so 10 Hz clock updates never re-bind window.keydown).
@@ -393,6 +426,7 @@ export function VideoPlayer(props: {
         else if (s.menuAt) setMenuAt(null);
         else if (s.fullscreen) s.toggleFullscreen();
         else if (s.markA !== null || s.markB !== null) { setMarkA(null); setMarkB(null); }
+        else if (s.activeFocus) s.dismissFocus(s.activeFocus.nonce);
         else return false;
         break;
     }
@@ -496,7 +530,7 @@ export function VideoPlayer(props: {
   // ---- the timeline's markers ----
   const markers: SeekMarker[] = [
     ...(props.markers ?? []).map((marker) => ({ ...marker, kind: "recording" as const })),
-    ...(focus ? [{ id: "source", kind: "source" as const, startMs: focus.startMs, endMs: focus.endMs ?? focus.startMs + 500 }] : []),
+    ...(activeFocus ? [{ id: "source", kind: "source" as const, ...focusMarkerRange(activeFocus, duration) }] : []),
     ...(interval ? [{ id: "interval", kind: "mark" as const, ...interval }] : markA !== null ? [{ id: "mark-a", kind: "mark" as const, startMs: markA, endMs: markA + 300 }] : markB !== null ? [{ id: "mark-b", kind: "mark" as const, startMs: markB, endMs: markB + 300 }] : []),
   ];
 
@@ -547,6 +581,8 @@ export function VideoPlayer(props: {
 
   const quickNoteKey = keys["global.quickNote"]?.[0] ? chordLabel(keys["global.quickNote"]![0]!) : "N";
   const shotKey = keys["video.screenshot"]?.[0] ? chordLabel(keys["video.screenshot"]![0]!) : "S";
+  const markAKey = keys["video.markA"]?.[0] ? chordLabel(keys["video.markA"]![0]!) : "I";
+  const markBKey = keys["video.markB"]?.[0] ? chordLabel(keys["video.markB"]![0]!) : "O";
   const buildIntervalTag = (range: TimeRange): QuoteTag => ({
     id: `interval:${doc.resourceId}`,
     kind: "interval",
@@ -683,7 +719,7 @@ export function VideoPlayer(props: {
                   onClick: () => { setMarkA(null); setMarkB(null); quoteTags.removeKind("interval", doc.resourceId); },
                 },
               ]}
-              extra={props.tools && !more ? props.tools({ currentMs: playback.currentMs, durationMs: duration, interval }) : null}
+              extra={props.tools ? props.tools({ currentMs: playback.currentMs, durationMs: duration, interval }) : null}
             />
           ) : null}
           {menuAt ? (
@@ -698,6 +734,17 @@ export function VideoPlayer(props: {
               ) : null}
               {props.screenshots ? (
                 <button type="button" role="menuitem" data-testid="video-context-screenshot" disabled={!ready} onClick={() => { setMenuAt(null); void takeScreenshot(); }}>{t("capture.shotKey", { key: shotKey })}</button>
+              ) : null}
+              {/* A–B marks live here and on their keys, not on the bar (A-147); a marked end says where it is. */}
+              <div className="context-menu-separator" role="separator" />
+              <button type="button" role="menuitem" data-testid="video-context-mark-a" disabled={!ready} onClick={() => { setMenuAt(null); setMarkA(playback.currentMs); }}>
+                {t("video.markAKey", { key: markAKey })}{markA !== null ? <span className="video-context-detail">{formatClock(markA)}</span> : null}
+              </button>
+              <button type="button" role="menuitem" data-testid="video-context-mark-b" disabled={!ready} onClick={() => { setMenuAt(null); setMarkB(playback.currentMs); }}>
+                {t("video.markBKey", { key: markBKey })}{markB !== null ? <span className="video-context-detail">{formatClock(markB)}</span> : null}
+              </button>
+              {markA !== null || markB !== null ? (
+                <button type="button" role="menuitem" data-testid="video-context-clear-marks" onClick={() => { setMenuAt(null); setMarkA(null); setMarkB(null); }}>{t("video.clearMarks")}</button>
               ) : null}
               <div className="context-menu-separator" role="separator" />
               <button type="button" role="menuitem" onClick={() => { setMenuAt(null); playback.toggle(); }}>{playback.playing ? t("video.pause") : t("video.play")}</button>
@@ -737,29 +784,15 @@ export function VideoPlayer(props: {
             <VolumeControl t={t} volume={settings.volume} muted={settings.muted} open={volumeOpen} onOpen={setVolumeOpen} onChange={(patch) => props.onSettings(patch)} />
             <button type="button" className="icon-button" data-testid="video-window-fullscreen" aria-pressed={windowFull.active} aria-label={windowFull.active ? t("window.fullscreen.exit") : t("window.fullscreen")} title={windowFull.active ? t("window.fullscreen.exit") : t("window.fullscreen")} onClick={windowFull.toggle}>{windowFull.active ? <Shrink size={18} /> : <Fullscreen size={18} />}</button>
             <button type="button" className="icon-button" data-testid="video-fullscreen" aria-label={fullscreen ? t("video.exitFullscreen") : t("video.fullscreen")} title={fullscreen ? t("video.exitFullscreen") : t("video.fullscreen")} onClick={toggleFullscreen}>{fullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}</button>
-            <button ref={moreAnchor} type="button" className="icon-button" data-testid="video-more" aria-expanded={more} aria-label={t("video.more")} title={t("video.more")} onClick={() => setMore((open) => !open)}><MoreHorizontal size={18} /></button>
+            {hasMore ? <button ref={moreAnchor} type="button" className="icon-button" data-testid="video-more" aria-expanded={more} aria-label={t("video.more")} title={t("video.more")} onClick={() => setMore((open) => !open)}><MoreHorizontal size={18} /></button> : null}
           </div>
 
-          {more ? (
+          {more && hasMore ? (
             <VideoMorePopup
               t={t}
               anchor={moreAnchor}
-              ready={ready}
-              compact={compact}
-              menus={menus}
-              seekStepSeconds={settings.seekStepSeconds}
-              currentMs={playback.currentMs}
-              durationMs={duration}
-              markA={markA}
-              markB={markB}
-              interval={interval}
-              tools={props.tools}
+              menus={compact ? menus : null}
               onMatch={props.onMatch}
-              onSeekBy={(deltaMs) => playback.seekBy(deltaMs)}
-              onStepFrame={(delta) => void playback.stepFrame(delta)}
-              onMarkA={() => setMarkA(playback.currentMs)}
-              onMarkB={() => setMarkB(playback.currentMs)}
-              onClearMarks={() => { setMarkA(null); setMarkB(null); }}
               onClose={() => setMore(false)}
             />
           ) : null}
