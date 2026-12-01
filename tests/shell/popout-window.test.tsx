@@ -6,8 +6,11 @@ import { createTranslator } from "@manga/i18n";
 import { QuickNoteModal } from "../../apps/desktop/src/renderer/components/capture/quick-note-modal.tsx";
 import { Modal } from "../../apps/desktop/src/renderer/components/modal.tsx";
 import { Popup } from "../../apps/desktop/src/renderer/components/popup.tsx";
+import { ConversationBar } from "../../apps/desktop/src/renderer/components/conversation-bar.tsx";
+import { isTypingTarget } from "../../apps/desktop/src/renderer/lib/ime.ts";
 import { focusedDocument, listenEverywhere, PopoutWindow, setPopoutOpener } from "../../apps/desktop/src/renderer/lib/popout.tsx";
-import { captureEditableTarget } from "../../apps/desktop/src/renderer/voice/editable-target.ts";
+import { captureEditableTarget, type EditableTargetHandle } from "../../apps/desktop/src/renderer/voice/editable-target.ts";
+import { computePaneAnchor, computePillAnchor } from "../../apps/desktop/src/renderer/voice/use-dictation.ts";
 
 const { t } = createTranslator("zh-CN");
 
@@ -160,6 +163,96 @@ describe("a tool window of its own (A-149)", () => {
     expect(menuClosed).not.toHaveBeenCalled();
     fireEvent.pointerDown(within(doc.body).getByTestId("elsewhere"));
     expect(menuClosed).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the focus into a dialog opened in its window, keeps Tab inside, and gives it back there when it closes", async () => {
+    const opened = openInFrames();
+    function Inside() {
+      const [asking, setAsking] = useState(false);
+      return (
+        <>
+          <button type="button" data-testid="ask" onClick={() => setAsking(true)}>删除</button>
+          {asking ? (
+            <Modal title="删除这段对话？" closeLabel="取消" onClose={() => setAsking(false)} testId="inside-confirm"
+              footer={<><button type="button" data-testid="confirm-cancel" onClick={() => setAsking(false)}>取消</button><button type="button" data-testid="confirm-ok">删除</button></>}>
+              <p>不能撤销。</p>
+            </Modal>
+          ) : null}
+        </>
+      );
+    }
+    render(<PopoutWindow kind="chat" title="对话" closeLabel="关闭" onClose={() => undefined} testId="probe-popout" role="region" escape="keep"><Inside /></PopoutWindow>);
+    await waitFor(() => expect(opened).toHaveLength(1));
+    const doc = opened[0]!.win.document;
+    const ask = await waitFor(() => within(doc.body).getByTestId("ask"));
+    ask.focus();
+    fireEvent.click(ask);
+    const dialog = await waitFor(() => within(doc.body).getByTestId("inside-confirm"));
+    // In: the dialog's first control has the focus in this window.
+    await waitFor(() => expect(doc.activeElement).toBe(within(dialog).getByTestId("inside-confirm-close")));
+    // Tab past the last control comes round to the first, Shift+Tab before the first to the last.
+    within(dialog).getByTestId("confirm-ok").focus();
+    fireEvent.keyDown(within(dialog).getByTestId("confirm-ok"), { key: "Tab" });
+    expect(doc.activeElement).toBe(within(dialog).getByTestId("inside-confirm-close"));
+    fireEvent.keyDown(within(dialog).getByTestId("inside-confirm-close"), { key: "Tab", shiftKey: true });
+    expect(doc.activeElement).toBe(within(dialog).getByTestId("confirm-ok"));
+    // Out: closed, the focus is back on what opened it.
+    fireEvent.click(within(dialog).getByTestId("confirm-cancel"));
+    await waitFor(() => expect(within(doc.body).queryByTestId("inside-confirm")).toBeNull());
+    await waitFor(() => expect(doc.activeElement).toBe(ask));
+  });
+
+  it("closes the conversation history on a click or Escape elsewhere in its window, and knows a field there is for typing", async () => {
+    const opened = openInFrames();
+    render(
+      <PopoutWindow kind="chat" title="对话" closeLabel="关闭" onClose={() => undefined} testId="probe-popout" role="region" escape="keep">
+        <ConversationBar t={t} contextId={null} title="当前对话" version={0} formatDate={(value) => value} onNew={() => undefined} onResume={() => undefined} onError={() => undefined} />
+        <p data-testid="elsewhere">别处</p>
+        <textarea data-testid="field" />
+      </PopoutWindow>,
+    );
+    await waitFor(() => expect(opened).toHaveLength(1));
+    const doc = opened[0]!.win.document;
+    const history = await waitFor(() => within(doc.body).getByTestId("conversation-history"));
+    fireEvent.click(history);
+    expect(history.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.mouseDown(within(doc.body).getByTestId("elsewhere"));
+    await waitFor(() => expect(history.getAttribute("aria-expanded")).toBe("false"));
+    fireEvent.click(history);
+    expect(history.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.keyDown(within(doc.body).getByTestId("elsewhere"), { key: "Escape" });
+    await waitFor(() => expect(history.getAttribute("aria-expanded")).toBe("false"));
+    // A field made by that window is a typing target, though it is not an instance of the app window's element types.
+    const field = within(doc.body).getByTestId("field");
+    expect(field instanceof HTMLElement).toBe(false);
+    expect(isTypingTarget(field)).toBe(true);
+    expect(isTypingTarget(within(doc.body).getByTestId("elsewhere"))).toBe(false);
+  });
+
+  it("keeps the dictation capsule and pill in their default place for an input in another window", async () => {
+    const opened = openInFrames();
+    render(<PopoutWindow kind="note" title="速记" closeLabel="关闭" onClose={() => undefined} testId="probe-popout"><div className="dock-pane"><textarea data-testid="far-field" /></div></PopoutWindow>);
+    await waitFor(() => expect(opened).toHaveLength(1));
+    const win = opened[0]!.win as Window & typeof globalThis;
+    const far = await waitFor(() => within(win.document.body).getByTestId("far-field") as HTMLElement);
+    const rect = { left: 40, top: 300, right: 440, bottom: 400, width: 400, height: 100, x: 40, y: 300, toJSON: () => ({}) } as DOMRect;
+    vi.spyOn(win.HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(rect);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(rect);
+    // The same shape in the app window is measured; the one in the tool window is not.
+    const pane = document.createElement("div");
+    pane.className = "dock-pane";
+    const near = document.createElement("textarea");
+    pane.appendChild(near);
+    document.body.appendChild(pane);
+    try {
+      expect(computePaneAnchor(near)).not.toBeNull();
+      expect(computePaneAnchor(far)).toBeNull();
+      const handle = (element: HTMLElement) => ({ element, getRect: () => element.getBoundingClientRect() }) as unknown as EditableTargetHandle;
+      expect(computePillAnchor(handle(near))).not.toBeNull();
+      expect(computePillAnchor(handle(far))).toBeNull();
+    } finally {
+      pane.remove();
+    }
   });
 
   it("is drawn inside the page when no window can be opened", async () => {

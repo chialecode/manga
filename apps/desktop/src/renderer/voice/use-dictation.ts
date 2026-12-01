@@ -86,7 +86,7 @@ function inAppWindow(el: HTMLElement | null | undefined): boolean {
   return Boolean(el) && el!.ownerDocument === document;
 }
 
-function computePaneAnchor(el: HTMLElement | null): CapsuleAnchor {
+export function computePaneAnchor(el: HTMLElement | null): CapsuleAnchor {
   if (!el || typeof window === "undefined" || !inAppWindow(el)) return null;
   const pane = el.closest(".dock-pane, .shell-dock, .settings-pane, [role='dialog'], .shell-main") as HTMLElement | null;
   if (!pane) return null;
@@ -98,7 +98,7 @@ function computePaneAnchor(el: HTMLElement | null): CapsuleAnchor {
   };
 }
 
-function computePillAnchor(target: EditableTargetHandle | null): { left: number; bottom: number } | null {
+export function computePillAnchor(target: EditableTargetHandle | null): { left: number; bottom: number } | null {
   if (!target || typeof window === "undefined" || window.innerHeight <= 0 || !inAppWindow(target.element)) return null;
   const rect = target.getRect();
   if (!rect || rect.width <= 0 || rect.height <= 0) return null;
