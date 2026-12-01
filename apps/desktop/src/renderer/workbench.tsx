@@ -392,6 +392,25 @@ export function Workbench(props: {
     focusDockInput("agent-composer");
   }, [agent, setDockTab, focusDockInput]);
 
+  // What the home asked the dock to show at the place it opened (A-148): the conversation, which its place already takes as the current one, in `对话`;
+  // the note, as its card in `笔记`. Each ask is shown once; one made before this workbench was drawn is not.
+  const dockAsk = snapshot.dock;
+  const shownDockAsk = useRef(dockAsk.n);
+  const [noteAsk, setNoteAsk] = useState<{ id: string; nonce: number } | null>(null);
+  useEffect(() => {
+    if (dockAsk.n === shownDockAsk.current || !dockAsk.ask) return;
+    shownDockAsk.current = dockAsk.n;
+    const ask = dockAsk.ask;
+    if (ask.kind === "conversation") {
+      setDockTab("chat");
+      chrome.current?.ensureDockVisible();
+      focusDockInput("agent-composer");
+      return;
+    }
+    setNoteAsk({ id: ask.objectId, nonce: dockAsk.n });
+    chrome.current?.ensureDockVisible();
+  }, [dockAsk, setDockTab, focusDockInput]);
+
   const toggleRecording = useCallback(() => {
     if (!s.voiceOn) return;
     if (s.recorder.state.phase === "idle") s.recorder.toggle();
@@ -634,6 +653,8 @@ export function Workbench(props: {
       onNewConversation={newDockConversation}
       expandedNoteDraft={expandedNoteDraft}
       onConsumeExpandedNoteDraft={() => setExpandedNoteDraft(null)}
+      showNote={noteAsk}
+      onNoteShown={() => setNoteAsk(null)}
     />
   ) : null;
 

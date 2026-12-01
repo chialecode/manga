@@ -1,4 +1,4 @@
-import { DEFAULT_RAIL_PREFERENCE, applyRailPatch, sidebarShown, type RailPatch, type RailPreference, type RailView, type SidebarProgress } from "@manga/contracts";
+import { DEFAULT_RAIL_PREFERENCE, applyRailPatch, sidebarShown, type RailPatch, type RailPreference, type RailView, type SidebarPlace, type SidebarProgress } from "@manga/contracts";
 import { DEFAULT_SHELL_PREFERENCE, type ShellPreference } from "@manga/contracts/reading";
 
 /** A synthetic host for the whole renderer: the commands the app asks, answered from small in-memory tables, with every call kept. */
@@ -22,7 +22,7 @@ export const workDetail = (id: string, kind: "video" | "comic", title: string, r
 export type ContextRow = { contextId: string | null; kind: "recent" | "project"; name: string; status?: "active" | "archived"; conversationCount?: number; tabCount?: number; lastActivityAt?: string | null };
 
 /** A thing the synthetic sidebar lists besides the conversations (which come from the session table): a work, a note, a whiteboard … */
-export type HostItem = { type: "novel" | "comic" | "video" | "note" | "whiteboard" | "mindmap" | "draft" | "roughcut"; id: string; title: string; contextId?: string | null; updatedAt?: string; detail?: string | null; coverId?: string | null; progress?: SidebarProgress | null };
+export type HostItem = { type: "novel" | "comic" | "video" | "note" | "whiteboard" | "mindmap" | "draft" | "roughcut"; id: string; title: string; contextId?: string | null; updatedAt?: string; detail?: string | null; coverId?: string | null; progress?: SidebarProgress | null; place?: SidebarPlace };
 
 const OPEN_KIND: Record<HostItem["type"], string> = { novel: "work", comic: "work", video: "work", note: "note", whiteboard: "whiteboard", mindmap: "mindmap", draft: "draft", roughcut: "roughcut" };
 const ITEM_TYPES: ReadonlyArray<"conversation" | HostItem["type"]> = ["conversation", "novel", "comic", "video", "note", "whiteboard", "mindmap", "draft", "roughcut"];
@@ -99,7 +99,7 @@ export function contextHandlers(options: Pick<HostOptions, "facets" | "projects"
       const contextId = (row.contextId as string | null) ?? null;
       return {
         key: `conversation:${id}`, type, title: String(row.title), detail: null,
-        open: { kind: "conversation", id, general: row.kind === "shared" || row.kind === "project" }, contextId, contextName: projectName(contextId),
+        open: { kind: "conversation", id, general: row.kind === "shared" || row.kind === "project", ...(row.place ? { place: row.place as SidebarPlace } : {}) }, contextId, contextName: projectName(contextId),
         updatedAt: String(row.updatedAt ?? "2026-01-01T00:00:00.000Z"), running: row.activeRunStatus === "running", materialId: null, coverId: null, progress: null,
       };
     }
@@ -107,7 +107,7 @@ export function contextHandlers(options: Pick<HostOptions, "facets" | "projects"
     const contextId = found.contextId ?? null;
     return {
       key: `${type}:${id}`, type, title: found.title, detail: found.detail ?? null,
-      open: { kind: OPEN_KIND[type], id, ...(OPEN_KIND[type] === "work" ? { mediaKind: type } : {}) }, contextId, contextName: projectName(contextId),
+      open: { kind: OPEN_KIND[type], id, ...(OPEN_KIND[type] === "work" ? { mediaKind: type } : {}), ...(found.place ? { place: found.place } : {}) }, contextId, contextName: projectName(contextId),
       updatedAt: found.updatedAt ?? "2026-01-01T00:00:00.000Z", running: false, materialId: contextId ? `mat_${id}` : null, coverId: found.coverId ?? null, progress: found.progress ?? null,
     };
   };

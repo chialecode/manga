@@ -1,7 +1,7 @@
 import {
   MangaError, OBJECT_KINDS, SIDEBAR_ITEM_TYPES, contextKey, itemTypeOfView, sidebarShown,
   type CommandEnvelope, type ContextId, type FindGroup, type FindItem, type FindType, type ObjectListKind, type ObjectRow, type RailView, type SidebarGroup, type SidebarItem, type SidebarItemType,
-  type SidebarProgress, type SidebarSection, type SidebarView,
+  type SidebarPlace, type SidebarProgress, type SidebarSection, type SidebarView,
 } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import { checkOpenable, inLibrarySql } from "./library-locations.ts";
@@ -170,7 +170,8 @@ export class SidebarService {
         `SELECT s.id AS id, s.title AS title, s.kind AS kind, s.target_id AS targetId, s.updated_at AS updatedAt, COALESCE(s.project_id, '') AS k,
            r.title AS resourceTitle, r.ordinal_label AS resourceOrdinal,
            COALESCE(rw.title, remw.title) AS resourceWorkTitle, rw.projection_json AS resourceWorkProjection,
-           COALESCE(w.title, remw2.title) AS workTitle, w.projection_json AS workProjection
+           COALESCE(w.title, remw2.title) AS workTitle, w.projection_json AS workProjection,
+           w.id AS liveWork, w.media_kind AS liveWorkMedia, r.work_id AS resourceWork, r.kind AS resourceKind
          FROM agent_sessions s
          LEFT JOIN resources r ON s.kind = 'resource' AND r.id = s.target_id
          LEFT JOIN works rw ON rw.id = r.work_id
@@ -206,7 +207,16 @@ export class SidebarService {
             title = wTitle;
           }
         }
-        add(place.key, this.item(place, { key: `conversation:${id}`, type, title, detail, open: { kind: "conversation", id, general: isTopic }, updatedAt: String(row.updatedAt), running: scan.active().has(id) }), String(row.updatedAt));
+        // Where its dock shows it as the current conversation (A-148): a project's conversation in the project, one about a work at the work, one about a
+        // file of no work at the file (a file of a work shows the work's conversations in its dock, so its own has no place there).
+        const dockPlace: SidebarPlace | undefined = kind === "project" && projectId
+          ? { kind: "project", id: projectId }
+          : projectId === null && kind === "work" && row.liveWork
+            ? { kind: "work", id: String(row.targetId), mediaKind: row.liveWorkMedia ? String(row.liveWorkMedia) : null }
+            : projectId === null && kind === "resource" && row.resourceKind && !row.resourceWork
+              ? { kind: "resource", id: String(row.targetId), mediaKind: String(row.resourceKind) }
+              : undefined;
+        add(place.key, this.item(place, { key: `conversation:${id}`, type, title, detail, open: { kind: "conversation", id, general: isTopic, ...(dockPlace ? { place: dockPlace } : {}) }, updatedAt: String(row.updatedAt), running: scan.active().has(id) }), String(row.updatedAt));
       }
     } else if (isMedia(type)) {
       const recent = places.get("");
@@ -288,13 +298,44 @@ export class SidebarService {
         }), at);
       }
     } else if (type === "note") {
+      const resourceOf = this.store.sqlite.prepare("SELECT work_id AS workId, kind FROM resources WHERE id = ?");
+      const workOf = this.store.sqlite.prepare("SELECT media_kind AS mediaKind FROM works WHERE id = ?");
+      // The sources of every note, read once for the list (as the dock's lists read them): its first source's file, and the first work its sources name.
+      let sources: Map<string, { resourceId: string; workId: string | null }> | null = null;
+      const sourceOf = (noteId: string) => {
+        if (!sources) {
+          sources = new Map();
+          for (const ref of this.all<Row>("SELECT f.from_object_id AS noteId, a.resource_id AS resourceId, a.work_id AS workId FROM refs f JOIN anchors a ON a.id = f.to_id WHERE f.to_kind = 'anchor' ORDER BY f.rowid")) {
+            const id = String(ref.noteId);
+            const known = sources.get(id);
+            if (!known) sources.set(id, { resourceId: String(ref.resourceId), workId: ref.workId ? String(ref.workId) : null });
+            else if (!known.workId && ref.workId) known.workId = String(ref.workId);
+          }
+        }
+        return sources.get(noteId);
+      };
       for (const row of this.all<Row>(
-        `SELECT o.id AS id, o.title AS title, o.updated_at AS updatedAt, pm.id AS materialId, COALESCE(pm.project_id, '') AS k FROM content_objects o
+        `SELECT o.id AS id, o.title AS title, o.updated_at AS updatedAt, pm.id AS materialId, COALESCE(pm.project_id, '') AS k,
+           o.work_id AS ownWork, CASE WHEN json_valid(o.scope_json) THEN json_extract(o.scope_json, '$.resourceId') END AS scopeResource
+         FROM content_objects o
          LEFT JOIN project_materials pm ON pm.kind = 'note' AND pm.target_id = o.id
          WHERE o.type = 'notes.document' AND o.deleted_at IS NULL ${one ? "AND COALESCE(pm.project_id, '') = ?" : ""}`, ...(one ? [only] : []))) {
         const place = places.get(String(row.k));
         if (!place) continue;
-        add(place.key, this.item(place, { key: `note:${row.id}`, type, title: String(row.title), open: { kind: "note", id: String(row.id) }, updatedAt: String(row.updatedAt), materialId: row.materialId ? String(row.materialId) : null }), String(row.updatedAt));
+        // Where its dock lists it (A-148): the project that holds it; in 最近 the work it is about, else the file of no work it is about. The owner is read
+        // as the dock's own lists read it (the note's work, its first source, the file it was written beside).
+        let dockPlace: SidebarPlace | undefined;
+        if (row.k) dockPlace = { kind: "project", id: String(row.k) };
+        else {
+          const source = sourceOf(String(row.id));
+          const resourceId = source?.resourceId ?? (row.scopeResource ? String(row.scopeResource) : null);
+          const resource = resourceId ? resourceOf.get(resourceId) as { workId: string | null; kind: string } | undefined : undefined;
+          const workId = row.ownWork ? String(row.ownWork) : source?.workId ?? resource?.workId ?? null;
+          const work = workId ? workOf.get(workId) as { mediaKind: string | null } | undefined : undefined;
+          if (workId && work) dockPlace = { kind: "work", id: workId, mediaKind: work.mediaKind };
+          else if (resourceId && resource && !resource.workId && scan.openable(resourceId)) dockPlace = { kind: "resource", id: resourceId, mediaKind: resource.kind };
+        }
+        add(place.key, this.item(place, { key: `note:${row.id}`, type, title: String(row.title), open: { kind: "note", id: String(row.id), ...(dockPlace ? { place: dockPlace } : {}) }, updatedAt: String(row.updatedAt), materialId: row.materialId ? String(row.materialId) : null }), String(row.updatedAt));
       }
     } else if (isObjectType(type)) {
       for (const row of this.all<Row>(`SELECT id, title, updated_at AS updatedAt, project_id AS k FROM ${OBJECT_TABLE[type]} WHERE project_id IS NOT NULL ${one ? "AND project_id = ?" : ""}`, ...(one ? [only] : []))) {

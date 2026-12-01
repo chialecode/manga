@@ -341,6 +341,7 @@ export function App() {
     enterSettings: (page) => shellStore.enterSettings(page),
     leaveSettings: () => shellStore.leaveSettings(),
     openSearch: (options) => shellStore.openSearch(options),
+    showInDock: (ask) => shellStore.showInDock(ask),
   };
   const openers = useMemo(() => createOpeners(() => depsRef.current), []);
 

@@ -57,6 +57,20 @@ export const FIND_PER_TYPE_MAX = 10;
 
 /** What opening a thing of the sidebar asks the workspace for (the opener of its kind). */
 export const SIDEBAR_OPEN_KINDS = ["conversation", "work", "resource", "note", "whiteboard", "mindmap", "draft", "roughcut", "download", "project"] as const;
+
+/**
+ * The place a conversation or a note belongs to (A-148): the project, the work or the resource whose right dock lists it (and, for a conversation, shows
+ * it as the current one once it is continued). The home opens that place in the main area and the thing in its dock; a free conversation, a note of
+ * nothing, and a conversation about an episode whose dock shows its work's conversations have none and open in the main area.
+ */
+export const SidebarPlaceSchema = z.object({
+  kind: z.enum(["project", "work", "resource"]),
+  id: z.string().min(1).max(256),
+  /** For a work or a resource: the medium (novel, comic, video). */
+  mediaKind: z.string().min(1).max(32).nullable().optional(),
+}).strict();
+export type SidebarPlace = z.infer<typeof SidebarPlaceSchema>;
+
 export const SidebarOpenSchema = z.object({
   kind: z.enum(SIDEBAR_OPEN_KINDS),
   id: z.string().min(1).max(256),
@@ -66,6 +80,8 @@ export const SidebarOpenSchema = z.object({
   mediaKind: z.string().min(1).max(32).nullable().optional(),
   /** For a conversation: a general one (continued from the history) or one about a book or a work. */
   general: z.boolean().optional(),
+  /** For a conversation or a note: the place whose right dock it opens in from the home (A-148). */
+  place: SidebarPlaceSchema.optional(),
 }).strict();
 export type SidebarOpen = z.infer<typeof SidebarOpenSchema>;
 

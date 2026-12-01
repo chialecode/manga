@@ -282,6 +282,44 @@ describe("a view of one kind", () => {
     expect(new Set(group(after, null).sections[0]!.items.map((item) => item.open.id))).toEqual(new Set([loose, inA]));
   });
 
+  it("names the place whose right dock shows a conversation or a note, for the home to open it there (A-148)", async () => {
+    const ctx = await boot();
+    const a = await project(ctx, "项目甲");
+    const comic = seedComic(ctx.app, { title: "有作品的漫画", pageCount: 2 });
+    const loose = seedComic(ctx.app, { title: "没有作品的漫画", pageCount: 2 });
+    sql(ctx).prepare("UPDATE resources SET work_id = NULL WHERE id = ?").run(loose.resourceId);
+    const inProject = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { contextId: a })).sessionId;
+    const free = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { contextId: null })).sessionId;
+    const aboutWork = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { scope: { kind: "work", id: comic.workId } })).sessionId;
+    const aboutLoose = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { scope: { kind: "resource", id: loose.resourceId } })).sessionId;
+    // A file of a work shows the work's conversations in its dock: its own conversation has no place there.
+    const aboutEpisode = await openResourceSession(ctx, comic.resourceId, null, { ran: true });
+
+    const conversations = await sidebar(ctx, "conversation");
+    const placeOf = (view: SidebarView, contextId: string | null, id: string) => group(view, contextId).sections[0]!.items.find((item) => item.open.id === id)!.open.place;
+    expect(placeOf(conversations, a, inProject)).toEqual({ kind: "project", id: a });
+    expect(placeOf(conversations, null, free)).toBeUndefined();
+    expect(placeOf(conversations, null, aboutWork)).toEqual({ kind: "work", id: comic.workId, mediaKind: "comic" });
+    expect(placeOf(conversations, null, aboutLoose)).toEqual({ kind: "resource", id: loose.resourceId, mediaKind: "comic" });
+    expect(placeOf(conversations, null, aboutEpisode)).toBeUndefined();
+
+    const onPage = ok<{ objectId: string }>(await run(ctx, "notes.create", { title: "第一页", text: "分镜", resourceId: comic.resourceId, resourceRevisionId: comic.revisionId, locator: { kind: "image", pageId: comic.pageIds[0] }, quoteText: "第 1 页" })).objectId;
+    const ofWork = ok<{ objectId: string }>(await run(ctx, "notes.create", { title: "总评", text: "整体不错", workId: comic.workId })).objectId;
+    const ofLoose = ok<{ objectId: string }>(await run(ctx, "notes.create", { title: "散页", text: "一句", resourceId: loose.resourceId })).objectId;
+    const ofNothing = await note(ctx, "随手记");
+    const held = await note(ctx, "项目里的");
+    await material(ctx, a, "note", held);
+    const notes = await sidebar(ctx, "note");
+    expect(placeOf(notes, null, onPage)).toEqual({ kind: "work", id: comic.workId, mediaKind: "comic" });
+    expect(placeOf(notes, null, ofWork)).toEqual({ kind: "work", id: comic.workId, mediaKind: "comic" });
+    expect(placeOf(notes, null, ofLoose)).toEqual({ kind: "resource", id: loose.resourceId, mediaKind: "comic" });
+    expect(placeOf(notes, null, ofNothing)).toBeUndefined();
+    expect(placeOf(notes, a, held)).toEqual({ kind: "project", id: a });
+    // The home's one list carries the same places.
+    const home = await sidebar(ctx, "home");
+    expect(group(home, null).sections[0]!.items.find((item) => item.open.id === ofWork)!.open.place).toEqual({ kind: "work", id: comic.workId, mediaKind: "comic" });
+  });
+
   it("whiteboards, maps, drafts and cuts: the objects of each project, and nothing under 最近, which has none", async () => {
     const ctx = await boot();
     const a = await project(ctx, "项目甲");

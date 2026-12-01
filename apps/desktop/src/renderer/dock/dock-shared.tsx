@@ -84,15 +84,16 @@ export function ScopeFilterSelect(props: {
 const FLASH_MS = 1600;
 
 /**
- * Brings the card a `全部` row asked for into sight once its list has it, and marks it for a short moment
+ * Brings the card a `全部` row (or the home, A-148) asked for into sight once its list has it, and marks it for a short moment
  * (`data-focused`), so the person sees which card the row stood for. Scrolls without animation. The request is used up
- * once it is shown (`onConsumed`): coming back to the kind later does not bring the old card back.
+ * once it is shown (`onConsumed`): coming back to the kind later does not bring the old card back. The card is looked for
+ * each time the list is read again (`items`), so a list of another scope with as many cards still brings it into sight.
  */
 export function useCardFocus(
   listRef: RefObject<HTMLElement | null>,
   testIdPrefix: string,
   focus: DockCardFocus | null | undefined,
-  itemCount: number,
+  items: readonly unknown[],
   onConsumed?: (nonce: number) => void,
 ): string | null {
   const [flashId, setFlashId] = useState<string | null>(null);
@@ -106,7 +107,7 @@ export function useCardFocus(
     node.scrollIntoView({ block: "nearest" });
     setFlashId(focus.id);
     onConsumed?.(focus.nonce);
-  }, [focus, itemCount, listRef, testIdPrefix, onConsumed]);
+  }, [focus, items, listRef, testIdPrefix, onConsumed]);
 
   useEffect(() => {
     if (!flashId) return;
