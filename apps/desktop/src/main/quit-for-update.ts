@@ -5,6 +5,7 @@ import type { Channel } from "@manga/contracts";
 import type { MangaProductApp } from "@manga/app-core";
 import { launchSucceeded } from "./launch-guard.ts";
 import { isMainWindowOpen, writeUpdateRestartMarker } from "./update-restart.ts";
+import { clearRuntimeWindowState } from "./window-state.ts";
 
 /**
  * Coordinates `running-instance.json`, `--quit-for-update` handshakes, and background polling
@@ -120,6 +121,7 @@ export function createQuitForUpdateController(input: {
       // ignore
     }
     try { fs.rmSync(quitSignalFile, { force: true }); } catch { /* ignore */ }
+    clearRuntimeWindowState(input.runtimeDir);
   }
 
   function handleQuitForUpdate(): Promise<void> {
