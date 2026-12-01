@@ -170,9 +170,14 @@ export async function runFormatsSmoke(appService: MangaProductApp, grant: string
   const projectTabs = await tabsOf(view);
   const switched = Boolean(inProject) && projectTabs.length > 0 && projectTabs.every((tab) => tab.kind !== "reader")
     && await waitUntil(view, `(document.querySelector('[data-testid="agent-composer"]')?.value ?? "") !== "formats recent draft"`, 8000);
+  const composerNow = () => js<string | null>(view, `document.querySelector('[data-testid="agent-composer"]')?.value ?? null`).catch(() => null);
+  const inProjectComposer = await composerNow();
   const back = await clickTestId(view, "context-open-recent");
-  const returned = back && await waitUntil(view, `(document.querySelector('[data-testid="agent-composer"]')?.value ?? "") === "formats recent draft"`, 8000)
-    && (await tabsOf(view)).length === recentTabs;
+  const draftBack = back && await waitUntil(view, `(document.querySelector('[data-testid="agent-composer"]')?.value ?? "") === "formats recent draft"`, 8000);
+  const tabsBack = await tabsOf(view);
+  const returned = draftBack && tabsBack.length === recentTabs;
+  // Where the switch went wrong, when it did: each step and what the composer and the tabs held.
+  const contextDebug = { drafted, recentTabs, created, inProject: Boolean(inProject), projectTabs: projectTabs.map((tab) => tab.kind), inProjectComposer, back, draftBack, composerBack: await composerNow(), tabsBack: tabsBack.map((tab) => tab.kind) };
   // A damaged file inside a library path is reported by the scan, on the library page (the interface has no import dialog).
   const badFolder = path.join(dir, "bad-library");
   fs.mkdirSync(badFolder, { recursive: true });
@@ -189,5 +194,5 @@ export async function runFormatsSmoke(appService: MangaProductApp, grant: string
     testHooks.pick = undefined;
   }
   const pages = books.every((book) => opened[book.format]);
-  return { ok: drafted && pages && switched && returned && failureVisible, pages, contexts: switched && returned, failureVisible, opened, ...(Object.keys(misses).length ? { misses } : {}), pdfDebug, pdfLayer, pdfSpans, pdfError, pdfReview, loop06 };
+  return { ok: drafted && pages && switched && returned && failureVisible, pages, contexts: switched && returned, contextDebug, failureVisible, opened, ...(Object.keys(misses).length ? { misses } : {}), pdfDebug, pdfLayer, pdfSpans, pdfError, pdfReview, loop06 };
 }
