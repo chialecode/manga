@@ -561,8 +561,10 @@ describe("virtual-entry resolver & dual-write", () => {
     });
     const fileRev2 = seedMediaFile(mediaDir, "multi/v2.mkv");
     const rev2Id = createId("rev");
-    const later = "2026-12-01T00:00:00.000Z";
     const db = ctx.app.store.sqlite;
+    // rev2 is newer than rev1 whenever the test runs: rev1 was stamped with the clock just now.
+    const rev1At = (db.prepare("SELECT created_at AS at FROM resource_revisions WHERE id = ?").get(vid.revisionId) as { at: string }).at;
+    const later = new Date(Date.parse(rev1At) + 60_000).toISOString();
     const libRow = db.prepare("SELECT id, path FROM library_paths WHERE managed = 0").get() as { id: string; path: string };
     db.prepare("INSERT INTO resource_revisions(id, resource_id, fingerprint, parser_version, payload_json, created_at) VALUES (?,?,?,?,?,?)")
       .run(rev2Id, vid.resourceId, createHash("sha256").update(fileRev2).digest("hex"), "video-probe-v1", JSON.stringify({ id: rev2Id, format: "video", parserId: "video-probe-v1", video: { durationMs: 1_450_000, container: "matroska", startMs: 0, hasSubtitles: false }, parts: [], warnings: [] }), later);
