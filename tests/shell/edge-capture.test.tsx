@@ -5,7 +5,7 @@ import { createTranslator } from "@manga/i18n";
 import { findConflicts, resolveKeys } from "@manga/contracts/keys";
 import { App } from "../../apps/desktop/src/renderer/App.tsx";
 import { EdgeHandle, EDGE_DWELL_MS, EDGE_GRACE_MS } from "../../apps/desktop/src/renderer/components/capture/edge-handle.tsx";
-import { QuickNoteModal, clampQuickNotePosition } from "../../apps/desktop/src/renderer/components/capture/quick-note-modal.tsx";
+import { QuickNoteModal } from "../../apps/desktop/src/renderer/components/capture/quick-note-modal.tsx";
 import { MicButton } from "../../apps/desktop/src/renderer/components/chat/composer.tsx";
 import { captureBridge, quickNoteSession } from "../../apps/desktop/src/renderer/lib/capture-bridge.ts";
 import { resetCovers } from "../../apps/desktop/src/renderer/lib/covers.ts";
@@ -278,8 +278,8 @@ describe("EdgeHandle hover dwell, grace delay, recording indicator, and pure-tog
   });
 });
 
-describe("QuickNoteModal: anchor freeze, pauseOnQuickNote, draft persistence, expand-to-dock, dictation, and Esc safety", () => {
-  it("freezes the exact video timestamp on open even as playback advances, preserves draft on Esc, and expands draft+tags to right dock", async () => {
+describe("QuickNoteModal: anchor freeze, pauseOnQuickNote, draft persistence, dictation, and Esc safety", () => {
+  it("freezes the exact video timestamp on open even as playback advances, preserves draft on Esc, and offers no way to the right dock (A-149)", async () => {
     const { host, video } = await openVideo();
     // Initial startMs is 12s from progress.get; advancing 12.4s lands at 24.4s.
     act(() => media.advance(video(), 12.4));
@@ -324,20 +324,20 @@ describe("QuickNoteModal: anchor freeze, pauseOnQuickNote, draft persistence, ex
     });
     await waitFor(() => expect(screen.queryByTestId("quick-note-modal")).toBeNull());
 
-    // Fold dock, mark A-B interval, open QuickNote, click "在对话栏展开" -> transfers draft + tag into right-dock Notes tab overlay.
+    // A marked stretch goes into the quick note as its tag; nothing in the quick note opens the right dock (A-149).
     fireEvent.click(screen.getByTestId("shell-dock-toggle"));
     await screen.findByTestId("edge-handle-zone");
     fireEvent.keyDown(window, { key: "i" });
     act(() => media.advance(video(), 10));
     fireEvent.keyDown(window, { key: "o" });
     fireEvent.keyDown(window, { key: "n" });
-    fireEvent.change(await screen.findByTestId("quick-note-input"), { target: { value: "转去对话栏细写" } });
-    fireEvent.click(screen.getByTestId("quick-note-expand"));
+    await screen.findByTestId("quick-note-input");
+    expect(screen.getByTestId("quick-note-tag-interval")).toBeTruthy();
+    expect(screen.queryByTestId("quick-note-expand")).toBeNull();
+    expect(within(screen.getByTestId("quick-note-modal")).queryByText("在对话栏展开")).toBeNull();
+    fireEvent.click(screen.getByTestId("quick-note-close"));
     await waitFor(() => expect(screen.queryByTestId("quick-note-modal")).toBeNull());
-    expect(screen.getByTestId("shell-dock").getAttribute("data-shell-state")).toBe("overlay");
-    expect(within(screen.getByTestId("shell-dock")).getByTestId("dock-tab-note").getAttribute("aria-pressed")).toBe("true");
-    expect((within(screen.getByTestId("shell-dock")).getByTestId("dock-note-input") as HTMLTextAreaElement).value).toBe("转去对话栏细写");
-    expect(within(screen.getByTestId("shell-dock")).getByTestId("dock-note-tag-interval")).toBeTruthy();
+    expect(screen.getByTestId("shell-dock").getAttribute("data-shell-state")).not.toBe("overlay");
   });
 
   it("pauseOnQuickNote: true pauses playing video on open, resumes on close, and respects manual playback toggle while open", async () => {
@@ -448,8 +448,8 @@ describe("QuickNoteModal: anchor freeze, pauseOnQuickNote, draft persistence, ex
   });
 });
 
-describe("Dual fullscreen consistency (W & F) and temporary right-dock overlay drawer", () => {
-  it("opens the dock overlay inside window fullscreen only by Ctrl+Alt+B (the handle has no dock button there, A-147), and Esc closes layers in order without exiting W prematurely", async () => {
+describe("Dual fullscreen consistency (W & F) and 对话 in a window of its own", () => {
+  it("opens 对话 in a window of its own from the handle and by Ctrl+Alt+B inside window fullscreen, never the dock over the picture (A-147, A-149), and Esc closes layers in order without exiting W prematurely", async () => {
     await openVideo();
     const shellRoot = screen.getByTestId("shell-root");
 
@@ -465,24 +465,22 @@ describe("Dual fullscreen consistency (W & F) and temporary right-dock overlay d
     expect(screen.queryByTestId("quick-note-modal")).toBeNull();
     expect(shellRoot.getAttribute("data-immersive")).toBe("true");
 
-    // The handle does not open the dock over the picture in window fullscreen (A-147); the key does, WITHOUT exiting window fullscreen.
+    // Neither the handle nor the dock's key brings the dock over the picture in window fullscreen (A-147, A-149): both open 对话 in a window of its own.
     fireEvent.click(screen.getByTestId("edge-handle-hotzone"));
     expect(screen.queryByTestId("edge-dock")).toBeNull();
-    fireEvent.keyDown(window, { key: "b", ctrlKey: true, altKey: true });
-    expect(screen.getByTestId("shell-dock").getAttribute("data-shell-state")).toBe("overlay");
-    expect(shellRoot.getAttribute("data-immersive")).toBe("true");
-    // Esc closes dock overlay drawer first, keeping window fullscreen active!
-    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.click(await screen.findByTestId("edge-chat"));
+    expect(await screen.findByTestId("chat-popout")).toBeTruthy();
     expect(screen.getByTestId("shell-dock").getAttribute("data-shell-state")).toBe("hidden");
     expect(shellRoot.getAttribute("data-immersive")).toBe("true");
-
-    // Ctrl+Alt+B toggles the dock overlay drawer during window fullscreen too!
+    // Ctrl+Alt+B puts it away and brings it back; window fullscreen stays, the dock stays away.
     fireEvent.keyDown(window, { key: "b", ctrlKey: true, altKey: true });
-    expect(screen.getByTestId("shell-dock").getAttribute("data-shell-state")).toBe("overlay");
-    expect(shellRoot.getAttribute("data-immersive")).toBe("true");
+    await waitFor(() => expect(screen.queryByTestId("chat-popout")).toBeNull());
     fireEvent.keyDown(window, { key: "b", ctrlKey: true, altKey: true });
+    expect(await screen.findByTestId("chat-popout")).toBeTruthy();
     expect(screen.getByTestId("shell-dock").getAttribute("data-shell-state")).toBe("hidden");
     expect(shellRoot.getAttribute("data-immersive")).toBe("true");
+    fireEvent.click(screen.getByTestId("chat-popout-close"));
+    await waitFor(() => expect(screen.queryByTestId("chat-popout")).toBeNull());
 
     // Final Esc exits window fullscreen cleanly.
     fireEvent.keyDown(window, { key: "Escape" });
@@ -670,15 +668,13 @@ describe("Plan D context triggers across Novel, Comic, and Video", () => {
     expect(screen.getByTestId("shell-root").getAttribute("data-immersive")).toBe("true");
     fireEvent.click(screen.getByTestId("edge-handle-hotzone"));
     expect(screen.getByTestId("edge-roughcut").getAttribute("title")).toBe("加入粗剪");
-    // Without marks it starts where the video is (the saved 12 s), and the handle folds away behind the dialog and stays folded after it.
+    // Without marks it starts where the video is (the saved 12 s). It opens in a window of its own (A-149); the handle folds away and stays folded after it.
     fireEvent.click(screen.getByTestId("edge-roughcut"));
     const fromHere = await screen.findByTestId("add-to-roughcut-dialog");
+    expect(fromHere.getAttribute("data-popout")).toBe("roughcut");
     expect(within(fromHere).getByTestId("add-to-roughcut-source").textContent).toContain("没有标记");
     expect((within(fromHere).getByTestId("add-to-roughcut-in") as HTMLInputElement).value).toBe("0:12.000");
     expect((within(fromHere).getByTestId("add-to-roughcut-out") as HTMLInputElement).value).toBe("0:17.000");
-    expect(screen.getByTestId("edge-handle-zone").getAttribute("data-expanded")).toBe("false");
-    fireEvent.pointerEnter(screen.getByTestId("edge-handle-hotzone"));
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, EDGE_DWELL_MS + 50)); });
     expect(screen.getByTestId("edge-handle-zone").getAttribute("data-expanded")).toBe("false");
     fireEvent.click(within(fromHere).getByTestId("add-to-roughcut-cancel"));
     await waitFor(() => expect(screen.queryByTestId("add-to-roughcut-dialog")).toBeNull());
@@ -699,246 +695,5 @@ describe("Plan D context triggers across Novel, Comic, and Video", () => {
     fireEvent.click(within(dialog).getByTestId("add-to-roughcut-cancel"));
     await waitFor(() => expect(screen.queryByTestId("add-to-roughcut-dialog")).toBeNull());
     expect(screen.getByTestId("shell-root").getAttribute("data-immersive")).toBe("true");
-  });
-});
-
-describe("QuickNoteModal dragging, position persistence, clamping, double-click reset, and Esc cancel", () => {
-  it("clampQuickNotePosition keeps coordinates inside active container margins and non-negative in narrow windows", () => {
-    expect(clampQuickNotePosition({ x: 300, y: 200 }, { width: 1280, height: 840 }, { width: 460, height: 200 })).toEqual({ x: 300, y: 200 });
-    expect(clampQuickNotePosition({ x: -80, y: -40 }, { width: 1280, height: 840 }, { width: 460, height: 200 })).toEqual({ x: 12, y: 12 });
-    expect(clampQuickNotePosition({ x: 1400, y: 900 }, { width: 1280, height: 840 }, { width: 460, height: 200 })).toEqual({ x: 808, y: 628 });
-    expect(clampQuickNotePosition({ x: 150.6, y: 80.4 }, { width: 1280, height: 840 }, { width: 460, height: 200 })).toEqual({ x: 151, y: 80 });
-    // Extreme narrow/short container pins top-left safely to 0 without negative values.
-    expect(clampQuickNotePosition({ x: 500, y: 500 }, { width: 320, height: 150 }, { width: 460, height: 200 })).toEqual({ x: 0, y: 0 });
-  });
-
-  it("drags by header only, persists rounded integer coordinates on pointer-up, restores across reopen and app restart, and resets on header double-click", async () => {
-    const { host } = await openVideo();
-    fireEvent.keyDown(window, { key: "n" });
-    const modal = await screen.findByTestId("quick-note-modal");
-    const head = screen.getByTestId("quick-note-head");
-    const input = screen.getByTestId("quick-note-input") as HTMLTextAreaElement;
-
-    // Default open is centered via CSS with no inline offset.
-    expect(modal.getAttribute("data-positioned")).toBe("false");
-    expect(modal.getAttribute("data-dragging")).toBe("false");
-    expect(modal.style.left).toBe("");
-    expect(modal.style.top).toBe("");
-
-    // Mock rendered geometry for deterministic coordinate assertions.
-    modal.getBoundingClientRect = () => ({ left: 570, top: 260, width: 460, height: 200, right: 1030, bottom: 460, x: 570, y: 260, toJSON: () => ({}) });
-
-    fireEvent.change(input, { target: { value: "拖动中不丢草稿" } });
-    expect(document.activeElement).toBe(input);
-
-    // Non-primary mouse button (right-click) on header must not initiate drag.
-    fireEvent.pointerDown(head, { button: 2, pointerId: 9, clientX: 600, clientY: 270 });
-    fireEvent.pointerMove(head, { pointerId: 9, clientX: 720, clientY: 340 });
-    fireEvent.pointerUp(head, { pointerId: 9, clientX: 720, clientY: 340 });
-    expect(modal.getAttribute("data-positioned")).toBe("false");
-    expect(host.of("settings.setShell")).toHaveLength(0);
-
-    // Pressing inside textarea or on tag-remove button must not initiate modal drag.
-    fireEvent.pointerDown(input, { button: 0, pointerId: 10, clientX: 600, clientY: 330 });
-    fireEvent.pointerMove(input, { pointerId: 10, clientX: 760, clientY: 420 });
-    fireEvent.pointerUp(input, { pointerId: 10, clientX: 760, clientY: 420 });
-    expect(modal.getAttribute("data-positioned")).toBe("false");
-    expect(host.of("settings.setShell")).toHaveLength(0);
-
-    // Primary-button drag on header moves smoothly and ONLY persists once on pointer-up.
-    const headDown = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 });
-    head.dispatchEvent(headDown);
-    expect(headDown.defaultPrevented).toBe(true);
-    fireEvent.pointerDown(head, { button: 0, pointerId: 1, clientX: 600, clientY: 270 });
-    fireEvent.pointerMove(head, { pointerId: 1, clientX: 440.4, clientY: 169.6 });
-    expect(modal.getAttribute("data-dragging")).toBe("true");
-    expect(modal.getAttribute("data-positioned")).toBe("true");
-    expect(modal.style.left).toBe("410px");
-    expect(modal.style.top).toBe("160px");
-    expect(host.of("settings.setShell")).toHaveLength(0);
-
-    fireEvent.pointerUp(head, { pointerId: 1, clientX: 440.4, clientY: 169.6 });
-    expect(modal.getAttribute("data-dragging")).toBe("false");
-    await waitFor(() => {
-      const saves = host.of("settings.setShell").filter((call) => "quickNote" in call.input);
-      expect(saves).toEqual([{ commandId: "settings.setShell", input: { quickNote: { x: 410, y: 160 } } }]);
-    });
-    expect(input.value).toBe("拖动中不丢草稿");
-    expect(document.activeElement).toBe(input);
-
-    // Dictation remains seamlessly targeted at the textarea after dragging.
-    const dictationTarget = captureEditableTarget();
-    expect(dictationTarget?.element).toBe(input);
-    dictationTarget?.dispose();
-
-    // Closing and reopening restores the saved position immediately.
-    fireEvent.keyDown(window, { key: "Escape" });
-    expect(screen.queryByTestId("quick-note-modal")).toBeNull();
-    fireEvent.keyDown(window, { key: "n" });
-    const reopened = await screen.findByTestId("quick-note-modal");
-    expect(reopened.getAttribute("data-positioned")).toBe("true");
-    expect(reopened.style.left).toBe("410px");
-    expect(reopened.style.top).toBe("160px");
-
-    // Simulate an app restart with the persisted ShellPreference.quickNote loaded from the host.
-    const persisted = host.state.quickNote;
-    expect(persisted).toEqual({ x: 410, y: 160 });
-    cleanup();
-    const restartedHost = installAppHost();
-    restartedHost.state.quickNote = persisted;
-    render(<App />);
-    await openShelf("video");
-    await openWorkPage("open-res_v1");
-    fireEvent.click(screen.getByTestId("work-read"));
-    const videoAfterRestart = () => screen.getByTestId("video-element") as HTMLVideoElement;
-    await waitFor(() => expect(videoAfterRestart().getAttribute("src")).toBeTruthy());
-    act(() => media.loaded(videoAfterRestart(), 120));
-    await waitFor(() => expect(screen.getByTestId("video-reader").getAttribute("data-ready")).toBe("true"));
-
-    fireEvent.keyDown(window, { key: "n" });
-    const afterRestart = await screen.findByTestId("quick-note-modal");
-    expect(afterRestart.getAttribute("data-positioned")).toBe("true");
-    expect(afterRestart.style.left).toBe("410px");
-    expect(afterRestart.style.top).toBe("160px");
-
-    // Double-clicking close button must NOT reset position (close button closes instead).
-    const closeBtn = screen.getByTestId("quick-note-close");
-    fireEvent.pointerDown(closeBtn, { button: 0, pointerId: 2, clientX: 850, clientY: 170 });
-    fireEvent.pointerMove(closeBtn, { pointerId: 2, clientX: 920, clientY: 220 });
-    fireEvent.pointerUp(closeBtn, { pointerId: 2, clientX: 920, clientY: 220 });
-    expect(restartedHost.of("settings.setShell").filter((call) => "quickNote" in call.input)).toHaveLength(0);
-
-    // Double-clicking the header drag zone resets to default centered placement and saves `null`, keeping draft intact.
-    const restartInput = screen.getByTestId("quick-note-input") as HTMLTextAreaElement;
-    fireEvent.change(restartInput, { target: { value: "双击居中保留文字" } });
-    fireEvent.doubleClick(screen.getByTestId("quick-note-head"));
-    expect(afterRestart.getAttribute("data-positioned")).toBe("false");
-    expect(afterRestart.style.left).toBe("");
-    expect(afterRestart.style.top).toBe("");
-    expect(restartInput.value).toBe("双击居中保留文字");
-    await waitFor(() => {
-      const resets = restartedHost.of("settings.setShell").filter((call) => "quickNote" in call.input);
-      expect(resets).toEqual([{ commandId: "settings.setShell", input: { quickNote: null } }]);
-    });
-  });
-
-  it("clamps rendered position inside shrunk viewports and fullscreen containers without overwriting saved wide-window coordinates", async () => {
-    const onPositionChange = vi.fn();
-    window.innerWidth = 1600;
-    window.innerHeight = 900;
-    render(
-      <QuickNoteModal
-        t={t}
-        open={true}
-        openNonce={1}
-        targetKey="res_v1"
-        initialItems={[{ id: "pos:1", kind: "position", label: "0:10" }]}
-        initialDraft=""
-        onDraftChange={() => undefined}
-        onSave={async () => true}
-        onClose={() => undefined}
-        savedPosition={{ x: 1100, y: 650 }}
-        onPositionChange={onPositionChange}
-      />,
-    );
-
-    const modal = screen.getByTestId("quick-note-modal");
-    modal.getBoundingClientRect = () => ({ left: 1100, top: 650, width: 460, height: 200, right: 1560, bottom: 850, x: 1100, y: 650, toJSON: () => ({}) });
-    act(() => { window.dispatchEvent(new Event("resize")); });
-    expect(modal.style.left).toBe("1100px");
-    expect(modal.style.top).toBe("650px");
-
-    // Shrink window to 640x480: rendered coordinates clamp inside [12, 640-460-12=168] x [12, 480-200-12=268].
-    window.innerWidth = 640;
-    window.innerHeight = 480;
-    act(() => { window.dispatchEvent(new Event("resize")); });
-    expect(modal.style.left).toBe("168px");
-    expect(modal.style.top).toBe("268px");
-    expect(onPositionChange).not.toHaveBeenCalled();
-
-    // Enter browser screen fullscreen (1920x1080 container): expands back to saved wide coordinates inside FullscreenPortal.
-    const fsHost = document.createElement("div");
-    fsHost.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1920, height: 1080, right: 1920, bottom: 1080, x: 0, y: 0, toJSON: () => ({}) });
-    document.body.appendChild(fsHost);
-    try {
-      setFullscreenElement(fsHost);
-      const portaled = screen.getByTestId("quick-note-modal");
-      expect(fsHost.contains(portaled)).toBe(true);
-      expect(portaled.style.left).toBe("1100px");
-      expect(portaled.style.top).toBe("650px");
-      expect(onPositionChange).not.toHaveBeenCalled();
-
-      // Exit screen fullscreen back to narrow 640x480 window: clamps immediately again without corrupting saved position.
-      setFullscreenElement(null);
-      const back = screen.getByTestId("quick-note-modal");
-      expect(back.style.left).toBe("168px");
-      expect(back.style.top).toBe("268px");
-      expect(onPositionChange).not.toHaveBeenCalled();
-
-      // Restore wide window 1600x900: original wide-window coordinates return untouched.
-      window.innerWidth = 1600;
-      window.innerHeight = 900;
-      act(() => { window.dispatchEvent(new Event("resize")); });
-      expect(screen.getByTestId("quick-note-modal").style.left).toBe("1100px");
-      expect(screen.getByTestId("quick-note-modal").style.top).toBe("650px");
-      expect(onPositionChange).not.toHaveBeenCalled();
-    } finally {
-      setFullscreenElement(null);
-      fsHost.remove();
-    }
-  });
-
-  it("cancels an active drag on Escape (or pointercancel) and restores pre-drag position without closing modal or exiting window fullscreen", async () => {
-    const { host } = await openVideo();
-    host.state.quickNote = { x: 240, y: 160 };
-    // Trigger shell refresh so pref hydrates { x: 240, y: 160 }.
-    act(() => { host.emitNotice("settings.changed", {}); });
-
-    const shellRoot = screen.getByTestId("shell-root");
-    fireEvent.keyDown(window, { key: "w" });
-    expect(shellRoot.getAttribute("data-immersive")).toBe("true");
-
-    fireEvent.keyDown(window, { key: "n" });
-    const modal = await screen.findByTestId("quick-note-modal");
-    await waitFor(() => expect(modal.style.left).toBe("240px"));
-    expect(modal.style.top).toBe("160px");
-    const head = screen.getByTestId("quick-note-head");
-    const input = screen.getByTestId("quick-note-input") as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: "取消拖动不关弹窗" } });
-
-    // Start dragging to a new position.
-    fireEvent.pointerDown(head, { button: 0, pointerId: 3, clientX: 300, clientY: 180 });
-    fireEvent.pointerMove(head, { pointerId: 3, clientX: 520, clientY: 310 });
-    expect(modal.getAttribute("data-dragging")).toBe("true");
-    expect(modal.style.left).toBe("460px");
-    expect(modal.style.top).toBe("290px");
-
-    // Pressing Escape mid-drag restores { x: 240, y: 160 }, keeps modal open and window fullscreen active, and saves nothing.
-    fireEvent.keyDown(window, { key: "Escape" });
-    expect(screen.getByTestId("quick-note-modal")).toBeTruthy();
-    expect(shellRoot.getAttribute("data-immersive")).toBe("true");
-    expect(modal.getAttribute("data-dragging")).toBe("false");
-    expect(modal.style.left).toBe("240px");
-    expect(modal.style.top).toBe("160px");
-    expect(input.value).toBe("取消拖动不关弹窗");
-
-    // Releasing the pointer after Escape cancel must NOT persist the cancelled drop coordinates.
-    fireEvent.pointerUp(head, { pointerId: 3, clientX: 520, clientY: 310 });
-    expect(host.of("settings.setShell").filter((call) => "quickNote" in call.input)).toHaveLength(0);
-
-    // pointerCancel mid-drag also restores pre-drag position without persisting.
-    fireEvent.pointerDown(head, { button: 0, pointerId: 4, clientX: 300, clientY: 180 });
-    fireEvent.pointerMove(head, { pointerId: 4, clientX: 480, clientY: 260 });
-    expect(modal.getAttribute("data-dragging")).toBe("true");
-    fireEvent.pointerCancel(head, { pointerId: 4 });
-    expect(modal.getAttribute("data-dragging")).toBe("false");
-    expect(modal.style.left).toBe("240px");
-    expect(modal.style.top).toBe("160px");
-    expect(host.of("settings.setShell").filter((call) => "quickNote" in call.input)).toHaveLength(0);
-
-    // Pressing Escape when not dragging closes QuickNoteModal while still keeping window fullscreen active.
-    fireEvent.keyDown(window, { key: "Escape" });
-    expect(screen.queryByTestId("quick-note-modal")).toBeNull();
-    expect(shellRoot.getAttribute("data-immersive")).toBe("true");
   });
 });

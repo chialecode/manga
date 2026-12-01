@@ -1,3 +1,4 @@
+import { listenEverywhere } from "../lib/popout.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type AudioWarning,
@@ -642,14 +643,13 @@ export function useDictation(deps: DictationDeps): DictationHandle {
   // Global keyboard listener for hold-to-talk, <350ms double-tap lock, Esc cancel, and solo RightAlt menu suppression.
   useEffect(() => {
     if (!deps.enabled) return;
-    window.addEventListener("keydown", hotkey.onKeyDown, true);
-    window.addEventListener("keyup", hotkey.onKeyUp, true);
-    window.addEventListener("blur", hotkey.onWindowBlur);
-    return () => {
-      window.removeEventListener("keydown", hotkey.onKeyDown, true);
-      window.removeEventListener("keyup", hotkey.onKeyUp, true);
-      window.removeEventListener("blur", hotkey.onWindowBlur);
-    };
+    // The hold key works in the app window and in its tool windows (A-149): the quick note in a window of its own takes dictation too.
+    const offs = [
+      listenEverywhere("keydown", hotkey.onKeyDown, true),
+      listenEverywhere("keyup", hotkey.onKeyUp, true),
+      listenEverywhere("blur", hotkey.onWindowBlur),
+    ];
+    return () => { for (const off of offs) off(); };
   }, [deps.enabled, hotkey]);
 
   // Clean up if voice module is disabled or component unmounts.

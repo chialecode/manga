@@ -15,8 +15,6 @@
 .toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 9px 10px 9px 14px; font-size: 13px; line-height: 1.5; background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-border); border-left: 3px solid var(--color-accent); border-radius: 10px; box-shadow: var(--shadow-popover); overflow-wrap: anywhere; }
 .toast > span { min-width: 0; }
 .toast-danger { border-left-color: var(--color-danger); color: var(--color-danger-text); }
-.toast[data-rich] { flex-wrap: wrap; row-gap: 6px; }
-.toast-thumb { width: 96px; height: 54px; object-fit: cover; border-radius: 6px; border: 1px solid var(--color-border); background: var(--color-surface-muted, #eef0f4); flex: none; }
 
 /* ---- title-bar actions ---- */
 .scan-indicator { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; font-size: 12px; color: var(--color-accent); background: var(--color-accent-soft); border-radius: 12px; white-space: nowrap; }
@@ -137,24 +135,13 @@ div.bubble-sources ol, .bubble-citations ol { margin: 4px 0 0; padding-left: 20p
 .edge-handle-mic[aria-pressed="true"] { background: rgba(180, 35, 24, 0.16); color: var(--color-danger); }
 .edge-handle-timer { font-size: 10px; line-height: 1; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--color-danger); }
 
-/* ---- centered Spotlight-style quick-note modal (no dark full-screen backdrop) ---- */
-.quick-note-modal { position: fixed; top: clamp(56px, 29vh, 280px); left: 50%; transform: translateX(-50%); z-index: 65; display: flex; flex-direction: column; gap: 8px; width: min(460px, calc(100vw - 32px)); padding: 12px 14px 10px; border-radius: 16px; background: var(--color-glass-surface); color: var(--color-text); border: 1px solid var(--color-glass-border); box-shadow: var(--shadow-float); backdrop-filter: blur(22px) saturate(1.45); -webkit-app-region: no-drag; app-region: no-drag; }
-.quick-note-modal[data-positioned="true"] { transform: none; }
-.quick-note-modal[data-dragging="true"] { user-select: none; }
-.quick-note-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: grab; user-select: none; touch-action: none; }
-.quick-note-modal[data-dragging="true"] .quick-note-head { cursor: grabbing; }
-.quick-note-head-drag { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.quick-note-grip { color: var(--color-subtle); opacity: .65; flex: none; transition: opacity 110ms ease, color 110ms ease; }
-.quick-note-head:hover .quick-note-grip { opacity: 1; color: var(--color-text); }
-.quick-note-title { font-size: 12.5px; font-weight: 600; color: var(--color-subtle); }
-.quick-note-close { width: 24px; height: 24px; cursor: pointer; }
+/* ---- the quick note (速记), in a tool window of its own (A-149) ---- */
+.quick-note-modal { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; min-height: 0; padding: 10px 12px; }
 .quick-note-tags { margin: 0; }
-.quick-note-input { width: 100%; min-height: 68px; max-height: 220px; resize: vertical; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); color: var(--color-text); font-size: 13.5px; line-height: 1.6; outline: none; }
+.quick-note-input { flex: 1 1 auto; width: 100%; min-height: 68px; resize: none; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); color: var(--color-text); font-size: 13.5px; line-height: 1.6; outline: none; }
 .quick-note-input:focus { border-color: var(--color-focus); }
 .quick-note-input::placeholder { color: var(--color-subtle); }
 .quick-note-foot { display: flex; align-items: center; gap: 8px; }
-.quick-note-expand { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--color-subtle); }
-.quick-note-expand:hover { color: var(--color-accent); }
 .quick-note-hint { font-size: 11.5px; color: var(--color-subtle); }
 
 /* ---- unified floating selection / region / A-B bubble ---- */
@@ -178,7 +165,7 @@ div.bubble-sources ol, .bubble-citations ol { margin: 4px 0 0; padding-left: 20p
 
 @media (prefers-reduced-motion: reduce) {
   .edge-handle-pill { animation: none; }
-  .edge-handle-capsule, .edge-handle-btn, .selection-bubble-btn, .quick-note-grip { transition: none; }
+  .edge-handle-capsule, .edge-handle-btn, .selection-bubble-btn { transition: none; }
 }
 
 /* ---- the work home page (Bangumi-style unified layout) ---- */

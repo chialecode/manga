@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import { chordLabel, chordOf } from "@manga/contracts/keys";
 import { moveRailView, railOrder, type DockTab, type RailView, type SessionRefInput } from "@manga/contracts";
 import type { MessageKey } from "@manga/i18n";
-import type { QuickNotePosition, ShellPreference } from "@manga/contracts/reading";
+import type { ShellPreference } from "@manga/contracts/reading";
 import { MAIN_FLOOR } from "../../../../packages/app-core/src/domain/shell-layout.ts";
 import { EdgeHandle } from "./components/capture/edge-handle.tsx";
 import { AddToRoughcut } from "./components/add-to-roughcut.tsx";
@@ -10,7 +10,7 @@ import { QuickNoteModal, type FrozenQuickNoteItem } from "./components/capture/q
 import { Modal } from "./components/modal.tsx";
 import { Toasts } from "./components/toast.tsx";
 import { TitleActions } from "./components/title-actions.tsx";
-import { DockPanel } from "./dock/dock-panel.tsx";
+import { DockPanel, scopeHeadingText } from "./dock/dock-panel.tsx";
 import { DebugPanel, loadDebugView, saveDebugView, useNoticeLog, type DebugView } from "./pages/debug-panel.tsx";
 import { DictationCapsule } from "./voice/dictation-capsule.tsx";
 import { DictationPill } from "./voice/dictation-pill.tsx";
@@ -18,6 +18,7 @@ import { asArray, attempt, isContextDebugEnabled } from "./lib/api.ts";
 import { CaptureActionsProvider, captureBridge, quickNoteSession, useFocusedScreenshot, type CaptureActions, type OpenQuickNoteRequest } from "./lib/capture-bridge.ts";
 import { anchorFromContext } from "./lib/chat-model.ts";
 import { FullscreenPortal } from "./lib/fullscreen-portal.tsx";
+import { PopoutWindow } from "./lib/popout.tsx";
 import { isTypingTarget } from "./lib/ime.ts";
 import { createPatchQueue, type PatchQueue } from "./lib/patch-queue.ts";
 import { useKeyTable } from "./lib/key-table.tsx";
@@ -26,7 +27,6 @@ import { readerContext, useReaderContext, type ReaderContext } from "./lib/reade
 import { railViewsFor } from "./lib/shell-model.ts";
 import { useVideoFacts } from "./lib/video-facts.ts";
 import { useQuickCapture } from "./hooks/use-quick-capture.ts";
-import type { RichNotice } from "./hooks/use-screenshots.tsx";
 import { WindowFullscreenProvider, useWindowFullscreenKeys, type WindowFullscreen } from "./readers/window-fullscreen.tsx";
 import { isHideable } from "./rail.tsx";
 import { SettingsNav } from "./pages/settings/settings-nav.tsx";
@@ -49,12 +49,10 @@ import { str } from "./workspace/model.ts";
 import { useConversationTabBridge } from "./workspace/views/talk-tabs.tsx";
 import { captureBus } from "./voice/capture-bus.ts";
 
-export type Notice = { text: string; n: number; action?: { label: string; onClick: () => void }; rich?: RichNotice };
+export type Notice = { text: string; n: number; action?: { label: string; onClick: () => void } };
 
 type Side = "sidebar" | "dock";
-type ShellPatch =
-  | { kind: "side"; side: Side; patch: { visible?: boolean; width?: number; tab?: DockTab } }
-  | { kind: "quickNote"; position: QuickNotePosition | null };
+type ShellPatch = { kind: "side"; side: Side; patch: { visible?: boolean; width?: number; tab?: DockTab } };
 
 const COLUMN_ACTIONS = ["global.column1", "global.column2", "global.column3", "global.column4"] as const;
 
@@ -122,12 +120,9 @@ export function Workbench(props: {
   if (!sideQueueRef.current) {
     sideQueueRef.current = createPatchQueue<ShellPreference, ShellPatch>({
       initial: s.shell,
-      apply: (state, item) => (item.kind === "side"
-        ? { ...state, [item.side]: { ...state[item.side], ...item.patch } }
-        : { ...state, quickNote: item.position }),
+      apply: (state, item) => ({ ...state, [item.side]: { ...state[item.side], ...item.patch } }),
       send: async (item) => {
-        const payload = item.kind === "side" ? { [item.side]: item.patch } : { quickNote: item.position };
-        const saved = await attempt("settings.setShell", payload);
+        const saved = await attempt("settings.setShell", { [item.side]: item.patch });
         return saved.ok ? { ok: true } : { ok: false, error: saved.error.message };
       },
       onState: setPref,
@@ -150,12 +145,6 @@ export function Workbench(props: {
   const setDockTab = useCallback((tab: DockTab) => {
     changeSide("dock", { tab });
   }, [changeSide]);
-  const changeQuickNotePosition = useCallback((position: QuickNotePosition | null) => {
-    const queue = sideQueueRef.current!;
-    void queue.enqueue({ kind: "quickNote", position }).then(() => {
-      if (!queue.hasPending()) void sRef.current.refresh();
-    });
-  }, []);
 
   // Project display names for the right dock's scope header (`项目《…》`).
   const [projectNames, setProjectNames] = useState<Record<string, string>>({});
@@ -231,7 +220,22 @@ export function Workbench(props: {
   const shown = surface ?? contextSurface(context);
   const { composer } = useDraft(shown.draftKey);
   const focusedShot = useFocusedScreenshot();
-  const [expandedNoteDraft, setExpandedNoteDraft] = useState<{ text: string; nonce: number } | null>(null);
+  // 对话 in a tool window of its own (A-149): the dock's `对话` then says where it went and can take it back.
+  const [chatOut, setChatOut] = useState(false);
+  const chatOutRef = useRef<HTMLDivElement>(null);
+  const focusChatOut = useCallback(() => {
+    let tries = 0;
+    const place = () => {
+      const input = chatOutRef.current?.querySelector<HTMLTextAreaElement>('[data-testid="agent-composer"]');
+      if (input) input.focus();
+      else if (tries++ < 20) window.setTimeout(place, 25);
+    };
+    place();
+  }, []);
+  const openChatOut = useCallback(() => {
+    setChatOut(true);
+    focusChatOut();
+  }, [focusChatOut]);
 
   // ---- Centered Quick-Note Modal & Plan D capture triggers (decoupled from useAgent so they work from ANY dock tab) ----
   const quickNoteTargetKey = dockScope?.resourceId ?? dockScope?.workId ?? dockScope?.draftKey ?? shown.draftKey;
@@ -321,24 +325,18 @@ export function Workbench(props: {
     });
   }, []);
 
-  const expandQuickNoteToDock = useCallback((text: string, items: readonly FrozenQuickNoteItem[]) => {
-    closeQuickNote();
-    if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => undefined);
-    const frozenTags = items.map((item) => item.tag).filter((tag): tag is QuoteTag => tag !== undefined);
-    for (const tag of frozenTags) quoteTags.put(tag);
-    setExpandedNoteDraft((prev) => ({ text, nonce: (prev?.nonce ?? 0) + 1 }));
-    setDockTab("note");
-    chrome.current?.ensureDockVisible();
-    focusDockInput("dock-note-input");
-  }, [closeQuickNote, setDockTab, focusDockInput]);
-
+  // "问 Agent" with what was picked. In either full screen the right dock does not come over the picture (A-149): the
+  // conversation opens in its own window, and the picture stays as it was.
   const askAgentWithTag = useCallback((tag: QuoteTag) => {
-    if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => undefined);
     agent.askWithTag(tag);
+    if (immersive || document.fullscreenElement || chatOut) {
+      openChatOut();
+      return;
+    }
     setDockTab("chat");
     chrome.current?.ensureDockVisible();
     focusDockInput("agent-composer");
-  }, [agent, setDockTab, focusDockInput]);
+  }, [agent, setDockTab, focusDockInput, immersive, chatOut, openChatOut]);
 
   const saveQuickNote = useCallback(async (text: string, items: readonly FrozenQuickNoteItem[]): Promise<boolean> => {
     const frozenTags = items.map((item) => item.tag).filter((tag): tag is QuoteTag => tag !== undefined);
@@ -632,10 +630,24 @@ export function Workbench(props: {
       onOpenQuickNote={() => openQuickNote()}
       screenshot={edgeShot}
       roughcut={roughcutVideo ? { onOpen: () => setRoughcutAsk((n) => n + 1) } : null}
-      // In window full screen the handle does not open the dock over the picture (A-147); its key still does.
+      // In either full screen the handle does not open the dock over the picture (A-147); it opens 对话 in its own window instead, as its key does (A-149).
       dock={hasDock && !immersive ? { key: dockChord, onOpen: () => chrome.current?.openDockOverlay() } : null}
+      chat={hasDock && !dockScope?.chatHidden ? { key: dockChord, onOpen: openChatOut } : null}
     />
   );
+  const chatPopout = chatOut && dockScope && !dockScope.chatHidden ? (
+    <PopoutWindow
+      kind="chat"
+      title={t("popout.chat.title", { scope: scopeHeadingText(t, dockScope) })}
+      closeLabel={t("common.close")}
+      onClose={() => setChatOut(false)}
+      testId="chat-popout"
+      escape="keep"
+      role="region"
+    >
+      <div ref={chatOutRef} className="chat-popout">{agent.pane}</div>
+    </PopoutWindow>
+  ) : null;
 
   const dockNode = dockScope ? (
     <DockPanel
@@ -651,8 +663,7 @@ export function Workbench(props: {
       currentSessionId={(dockScope.chatHidden ? dockScope.activeConversationSessionId : agent.sessionId) ?? null}
       onOpenConversation={openDockConversation}
       onNewConversation={newDockConversation}
-      expandedNoteDraft={expandedNoteDraft}
-      onConsumeExpandedNoteDraft={() => setExpandedNoteDraft(null)}
+      chatAway={chatPopout ? { onBack: () => { setChatOut(false); focusDockInput("agent-composer"); } } : null}
       showNote={noteAsk}
       onNoteShown={() => setNoteAsk(null)}
     />
@@ -673,6 +684,7 @@ export function Workbench(props: {
         rail={railProps}
         mainFloor={mainFloor}
         keys={{ sidebar: keyTable["global.sidebar"] ?? [], dock: keyTable["global.dock"] ?? [] }}
+        onImmersiveDock={dockScope && !dockScope.chatHidden ? () => (chatOut ? setChatOut(false) : openChatOut()) : undefined}
         controlRef={chrome}
         onHide={(side) => changeSide(side, { visible: false })}
         onShow={(side) => changeSide(side, { visible: true })}
@@ -700,8 +712,6 @@ export function Workbench(props: {
         <Toasts
           notice={props.notice?.text}
           noticeAction={props.notice?.action}
-          noticeImage={props.notice?.rich?.image}
-          noticeActions={props.notice?.rich?.actions}
           error={props.error}
           sticky={props.restartRequired ? t("settings.restartRequired") : undefined}
           closeLabel={t("common.close")}
@@ -733,12 +743,10 @@ export function Workbench(props: {
             else quickNoteDrafts.current.delete(key);
           }}
           onSave={saveQuickNote}
-          onExpandToDock={hasDock ? expandQuickNoteToDock : undefined}
           onClose={closeQuickNote}
-          savedPosition={pref.quickNote ?? null}
-          onPositionChange={changeQuickNotePosition}
         />
         {edgeRoughcutDialog}
+        {chatPopout}
         {s.dictation ? (
           <FullscreenPortal>
             <DictationCapsule

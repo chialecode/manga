@@ -89,7 +89,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); capture.restore(); media.restore(); vi.restoreAllMocks(); removeMatchMedia(); quoteTags.reset(); readerContext.reset(); });
 
 describe("a screenshot of a video (AT-91)", () => {
-  it("takes the frame on screen at the size of the file with S, saves it with where it is from, and tells the person with its picture", async () => {
+  it("takes the frame on screen at the size of the file with S, saves it with where it is from, and shows the picture in a window of its own", async () => {
     const host = installShotHost();
     await openVideo();
     fireEvent.keyDown(window, { key: "s" });
@@ -102,22 +102,29 @@ describe("a screenshot of a video (AT-91)", () => {
     // The track being shown is named so the app can read the line on screen from it; the page never sends its own text.
     expect(saved.video.subtitleTrackId).toBe("sub_1");
     expect(saved.video.subtitleText).toBeUndefined();
-    const notice = await screen.findByTestId("toast-notice");
-    expect(notice.textContent).toContain("已保存截图：开场 · 1:05");
-    expect((within(notice).getByTestId("toast-thumb") as HTMLImageElement).getAttribute("src")).toBe("manga-media://h/shot");
-    for (const action of ["folder", "note", "board"]) expect(within(notice).getByTestId(`toast-action-${action}`)).toBeTruthy();
+    // The picture shows in a tool window of its own (A-149), with what can be done with it; it leaves the keys with the picture.
+    const shown = await screen.findByTestId("shot-popout");
+    expect(shown.getAttribute("data-popout")).toBe("shot");
+    expect(shown.getAttribute("role")).toBe("region");
+    expect(within(shown).getByTestId("shot-popout-saved").textContent).toContain("已保存截图：开场 · 1:05");
+    expect((within(shown).getByTestId("shot-popout-image") as HTMLImageElement).getAttribute("src")).toBe("manga-media://h/shot");
+    for (const action of ["folder", "note", "board"]) expect(within(shown).getByTestId(`shot-popout-${action}`)).toBeTruthy();
+    expect(screen.queryByTestId("toast-thumb")).toBeNull();
   });
 
-  it("takes it from the right-dock Screenshots tab button (not the video bottom bar), and opens the folder of the picture from the notice", async () => {
+  it("takes it from the right-dock Screenshots tab button (not the video bottom bar), and opens the folder of the picture from its window", async () => {
     const host = installShotHost();
     await openVideo();
     expect(screen.queryByTestId("video-screenshot")).toBeNull();
     openDockKind("screenshot");
     fireEvent.click(await screen.findByTestId("dock-screenshot-take"));
     await waitFor(() => expect(host.of("screenshot.save")).toHaveLength(1));
-    fireEvent.click(await screen.findByTestId("toast-action-folder"));
+    fireEvent.click(await screen.findByTestId("shot-popout-folder"));
     await waitFor(() => expect(host.revealed).toEqual(["screenshot:shot_1"]));
-    expect(screen.queryByTestId("toast-notice")).toBeNull();
+    // It stays until it is closed.
+    expect(screen.getByTestId("shot-popout")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("shot-popout-close"));
+    await waitFor(() => expect(screen.queryByTestId("shot-popout")).toBeNull());
   });
 
   it("says so when there is no frame to take, and saves nothing", async () => {
@@ -142,14 +149,14 @@ describe("a screenshot of a video (AT-91)", () => {
     field.remove();
   });
 
-  it("puts the picture into a note chosen from the notice, as a screenshot block after what the note holds", async () => {
+  it("puts the picture into a note chosen from its window, as a screenshot block after what the note holds", async () => {
     const host = installShotHost({
       "notes.get": () => ({ revision: 3, title: "一条笔记", document: { blocks: [{ id: "b1", type: "paragraph", text: "正文" }] } }),
       "notes.replace": () => ({ revision: 4 }),
     });
     await openVideo();
     fireEvent.keyDown(window, { key: "s" });
-    fireEvent.click(await screen.findByTestId("toast-action-note"));
+    fireEvent.click(await screen.findByTestId("shot-popout-note"));
     fireEvent.click(await screen.findByTestId("screenshot-target-n1"));
     await waitFor(() => expect(host.of("notes.replace")).toHaveLength(1));
     const replaced = host.of("notes.replace")[0]!.input;
@@ -160,7 +167,7 @@ describe("a screenshot of a video (AT-91)", () => {
     expect((await screen.findByTestId("toast-notice")).textContent).toContain("已把截图放进笔记「一条笔记」");
   });
 
-  it("puts the picture on a whiteboard chosen from the notice, as a reference card to the right of what is there", async () => {
+  it("puts the picture on a whiteboard chosen from its window, as a reference card to the right of what is there", async () => {
     const host = installShotHost({
       "whiteboard.list": () => ({ boards: [{ id: "wb1", title: "角色关系" }] }),
       "whiteboard.get": () => ({ nodes: [{ x: 10, y: 20, w: 200 }, { x: 300, y: 5, w: 100 }] }),
@@ -168,7 +175,7 @@ describe("a screenshot of a video (AT-91)", () => {
     });
     await openVideo();
     fireEvent.keyDown(window, { key: "s" });
-    fireEvent.click(await screen.findByTestId("toast-action-board"));
+    fireEvent.click(await screen.findByTestId("shot-popout-board"));
     fireEvent.click(await screen.findByTestId("screenshot-target-wb1"));
     await waitFor(() => expect(host.of("whiteboard.edit")).toHaveLength(1));
     const edit = host.of("whiteboard.edit")[0]!.input;
@@ -199,7 +206,7 @@ describe("a screenshot of a comic page (AT-91)", () => {
     expect(saved.video).toBeUndefined();
     // The page's own pixels: the canvas is as large as the original, however small the window shows it.
     expect(capture.canvases.at(-1)).toMatchObject({ width: 800, height: 1200 });
-    expect((await screen.findByTestId("toast-notice")).textContent).toContain("已保存截图");
+    expect((await screen.findByTestId("shot-popout-saved")).textContent).toContain("已保存截图");
   });
 
   it("takes the same picture from the S key", async () => {

@@ -22,6 +22,8 @@ const preloadChannel = readPreloadChannel();
 
 contextBridge.exposeInMainWorld("manga", {
   ...(preloadChannel ? { channel: preloadChannel } : {}),
+  // The main process lets the app window open its tool windows (A-149); the light player has a preload of its own and none.
+  popouts: true,
   command: (payload: unknown) => ipcRenderer.invoke("manga:command", payload),
   state: () => ipcRenderer.invoke("manga:state"),
   chooseDirectory: () => ipcRenderer.invoke("manga:choose-directory"),

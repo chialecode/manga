@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FocusEvent } from "react";
-import { Camera, Mic, NotebookPen, PanelRight, Scissors, Square } from "lucide-react";
+import { Camera, MessagesSquare, Mic, NotebookPen, PanelRight, Scissors, Square } from "lucide-react";
 import type { Translator } from "@manga/i18n";
 import { FullscreenPortal, useFullscreenElement } from "../../lib/fullscreen-portal.tsx";
 import { formatClock } from "../../readers/video-model.ts";
@@ -34,6 +34,8 @@ export type EdgeHandleProps = {
   roughcut?: { onOpen: () => void } | null;
   /** Opens the dock as an overlay. Not offered in either full screen (A-147): a panel over the picture is in the way. */
   dock?: { key?: string; onOpen: () => void } | null;
+  /** Opens 对话 in a window of its own (A-149): offered where the dock is not, in either full screen. */
+  chat?: { key?: string; onOpen: () => void } | null;
   /** Portal into `document.fullscreenElement` when active (defaults to true). */
   portalToFullscreen?: boolean;
 };
@@ -44,7 +46,7 @@ export type EdgeHandleProps = {
  * Completely transparent while idle; displays a slim vertical pulsing red indicator pill while long-session recording is active.
  */
 export function EdgeHandle(props: EdgeHandleProps) {
-  const { t, mic, noteable, onOpenQuickNote, screenshot, dock, roughcut } = props;
+  const { t, mic, noteable, onOpenQuickNote, screenshot, dock, roughcut, chat } = props;
   const fullscreenEl = useFullscreenElement();
   const [expanded, setExpanded] = useState(false);
   const dwellTimer = useRef<number | undefined>(undefined);
@@ -56,6 +58,7 @@ export function EdgeHandle(props: EdgeHandleProps) {
   const hasNote = noteable && Boolean(onOpenQuickNote);
   const hasShot = Boolean(screenshot);
   const hasDockBtn = Boolean(dock) && !fullscreenEl;
+  const hasChatBtn = Boolean(chat) && !hasDockBtn;
   const hasRoughcut = Boolean(roughcut);
   const recordingActive = Boolean(hasMic && mic && mic.state.phase !== "idle");
 
@@ -68,7 +71,7 @@ export function EdgeHandle(props: EdgeHandleProps) {
 
   useEffect(() => () => clearTimers(), [clearTimers]);
 
-  if (!hasMic && !hasNote && !hasShot && !hasRoughcut && !hasDockBtn) return null;
+  if (!hasMic && !hasNote && !hasShot && !hasRoughcut && !hasDockBtn && !hasChatBtn) return null;
 
   // A dialog with a backdrop (the rough cut's, the settings') is in front: the handle stays folded behind it.
   const dialogInFront = () => typeof document !== "undefined" && Boolean(document.querySelector(".modal-overlay"));
@@ -139,6 +142,9 @@ export function EdgeHandle(props: EdgeHandleProps) {
     : "";
   const dockLabel = dock
     ? (dock.key ? t("edge.dockKey", { key: dock.key }) : t("edge.dock"))
+    : "";
+  const chatLabel = chat
+    ? (chat.key ? t("edge.chatKey", { key: chat.key }) : t("edge.chat"))
     : "";
 
   const content = (
@@ -252,6 +258,20 @@ export function EdgeHandle(props: EdgeHandleProps) {
             onClick={() => { setExpanded(false); dock.onOpen(); }}
           >
             <PanelRight size={16} />
+          </button>
+        ) : null}
+
+        {hasChatBtn && chat ? (
+          <button
+            type="button"
+            className="edge-handle-btn"
+            data-testid="edge-chat"
+            aria-label={chatLabel}
+            title={chatLabel}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => { pointerInside.current = false; setExpanded(false); chat.onOpen(); }}
+          >
+            <MessagesSquare size={16} />
           </button>
         ) : null}
       </div>

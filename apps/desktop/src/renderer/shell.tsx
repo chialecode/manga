@@ -79,6 +79,8 @@ export function ShellFrame(props: {
   /** The page fills the whole window (window full screen): everything but the page is out of the way, and the top floats over it as glass. */
   immersive: boolean;
   onExitImmersive: () => void;
+  /** The dock's key in window full screen: 对话 in a window of its own instead of the dock over the picture (A-149). Without it the dock comes over. */
+  onImmersiveDock?: () => void;
   running: boolean;
   labels: ShellLabels;
   rail: ShellRail;
@@ -241,6 +243,10 @@ export function ShellFrame(props: {
     if (side === "sidebar" && settingsOn && chrome.sidebar === "dock") return;
     if (side === "dock" && immersive) {
       if (!dockActive) return;
+      if (props.onImmersiveDock && hover.overlay !== "dock") {
+        props.onImmersiveDock();
+        return;
+      }
       if (hover.overlay === "dock") {
         setHover(initialHover());
       } else {

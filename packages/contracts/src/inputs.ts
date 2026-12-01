@@ -19,7 +19,7 @@ import { UpdateCommandInputs } from "./update.ts";
 import { OrdinalSchema } from "./media.ts";
 import { PACKAGE_ROW_KINDS } from "./library-package.ts";
 import { LOCATION_PARTITIONS } from "./paths.ts";
-import { DockPanelSchema, NoteBlockSchema, NOTE_TAG_MAX, QuickNotePositionSchema, ReadingStylePatchSchema, ShellPanelSchema, WindowPreferenceSchema } from "./reading.ts";
+import { DockPanelSchema, NoteBlockSchema, NOTE_TAG_MAX, PopoutPlacesSchema, QuickNotePositionSchema, ReadingStylePatchSchema, ShellPanelSchema, WindowPreferenceSchema } from "./reading.ts";
 import { RailPatchSchema } from "./sidebar.ts";
 import { ContextIdSchema } from "./workspace-state.ts";
 
@@ -198,6 +198,8 @@ export const CommandInputs = {
     rail: RailPatchSchema.optional(),
     window: WindowPreferenceSchema.partial().optional(),
     quickNote: QuickNotePositionSchema.nullable().optional(),
+    /** A popout named here takes the place given; the others keep theirs (A-149). */
+    popouts: PopoutPlacesSchema.optional(),
     reading: ReadingStylePatchSchema.optional(),
   }).strict(),
   "connections.list": z.object({}).strict(),

@@ -1,0 +1,163 @@
+/** @vitest-environment jsdom */
+import { useState } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTranslator } from "@manga/i18n";
+import { QuickNoteModal } from "../../apps/desktop/src/renderer/components/capture/quick-note-modal.tsx";
+import { focusedDocument, listenEverywhere, PopoutWindow, setPopoutOpener } from "../../apps/desktop/src/renderer/lib/popout.tsx";
+import { captureEditableTarget } from "../../apps/desktop/src/renderer/voice/editable-target.ts";
+
+const { t } = createTranslator("zh-CN");
+
+type Opened = { kind: string; frame: HTMLIFrameElement; win: Window; closed: () => boolean };
+
+/** A window of its own for each popout, as the app window's `window.open` gives one: here an iframe's, closable from outside. */
+function openInFrames(): Opened[] {
+  const opened: Opened[] = [];
+  setPopoutOpener((kind) => {
+    const frame = document.createElement("iframe");
+    document.body.appendChild(frame);
+    const win = frame.contentWindow!;
+    let closed = false;
+    Object.defineProperty(win, "closed", { configurable: true, get: () => closed });
+    win.close = () => { closed = true; };
+    win.focus = () => undefined;
+    opened.push({ kind, frame, win, closed: () => closed });
+    return win;
+  });
+  return opened;
+}
+
+beforeEach(() => {
+  const style = document.createElement("style");
+  style.id = "probe-style";
+  style.textContent = ".probe { color: red; }";
+  document.head.appendChild(style);
+  document.documentElement.setAttribute("data-theme", "light");
+});
+
+afterEach(() => {
+  cleanup();
+  setPopoutOpener(null);
+  document.getElementById("probe-style")?.remove();
+  document.documentElement.removeAttribute("data-theme");
+  for (const frame of Array.from(document.querySelectorAll("iframe"))) frame.remove();
+});
+
+describe("a tool window of its own (A-149)", () => {
+  it("draws into its own window with the app's styles and theme, under its title, and closes it when it goes", async () => {
+    const opened = openInFrames();
+    const onClose = vi.fn();
+    const view = render(<PopoutWindow kind="chat" title="对话 · 作品《合成动画》" closeLabel="关闭" onClose={onClose} testId="probe-popout"><p data-testid="probe-content">里面的东西</p></PopoutWindow>);
+    await waitFor(() => expect(opened).toHaveLength(1));
+    const doc = opened[0]!.win.document;
+    expect(opened[0]!.kind).toBe("chat");
+    // Not in the app window's page: in the window's own document.
+    expect(screen.queryByTestId("probe-content")).toBeNull();
+    await waitFor(() => expect(within(doc.body).getByTestId("probe-content").textContent).toBe("里面的东西"));
+    expect(within(doc.body).getByTestId("probe-popout").getAttribute("data-windowed")).toBe("true");
+    expect(doc.title).toBe("对话 · 作品《合成动画》");
+    expect(Array.from(doc.head.querySelectorAll("style"), (style) => style.textContent).join(" ")).toContain(".probe { color: red; }");
+    expect(doc.documentElement.getAttribute("data-theme")).toBe("light");
+    // The theme follows the settings while it is open.
+    document.documentElement.setAttribute("data-theme", "dark");
+    await waitFor(() => expect(doc.documentElement.getAttribute("data-theme")).toBe("dark"));
+    // Escape pressed in it closes it.
+    fireEvent.keyDown(within(doc.body).getByTestId("probe-content"), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    view.unmount();
+    expect(opened[0]!.closed()).toBe(true);
+    expect(opened[0]!.win.name).toBe("");
+  });
+
+  it("lets go of it when its window is closed from outside (Alt+F4), and its close button closes it", async () => {
+    const opened = openInFrames();
+    function Host() {
+      const [open, setOpen] = useState(true);
+      return open ? <PopoutWindow kind="roughcut" title="加入粗剪" closeLabel="关闭" onClose={() => setOpen(false)} testId="probe-popout"><p>粗剪</p></PopoutWindow> : <p data-testid="gone">没有了</p>;
+    }
+    render(<Host />);
+    await waitFor(() => expect(opened).toHaveLength(1));
+    act(() => { opened[0]!.win.dispatchEvent(new Event("pagehide")); });
+    expect(await screen.findByTestId("gone")).toBeTruthy();
+
+    cleanup();
+    render(<Host />);
+    await waitFor(() => expect(opened).toHaveLength(2));
+    const doc = opened[1]!.win.document;
+    await waitFor(() => expect(within(doc.body).getByTestId("probe-popout-close")).toBeTruthy());
+    fireEvent.click(within(doc.body).getByTestId("probe-popout-close"));
+    expect(await screen.findByTestId("gone")).toBeTruthy();
+    expect(opened[1]!.closed()).toBe(true);
+  });
+
+  it("leaves Escape to what is in it when told to, or while it says so", async () => {
+    const opened = openInFrames();
+    const onClose = vi.fn();
+    let composing = true;
+    render(<>
+      <PopoutWindow kind="chat" title="对话" closeLabel="关闭" onClose={onClose} testId="keep-popout" escape="keep"><p data-testid="in-chat">对话</p></PopoutWindow>
+      <PopoutWindow kind="note" title="速记" closeLabel="关闭" onClose={onClose} testId="held-popout" holdEscape={() => composing}><p data-testid="in-note">速记</p></PopoutWindow>
+    </>);
+    await waitFor(() => expect(opened).toHaveLength(2));
+    const chatDoc = opened.find((item) => item.kind === "chat")!.win.document;
+    const noteDoc = opened.find((item) => item.kind === "note")!.win.document;
+    await waitFor(() => expect(within(noteDoc.body).getByTestId("in-note")).toBeTruthy());
+    fireEvent.keyDown(within(chatDoc.body).getByTestId("in-chat"), { key: "Escape" });
+    fireEvent.keyDown(within(noteDoc.body).getByTestId("in-note"), { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    composing = false;
+    fireEvent.keyDown(within(noteDoc.body).getByTestId("in-note"), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("is drawn inside the page when no window can be opened", async () => {
+    render(<PopoutWindow kind="note" title="速记" closeLabel="关闭" onClose={() => undefined} testId="probe-popout"><p data-testid="probe-content">里面</p></PopoutWindow>);
+    const frame = await screen.findByTestId("probe-popout");
+    expect(frame.getAttribute("data-windowed")).toBe("false");
+    expect(frame.closest(".popout-inline")).toBeTruthy();
+    expect(screen.getByTestId("probe-content")).toBeTruthy();
+  });
+
+  it("hears the dictation key in a tool window, and dictation writes into the quick note there", async () => {
+    const opened = openInFrames();
+    const keys: string[] = [];
+    const off = listenEverywhere("keydown", (event) => keys.push(event.key), true);
+    const drafts: string[] = [];
+    render(
+      <QuickNoteModal
+        t={t}
+        open
+        openNonce={1}
+        targetKey="r1"
+        initialItems={[]}
+        initialDraft=""
+        onDraftChange={(_key, text) => drafts.push(text)}
+        onSave={async () => true}
+        onClose={() => undefined}
+      />,
+    );
+    await waitFor(() => expect(opened).toHaveLength(1));
+    const win = opened[0]!.win;
+    const input = await waitFor(() => within(win.document.body).getByTestId("quick-note-input") as HTMLTextAreaElement);
+    // The quick note has no way to the right dock (A-149).
+    expect(within(win.document.body).queryByTestId("quick-note-expand")).toBeNull();
+    // A key pressed in the note's window reaches a handler of the app window's.
+    fireEvent.keyDown(input, { key: "AltRight" });
+    expect(keys).toContain("AltRight");
+    off();
+    fireEvent.keyDown(input, { key: "x" });
+    expect(keys).not.toContain("x");
+    // While that window has the focus, dictation writes into its input, and the note sees the text as typed.
+    vi.spyOn(win.document, "hasFocus").mockReturnValue(true);
+    input.focus();
+    expect(focusedDocument()).toBe(win.document);
+    const target = captureEditableTarget();
+    expect(target?.kind).toBe("native");
+    expect(target?.element).toBe(input);
+    act(() => { target?.insert("听写进来的字"); });
+    expect(input.value).toBe("听写进来的字");
+    expect(drafts.at(-1)).toBe("听写进来的字");
+    target?.dispose();
+  });
+});
