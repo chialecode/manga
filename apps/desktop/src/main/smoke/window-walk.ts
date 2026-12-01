@@ -12,7 +12,7 @@ import { DANMAKU_OBSERVATIONS, walkDanmaku } from "./danmaku-walk.ts";
 import { HOLD_OBSERVATIONS, walkHoldKeys } from "./hold-walk.ts";
 import { OVERLAY_OBSERVATIONS, walkComicOverlays, walkNovelOverlays, walkPlayerOverlays } from "./overlay-walk.ts";
 import { RETENTION_OBSERVATIONS, screenshotWalk, walkSettingsRoundTrip } from "./retention-walk.ts";
-import { capturePage, caller, clickFirst, ensureDock, js, makeObserver, openSettingsPage, requireSamplePath, toRail, type FlowResult, type SmokeObservation } from "./common.ts";
+import { capturePage, caller, clickFirst, closePopout, ensureDock, js, makeObserver, openSettingsPage, popoutHost, requireSamplePath, toRail, type FlowResult, type SmokeObservation } from "./common.ts";
 import { FRAME_OBSERVATIONS, runFrameWalk } from "./frame-walk.ts";
 import { MANAGEMENT_OBSERVATIONS, runManagementWalk } from "./management-walk.ts";
 import { RAIL_OBSERVATIONS, runRailWalk } from "./rail-walk.ts";
@@ -140,15 +140,20 @@ export async function runWindowWalkSmoke(input: { appService: MangaProductApp; g
     await wake();
     const closed = await measure('[data-testid="edge-handle"]');
     let openCovered: string[] = [];
+    // The quick note opens in a window of its own (A-149), which covers nothing in the page; drawn inside the page, it must not sit on the controls.
+    let note: "window" | "page" | "none" = "none";
     if (await clickTestId(view, "edge-note", 1500)) {
-      await waitDrawn(view, "quick-note-modal", 2500);
-      await wake();
-      const open = await measure('[data-testid="quick-note-modal"]');
-      openCovered = open.covered.map((item) => `note-open:${item}`);
-      await clickTestId(view, "quick-note-close", 1500);
-      await waitUntil(view, `!document.querySelector('[data-testid="quick-note-modal"]')`, 2000);
+      const host = await popoutHost(view, "quick-note-modal", 2500);
+      note = host === null ? "none" : host === view ? "page" : "window";
+      if (host === view) {
+        await waitDrawn(view, "quick-note-modal", 2500);
+        await wake();
+        const open = await measure('[data-testid="quick-note-modal"]');
+        openCovered = open.covered.map((item) => `note-open:${item}`);
+      }
+      if (host) await closePopout(view, host, "quick-note-modal", "quick-note-close", 2000);
     }
-    capsuleRows.push({ label, shown: true, checked: closed.checked, covered: [...closed.covered, ...openCovered] });
+    capsuleRows.push({ label, shown: true, note, checked: closed.checked, covered: [...closed.covered, ...openCovered] });
     if (paneWasOpen) { await clickTestId(view, "shell-dock-toggle", 1500); await waitDrawn(view, "shell-dock", 3000); }
   };
   await call("settings.skipAi", {});

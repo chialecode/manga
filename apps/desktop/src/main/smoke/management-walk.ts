@@ -5,7 +5,7 @@ import type { MangaProductApp } from "@manga/app-core";
 import { createTranslator } from "@manga/i18n";
 import { testHooks } from "../test-hooks.ts";
 import { DRAWN, PICK, clickTestId, closeTabs, openLibrary, openShelf, pressKey, setField, viaSidebar, waitForTestId, waitFrames, waitUntil, type ShelfKind } from "./driver.ts";
-import { js, openSettingsPage, toRail, type caller } from "./common.ts";
+import { callOk, js, openSettingsPage, toRail, type caller } from "./common.ts";
 import type { Observe } from "./reader-controls-walk.ts";
 
 /**
@@ -62,9 +62,11 @@ export async function runManagementWalk(env: ManagementEnv): Promise<void> {
   const openableOf = async (resourceId: string): Promise<string> => String(((await call("library.openable", { resourceId })).value as { state?: string } | undefined)?.state ?? "?");
   const railState = async (resourceId: string): Promise<string> => {
     type Row = { targetId?: string | null; openState?: string; kind?: string };
-    const got = (await call("workspace.sessions", { contextId: null })).value as Row[] | { items?: Row[] } | undefined;
+    const result = await call("workspace.sessions", { contextId: null });
+    if (result.status !== "ok") return `error ${JSON.stringify(result.error ?? null).slice(0, 200)}`;
+    const got = result.value as Row[] | { items?: Row[] } | undefined;
     const listed = Array.isArray(got) ? got : got?.items ?? [];
-    return listed.find((item) => item.kind === "resource" && item.targetId === resourceId)?.openState ?? "none";
+    return listed.find((item) => item.kind === "resource" && item.targetId === resourceId)?.openState ?? `none (${listed.length} listed, ${listed.filter((item) => item.kind === "resource").length} about resources)`;
   };
   /** What the question asked before opening looks like, and whether anything opened behind it. */
   const blocked = () => js<{ shown: boolean; state: string | null; reason: string; place: string; folder: string; buttons: string[]; readers: string[]; page: string | null }>(view, `(() => {
@@ -117,7 +119,9 @@ export async function runManagementWalk(env: ManagementEnv): Promise<void> {
       const videoId = env.videoId;
       if (!videoWork || !videoId) problems.push("the walk's library has no video");
       else {
-        const session = String(((await call("session.open", { kind: "resource", targetId: videoId })).value as { id?: string } | undefined)?.id ?? "");
+        const rowOpened = await call("session.open", { kind: "resource", targetId: videoId, contextId: null });
+        const session = String((rowOpened.value as { id?: string } | undefined)?.id ?? "");
+        if (rowOpened.status !== "ok") detail.sessionOpen = { status: rowOpened.status, error: JSON.stringify(rowOpened.error ?? null).slice(0, 300) };
         detail.railBefore = await railState(videoId);
         if (detail.railBefore !== "open") problems.push(`the rail does not offer the video before its library path is removed (${String(detail.railBefore)})`);
 
@@ -260,7 +264,7 @@ export async function runManagementWalk(env: ManagementEnv): Promise<void> {
       if (!comicWork || !comicId) problems.push("the walk's library has no comic");
       else {
         await call("notes.create", { title: "删除条目前的笔记", text: "这条笔记写在漫画上，删除条目后仍在", resourceId: comicId });
-        await call("session.open", { kind: "resource", targetId: comicId });
+        await callOk(call, "session.open", { kind: "resource", targetId: comicId, contextId: null });
         await resize("wide");
         await toRail(view);
         await openShelf(view, "comic");
