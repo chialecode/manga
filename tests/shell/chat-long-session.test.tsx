@@ -155,6 +155,8 @@ describe("a long conversation's list (AT-143)", () => {
       view.rerender(<List items={many(0, 3)} hasMore />);
       const box = screen.getByTestId("chat-rows");
       await waitFor(() => expect(box.style.height).toBe(`${3 * ROW_ESTIMATE}px`));
+      // The margin was measured (only the margin is read from the rows' box), so the old height, less the margin again, would show.
+      expect(spy.mock.contexts.some((element) => (element as Element).classList.contains("chat-rows"))).toBe(true);
       const rows = [...box.querySelectorAll<HTMLElement>(".chat-row")].map((row) => Number(/translateY\((-?[\d.]+)px\)/.exec(row.style.transform)?.[1]));
       expect(rows).toEqual([0, ROW_ESTIMATE, 2 * ROW_ESTIMATE]);
       // The newest row is inside the box: the content the list keeps at the bottom ends with it, not 40 px above its end.

@@ -136,6 +136,7 @@ export async function runManagementWalk(env: ManagementEnv): Promise<void> {
         detail.railAfter = await railState(videoId);
         detail.railRowShown = session ? await exists(`session-open-${session}`) : false;
         if (detail.railAfter === "open" || detail.railRowShown) problems.push("the rail still offers the video whose file is outside the library");
+        if (String(detail.railAfter).startsWith("error")) problems.push(`the rail could not be read after the removal (${String(detail.railAfter)})`);
 
         // The library lists only what is in a library path (A-113): the work whose one file is outside is on neither the overview nor its shelf.
         await toRail(view);

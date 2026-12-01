@@ -586,7 +586,23 @@ export async function runMediaSmoke(input: Input): Promise<Record<string, unknow
       await pause();
       // A narrow bar keeps its menus in the "…" panel.
       if (!await centreOf(view, menu)) await realClick(view, "video-more");
-      if (!await realClick(view, menu)) { problems.push(`${label}: the bar has no ${menu} menu`); return null; }
+      if (!await realClick(view, menu)) {
+        problems.push(`${label}: the bar has no ${menu} menu`);
+        // Why the button could not be clicked: not there, the bar faded, or something else under its centre.
+        detail[`${label}-missed`] = await js<Record<string, unknown>>(view, `(() => {
+          const el = document.querySelector('[data-testid="${menu}"]');
+          const bar = document.querySelector('[data-testid="video-controls"]');
+          const box = el ? el.getBoundingClientRect() : null;
+          const hit = box ? document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) : null;
+          return {
+            present: Boolean(el), disabled: Boolean(el && el.disabled), box: box ? [Math.round(box.left), Math.round(box.top), Math.round(box.width), Math.round(box.height)] : null,
+            barOpacity: bar ? getComputedStyle(bar).opacity : null, more: Boolean(document.querySelector('[data-testid="video-more"]')),
+            hit: hit ? (hit.getAttribute("data-testid") || hit.tagName + "." + String(hit.className).slice(0, 40)) : null,
+            fullscreen: document.fullscreenElement !== null, size: [window.innerWidth, window.innerHeight],
+          };
+        })()`);
+        return null;
+      }
       await until<boolean>(view, `Boolean(document.querySelector('.popup[role="menu"]'))`, 2000);
       await waitFrames(view, 2);
       const report = await hitTestOpenPopup(view);

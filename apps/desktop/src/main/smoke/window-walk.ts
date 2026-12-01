@@ -141,7 +141,7 @@ export async function runWindowWalkSmoke(input: { appService: MangaProductApp; g
     const closed = await measure('[data-testid="edge-handle"]');
     let openCovered: string[] = [];
     // The quick note opens in a window of its own (A-149), which covers nothing in the page; drawn inside the page, it must not sit on the controls.
-    let note: "window" | "page" | "none" = "none";
+    let note: "window" | "page" | "none" | "left open" = "none";
     if (await clickTestId(view, "edge-note", 1500)) {
       const host = await popoutHost(view, "quick-note-modal", 2500);
       note = host === null ? "none" : host === view ? "page" : "window";
@@ -151,7 +151,7 @@ export async function runWindowWalkSmoke(input: { appService: MangaProductApp; g
         const open = await measure('[data-testid="quick-note-modal"]');
         openCovered = open.covered.map((item) => `note-open:${item}`);
       }
-      if (host) await closePopout(view, host, "quick-note-modal", "quick-note-close", 2000);
+      if (host && !await closePopout(view, host, "quick-note-modal", "quick-note-close", 2000)) note = "left open";
     }
     capsuleRows.push({ label, shown: true, note, checked: closed.checked, covered: [...closed.covered, ...openCovered] });
     if (paneWasOpen) { await clickTestId(view, "shell-dock-toggle", 1500); await waitDrawn(view, "shell-dock", 3000); }
@@ -477,7 +477,9 @@ export async function runWindowWalkSmoke(input: { appService: MangaProductApp; g
 
   const covering = capsuleRows.filter((row) => Array.isArray(row.covered) && row.covered.length > 0);
   const checkedRows = capsuleRows.filter((row) => row.shown === true && Number(row.checked) > 0);
-  observe("capsule-clear-of-controls", checkedRows.length >= 4 && covering.length === 0, { rows: capsuleRows, covering });
+  // The quick note opened from the handle each time, in its own window or in the page, and closed again with its button.
+  const noteAmiss = capsuleRows.filter((row) => row.shown === true && row.note !== "window" && row.note !== "page").map((row) => `${String(row.label)}:${String(row.note)}`);
+  observe("capsule-clear-of-controls", checkedRows.length >= 4 && covering.length === 0 && noteAmiss.length === 0, { rows: capsuleRows, covering, noteAmiss });
 
   // ---- 7. the window frame (AT-81, AT-82, AT-105): the window's buttons, regions, history, dividers, rail, scrollbars, window full screen ------------------------
   await runFrameWalk({ view, call, observe, shot, resize, comicId, projectId });

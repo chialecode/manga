@@ -194,7 +194,7 @@ export async function runLibraryWalk(env: LibraryEnv): Promise<{ manyPathId: str
       // Every list: the works, the library's resources, the sidebar of the novels and the search box.
       const listedWorks = await works();
       const library = await value<{ items: Array<{ id: string }> }>("library.list", {});
-      // A row that opens the work or the resource; a note about it keeps its row, and the place it opens at (A-148) names the resource.
+      // A row that opens the work or the resource; a note about it keeps its row, and the place it opens at (A-148) names its work or resource.
       const opensOutside = (listed: unknown): boolean => {
         const rows: Array<{ open?: { kind?: string; id?: string; workId?: string | null } }> = [];
         const walk = (node: unknown) => {
@@ -204,6 +204,8 @@ export async function runLibraryWalk(env: LibraryEnv): Promise<{ manyPathId: str
           for (const item of Object.values(node)) walk(item);
         };
         walk(listed);
+        // A list whose rows changed shape would find none and say nothing is outside: that is a problem of its own.
+        if (rows.length === 0) problems.push("a list the walk reads has no rows it recognises");
         return rows.some(({ open }) => (open?.kind === "work" && open.id === outsideWork.id) || (open?.kind === "resource" && (open.id === outsideResource || open.workId === outsideWork.id)));
       };
       const sidebar = await value("workspace.sidebar", { view: "novel" });
