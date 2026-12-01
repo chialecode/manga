@@ -1,3 +1,4 @@
+import { listenEverywhere } from "../lib/popout.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type AudioWarning,
@@ -79,8 +80,14 @@ type SessionRuntime = {
   completed: boolean;
 };
 
-function computePaneAnchor(el: HTMLElement | null): CapsuleAnchor {
-  if (!el || typeof window === "undefined") return null;
+// The capsule and the pill are drawn in the app window: an input in a tool window of its own (A-149) has its rectangle in that
+// window's coordinates, so they keep their default place there instead of one measured in the wrong window.
+function inAppWindow(el: HTMLElement | null | undefined): boolean {
+  return Boolean(el) && el!.ownerDocument === document;
+}
+
+export function computePaneAnchor(el: HTMLElement | null): CapsuleAnchor {
+  if (!el || typeof window === "undefined" || !inAppWindow(el)) return null;
   const pane = el.closest(".dock-pane, .shell-dock, .settings-pane, [role='dialog'], .shell-main") as HTMLElement | null;
   if (!pane) return null;
   const rect = pane.getBoundingClientRect();
@@ -91,8 +98,8 @@ function computePaneAnchor(el: HTMLElement | null): CapsuleAnchor {
   };
 }
 
-function computePillAnchor(target: EditableTargetHandle | null): { left: number; bottom: number } | null {
-  if (!target || typeof window === "undefined" || window.innerHeight <= 0) return null;
+export function computePillAnchor(target: EditableTargetHandle | null): { left: number; bottom: number } | null {
+  if (!target || typeof window === "undefined" || window.innerHeight <= 0 || !inAppWindow(target.element)) return null;
   const rect = target.getRect();
   if (!rect || rect.width <= 0 || rect.height <= 0) return null;
   return {
@@ -642,14 +649,13 @@ export function useDictation(deps: DictationDeps): DictationHandle {
   // Global keyboard listener for hold-to-talk, <350ms double-tap lock, Esc cancel, and solo RightAlt menu suppression.
   useEffect(() => {
     if (!deps.enabled) return;
-    window.addEventListener("keydown", hotkey.onKeyDown, true);
-    window.addEventListener("keyup", hotkey.onKeyUp, true);
-    window.addEventListener("blur", hotkey.onWindowBlur);
-    return () => {
-      window.removeEventListener("keydown", hotkey.onKeyDown, true);
-      window.removeEventListener("keyup", hotkey.onKeyUp, true);
-      window.removeEventListener("blur", hotkey.onWindowBlur);
-    };
+    // The hold key works in the app window and in its tool windows (A-149): the quick note in a window of its own takes dictation too.
+    const offs = [
+      listenEverywhere("keydown", hotkey.onKeyDown, true),
+      listenEverywhere("keyup", hotkey.onKeyUp, true),
+      listenEverywhere("blur", hotkey.onWindowBlur),
+    ];
+    return () => { for (const off of offs) off(); };
   }, [deps.enabled, hotkey]);
 
   // Clean up if voice module is disabled or component unmounts.

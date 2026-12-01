@@ -40,10 +40,6 @@ export const zhCNProvider = {
 
   // ---- an answer's thinking and searches ----
   "chat.thinking": "思考过程",
-  "chat.plus.webSearch": "本次联网搜索（搜索词由模型根据对话生成，不放入资料库里的文件名与正文）",
-  "chat.plus.webSearchMissing": "联网搜索（需要 DeepSeek 的对话模型或网页搜索服务）",
-  "chat.optIn.webSearch": "联网搜索",
-  "chat.optIn.webSearchHint": "搜索词由模型根据对话生成；资料库里的文件名、路径与正文不会自动放进搜索词。",
   "chat.thinkingRaised": "联网搜索需要开启思考，这次任务已改为低",
   "chat.searching": "正在搜索：{query}",
   "chat.reading": "正在阅读：{site}",

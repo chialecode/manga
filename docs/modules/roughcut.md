@@ -5,7 +5,7 @@
 | 模块 ID / 产品名称 / 负责人 | `manga.roughcut` / 粗剪 / 开发者 |
 | 文档状态 / 实现状态 | 已实现并自检（产品验收 not-run，见[实现现状](../delivery/status.md)）；真实样本的导出手感见[`needs-user` issue](https://github.com/chialecode/manga/issues?q=is%3Aissue+is%3Aopen+label%3Aneeds-user) |
 | 需求 / 设计依据 | CLIP-01、CLIP-02、AT-32、AT-33、AT-98；[领域模型](../design/domain-model.md)、[交互设计](../design/interaction-and-workflows.md) |
-| 包与公开入口 | `packages/app-core/src/creative/roughcut.ts`（序列与编辑）、`roughcut-plan.ts`（切点与兼容性）、`roughcut-export.ts`（导出）；契约 `packages/contracts/src/roughcut.ts`、`inputs-roughcut.ts`；命令 `roughcut.list`、`create`、`get`、`rename`、`delete`、`edit`、`undo`、`redo`、`plan`、`export`、`cancel`、`exports`；界面 `apps/desktop/src/renderer/pages/projects/roughcut/`，播放器里的“加入粗剪”（`components/add-to-roughcut.tsx`） |
+| 包与公开入口 | `packages/app-core/src/creative/roughcut.ts`（序列与编辑）、`roughcut-plan.ts`（切点与兼容性）、`roughcut-export.ts`（导出）；契约 `packages/contracts/src/roughcut.ts`、`inputs-roughcut.ts`；命令 `roughcut.list`、`create`、`get`、`rename`、`delete`、`edit`、`undo`、`redo`、`plan`、`export`、`cancel`、`exports`；界面 `apps/desktop/src/renderer/pages/projects/roughcut/`，“加入粗剪”（`components/add-to-roughcut.tsx`，在播放器区间上方的动作条、右栏速记栏的区间标签旁与右侧把手，A-147；选序列与备注在可以移出应用窗口、记住位置的粗剪小窗口里，A-149） |
 
 ## 1. 责任与依赖
 

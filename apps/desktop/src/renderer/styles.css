@@ -8,6 +8,7 @@
 @import "./styles-frame.css";
 @import "./styles-workspace.css";
 @import "./styles-chat.css";
+@import "./styles-dock.css";
 @import "./styles-creative.css";
 @import "./styles-canvas.css";
 @import "./styles-copy.css";
@@ -16,6 +17,7 @@
 @import "./styles-research.css";
 @import "./styles-roughcut.css";
 @import "./styles-note.css";
+@import "./styles-popout.css";
 
 @theme {
   --font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;

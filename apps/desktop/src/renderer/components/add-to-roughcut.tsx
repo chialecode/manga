@@ -1,8 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Scissors } from "lucide-react";
 import type { Translator } from "@manga/i18n";
 import { asArray, attempt } from "../lib/api.ts";
-import { Modal } from "./modal.tsx";
+import { PopoutWindow } from "../lib/popout.tsx";
 import { readRange } from "../pages/projects/roughcut/roughcut-model.ts";
 import { formatClockMs, parseClock } from "../readers/video-model.ts";
 
@@ -15,8 +15,11 @@ const NEW = "__new__";
 const DEFAULT_LENGTH_MS = 5000;
 
 /**
- * "加入粗剪" in the player: puts the marked stretch of this video (or, without marks, a few seconds from where it is) into a sequence of a project,
+ * "加入粗剪": puts the marked stretch of a video (or, without marks, a few seconds from where it is) into a sequence of a project,
  * picked or made right here. Only the times and a pointer to this revision of the video are kept; the video is not copied or changed.
+ * It is offered where writing happens (A-147): the bar over a marked stretch, beside the stretch's tag in the dock, and the right-edge
+ * handle when the dock is folded or the reader is full screen. It opens in a tool window of its own (A-149), over the picture in either
+ * full screen, movable anywhere, where it was left the last time.
  */
 export function AddToRoughcut(props: {
   t: T;
@@ -25,12 +28,27 @@ export function AddToRoughcut(props: {
   title: string;
   durationMs: number;
   currentMs: number;
+  /** The exact clock at the moment the dialog opens, when the caller's `currentMs` is only updated now and then. */
+  readCurrentMs?: () => number | null;
   interval: { startMs: number; endMs: number } | null;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
   onAdded?: (cutId: string) => void;
+  /** Draws the button that opens the dialog; by default a labelled secondary button. `null` draws none (see `openRequest`). */
+  trigger?: ((open: () => void) => ReactNode) | null;
+  /**
+   * Opens the dialog each time the number changes, for a button that lives elsewhere (the right-edge handle): the dialog then stays out of
+   * that button's tree, whose focus and pointer handling would otherwise take the dialog's events as its own. The number it mounts with opens nothing.
+   */
+  openRequest?: number;
 }) {
   const { t } = props;
+  const handledRequest = useRef(props.openRequest);
+  useEffect(() => {
+    if (props.openRequest === undefined || props.openRequest === handledRequest.current) return;
+    handledRequest.current = props.openRequest;
+    void show();
+  }, [props.openRequest]);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [projects, setProjects] = useState<Named[]>([]);
@@ -65,7 +83,7 @@ export function AddToRoughcut(props: {
     setProjectName("");
     setCutName("");
     setProblem(null);
-    const start = props.interval?.startMs ?? props.currentMs;
+    const start = props.interval?.startMs ?? props.readCurrentMs?.() ?? props.currentMs;
     const end = props.interval?.endMs ?? Math.min(props.durationMs, start + DEFAULT_LENGTH_MS);
     setInText(formatClockMs(start));
     setOutText(formatClockMs(end));
@@ -109,14 +127,17 @@ export function AddToRoughcut(props: {
 
   return (
     <>
-      <button type="button" className="secondary-button" data-testid="add-to-roughcut" title={t("roughcut.add.hint")} onClick={() => void show()}><Scissors size={15} aria-hidden="true" /> {t("roughcut.add")}</button>
+      {props.trigger === null ? null : props.trigger
+        ? props.trigger(() => void show())
+        : <button type="button" className="secondary-button" data-testid="add-to-roughcut" title={t("roughcut.add.hint")} onClick={() => void show()}><Scissors size={15} aria-hidden="true" /> {t("roughcut.add")}</button>}
       {open ? (
-        <Modal testId="add-to-roughcut-dialog" title={t("roughcut.add")} description={t("roughcut.add.hint")} closeLabel={t("common.close")} onClose={() => setOpen(false)}
+        <PopoutWindow kind="roughcut" testId="add-to-roughcut-dialog" title={t("roughcut.add")} closeLabel={t("common.close")} onClose={() => setOpen(false)}
           footer={<>
             <button type="button" className="secondary-button" data-testid="add-to-roughcut-cancel" onClick={() => setOpen(false)}>{t("common.cancel")}</button>
             <button type="button" className="primary-button" data-testid="add-to-roughcut-do" disabled={busy} onClick={() => void add()}>{t("roughcut.add.do")}</button>
           </>}>
-          <form className="rc-add" onSubmit={(event) => { event.preventDefault(); void add(); }}>
+          <form className="rc-add popout-pad" onSubmit={(event) => { event.preventDefault(); void add(); }}>
+            <p className="detail-muted">{t("roughcut.add.hint")}</p>
             <p className="detail-muted" data-testid="add-to-roughcut-source">{props.title} · {t(fromMarks ? "roughcut.add.fromMarks" : "roughcut.add.fromPosition")}</p>
             <div className="rc-add-row">
               <label className="rc-field">{t("roughcut.add.in")}
@@ -155,7 +176,7 @@ export function AddToRoughcut(props: {
               ) : null}
             </div>
           </form>
-        </Modal>
+        </PopoutWindow>
       ) : null}
     </>
   );

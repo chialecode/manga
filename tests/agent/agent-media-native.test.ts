@@ -77,7 +77,7 @@ async function rig(options: { protocol?: "openai-responses" | "openai-chat-compl
   };
   const importAs = async (id: string, kind: "comic" | "video", title: string) =>
     ok<{ resourceId: string; revisionId: string }>(await run(ctx, "library.importDocument", { title, kind, pathHandle: ctx.app.registerPath("file", inLibrary(ctx.app, samplePath(id))) }));
-  return { ctx, seen, ask, delivered, importAs, connectionId: created.id };
+  return { ctx, seen, ask, delivered, importAs, connectionId: created.id, sessionId };
 }
 
 describe("the stretch a clip covers (AT-146)", () => {
@@ -111,6 +111,25 @@ describe.skipIf(mediaPrerequisitesAbsent)("whole PDFs for a model that reads the
       expect(notes).toEqual([expect.objectContaining({ kind: "file", pages: 5 })]);
       expect(notes[0]!.reason).toBeUndefined();
     }
+  });
+
+  it("sends a file cited with @ as the whole file as well, and none when nothing was chosen or cited (A-146)", async () => {
+    const { ctx, seen, ask, delivered, importAs, sessionId } = await rig();
+    const book = await importAs("comic-pdf-images", "comic", "整本的漫画");
+    // Nothing chosen and nothing cited: no file goes.
+    let before = seen.length;
+    const plain = await ask({});
+    expect(plain.status).toBe("succeeded");
+    for (const request of asked(seen.slice(before))) expect(pdfParts(request)).toBe(0);
+    // Cited with @ in the conversation, the file goes whole, as if it had been chosen.
+    ok(await run(ctx, "conversation.setRefs", { sessionId, refs: [{ kind: "resource", targetId: book.resourceId }] }));
+    before = seen.length;
+    const cited = await ask({});
+    expect(cited.status).toBe("succeeded");
+    const requests = asked(seen.slice(before));
+    expect(requests.length).toBeGreaterThan(0);
+    for (const request of requests) expect(pdfParts(request)).toBe(1);
+    expect(await delivered(cited.runId)).toEqual([expect.objectContaining({ kind: "file", pages: 5 })]);
   });
 
   it("falls back to text with the reason when any one condition fails", async () => {

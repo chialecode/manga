@@ -20,6 +20,8 @@ export function ScreenshotTargetDialog(props: {
   target: "note" | "board";
   /** The context the picture was taken in: a note made for it there becomes a material of the project. */
   contextId?: string | null;
+  /** `inline` draws it in place (the screenshot's own window, A-149), with a way back instead of a dialog's close button. */
+  frame?: "modal" | "inline";
   onDone: (message: string) => void;
   onError: (message: string) => void;
   onClose: () => void;
@@ -91,8 +93,8 @@ export function ScreenshotTargetDialog(props: {
     props.onDone(t("screenshot.addedBoard", { title }));
   });
 
-  return (
-    <Modal title={props.target === "note" ? t("screenshot.pickNote") : t("screenshot.pickBoard")} closeLabel={t("common.close")} onClose={() => { if (!busy) props.onClose(); }} testId="screenshot-target">
+  const title = props.target === "note" ? t("screenshot.pickNote") : t("screenshot.pickBoard");
+  const picker = (
       <div className="ref-picker">
         <input type="search" data-testid="screenshot-target-search" value={query} placeholder={t("whiteboard.ref.search")} aria-label={t("whiteboard.ref.search")} onChange={(event) => setQuery(event.target.value)} autoFocus />
         {props.target === "note" ? <button type="button" className="secondary-button" data-testid="screenshot-new-note" disabled={busy} onClick={() => void newNote()}>{t("screenshot.newNote")}</button> : null}
@@ -108,6 +110,21 @@ export function ScreenshotTargetDialog(props: {
           ))}
         </ul>
       </div>
+  );
+  if (props.frame === "inline") {
+    return (
+      <div className="shot-target popout-pad" data-testid="screenshot-target">
+        <div className="shot-target-head">
+          <strong>{title}</strong>
+          <button type="button" className="link-button" data-testid="screenshot-target-close" disabled={busy} onClick={() => props.onClose()}>{t("common.back")}</button>
+        </div>
+        {picker}
+      </div>
+    );
+  }
+  return (
+    <Modal title={title} closeLabel={t("common.close")} onClose={() => { if (!busy) props.onClose(); }} testId="screenshot-target">
+      {picker}
     </Modal>
   );
 }

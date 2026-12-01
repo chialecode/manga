@@ -9,7 +9,7 @@ import { shelfMemory } from "../../apps/desktop/src/renderer/lib/shelf-memory.ts
 import { resetVideoSupport } from "../../apps/desktop/src/renderer/readers/video-support.ts";
 import { installMatchMedia, installMediaElement, installPointerEvent, removeMatchMedia } from "../helpers/dom.ts";
 import { installHost, stay, workDetail } from "../helpers/app-host.ts";
-import { closeFocusedTab, focusedTitle, openShelf, openWorkPage, settle, showTab, tabTitles, walk } from "../helpers/workspace-ui.ts";
+import { closeFocusedTab, focusedTitle, openDockKind, openShelf, openWorkPage, settle, showTab, tabTitles, walk } from "../helpers/workspace-ui.ts";
 
 Element.prototype.scrollIntoView = () => {};
 
@@ -76,7 +76,6 @@ describe("media pages in the app", () => {
     expect(media.state(element()).seeks).toContain(65);
     expect(media.state(element()).rate).toBe(1);
     expect(calls.of("works.open")[0]!.input).toMatchObject({ resourceId: "res_v1" });
-    fireEvent.click(screen.getByTestId("video-more"));
     fireEvent.click(screen.getByTestId("video-episodes"));
     expect(screen.getByTestId("video-episodes-res_v2").textContent).toContain("第 2 话");
     // Comics of the same work are not episodes of the video.
@@ -131,7 +130,6 @@ describe("media pages in the app", () => {
     });
     await openVideo();
     act(() => media.advance(element(), 10));
-    fireEvent.click(screen.getByTestId("video-more"));
     fireEvent.click(screen.getByTestId("video-episodes"));
     fireEvent.click(screen.getByTestId("video-episodes-res_v2"));
     await waitFor(() => expect(calls.of("video.probe").some((call) => call.input.resourceId === "res_v2")).toBe(true));
@@ -208,9 +206,11 @@ describe("media pages in the app", () => {
     act(() => { media.state(element()).time = 20; media.advance(element(), 0); });
     fireEvent.keyDown(window, { key: "o" });
     await waitFor(() => expect(pane().getByTestId("chat-tag-interval").textContent).toContain("0:10"));
-    // Note is the default mode; the tag alone is enough to make a note, and the text goes with it.
-    fireEvent.change(pane().getByTestId("agent-composer"), { target: { value: "这里的演出很好" } });
-    fireEvent.click(pane().getByTestId("agent-send"));
+    // Switch to the dedicated 笔记 tab in the right dock: the marked interval tag carries over and saves a time-located note without leaving the player.
+    openDockKind("note");
+    await waitFor(() => expect(pane().getByTestId("dock-note-tag-interval").textContent).toContain("0:10"));
+    fireEvent.change(pane().getByTestId("dock-note-input"), { target: { value: "这里的演出很好" } });
+    fireEvent.click(pane().getByTestId("dock-note-save"));
     await waitFor(() => expect(calls.of("notes.create")).toHaveLength(1));
     expect(calls.of("notes.create")[0]!.input).toMatchObject({
       resourceId: "res_v1", resourceRevisionId: "rev_res_v1", locator: { kind: "temporal", startMs: 10_000, endMs: 20_000 }, quoteText: "0:10—0:20", text: "这里的演出很好",
@@ -319,24 +319,29 @@ describe("recording in the app", () => {
     expect(screen.queryByTestId("review-open")).toBeNull();
     expect(screen.queryByTestId("chat-mic")).toBeNull();
     expect(screen.queryByTestId("record-start")).toBeNull();
+    const pane = () => within(screen.getByTestId("shell-dock"));
+    openDockKind("voice");
+    await waitFor(() => expect(pane().getByTestId("dock-voice-pane")).toBeTruthy());
+    expect(pane().queryByTestId("dock-voice-record-toggle")).toBeNull();
   });
 
-  it("puts the microphone in the dock, not in the player or the top row, and shows a recording as a bubble that opens its review", async () => {
+  it("puts recording in the right-dock Voice tab, not in the player or the top row, and opens its review from the recording card", async () => {
     const calls = host({
       "settings.getRecording": () => ({}),
       "capture.list": () => ({ sessions: [captureSession()] }),
       "capture.review": voiceReview,
-      "session.stream": () => ({ items: [voiceBubble()], hasMore: false, session: { id: "ses", kind: "resource", targetId: "res_v1", workId: "wv", resourceId: "res_v1" } }),
       "scope.records": (input) => ({ scope: input.scope, items: [voiceScopeRecord()], total: 1, counts: { all: 1, note: 0, recording: 1, screenshot: 0 } }),
     }, voiceFacets);
     await openVideo();
     const pane = () => within(screen.getByTestId("shell-dock"));
     expect(screen.queryByTestId("record-control")).toBeNull();
     expect(screen.queryByTestId("review-open")).toBeNull();
-    expect(pane().getByTestId("chat-mic").getAttribute("aria-label")).toContain("F8");
     expect(screen.getByTestId("shell-title-actions").contains(screen.getByTestId("debug-toggle"))).toBe(true);
-    await waitFor(() => expect(pane().getByTestId("bubble-voice-cap_1")).toBeTruthy());
-    fireEvent.click(pane().getByTestId("bubble-voice-open-cap_1"));
+    openDockKind("voice");
+    await waitFor(() => expect(pane().getByTestId("dock-voice-record-toggle")).toBeTruthy());
+    expect(pane().getByTestId("dock-voice-record-toggle").textContent).toContain("F8");
+    await waitFor(() => expect(pane().getByTestId("dock-voice-card-cap_1")).toBeTruthy());
+    fireEvent.click(pane().getByTestId("dock-voice-open-cap_1"));
     await waitFor(() => expect(screen.getByTestId("review-drawer")).toBeTruthy());
     await waitFor(() => expect(calls.of("capture.review").length).toBeGreaterThan(0));
     expect(calls.of("capture.review")[0]!.input).toMatchObject({ sessionId: "cap_1" });
@@ -347,13 +352,14 @@ describe("recording in the app", () => {
       "settings.getRecording": () => ({}),
       "capture.list": () => ({ sessions: [captureSession()] }),
       "capture.review": voiceReview,
-      "session.stream": () => ({ items: [voiceBubble()], hasMore: false, session: { id: "ses", kind: "shared", targetId: null, workId: null, resourceId: null } }),
+      "scope.records": (input) => ({ scope: input.scope, items: [voiceScopeRecord()], total: 1, counts: { all: 1, note: 0, recording: 1, screenshot: 0 } }),
     }, voiceFacets);
     render(<App />);
     await waitFor(() => expect(screen.getByTestId("shell-dock")).toBeTruthy());
     const pane = () => within(screen.getByTestId("shell-dock"));
-    await waitFor(() => expect(pane().getByTestId("bubble-voice-open-cap_1")).toBeTruthy());
-    fireEvent.click(pane().getByTestId("bubble-voice-open-cap_1"));
+    openDockKind("voice");
+    await waitFor(() => expect(pane().getByTestId("dock-voice-open-cap_1")).toBeTruthy());
+    fireEvent.click(pane().getByTestId("dock-voice-open-cap_1"));
     await waitFor(() => expect(screen.getByTestId("review-jump-seg_1-0")).toBeTruthy());
     fireEvent.click(screen.getByTestId("review-jump-seg_1-0"));
     await waitFor(() => expect(screen.getByTestId("video-reader")).toBeTruthy());
@@ -368,14 +374,14 @@ describe("recording in the app", () => {
       "settings.getRecording": () => ({}),
       "capture.list": () => ({ sessions: [captureSession()] }),
       "capture.review": voiceReview,
-      "session.stream": () => ({ items: [voiceBubble()], hasMore: false, session: { id: "ses", kind: "shared", targetId: null, workId: null, resourceId: null } }),
       "scope.records": (input) => ({ scope: input.scope, items: [voiceScopeRecord()], total: 1, counts: { all: 1, note: 0, recording: 1, screenshot: 0 } }),
     }, voiceFacets);
     render(<App />);
     await waitFor(() => expect(screen.getByTestId("shell-dock")).toBeTruthy());
     const pane = () => within(screen.getByTestId("shell-dock"));
-    await waitFor(() => expect(pane().getByTestId("bubble-voice-open-cap_1")).toBeTruthy());
-    fireEvent.click(pane().getByTestId("bubble-voice-open-cap_1"));
+    openDockKind("voice");
+    await waitFor(() => expect(pane().getByTestId("dock-voice-open-cap_1")).toBeTruthy());
+    fireEvent.click(pane().getByTestId("dock-voice-open-cap_1"));
     await waitFor(() => expect(screen.getByTestId("review-jump-seg_1-0")).toBeTruthy());
     fireEvent.click(screen.getByTestId("review-jump-seg_1-0"));
     await waitFor(() => expect(screen.getByTestId("video-reader")).toBeTruthy());
@@ -391,8 +397,8 @@ describe("recording in the app", () => {
     await waitFor(() => expect(screen.queryByTestId("video-marker-source")).toBeNull());
 
     // Jumping again on the already-open player restores the highlight, and Escape dismisses it inside the range.
-    await waitFor(() => expect(pane().getByTestId("bubble-voice-open-cap_1")).toBeTruthy());
-    fireEvent.click(pane().getByTestId("bubble-voice-open-cap_1"));
+    await waitFor(() => expect(pane().getByTestId("dock-voice-open-cap_1")).toBeTruthy());
+    fireEvent.click(pane().getByTestId("dock-voice-open-cap_1"));
     await waitFor(() => expect(screen.getByTestId("review-jump-seg_1-0")).toBeTruthy());
     fireEvent.click(screen.getByTestId("review-jump-seg_1-0"));
     await waitFor(() => expect(screen.getByTestId("video-marker-source")).toBeTruthy());

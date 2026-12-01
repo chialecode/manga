@@ -2,6 +2,7 @@ import { useCallback, useState, type ReactNode } from "react";
 import type { Translator } from "@manga/i18n";
 import { attempt } from "../lib/api.ts";
 import { autoAddMaterial } from "../lib/materials.ts";
+import { PopoutWindow } from "../lib/popout.tsx";
 import { ScreenshotTargetDialog, type ShotRef } from "../components/screenshot-targets.tsx";
 import type { CaptureFailure } from "../readers/screenshot-capture.ts";
 
@@ -19,23 +20,22 @@ export type ScreenshotPort = {
   fail: (failure: CaptureFailure) => void;
 };
 
-export type RichNotice = { image?: { url: string; alt: string }; actions: Array<{ id: string; label: string; onClick: () => void }> };
-
 /**
- * Screenshots from the readers (NOTE-05). A saved picture is told in the corner with its thumbnail and what can be done with it: open its folder,
- * put it in a note, put it on a whiteboard. The picture itself is already in the folder of its work when the notice appears.
+ * Screenshots from the readers (NOTE-05). A saved picture shows in a tool window of its own (A-149), with what can be done with it: open its
+ * folder, put it in a note, put it on a whiteboard. The window can be moved anywhere and opens where it was left; it leaves the keys with the
+ * picture, and the next picture taken takes its place. The picture itself is already in the folder of its work when the window shows it.
  */
 export function useScreenshots(deps: {
   i18n: Translator;
   setError: (message?: string) => void;
-  setRichNotice: (message: string, rich: RichNotice) => void;
   setNotice: (message?: string) => void;
   /** The context the readers on screen belong to: a picture taken there becomes a material of the project. */
   contextId: string | null;
 }): { port: ScreenshotPort; dialog: ReactNode } {
-  const { i18n, setError, setRichNotice, setNotice, contextId } = deps;
+  const { i18n, setError, setNotice, contextId } = deps;
   const { t } = i18n;
-  const [target, setTarget] = useState<{ shot: ShotRef; target: "note" | "board" } | null>(null);
+  const [shown, setShown] = useState<{ shot: ShotRef; image: string | null } | null>(null);
+  const [target, setTarget] = useState<"note" | "board" | null>(null);
 
   const save = useCallback(async (input: ShotInput): Promise<boolean> => {
     const saved = await attempt<{ screenshot: { id: string; title: string } }>("screenshot.save", input);
@@ -43,32 +43,49 @@ export function useScreenshots(deps: {
     const shot = saved.value.screenshot;
     void autoAddMaterial(contextId, "screenshot", shot.id, shot.title);
     const image = await attempt<{ url: string }>("screenshot.image", { screenshotId: shot.id });
-    const ref: ShotRef = { id: shot.id, title: shot.title };
-    setRichNotice(t("screenshot.saved", { title: shot.title }), {
-      ...(image.ok ? { image: { url: image.value.url, alt: t("screenshot.thumb") } } : {}),
-      actions: [
-        { id: "folder", label: t("screenshot.openFolder"), onClick: () => void window.manga.reveal(`screenshot:${shot.id}`).then((result) => { if (result.status === "error") setError(result.error?.message); }) },
-        { id: "note", label: t("screenshot.insertNote"), onClick: () => setTarget({ shot: ref, target: "note" }) },
-        { id: "board", label: t("screenshot.addBoard"), onClick: () => setTarget({ shot: ref, target: "board" }) },
-      ],
-    });
+    setShown({ shot: { id: shot.id, title: shot.title }, image: image.ok ? image.value.url : null });
+    setTarget(null);
     return true;
-  }, [setError, setRichNotice, t, contextId]);
+  }, [setError, contextId]);
 
   const fail = useCallback((failure: CaptureFailure) => {
     setError(t(failure === "no-frame" ? "screenshot.noFrame" : failure === "tainted" ? "screenshot.tainted" : "screenshot.encode"));
   }, [setError, t]);
 
-  const dialog = target ? (
-    <ScreenshotTargetDialog
-      t={t}
-      shot={target.shot}
-      target={target.target}
-      contextId={contextId}
-      onClose={() => setTarget(null)}
-      onError={(message) => { setTarget(null); setError(message); }}
-      onDone={(message) => { setTarget(null); setNotice(message); }}
-    />
+  const shot = shown?.shot;
+  const dialog = shown && shot ? (
+    <PopoutWindow
+      kind="shot"
+      title={t("popout.shot.title", { title: shot.title })}
+      closeLabel={t("common.close")}
+      onClose={() => { setShown(null); setTarget(null); }}
+      testId="shot-popout"
+      focus={false}
+      role="region"
+    >
+      {target ? (
+        <ScreenshotTargetDialog
+          t={t}
+          shot={shot}
+          target={target}
+          contextId={contextId}
+          frame="inline"
+          onClose={() => setTarget(null)}
+          onError={(message) => { setTarget(null); setError(message); }}
+          onDone={(message) => { setShown(null); setTarget(null); setNotice(message); }}
+        />
+      ) : (
+        <div className="shot-popout popout-pad">
+          <p className="detail-muted" data-testid="shot-popout-saved">{t("screenshot.saved", { title: shot.title })}</p>
+          {shown.image ? <img className="shot-popout-image" data-testid="shot-popout-image" src={shown.image} alt={t("screenshot.thumb")} /> : null}
+          <div className="shot-popout-actions">
+            <button type="button" className="secondary-button" data-testid="shot-popout-folder" onClick={() => void window.manga.reveal(`screenshot:${shot.id}`).then((result) => { if (result.status === "error") setError(result.error?.message); })}>{t("screenshot.openFolder")}</button>
+            <button type="button" className="secondary-button" data-testid="shot-popout-note" onClick={() => setTarget("note")}>{t("screenshot.insertNote")}</button>
+            <button type="button" className="secondary-button" data-testid="shot-popout-board" onClick={() => setTarget("board")}>{t("screenshot.addBoard")}</button>
+          </div>
+        </div>
+      )}
+    </PopoutWindow>
   ) : null;
 
   return { port: { save, fail }, dialog };

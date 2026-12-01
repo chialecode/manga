@@ -11,7 +11,7 @@ import { readerContext } from "../../apps/desktop/src/renderer/lib/reader-contex
 import { shelfMemory } from "../../apps/desktop/src/renderer/lib/shelf-memory.ts";
 import { installHost, stay, type HostItem } from "../helpers/app-host.ts";
 import { installMatchMedia, installMediaElement, installPointerEvent, removeMatchMedia } from "../helpers/dom.ts";
-import { focusedTitle, showTab, tabTitles } from "../helpers/workspace-ui.ts";
+import { focusedTab, focusedTitle, showTab, tabTitles } from "../helpers/workspace-ui.ts";
 
 Element.prototype.scrollIntoView = () => {};
 
@@ -433,6 +433,132 @@ describe("AT-123 AT-124 AT-126 the lists after A-103 and A-105", () => {
   });
 });
 
+describe("AT-199 the home opens a conversation or a note at its place (A-148)", () => {
+  const dock = () => within(screen.getByTestId("shell-dock"));
+  const NOTE = {
+    kind: "note" as const, id: "note_w", title: "作品的笔记", preview: "一段合成文字", text: "一段合成文字", at: "2026-11-28T08:00:00.000Z",
+    workId: "wv", workTitle: "合成动画", mediaKind: "video", resourceId: null, resourceLabel: null, unitKind: null, unitType: null, unitNumber: null, unitLabel: null,
+    tags: [], stage: null, audioState: null, durationMs: null, positionMs: null, pageId: null, pageLabel: null, subtitleText: null, width: null, height: null,
+    hasSource: false, quote: null, revision: 1,
+  };
+
+  it("opens a work's conversation at the work, as the current one of its dock, and a project's in the project; a free one stays in the main area", async () => {
+    const host = installHost({ facets: FACETS, projects: [{ id: "prj_a", name: "合集解说" }] });
+    seed(host);
+    host.sessions.push(
+      row("ses_w_new", "作品的新话题", "work", null, { targetId: "wv", runCount: 1, place: { kind: "work", id: "wv", mediaKind: "video" }, updatedAt: "2026-01-03T00:00:00.000Z" }),
+      row("ses_w_old", "作品的旧话题", "work", null, { targetId: "wv", runCount: 1, place: { kind: "work", id: "wv", mediaKind: "video" }, updatedAt: "2026-01-01T00:00:00.000Z" }),
+    );
+    (host.sessions.find((item) => item.sessionId === "ses_proj")!).place = { kind: "project", id: "prj_a" };
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId("session-open-ses_w_old")).toBeTruthy());
+
+    // The older topic of the work: the work's page comes to the main area and its dock continues that topic, not the newest one.
+    fireEvent.click(screen.getByTestId("session-open-ses_w_old"));
+    await waitFor(() => expect(host.of("conversation.resume").some((call) => call.input.sessionId === "ses_w_old")).toBe(true));
+    await waitFor(() => expect(focusedTitle()).toBe("合成动画"));
+    await waitFor(() => expect(dock().getByTestId("conversation-title").textContent).toBe("作品的旧话题"));
+    expect(screen.getByTestId("shell-dock").getAttribute("data-shell-state")).not.toBe("hidden");
+    expect(tabTitles()).not.toContain("作品的旧话题");
+
+    // A project's conversation: the project comes to the main area with it in the dock.
+    fireEvent.click(screen.getByTestId("context-toggle-prj_a"));
+    fireEvent.click(await screen.findByTestId("session-open-ses_proj"));
+    await waitFor(() => expect(screen.getByTestId("context-prj_a").getAttribute("data-current")).toBe("true"));
+    await waitFor(() => expect(dock().getByTestId("conversation-title").textContent).toBe("合集的一段对话"));
+    expect(tabTitles()).not.toContain("合集的一段对话");
+
+    // A free conversation has no place: it opens in the main area, as from the conversations' view.
+    fireEvent.click(screen.getByTestId("session-open-ses_old"));
+    await waitFor(() => expect(focusedTitle()).toBe("旧的一般对话"));
+  });
+
+  it("opens a note of a work at the work with its card shown in the dock's 笔记; the notes' view and 在后台打开 keep it in the main area", async () => {
+    const host = installHost({
+      facets: FACETS,
+      projects: [{ id: "prj_a", name: "合集解说" }],
+      items: [
+        { type: "note", id: "note_w", title: "作品的笔记", contextId: null, updatedAt: "2026-01-05T00:00:00.000Z", place: { kind: "work", id: "wv", mediaKind: "video" } },
+        { type: "note", id: "note_c", title: "漫画的笔记", contextId: null, updatedAt: "2026-01-04T12:00:00.000Z", place: { kind: "work", id: "wc", mediaKind: "comic" } },
+        { type: "note", id: "note_loose", title: "随手记", contextId: null, updatedAt: "2026-01-04T00:00:00.000Z" },
+      ],
+      overrides: {
+        "scope.records": (input) => {
+          const scope = input.scope as { kind: string; id?: string };
+          // Each work holds one note: a list of the other work has as many cards.
+          const items = scope.kind === "work" && scope.id === "wv" ? [NOTE] : scope.kind === "work" && scope.id === "wc" ? [{ ...NOTE, id: "note_c", title: "漫画的笔记", workId: "wc", workTitle: "合成漫画", mediaKind: "comic" }] : [];
+          return { scope, items, total: items.length, counts: { all: items.length, note: items.length, recording: 0, screenshot: 0 } };
+        },
+      },
+    });
+    seed(host);
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId("sidebar-item-note-note_w")).toBeTruthy());
+
+    fireEvent.click(screen.getByTestId("sidebar-item-note-note_w"));
+    await waitFor(() => expect(focusedTitle()).toBe("合成动画"));
+    await waitFor(() => expect(dock().getByTestId("dock-note-card-note_w").getAttribute("data-focused")).toBe("true"));
+    expect(dock().getByTestId("dock-tab-note").getAttribute("aria-pressed")).toBe("true");
+    expect(tabTitles()).not.toContain("作品的笔记");
+
+    // With the dock already on 笔记, a note of the other work: its card is brought into sight in the other work's list, which has as many cards.
+    fireEvent.click(screen.getByTestId("sidebar-item-note-note_c"));
+    await waitFor(() => expect(focusedTitle()).toBe("合成漫画"));
+    await waitFor(() => expect(dock().getByTestId("dock-note-card-note_c").getAttribute("data-focused")).toBe("true"));
+
+    // A note of nothing has no place: it opens in the main area.
+    fireEvent.click(screen.getByTestId("sidebar-item-note-note_loose"));
+    await waitFor(() => expect(focusedTitle()).toBe("随手记"));
+    const front = focusedTab();
+
+    // 在后台打开 from the home's menu opens the note behind, in the main area.
+    fireEvent.contextMenu(screen.getByTestId("sidebar-item-note-note_w"), { clientX: 40, clientY: 200 });
+    fireEvent.click(await screen.findByText("在后台打开"));
+    await waitFor(() => expect(tabTitles()).toContain("作品的笔记"));
+    expect(focusedTab()).toBe(front);
+  });
+
+  it("slides the dock out over the main area when it was put away, and leaves Ctrl + click and a file that cannot be opened to the main area", async () => {
+    const host = installHost({
+      facets: FACETS,
+      dock: { visible: false },
+      overrides: {
+        "library.openable": (input) => (input.resourceId === "res_gone"
+          ? { state: "missing", resourceId: "res_gone", mediaKind: "video", title: "不见了的一集", workId: null }
+          : { state: "ok" }),
+      },
+    });
+    seed(host);
+    host.sessions.push(
+      row("ses_w", "作品的话题", "work", null, { targetId: "wv", runCount: 1, place: { kind: "work", id: "wv", mediaKind: "video" }, updatedAt: "2026-01-03T00:00:00.000Z" }),
+      row("ses_gone", "不见了的那一集", "resource", null, { targetId: "res_gone", runCount: 1, place: { kind: "resource", id: "res_gone", mediaKind: "video" }, updatedAt: "2026-01-02T12:00:00.000Z" }),
+    );
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId("session-open-ses_w")).toBeTruthy());
+    expect(screen.queryByTestId("shell-dock")?.getAttribute("data-shell-state") ?? null).not.toBe("overlay");
+
+    // Ctrl + click opens it behind, in the main area, and does not continue it.
+    fireEvent.click(screen.getByTestId("session-open-ses_w"), { ctrlKey: true });
+    await waitFor(() => expect(tabTitles()).toContain("作品的话题"));
+    expect(host.of("conversation.resume").some((call) => call.input.sessionId === "ses_w")).toBe(false);
+
+    // A plain click: the work in front, the dock slid out over the main area with the conversation.
+    fireEvent.click(screen.getByTestId("session-open-ses_w"));
+    await waitFor(() => expect(focusedTitle()).toBe("合成动画"));
+    await waitFor(() => expect(screen.getByTestId("shell-dock").getAttribute("data-shell-state")).toBe("overlay"));
+    await waitFor(() => expect(within(screen.getByTestId("shell-dock")).getByTestId("conversation-title").textContent).toBe("作品的话题"));
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    // A file that cannot be opened is told in its dialog; the dock is not asked to show its conversation (the click above did ask it).
+    expect(host.of("settings.setShell").some((call) => call.input.dock?.tab === "chat")).toBe(true);
+    const asked = host.of("settings.setShell").length;
+    fireEvent.click(screen.getByTestId("session-open-ses_gone"));
+    await screen.findByTestId("open-blocked");
+    expect(focusedTitle()).toBe("合成动画");
+    expect(host.of("settings.setShell").slice(asked).some((call) => call.input.dock?.tab === "chat")).toBe(false);
+  });
+});
+
 describe("AT-128 the keys on a tab (LOOP-24 3)", () => {
   it("does not close a tab on Delete or Backspace, and leaves the other keys and the text boxes alone", async () => {
     start();
@@ -690,7 +816,6 @@ describe("sidebar active row highlight: single-context and 1-to-1 work vs resour
     expect(markedIn(sidebar)).toHaveLength(1);
 
     // Switch to episode 2 inside 最近: the same merged 最近 work row remains highlighted.
-    fireEvent.click(screen.getByTestId("video-more"));
     fireEvent.click(screen.getByTestId("video-episodes"));
     fireEvent.click(screen.getByTestId("video-episodes-res_v2"));
     await waitFor(() => expect(focusedTitle()).toContain("第 2 话"));
@@ -882,8 +1007,7 @@ describe("sidebar active row highlight: single-context and 1-to-1 work vs resour
 
     // Switch to episode 2 inside prj_b (no explicit resource:res_v2 row): highlight falls back cleanly to prj_b's work:wv row alone (count === 1).
     const visibleTestId = (id: string) => screen.queryAllByTestId(id).find((node) => !node.closest('[data-hidden-layer="true"]'));
-    await waitFor(() => expect(visibleTestId("video-more")).toBeTruthy());
-    fireEvent.click(visibleTestId("video-more")!);
+    await waitFor(() => expect(visibleTestId("video-episodes")).toBeTruthy());
     fireEvent.click(visibleTestId("video-episodes")!);
     fireEvent.click(visibleTestId("video-episodes-res_v2")!);
     await waitFor(() => expect(focusedTitle()).toContain("第 2 话"));

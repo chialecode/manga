@@ -5,7 +5,7 @@ import type { MangaProductApp } from "@manga/app-core";
 import { testHooks } from "../test-hooks.ts";
 import { activeWindowTray } from "../tray.ts";
 import { productWindow } from "../window-options.ts";
-import { clickTestId, closeTabs, openFromShelf, openShelf, revealNovelControls, setField, setSelect, sleep, waitDrawn, waitForTestId, waitFrames, waitText, waitUntil } from "./driver.ts";
+import { clickTestId, closeTabs, openDockKind, openFromShelf, openShelf, revealNovelControls, setField, setSelect, sleep, waitDrawn, waitForTestId, waitFrames, waitText, waitUntil } from "./driver.ts";
 import { READER_CONTROL_OBSERVATIONS, walkComicControls, walkNovelControls, walkPlayerControls } from "./reader-controls-walk.ts";
 import { PLAYER_MENU_OBSERVATIONS, walkPlayerFullscreen, walkPlayerMenus } from "./player-menus-walk.ts";
 import { DANMAKU_OBSERVATIONS, walkDanmaku } from "./danmaku-walk.ts";
@@ -218,13 +218,13 @@ export async function runWindowWalkSmoke(input: { appService: MangaProductApp; g
   observe("work-home-open", Boolean(homeShown) && Boolean(readEnabled) && readerClosed && title.length > 0, { homeShown, readEnabled, readerClosed, title });
   await shot("work-home-wide", "page-work");
 
-  // ---- 4. a note from the dock, on the work's page ---------------------------------------------------------------------
+  // ---- 4. a note from the right-dock Notes tab, on the work's page -----------------------------------------------------
   const pane = await ensureDock(view);
-  await clickTestId(view, "chat-mode-note");
-  await setField(view, "agent-composer", "作品页笔记");
-  await waitUntil(view, `!document.querySelector('[data-testid="agent-send"]')?.disabled`, 2000);
-  const sent = pane && await clickTestId(view, "agent-send");
-  const bubble = sent && await waitUntil(view, `[...document.querySelectorAll('[data-testid^="bubble-note-"]')].some((el) => (el.textContent || "").includes("作品页笔记")) || (document.querySelector('[data-testid="chat-log"]')?.textContent ?? "").includes("作品页笔记")`, 15_000);
+  await openDockKind(view, "note");
+  await setField(view, "dock-note-input", "作品页笔记");
+  await waitUntil(view, `!document.querySelector('[data-testid="dock-note-save"]')?.disabled`, 2000);
+  const sent = pane && await clickTestId(view, "dock-note-save");
+  const bubble = sent && await waitUntil(view, `[...document.querySelectorAll('[data-testid^="dock-note-card-"]')].some((el) => (el.textContent || "").includes("作品页笔记")) || (document.querySelector('[data-testid="dock-notes-list"]')?.textContent ?? "").includes("作品页笔记")`, 15_000);
   const workspace = await call("workspace.get", {});
   const noteRow = (((workspace.value as { notes?: Array<{ id: string; title: string }> } | undefined)?.notes) ?? []).find((note) => note.title.includes("作品页笔记"));
   observe("right-pane-note", Boolean(bubble) && Boolean(noteRow), { pane, bubble: Boolean(bubble), noteSaved: Boolean(noteRow) });
@@ -368,20 +368,25 @@ export async function runWindowWalkSmoke(input: { appService: MangaProductApp; g
     await js(view, `document.querySelector('[data-testid="video-reader"]').dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 40, clientY: 40 }))`);
     await waitDrawn(view, "video-controls", 2000);
     await waitFrames(view);
-    const controls = await js<{ controls: Rect | null; toggle: Rect | null; more: Rect | null; viewport: { w: number; h: number }; docOverflow: number }>(view, `(() => {
+    const controls = await js<{ controls: Rect | null; toggle: Rect | null; more: Rect | null; subtitles: Rect | null; viewport: { w: number; h: number }; docOverflow: number }>(view, `(() => {
       const rect = ${RECT};
       const get = (id) => { const el = document.querySelector('[data-testid="' + id + '"]'); return el ? rect(el) : null; };
-      return { controls: get("video-controls"), toggle: get("video-toggle"), more: get("video-more"), viewport: { w: window.innerWidth, h: window.innerHeight }, docOverflow: document.documentElement.scrollWidth - window.innerWidth };
+      return { controls: get("video-controls"), toggle: get("video-toggle"), more: get("video-more"), subtitles: get("video-subtitles"), viewport: { w: window.innerWidth, h: window.innerHeight }, docOverflow: document.documentElement.scrollWidth - window.innerWidth };
     })()`);
-    await clickTestId(view, "video-more");
-    await waitDrawn(view, "video-more-panel", 2000);
-    const panel = await js<Rect | null>(view, `(() => { const rect = ${RECT}; const el = document.querySelector('[data-testid="video-more-panel"]'); return el ? rect(el) : null; })()`);
-    await clickTestId(view, "video-more");
+    // The "…" exists only when a narrow bar cannot hold its menus or the work can be matched (A-147); without it the menus are on the bar.
+    let panel: Rect | null = null;
+    if (controls.more) {
+      await clickTestId(view, "video-more");
+      await waitDrawn(view, "video-more-panel", 2000);
+      panel = await js<Rect | null>(view, `(() => { const rect = ${RECT}; const el = document.querySelector('[data-testid="video-more-panel"]'); return el ? rect(el) : null; })()`);
+      await clickTestId(view, "video-more");
+    }
     const problems: string[] = [];
     if (!controls.controls || !inside(controls.controls, controls.viewport)) problems.push("the control bar is not inside the window");
     if (!controls.toggle || !inside(controls.toggle, controls.viewport)) problems.push("play is not reachable");
-    if (!controls.more || !inside(controls.more, controls.viewport)) problems.push('the "…" button is not reachable');
-    if (!panel || !inside(panel, controls.viewport)) problems.push('the "…" panel is cut off or missing');
+    if (controls.more && !inside(controls.more, controls.viewport)) problems.push('the "…" button is not reachable');
+    if (controls.more && (!panel || !inside(panel, controls.viewport))) problems.push('the "…" panel is cut off or missing');
+    if (!controls.more && (!controls.subtitles || !inside(controls.subtitles, controls.viewport))) problems.push('without a "…" the bar does not show its menus');
     if (controls.docOverflow > 1) problems.push(`the window scrolls sideways by ${controls.docOverflow}px`);
     observe(name, problems.length === 0, { controls: controls.controls, panel, viewport: controls.viewport, problems });
     await capsuleCheck(`player-${size}`, ['[data-testid="video-controls"] button', '[data-testid="video-controls"] input']);

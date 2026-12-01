@@ -260,11 +260,12 @@
 .sidebar-context-body > .sidebar-section > .sidebar-empty, .sidebar-context-body > .sidebar-empty { margin-left: 4px; }
 .sidebar-rows { margin: 2px 0 2px 4px; padding: 0; list-style: none; }
 .sidebar-rows-flat { margin-left: 0; }
-/* A row: the name, the kind pill on the home, the progress of a medium, the running mark. No leading icon (A-103); the name lines up with the context's. */
+/* A row: the name, then at its right end the kind pill on the home, the progress of a medium, the running mark. No leading icon (A-103); the name lines up with the context's. */
 .sidebar-row { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 8px 4px 11px; border-radius: 7px; font-size: 12.5px; color: var(--color-subtle); text-align: left; }
 .sidebar-row:hover { background: var(--color-muted); color: var(--color-text); }
 .sidebar-row[aria-current="true"] { background: var(--color-accent-soft); color: var(--color-accent); }
-.sidebar-row > .truncate { flex: 0 1 auto; min-width: 0; }
+/* The name takes the room, so the kind pill, the progress and the running mark line up at the row's right end. */
+.sidebar-row > .truncate { flex: 1 1 auto; min-width: 0; }
 .sidebar-row > .tab-mark { margin-left: auto; }
 .sidebar-pill { flex: none; height: 16px; padding: 0 6px; border-radius: 8px; font-size: 10.5px; line-height: 16px; background: var(--color-pill); color: var(--color-on-pill); }
 .sidebar-row-note { flex: none; font-size: 11px; color: var(--color-subtle); opacity: .9; }
