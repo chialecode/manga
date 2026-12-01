@@ -17,7 +17,7 @@ import { loadGate, p95, p99 } from "./lib.mjs";
 const LAG_INTERVAL_MS = 5;
 const SCAN_FILES = { folders: 20, perFolder: 100, loose: 3000 };
 const COVERS = 200;
-const PANE_NOTES = 1000;
+const PANE_MESSAGES = 1000;
 const round = (value) => Math.round(value * 10) / 10;
 
 async function call(app, actor, grant, commandId, input) {
@@ -181,7 +181,10 @@ async function measureCovers(app, actor, grant) {
   return { covers: coverIds.length, source: "images table", imageReadMs, handleColdMs: coldMs, handleWarmMs: warmMs };
 }
 
-/** A resource with 1000 notes bound to it, opened in the real window; one window run takes all three 60-step scroll/input rounds (180 samples) without redundant process cold starts. */
+/**
+ * A book whose conversation holds 1000 messages (500 questions and their answers: the conversation is the Agent's alone, notes are records of their
+ * own), opened in the real window; one window run takes all three 60-step scroll/input rounds (180 samples) without redundant process cold starts.
+ */
 async function measurePane(dir, launch) {
   const { app, actor, grant, env } = await openApp(dir, "bench-pane");
   let resourceId;
@@ -195,22 +198,23 @@ async function measurePane(dir, launch) {
     fs.writeFileSync(book, `${"右栏消息基准正文。".repeat(300)}末尾`);
     const imported = await call(app, actor, grant, "library.importDocument", { title: "右栏基准", pathHandle: app.registerPath("file", book), format: "txt" });
     resourceId = String(imported.resourceId);
+    // The dock shows the conversation of the book's work in 最近 (of the file itself when it has no work), as the long session of the loop walk does.
+    const workId = app.store.sqlite.prepare("SELECT work_id FROM resources WHERE id = ?").pluck().get(resourceId) ?? null;
+    const session = await call(app, actor, grant, "session.open", { kind: workId ? "work" : "resource", targetId: workId ?? resourceId, contextId: null });
     const base = Date.now() - 24 * 3_600_000;
-    const update = app.store.sqlite.prepare("UPDATE content_objects SET created_at = ? WHERE id = ?");
-    const ids = [];
-    for (let index = 0; index < PANE_NOTES; index += 1) {
-      const created = await call(app, actor, grant, "notes.create", { title: `消息 ${index}`, text: `右栏消息 ${index}：一段用于滚动和输入基准的笔记文字。`, resourceId });
-      ids.push(String(created.objectId));
-    }
-    // Each note gets its own time, so the stream's paging by time never meets two notes at one instant.
+    const insert = app.store.sqlite.prepare("INSERT INTO agent_runs(id, session_id, status, grant_handle, budget_json, input_text, live_text, created_at, updated_at) VALUES (?, ?, 'succeeded', 'bench', '{}', ?, ?, ?, ?)");
+    // Each run is two messages (the question and the answer) and has its own time, so the stream's paging by time never meets two at one instant.
     app.store.sqlite.exec("BEGIN");
-    ids.forEach((id, index) => update.run(new Date(base + index * 1000).toISOString(), id));
+    for (let index = 0; index < PANE_MESSAGES / 2; index += 1) {
+      const at = new Date(base + index * 1000).toISOString();
+      insert.run(`run_pane_${String(index).padStart(4, "0")}`, String(session.id), `右栏问题 ${index}`, `右栏回答 ${index}：一段用于滚动和输入基准的文字。`, at, at);
+    }
     app.store.sqlite.exec("COMMIT");
   } finally {
     app.close();
   }
   const specFile = path.join(dir, "pane-spec.json");
-  fs.writeFileSync(specFile, JSON.stringify({ resourceId, notes: PANE_NOTES }));
+  fs.writeFileSync(specFile, JSON.stringify({ resourceId, messages: PANE_MESSAGES }));
   const launched = { ...process.env, MANGA_CHANNEL: "test", MANGA_PROFILE_ROOT: env.profileRoot, MANGA_DOCUMENTS_DIR: env.documentsDir, MANGA_POINTER_FILE: env.pointerPath, MANGA_SMOKE_PHASE: "bench-pane", MANGA_SMOKE_PANE_SPEC: specFile };
   delete launched.ELECTRON_RUN_AS_NODE;
   const child = launch(launched, dir);
@@ -221,7 +225,7 @@ async function measurePane(dir, launch) {
   return {
     ok: true,
     kind: "electron-pane-1000",
-    notes: PANE_NOTES,
+    messages: PANE_MESSAGES,
     loaded: [measured.loaded],
     domNodes: [measured.domNodes],
     scrollHeight: [measured.scrollHeight],
