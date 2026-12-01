@@ -245,6 +245,47 @@ export const DEFAULT_SHELL_PREFERENCE: ShellPreference = {
   reading: { measurePx: 680, fontSizePx: 18, fontFamily: "sans", lineHeight: 1.7, marginPx: 24, paragraphSpacingPx: 0, theme: "white", pageMode: "single", pageRatio: "book", flow: "paged", panelPx: READER_PANEL_WIDTH.initial },
 };
 
+const isObject = (value: unknown): value is Record<PropertyKey, unknown> => typeof value === "object" && value !== null;
+const valueAt = (root: unknown, path: readonly PropertyKey[]): unknown => path.reduce<unknown>((node, key) => (isObject(node) ? node[key] : undefined), root);
+
+/**
+ * Reads a saved shell preference (a value from `JSON.parse`); null when it is not a version 2 record. A record a newer version wrote may
+ * hold what this version does not know (going back a version after a failed update, or a dev build without the change). Instead of all of it
+ * going back to the defaults: the fields it does not know are dropped, at any depth; a value it does not read inside a part (a theme or a
+ * view added later) takes that field's default, or leaves its list; and a part that still does not read takes the part's default.
+ */
+export function readShellPreference(json: unknown): ShellPreference | null {
+  const exact = ShellPreferenceSchema.safeParse(json);
+  if (exact.success) return exact.data;
+  if (!isObject(json) || Array.isArray(json) || json.version !== 2) return null;
+  const record = structuredClone(json);
+  const leaving = new Map<unknown[], number[]>();
+  for (const issue of exact.error.issues) {
+    if (issue.code === "unrecognized_keys") {
+      const owner = valueAt(record, issue.path);
+      if (isObject(owner)) for (const key of issue.keys) delete owner[key];
+      continue;
+    }
+    // A whole part that does not read is put back below; inside a part only the one value goes.
+    if (issue.path.length < 2) continue;
+    const key = issue.path[issue.path.length - 1]!;
+    const owner = valueAt(record, issue.path.slice(0, -1));
+    if (Array.isArray(owner) && typeof key === "number") leaving.set(owner, [...(leaving.get(owner) ?? []), key]);
+    else if (isObject(owner)) {
+      const fallback = valueAt(DEFAULT_SHELL_PREFERENCE, issue.path);
+      if (fallback === undefined) delete owner[key];
+      else owner[key] = structuredClone(fallback);
+    }
+  }
+  for (const [list, indexes] of leaving) for (const index of [...new Set(indexes)].sort((a, b) => b - a)) list.splice(index, 1);
+  const parts = Object.fromEntries(Object.entries(ShellPreferenceSchema.shape).map(([key, part]) => {
+    const read = part.safeParse(record[key]);
+    return [key, read.success ? read.data : structuredClone(DEFAULT_SHELL_PREFERENCE[key as keyof ShellPreference])];
+  }));
+  const kept = ShellPreferenceSchema.safeParse(parts);
+  return kept.success ? kept.data : null;
+}
+
 /** Candidate parsers are reversible adapters. `accepted` stays false until a separate decision. */
 export const PARSER_CANDIDATES = [
   {
