@@ -166,6 +166,8 @@ export type ComposerProps = {
     attach: "page" | "frame" | null;
     semantic?: boolean;
     allowSemantic?: boolean;
+    /** Semantic search is turned off in 设置 › 智能体 (#157): listed, but it cannot be ticked. */
+    semanticDisabledInSettings?: boolean;
   };
   onAttach: (what: "page" | "frame") => void;
   onToggleSemantic?: () => void;
@@ -259,7 +261,9 @@ export function Composer(props: ComposerProps) {
   const plus: MenuItem[] = [];
   if (props.plus.attach) plus.push({ id: "attach", label: props.plus.attach === "page" ? t("rp.attach.page") : t("rp.attach.frame"), onSelect: () => props.onAttach(props.plus.attach!), disabled: props.images.length >= 4 });
   if (props.onPickFile) plus.push({ id: "file", label: t("chat.attach.file"), onSelect: props.onPickFile, disabled: files.length >= 10 });
-  if (props.plus.semantic && props.onToggleSemantic) plus.push({ id: "semantic", label: t("chat.plus.semantic"), checked: Boolean(props.plus.allowSemantic), onSelect: props.onToggleSemantic });
+  const semanticOff = Boolean(props.plus.semanticDisabledInSettings);
+  const semanticOn = Boolean(props.plus.allowSemantic) && !semanticOff;
+  if (props.plus.semantic && props.onToggleSemantic) plus.push({ id: "semantic", label: semanticOff ? t("chat.plus.semanticDisabled") : t("chat.plus.semantic"), checked: semanticOn, disabled: semanticOff, onSelect: props.onToggleSemantic });
 
   const canDrop = Boolean(props.onDropFiles);
   const onDragEnter = (event: DragEvent<HTMLDivElement>) => {
@@ -420,9 +424,9 @@ export function Composer(props: ComposerProps) {
             }}
           />
         </div>
-        {props.plus.allowSemantic && props.onToggleSemantic ? (
+        {semanticOn && props.onToggleSemantic ? (
           <ul className="chat-tags" data-testid="chat-opt-in-tags" aria-label={t("chat.optIn")}>
-            {props.plus.allowSemantic && props.onToggleSemantic ? (
+            {semanticOn && props.onToggleSemantic ? (
               <li className="chat-tag" data-testid="chat-opt-in-semantic">
                 <span className="chat-tag-label">{t("chat.optIn.semantic")}</span>
                 <button type="button" className="icon-button" data-testid="chat-opt-in-remove-semantic" aria-label={t("chat.optIn.remove", { label: t("chat.optIn.semantic") })} onClick={props.onToggleSemantic}><X size={12} /></button>

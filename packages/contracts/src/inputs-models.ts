@@ -216,6 +216,25 @@ export const AgentTraceSettingsSchema = z.object({
 export type AgentTraceSettings = z.infer<typeof AgentTraceSettingsSchema>;
 export const DEFAULT_AGENT_TRACE_SETTINGS: AgentTraceSettings = { mode: "full", retentionDays: 30, maxMegabytes: 500 };
 
+/** Logical UI groups for Agent-eligible tools in "设置 › 智能体". */
+export const AGENT_TOOL_GROUPS = ["reading", "notes", "creative", "proposals", "optIn"] as const;
+export type AgentToolGroup = (typeof AGENT_TOOL_GROUPS)[number];
+
+/** Authorization scope of an Agent-eligible tool: global, project-only, or per-task opt-in. */
+export const AGENT_TOOL_SCOPES = ["global", "project", "opt_in"] as const;
+export type AgentToolScope = (typeof AGENT_TOOL_SCOPES)[number];
+
+/** One Agent-eligible tool entry exposed to settings UI (strictly monotonic disable-only control). */
+export type AgentToolCatalogItem = {
+  id: string;
+  group: AgentToolGroup;
+  scope: AgentToolScope;
+  requiresApproval: boolean;
+  moduleId: string;
+  moduleEnabled: boolean;
+  enabled: boolean;
+};
+
 /** The most the record of one tool call or one model request keeps of a part, before it is cut and marked as cut. */
 export const TRACE_PART_LIMIT_BYTES = 256 * 1024;
 
@@ -275,6 +294,7 @@ export const ModelInputs = {
     trace: AgentTraceSettingsSchema.partial().optional(),
     media: AgentMediaSettingsSchema.partial().optional(),
     chat: AgentChatSettingsSchema.partial().optional(),
+    disabledTools: z.array(z.string().min(1).max(128)).max(256).optional(),
   }).strict(),
   /** The requests, tool calls and compactions of one run, in order, without their contents. */
   "agent.trace.list": z.object({ runId: id }).strict(),

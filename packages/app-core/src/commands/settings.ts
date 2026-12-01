@@ -10,6 +10,7 @@ import { comparablePath, pathsOverlap } from "../domain/file-ownership.ts";
 import { recoverOrRollback } from "../domain/library-package.ts";
 import { APP_PARTITIONS, assertSafeMigrationTarget, copyOwnedFile, directoryStats, fingerprintTree, listCopyFiles, lowercaseMangaPath, persistPointer, persistPointerAt, writeRelocationMarker } from "../locations.ts";
 import { readAgentSettings, writeAgentSettings } from "../agent-settings.ts";
+import { buildAgentToolCatalog } from "../agent-tools.ts";
 import { readMediaSettings, readRecordingSettings, writeMediaSettings, writeRecordingSettings } from "../voice/settings.ts";
 import { usageQuery } from "../ops/usage.ts";
 import { recordsList } from "../ops/records.ts";
@@ -119,7 +120,10 @@ export function settingsModule(app: SettingsHost & Pick<MangaProductApp, "plugin
       app.runtime.registerCommand("manga.settings", "providers.balance", (envelope, signal) => providerBalance(app, envelope, signal));
       app.runtime.registerCommand("manga.settings", "providers.capabilities", (envelope) => providerCapabilities(app, envelope.input as { projectId?: string | null; connectionId?: string | null }));
       app.runtime.registerCommand("manga.settings", "ocr.recognize", (envelope, signal) => recognizeOcrDocument(app, envelope, signal));
-      app.runtime.registerCommand("manga.settings", "settings.getAgent", () => readAgentSettings(app.store));
+      app.runtime.registerCommand("manga.settings", "settings.getAgent", () => {
+        const saved = readAgentSettings(app.store);
+        return { ...saved, tools: buildAgentToolCatalog(app.runtime, saved.disabledTools) };
+      });
       app.runtime.registerCommand("manga.settings", "settings.setAgent", (envelope) => {
         app.assertWritable();
         const input = envelope.input as Parameters<typeof writeAgentSettings>[1];
@@ -131,7 +135,10 @@ export function settingsModule(app: SettingsHost & Pick<MangaProductApp, "plugin
         const saved = writeAgentSettings(app.store, input);
         // A shorter time or a smaller size applies at once to what is already kept.
         app.trace.prune();
-        return saved;
+        if (input.disabledTools !== undefined) {
+          app.notify("settings.changed", { scope: "agent.tools" });
+        }
+        return { ...saved, tools: buildAgentToolCatalog(app.runtime, saved.disabledTools) };
       });
       app.runtime.registerCommand("manga.settings", "agent.trace.list", (envelope) => ({ entries: app.trace.list((envelope.input as { runId: string }).runId) }));
       app.runtime.registerCommand("manga.settings", "agent.trace.get", (envelope) => {

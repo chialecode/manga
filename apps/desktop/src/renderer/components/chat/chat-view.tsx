@@ -13,6 +13,8 @@ export type ChatViewProps = ChatDeps & {
   dictation?: DictationHandle | null;
   noModel: boolean;
   onSettings: () => void;
+  /** Agent tool IDs turned off in "设置 › 智能体" (#157): left out of the 联网 switch and shown as off for semantic search. */
+  disabledTools?: ReadonlySet<string>;
   /** The model, thinking and window the next message goes with (A-137); absent where there is nothing to pick. */
   modelPicker?: ReactNode;
   /** Quick reasoning toggle pill shown beside the model picker. */
@@ -55,24 +57,32 @@ export type ChatViewProps = ChatDeps & {
  * The one 联网 switch (A-146): web search, reading web pages and Bangumi, whichever can be reached here, on or off together for the
  * next question — as one switch in other chat apps covers searching and opening pages. Null where none of them exists.
  * `webSearch` false means search is known to be unavailable (the hover text says what it needs); undefined means it is not offered.
+ * `off` names the ones turned off in 设置 › 智能体 (#157): they are not allowed, and the hover text says where they were turned off.
  */
 export function networkSwitchFor(
   t: Translator["t"],
   can: { webSearch?: boolean; webpage?: boolean; online?: boolean },
   on: boolean,
   onToggle: () => void,
+  off: { webSearch?: boolean; webpage?: boolean; online?: boolean } = {},
 ): ComposerNetworkSwitch | null {
   if (can.webSearch === undefined && !can.online && !can.webpage) return null;
-  const allows = [
-    ...(can.webSearch ? [t("chat.network.webSearch")] : []),
-    ...(can.webpage ? [t("chat.network.webpage")] : []),
-    ...(can.online ? [t("chat.network.metadata")] : []),
+  const parts = [
+    { name: t("chat.network.webSearch"), offered: can.webSearch !== undefined, usable: Boolean(can.webSearch), off: Boolean(off.webSearch) },
+    { name: t("chat.network.webpage"), offered: Boolean(can.webpage), usable: Boolean(can.webpage), off: Boolean(off.webpage) },
+    { name: t("chat.network.metadata"), offered: Boolean(can.online), usable: Boolean(can.online), off: Boolean(off.online) },
   ];
+  const allows = parts.filter((part) => part.usable && !part.off).map((part) => part.name);
+  const turnedOff = parts.filter((part) => part.offered && part.off).map((part) => part.name);
+  const missing = [
+    can.webSearch === false && !off.webSearch ? t("chat.network.webSearchMissing") : "",
+    turnedOff.length ? t("chat.network.offInSettings", { what: turnedOff.join("、") }) : "",
+  ].filter(Boolean).join("\n");
   return {
     allows,
     on: on && allows.length > 0,
-    webSearch: Boolean(can.webSearch),
-    ...(can.webSearch === false ? { missing: t("chat.network.webSearchMissing") } : {}),
+    webSearch: Boolean(can.webSearch) && !off.webSearch,
+    ...(missing ? { missing } : {}),
     onToggle,
   };
 }
@@ -85,7 +95,14 @@ export function useChatView(props: ChatViewProps) {
   const { i18n, composer } = props;
   const t = i18n.t;
   const chat = useChat(props);
-  const networkSwitch = networkSwitchFor(t, { webSearch: props.webSearch, webpage: props.webpage, online: props.online }, Boolean(composer.allowNetwork), () => props.updateComposer((current) => ({ allowNetwork: !current.allowNetwork })));
+  const off = props.disabledTools;
+  const networkSwitch = networkSwitchFor(
+    t,
+    { webSearch: props.webSearch, webpage: props.webpage, online: props.online },
+    Boolean(composer.allowNetwork),
+    () => props.updateComposer((current) => ({ allowNetwork: !current.allowNetwork })),
+    { webSearch: Boolean(off?.has("web.search")), webpage: Boolean(off?.has("webpage.fetch")), online: Boolean(off?.has("metadata.search")) },
+  );
   const [traceRun, setTraceRun] = useState<string | null>(null);
   const context = chat.context;
 
@@ -133,6 +150,7 @@ export function useChatView(props: ChatViewProps) {
   ]);
 
   const attach: "page" | "frame" | null = context?.kind === "comic" ? "page" : context?.kind === "video" ? "frame" : null;
+  const semanticOff = Boolean(props.disabledTools?.has("semantic.search"));
   const composerProps: ComposerProps = {
     t,
     ...(props.draftKey !== undefined
@@ -161,7 +179,8 @@ export function useChatView(props: ChatViewProps) {
     plus: {
       attach,
       semantic: Boolean(props.semantic),
-      allowSemantic: Boolean(composer.allowSemantic) && Boolean(props.semantic),
+      allowSemantic: Boolean(composer.allowSemantic) && Boolean(props.semantic) && !semanticOff,
+      semanticDisabledInSettings: semanticOff,
     },
     onAttach: props.onAttach,
     onToggleSemantic: () => props.updateComposer((current) => ({ allowSemantic: !current.allowSemantic })),
