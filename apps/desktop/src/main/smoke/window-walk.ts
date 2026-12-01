@@ -368,20 +368,25 @@ export async function runWindowWalkSmoke(input: { appService: MangaProductApp; g
     await js(view, `document.querySelector('[data-testid="video-reader"]').dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 40, clientY: 40 }))`);
     await waitDrawn(view, "video-controls", 2000);
     await waitFrames(view);
-    const controls = await js<{ controls: Rect | null; toggle: Rect | null; more: Rect | null; viewport: { w: number; h: number }; docOverflow: number }>(view, `(() => {
+    const controls = await js<{ controls: Rect | null; toggle: Rect | null; more: Rect | null; subtitles: Rect | null; viewport: { w: number; h: number }; docOverflow: number }>(view, `(() => {
       const rect = ${RECT};
       const get = (id) => { const el = document.querySelector('[data-testid="' + id + '"]'); return el ? rect(el) : null; };
-      return { controls: get("video-controls"), toggle: get("video-toggle"), more: get("video-more"), viewport: { w: window.innerWidth, h: window.innerHeight }, docOverflow: document.documentElement.scrollWidth - window.innerWidth };
+      return { controls: get("video-controls"), toggle: get("video-toggle"), more: get("video-more"), subtitles: get("video-subtitles"), viewport: { w: window.innerWidth, h: window.innerHeight }, docOverflow: document.documentElement.scrollWidth - window.innerWidth };
     })()`);
-    await clickTestId(view, "video-more");
-    await waitDrawn(view, "video-more-panel", 2000);
-    const panel = await js<Rect | null>(view, `(() => { const rect = ${RECT}; const el = document.querySelector('[data-testid="video-more-panel"]'); return el ? rect(el) : null; })()`);
-    await clickTestId(view, "video-more");
+    // The "…" exists only when a narrow bar cannot hold its menus or the work can be matched (A-147); without it the menus are on the bar.
+    let panel: Rect | null = null;
+    if (controls.more) {
+      await clickTestId(view, "video-more");
+      await waitDrawn(view, "video-more-panel", 2000);
+      panel = await js<Rect | null>(view, `(() => { const rect = ${RECT}; const el = document.querySelector('[data-testid="video-more-panel"]'); return el ? rect(el) : null; })()`);
+      await clickTestId(view, "video-more");
+    }
     const problems: string[] = [];
     if (!controls.controls || !inside(controls.controls, controls.viewport)) problems.push("the control bar is not inside the window");
     if (!controls.toggle || !inside(controls.toggle, controls.viewport)) problems.push("play is not reachable");
-    if (!controls.more || !inside(controls.more, controls.viewport)) problems.push('the "…" button is not reachable');
-    if (!panel || !inside(panel, controls.viewport)) problems.push('the "…" panel is cut off or missing');
+    if (controls.more && !inside(controls.more, controls.viewport)) problems.push('the "…" button is not reachable');
+    if (controls.more && (!panel || !inside(panel, controls.viewport))) problems.push('the "…" panel is cut off or missing');
+    if (!controls.more && (!controls.subtitles || !inside(controls.subtitles, controls.viewport))) problems.push('without a "…" the bar does not show its menus');
     if (controls.docOverflow > 1) problems.push(`the window scrolls sideways by ${controls.docOverflow}px`);
     observe(name, problems.length === 0, { controls: controls.controls, panel, viewport: controls.viewport, problems });
     await capsuleCheck(`player-${size}`, ['[data-testid="video-controls"] button', '[data-testid="video-controls"] input']);
