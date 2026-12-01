@@ -1,5 +1,5 @@
 {
-  "description": "Known advisories accepted for now. Each entry: advisory (GHSA id), package, reason (why it cannot be fixed or does not apply), reviewBy (YYYY-MM-DD; past that date the stage gate fails again). Entries are added only with the reason written in the stage report.",
+  "description": "Known advisories accepted for now. Each entry: advisory (GHSA id), package, reason (why it cannot be fixed or does not apply), reviewBy (YYYY-MM-DD; past that date the stage gate fails again). Entries are added only with the reason also written in the pull request that adds them.",
   "exceptions": [
     {
       "advisory": "GHSA-2p57-rm9w-gvfp",
@@ -10,7 +10,7 @@
     {
       "advisory": "GHSA-ghv9-86vm-4v8m",
       "package": "cross-spawn",
-      "reason": "Fixed in 7.1.0 (published 2026-11-28), younger than the 7-day minimum release age (pnpm-workspace.yaml), which is not bypassed; on or after 2026-12-06 add a cross-spawn@7 override to the fixed 7.1.x and remove this entry. The flaw needs attacker-controlled arguments to a Windows batch file. Build time: @electron/rebuild, @electron/packager and electron-forge (via @malept/cross-spawn-promise) and builder-util run the repository's own build tools. Run time: the BitTorrent plugin's webtorrent > @silentbot1/nat-api > default-gateway > execa runs wmic.exe with fixed arguments and an interface index read from wmic's own output, never anything from a peer or the user.",
+      "reason": "Fixed in 7.1.0 (published 2026-11-28), younger than the 7-day minimum release age (pnpm-workspace.yaml), which is not bypassed; on or after 2026-12-06 add a cross-spawn@7 override to the fixed 7.1.x (7.1.2 is 7 days old from 2026-12-06 03:57 UTC) and remove this entry. The flaw needs attacker-controlled arguments to a Windows batch file. Build time: @electron/rebuild, @electron/packager, @electron/universal and electron-forge (via @malept/cross-spawn-promise) and builder-util run the repository's own build tools with arguments from its own config. Run time: the BitTorrent plugin's webtorrent > @silentbot1/nat-api > default-gateway > execa is only reached with NAT-PMP or UPnP on, and both are off in MANGA (plugins/acquisition-bt/src/engine.mjs, packages/app-core/src/acquisition/service.ts; no setting turns them on); even then it starts wmic with fixed arguments and a numeric interface index read from wmic's own output, never anything from a peer or the user.",
       "reviewBy": "2026-12-06"
     }
   ]
