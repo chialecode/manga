@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CommandInputs, DEFAULT_RAIL_PREFERENCE, DEFAULT_SHELL_PREFERENCE, HIDEABLE_RAIL_VIEWS, RAIL_VIEWS, RailPatchSchema, RailPreferenceSchema, SIDEBAR_ITEM_TYPES,
-  ShellPreferenceSchema, ShellPreferenceV1Schema, itemTypeOfView, moveRailView, railOrder, shellFromV1, sidebarShown, applyRailPatch, validateCommandInput,
+  ShellPreferenceSchema, ShellPreferenceV1Schema, itemTypeOfView, moveRailView, railOrder, readShellPreference, shellFromV1, sidebarShown, applyRailPatch, validateCommandInput,
 } from "@manga/contracts";
 import {
   ContextIdSchema, EMPTY_WORKSPACE_STATE, WORKSPACE_FEATURE_VIEWS, featureViewsOf, upgradeWorkspaceState, viewOfTab, LEGACY_TAB_KINDS, WORKSPACE_CLOSED_LIMIT, WORKSPACE_STATE_BYTES, WORKSPACE_TAB_KINDS, WORKSPACE_TAB_LIMIT, WorkspaceStateSchema,
@@ -239,6 +239,34 @@ describe("the shell preference", () => {
     for (const bad of [{ chat: { x: 1.5, y: 0, width: 400, height: 400 } }, { chat: { x: 0, y: 0, width: 40, height: 400 } }, { dock: { x: 0, y: 0, width: 400, height: 400 } }, { chat: { x: 0, y: 0, width: 400, height: 400, extra: 1 } }]) {
       expect(() => validateCommandInput("settings.setShell", { popouts: bad }), JSON.stringify(bad)).toThrow();
     }
+  });
+
+  it("reads a record a newer version wrote: what it does not know is dropped and the rest is kept, not reset to the defaults", () => {
+    const saved = { ...DEFAULT_SHELL_PREFERENCE, spoilerGuard: true, sidebar: { visible: false, width: 320 }, lastContext: "prj_a" };
+    expect(readShellPreference(saved)).toEqual(saved);
+    // A field at the top and one inside a part, as a newer version adds them.
+    const newer = { ...saved, toolbar: { pinned: true }, reading: { ...saved.reading, theme: "night", glyphs: "wide" }, popouts: { chat: { x: 10, y: 20, width: 420, height: 640, docked: true } } };
+    expect(ShellPreferenceSchema.safeParse(newer).success).toBe(false);
+    expect(readShellPreference(newer)).toEqual({ ...saved, reading: { ...saved.reading, theme: "night" }, popouts: { chat: { x: 10, y: 20, width: 420, height: 640 } } });
+    // A value it does not know inside a part takes that field's default, or leaves its list; the rest of the part stays.
+    expect(readShellPreference({ ...saved, dock: { visible: false, width: 400, tab: "whiteboard" } })).toEqual({ ...saved, dock: { visible: false, width: 400 } });
+    expect(readShellPreference({ ...saved, reading: { ...saved.reading, theme: "sepia", fontSizePx: 22 } })).toEqual({ ...saved, reading: { ...saved.reading, fontSizePx: 22 } });
+    const rail = { hidden: ["video"], view: "note", open: { note: ["", "prj_a"] }, settingsPage: "agent", order: ["note", "comic"], display: { comic: "list" } };
+    expect(readShellPreference({
+      ...saved,
+      rail: { hidden: ["video", "gallery"], view: "note", open: { note: ["", "prj_a"], gallery: [""] }, settingsPage: "agent", order: ["note", "gallery", "comic"], display: { comic: "list", gallery: "list" } },
+    })).toEqual({ ...saved, rail });
+    expect(readShellPreference({ ...saved, rail: { ...rail, view: "gallery" } })).toEqual({ ...saved, rail: { ...rail, view: "home" } });
+    // A part that does not read as a whole takes the part's default.
+    expect(readShellPreference({ ...saved, sidebar: "wide" })).toEqual({ ...saved, sidebar: DEFAULT_SHELL_PREFERENCE.sidebar });
+    expect(readShellPreference({ ...saved, popouts: { note: { x: 1, y: 2, width: 460, height: 260 }, chat: { x: 1 } } })).toEqual(saved);
+    // Keys from the saved text are only ever dropped, never followed into the prototype.
+    const tricky = JSON.parse(`{"__proto__": {"polluted": true}, "spoilerGuard": true, "reading": {"__proto__": {"polluted": true}}, "extra": 1}`) as Record<string, unknown>;
+    const read = readShellPreference({ ...DEFAULT_SHELL_PREFERENCE, ...tricky, reading: { ...DEFAULT_SHELL_PREFERENCE.reading, ...(tricky.reading as object) } });
+    expect(read).toEqual({ ...DEFAULT_SHELL_PREFERENCE, spoilerGuard: true });
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    // Not a version 2 record: nothing is kept.
+    for (const other of [{ ...saved, version: 3 }, { ...saved, version: 1 }, null, [], "shell", 2]) expect(readShellPreference(other), JSON.stringify(other)).toBeNull();
   });
 
   it("converts version 1 once: the columns of the entertainment mode, widths held inside the new limits", () => {

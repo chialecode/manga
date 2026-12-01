@@ -582,6 +582,18 @@ describe("what the shell keeps of the rail", () => {
     ok(await run(ctx, "settings.setShell", { rail: { view: "note" } }));
     expect(JSON.parse((sql(ctx).prepare("SELECT value_json FROM config WHERE key = 'shell.layout'").get() as { value_json: string }).value_json).rail).toEqual({ hidden: [], view: "note", open: {}, settingsPage: null, order: [], display: {} });
   });
+
+  it("keeps a record a newer version wrote when going back a version, and writes it back without what it does not know", async () => {
+    const ctx = await boot();
+    const newer = { ...DEFAULT_SHELL_PREFERENCE, spoilerGuard: true, sidebar: { visible: false, width: 320 }, reading: { ...DEFAULT_SHELL_PREFERENCE.reading, theme: "night", glyphs: "wide" }, toolbar: { pinned: true } };
+    sql(ctx).prepare("INSERT INTO config(key, revision, value_json) VALUES ('shell.layout', 1, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json").run(JSON.stringify(newer));
+    expect(readShell(ctx.app.store)).toMatchObject({ spoilerGuard: true, sidebar: { visible: false, width: 320 }, reading: { theme: "night" } });
+    ok(await run(ctx, "settings.setShell", { dock: { width: 400 } }));
+    const stored = JSON.parse((sql(ctx).prepare("SELECT value_json FROM config WHERE key = 'shell.layout'").get() as { value_json: string }).value_json);
+    expect(stored).toMatchObject({ spoilerGuard: true, sidebar: { visible: false, width: 320 }, dock: { width: 400 }, reading: { theme: "night" } });
+    expect(stored).not.toHaveProperty("toolbar");
+    expect(stored.reading).not.toHaveProperty("glyphs");
+  });
 });
 
 describe("tabs of the kinds that are gone", () => {

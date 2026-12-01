@@ -7,6 +7,7 @@ import {
   ShellPreferenceSchema,
   applyRailPatch,
   createId,
+  readShellPreference,
   type CommandEnvelope,
   type DockTab,
   type NoteDocument,
@@ -38,8 +39,7 @@ const MAX_DOCUMENT_BYTES = 40 * 1024 * 1024;
 export function readShell(store: DrizzleStore): ShellPreference {
   const row = store.sqlite.prepare("SELECT value_json FROM config WHERE key = 'shell.layout'").get() as { value_json: string } | undefined;
   if (!row) return structuredClone(DEFAULT_SHELL_PREFERENCE);
-  const parsed = ShellPreferenceSchema.safeParse(JSON.parse(row.value_json));
-  return parsed.success ? parsed.data : structuredClone(DEFAULT_SHELL_PREFERENCE);
+  return readShellPreference(JSON.parse(row.value_json)) ?? structuredClone(DEFAULT_SHELL_PREFERENCE);
 }
 
 export function writeShell(store: DrizzleStore, current: ShellPreference, patch: {
