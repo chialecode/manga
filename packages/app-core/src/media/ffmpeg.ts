@@ -255,7 +255,7 @@ export class FfmpegService {
 
   /**
    * The frame times of a whole file. This reads every packet header, so on a large cold file it takes as long as reading the file:
-   * only a frame-by-frame operation asks for it, never an import, and it always runs below normal priority.
+   * only a frame number asks for it (a frame step, or a paused picture after a short dwell), never an import, and it always runs below normal priority.
    */
   async packetTimeline(file: string, streamIndex: number, startMs: number, options: { signal?: AbortSignal } = {}): Promise<PacketTimeline> {
     const run = await this.run("ffprobe", ["-v", "error", "-select_streams", String(streamIndex), "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", "-i", file], {

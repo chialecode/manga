@@ -133,6 +133,7 @@ export function VideoPlayer(props: {
     element,
     target,
     url,
+    active: tab.visible,
     startMs: props.focus && !props.focus.applied ? props.focus.startMs : props.startMs ?? 0,
     settings,
     volumeFactor: props.duck?.active && props.duck.mode === "lower" ? DUCK_FACTOR : 1,
@@ -573,7 +574,7 @@ export function VideoPlayer(props: {
 
   const frameText = playback.playing ? "" : frameNow !== null && playback.frame.status === "ready"
     ? t("video.frameOf", { frame: frameNow, total: playback.frame.totalFrames })
-    : playback.frame.status === "loading" ? t("video.frameLoading") : playback.frame.status === "absent" ? t("video.frameOnDemand") : playback.frame.status === "unavailable" ? t("video.frameUnavailable") : "";
+    : playback.frame.status === "loading" ? t("video.frameLoading") : playback.frame.status === "unavailable" ? t("video.frameUnavailable") : "";
 
   const copyBadge = source.state.phase === "ready" && source.state.via === "play_copy";
   const alternateAudio = audioIndex !== undefined && audioIndex !== defaultAudio?.index;

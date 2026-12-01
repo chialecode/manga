@@ -10,7 +10,7 @@ export type ProgressReport = { resourceId: string; revisionId: string; timeMs: n
 
 export type FrameState =
   | { status: "idle" }
-  /** The frame table was not asked for yet: it is built when the first frame-by-frame step needs it. */
+  /** No frame table yet. A paused picture asks for one after a short dwell; a frame-by-frame step asks at once. */
   | { status: "absent" }
   | { status: "loading" }
   | { status: "ready"; frame: number; totalFrames: number; ptsMs: number; variableFrameRate: boolean }
@@ -21,6 +21,8 @@ type Options = {
   target: { resourceId: string; revisionId: string };
   /** The address the element plays; null while no source is ready. */
   url: string | null;
+  /** Whether the person can see this player (its tab is in front). A hidden player's paused picture asks for no frame table. Default true. */
+  active?: boolean;
   /** Where to start when the source first loads; later source swaps keep the position instead. */
   startMs: number;
   settings: { rate: number; holdRate: number; volume: number; muted: boolean };
@@ -42,6 +44,8 @@ type Options = {
 const TICK_MS = 100;
 const REPORT_EVERY_MS = 5000;
 const NEAR_END_MS = 1500;
+/** How long a picture stays paused before its frame number is worth building the frame table for (a quick pause and play costs nothing). */
+const FRAME_BUILD_DWELL_MS = 600;
 
 type FrameLookup = (FrameAnswer & { variableFrameRate?: boolean; ready?: true }) | { ready: false; state: "absent" | "building" | "ready" };
 
@@ -86,6 +90,14 @@ export function useVideoPlayback(options: Options) {
   const frameEpoch = useRef(0);
   /** A frame table this player asked to have built and has not received: it is cancelled when the player goes away. */
   const buildAsked = useRef(false);
+  /** The build was asked for by a paused picture, not a frame step: playing again stops it so it does not compete with playback. */
+  const autoBuild = useRef(false);
+  /** A file whose table could not be built: pausing again does not retry it (a frame step still does), and the reason stays shown. */
+  const buildFailure = useRef<{ revisionId: string; message: string } | null>(null);
+  /** Frame steps whose lookup has not answered yet: the table they asked for is theirs, a paused picture only waits for it. */
+  const stepsInFlight = useRef(0);
+  /** The wait before a paused picture asks for the table; cleared by anything that makes the question stale. */
+  const dwellTimer = useRef<number | undefined>(undefined);
   const metaSeen = useRef(false);
 
   const origin = () => latest.current.originMs ?? 0;
@@ -102,32 +114,91 @@ export function useVideoPlayback(options: Options) {
   }, [element, timeNow]);
 
   /**
-   * Ask which frame a time is. With `build` false a missing frame table is not built (the answer is "absent"): showing the frame
-   * number and jumping to a typed time must not cost a read of the whole file. Only a frame-by-frame step builds it.
+   * Ask which frame a time is. With `build` false a missing frame table is not built (the answer is "absent"): a jump to a typed
+   * time never waits for a read of the whole file. A frame step builds it at once; a paused picture builds it after a short dwell.
+   * A build that was stopped (playing again, leaving the video) is not a failure and shows nothing. Without `build`, a table that is
+   * already being built answers "building". `own` false waits on a build somebody else started without making it this player's to stop.
    */
-  const lookupFrame = useCallback(async (timeMs: number, delta = 0, build = true): Promise<(FrameAnswer & { variableFrameRate?: boolean }) | "absent" | null> => {
-    if (build) buildAsked.current = true;
+  const lookupFrame = useCallback(async (timeMs: number, delta = 0, build = true, own = build): Promise<(FrameAnswer & { variableFrameRate?: boolean }) | "absent" | "building" | null> => {
+    if (build && own) buildAsked.current = true;
     const result = await attempt<FrameLookup>("video.frameIndex", { resourceId: target.resourceId, revisionId: target.revisionId, timeMs, delta, ...(build ? {} : { build: false }) });
     if (!result.ok) {
+      if (result.error.code === "CANCELLED") {
+        // Stopped while the picture still says "working": say nothing instead of working forever; the next pause asks again.
+        setFrame((current) => (current.status === "loading" ? { status: "absent" } : current));
+        return null;
+      }
+      if (build) buildFailure.current = { revisionId: target.revisionId, message: result.error.message };
       setFrame({ status: "unavailable", message: result.error.message });
       return null;
     }
+    if (result.value && result.value.ready === false && result.value.state === "building") return "building";
     if (!result.value || result.value.ready === false || typeof result.value.frame !== "number" || !Number.isFinite(result.value.frame)) return "absent";
     buildAsked.current = false;
+    buildFailure.current = null;
     return result.value as FrameAnswer & { variableFrameRate?: boolean };
   }, [target.resourceId, target.revisionId]);
 
-  /** Which frame the paused picture is. Called after a seek or a pause; a playing video has no single frame. */
+  /** Stops what the paused picture asked for (playing again, hiding the tab): its build would compete with playback for the disk. */
+  const stopOwnBuild = useCallback(() => {
+    frameEpoch.current += 1;
+    window.clearTimeout(dwellTimer.current);
+    if (!autoBuild.current) return;
+    autoBuild.current = false;
+    buildAsked.current = false;
+    const { resourceId, revisionId } = latest.current.target;
+    void attempt("video.cancelFrameIndex", { resourceId, revisionId });
+  }, []);
+
+  /**
+   * Which frame the paused picture is. Called after a seek or a pause; a playing video has no single frame. Without a table, a picture
+   * the person can see asks for one once it has stayed paused for a moment: the build runs in the background at low priority, one file
+   * at a time, is kept on disk, and stops when the video plays again or its tab is hidden. A table a frame step is already building is
+   * waited for, never started or stopped from here. A file whose build failed shows why instead of trying again.
+   */
   const refreshFrame = useCallback(async () => {
     if (!element || element.paused === false) return;
     // A jump to a frame has already named its frame; asking again from the old picture would name the wrong one.
     if (expected.current !== null) return;
     const mine = ++frameEpoch.current;
+    window.clearTimeout(dwellTimer.current);
     const answer = await lookupFrame(presented.current ?? timeNow(), 0, false);
     if (frameEpoch.current !== mine || answer === null) return;
-    // No table yet: show nothing until a step asks for it. A table that is already being built for a step keeps its "loading" text.
-    setFrame((current) => answer === "absent" ? (current.status === "loading" ? current : { status: "absent" }) : asFrame(answer));
+    if (answer !== "absent" && answer !== "building") { setFrame(asFrame(answer)); return; }
+    const revisionId = latest.current.target.revisionId;
+    const failed = buildFailure.current;
+    if (failed && failed.revisionId === revisionId) {
+      setFrame({ status: "unavailable", message: failed.message });
+      return;
+    }
+    // A table that is already being built for a step keeps its "loading" text.
+    setFrame((current) => (current.status === "loading" ? current : { status: "absent" }));
+    if (latest.current.active === false) return;
+    const stillWanted = () => frameEpoch.current === mine && element.paused && expected.current === null
+      && latest.current.active !== false && buildFailure.current?.revisionId !== revisionId;
+    const ask = async (own: boolean) => {
+      if (!stillWanted()) return;
+      setFrame((current) => (current.status === "ready" ? current : { status: "loading" }));
+      if (own) autoBuild.current = true;
+      const built = await lookupFrame(presented.current ?? timeNow(), 0, true, own);
+      if (own) autoBuild.current = false;
+      if (built === null || built === "absent" || built === "building" || !stillWanted()) return;
+      setFrame(asFrame(built));
+    };
+    // Somebody else's build is waited for at once and left alone; otherwise the picture asks after a short dwell and owns the build.
+    if (answer === "building" || stepsInFlight.current > 0) { void ask(false); return; }
+    dwellTimer.current = window.setTimeout(() => { void ask(true); }, FRAME_BUILD_DWELL_MS);
   }, [element, lookupFrame, timeNow]);
+
+  // A hidden player stops what its paused picture asked for; shown again, a paused picture asks again.
+  const refreshRef = useRef(refreshFrame);
+  refreshRef.current = refreshFrame;
+  const active = options.active !== false;
+  useEffect(() => {
+    if (!element) return;
+    if (!active) { stopOwnBuild(); return; }
+    if (element.paused && loaded.current) void refreshRef.current();
+  }, [active, element, stopOwnBuild]);
 
   // ---- a new source: load, resume, report ----
   // Runs in the same commit that gives the element its address, so it is done before the element can report anything about
@@ -143,6 +214,10 @@ export function useVideoPlayback(options: Options) {
     setEnded(false);
     setPlaying(false);
     setFrame({ status: "idle" });
+    frameEpoch.current += 1;
+    window.clearTimeout(dwellTimer.current);
+    buildFailure.current = null;
+    autoBuild.current = false;
     played.current = emptyPlayed();
     metaSeen.current = false;
     if (!url) return;
@@ -185,7 +260,13 @@ export function useVideoPlayback(options: Options) {
         element.pause();
       }
     };
-    const onPlay = () => { setPlaying(true); setEnded(false); setFrame({ status: "idle" }); };
+    const onPlay = () => {
+      setPlaying(true);
+      setEnded(false);
+      setFrame({ status: "idle" });
+      // A frame number asked for by the paused picture is not wanted any more: stop its build so it does not compete with playback.
+      stopOwnBuild();
+    };
     const onPause = () => {
       setPlaying(false);
       played.current = closePlayed(played.current);
@@ -218,7 +299,7 @@ export function useVideoPlayback(options: Options) {
     // A file that is already known (cached, or quick to open) can report its metadata before these listeners exist; the event is not repeated.
     if (!metaSeen.current && element.readyState >= 1 && element.getAttribute("src")) onMeta();
     return () => { for (const [name, handler] of events) element.removeEventListener(name, handler); };
-  }, [element, flush, refreshFrame]);
+  }, [element, flush, refreshFrame, stopOwnBuild]);
 
   // ---- a steady beat while playing: the clock, and a progress report every few seconds ----
   useEffect(() => {
@@ -281,6 +362,9 @@ export function useVideoPlayback(options: Options) {
   useEffect(() => {
     const { resourceId, revisionId } = target;
     return () => {
+      // A paused picture waiting to ask for the table does not ask once its video is gone.
+      frameEpoch.current += 1;
+      window.clearTimeout(dwellTimer.current);
       if (!buildAsked.current) return;
       buildAsked.current = false;
       void attempt("video.cancelFrameIndex", { resourceId, revisionId });
@@ -327,9 +411,15 @@ export function useVideoPlayback(options: Options) {
     const run = async () => {
       if (!element) return;
       if (!element.paused) element.pause();
+      // The step owns the build from here: a paused picture that was waiting for it no longer answers, and playing does not stop it.
+      frameEpoch.current += 1;
+      window.clearTimeout(dwellTimer.current);
+      autoBuild.current = false;
       setFrame((current) => (current.status === "ready" ? current : { status: "loading" }));
-      const answer = await lookupFrame(presented.current ?? timeNow(), delta);
-      if (!answer || answer === "absent") return;
+      stepsInFlight.current += 1;
+      let answer: Awaited<ReturnType<typeof lookupFrame>>;
+      try { answer = await lookupFrame(presented.current ?? timeNow(), delta); } finally { stepsInFlight.current -= 1; }
+      if (!answer || answer === "absent" || answer === "building") return;
       const at = seekTargetForFrame(answer);
       expected.current = answer.ptsMs;
       element.currentTime = (at + origin()) / 1000;
@@ -354,7 +444,7 @@ export function useVideoPlayback(options: Options) {
       const wanted = Math.min(Math.max(0, ms), limit);
       const paused = element.paused;
       const answer = await lookupFrame(wanted, 0, false);
-      if (!answer || answer === "absent") { seekTo(wanted); return; }
+      if (!answer || answer === "absent" || answer === "building") { seekTo(wanted); return; }
       const at = Math.min(seekTargetForFrame(answer), limit);
       stopAt.current = null;
       expected.current = paused ? answer.ptsMs : null;
