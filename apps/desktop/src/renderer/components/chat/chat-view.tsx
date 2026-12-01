@@ -1,18 +1,15 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
+import type { Translator } from "@manga/i18n";
 import { useChat, type ChatDeps } from "../../hooks/use-chat.ts";
-import type { RecorderHandle } from "../../voice/use-recorder.ts";
 import type { DictationHandle } from "../../voice/use-dictation.ts";
-import type { StreamNote, StreamVoice } from "../../hooks/use-session-stream.ts";
+import type { StreamNote, StreamState, StreamVoice } from "../../hooks/use-session-stream.ts";
 import type { BubbleActions } from "./bubbles.tsx";
-import type { ComposerProps, ComposerThinkingControl } from "./composer.tsx";
+import type { ComposerContextToggle, ComposerMentionConfig, ComposerNetworkSwitch, ComposerProps, ComposerThinkingControl } from "./composer.tsx";
 import { ChatPane } from "./chat-pane.tsx";
-import { MaterialsDialog } from "./materials-dialog.tsx";
 import { TraceDialog } from "../trace-dialog.tsx";
 
 export type ChatViewProps = ChatDeps & {
   formatDate: (value: string) => string;
-  /** The recording hook, when the voice module is on; the microphone is absent otherwise. */
-  recorder: RecorderHandle | null;
   dictation?: DictationHandle | null;
   noModel: boolean;
   onSettings: () => void;
@@ -20,6 +17,12 @@ export type ChatViewProps = ChatDeps & {
   modelPicker?: ReactNode;
   /** Quick reasoning toggle pill shown beside the model picker. */
   thinking?: ComposerThinkingControl | null;
+  /** The `@` references shown above the composer while there are any. */
+  contextStrip?: ReactNode | ((stream: StreamState) => ReactNode);
+  /** What the person is watching, carried with the question while the bar's pointer button is pressed. */
+  context?: ComposerContextToggle | null;
+  /** Optional `@` mention picker integration. */
+  mention?: ComposerMentionConfig | ((stream: StreamState) => ComposerMentionConfig) | null;
   onStop: () => void;
   onRetry: (runId: string) => void;
   onRegenerate?: (runId: string) => void;
@@ -27,40 +30,62 @@ export type ChatViewProps = ChatDeps & {
   onEditUser?: (runId: string, text: string) => Promise<boolean>;
   onPickFile?: () => void;
   onDropFiles?: (files: File[]) => void;
-  /** Whether online search can be offered for the next task (the metadata module). */
+  /** Whether Bangumi can be looked up by the 联网 switch (the metadata module). */
   online: boolean;
   /** Whether semantic search can be offered for the next task (the semantic module is on and an embedding connection is configured). */
   semantic?: boolean;
-  /** Whether webpage fetching can be offered for the next task (the research module is on and the conversation belongs to a project). */
+  /** Whether the 联网 switch also reads web pages (the research module is on and the conversation belongs to a project). */
   webpage?: boolean;
-  /** Whether "联网搜索" can be used for the next task (计划 4.4); when not, the item says why. */
+  /** Whether the 联网 switch can search the web (计划 4.4); when not, its hover text says why. */
   webSearch?: boolean;
   /** Whether finished answers can be read aloud (计划 4.7). */
   readAloud?: boolean;
   /** Whether WebSocket streaming TTS is available on the active speech service. */
   streamingTts?: boolean;
-  resources: Array<{ id: string; title: string }>;
-  /** The open resource whose recordings can be taken along, when the voice module is on. */
-  recordingsOf?: string | null;
   onAttach: (what: "page" | "frame") => void;
-  screenshot?: ComposerProps["screenshot"];
-  onJumpNote: (note: StreamNote) => void;
-  onJumpVoice: (voice: StreamVoice, source?: StreamVoice["sources"][number]) => void;
-  onOpenRecording: (voice: StreamVoice) => void;
+  onJumpNote?: (note: StreamNote) => void;
+  onJumpVoice?: (voice: StreamVoice, source?: StreamVoice["sources"][number]) => void;
+  onOpenRecording?: (voice: StreamVoice) => void;
   empty: ReactNode;
   wide?: boolean;
-  header?: ReactNode;
+  header?: ReactNode | ((stream: StreamState) => ReactNode);
 };
 
 /**
- * The conversation as the right pane and the chat page show it: the message list, the input with its tags, quick tasks,
- * screenshot trigger, "+" menu and pure-toggle microphone.
+ * The one 联网 switch (A-146): web search, reading web pages and Bangumi, whichever can be reached here, on or off together for the
+ * next question — as one switch in other chat apps covers searching and opening pages. Null where none of them exists.
+ * `webSearch` false means search is known to be unavailable (the hover text says what it needs); undefined means it is not offered.
+ */
+export function networkSwitchFor(
+  t: Translator["t"],
+  can: { webSearch?: boolean; webpage?: boolean; online?: boolean },
+  on: boolean,
+  onToggle: () => void,
+): ComposerNetworkSwitch | null {
+  if (can.webSearch === undefined && !can.online && !can.webpage) return null;
+  const allows = [
+    ...(can.webSearch ? [t("chat.network.webSearch")] : []),
+    ...(can.webpage ? [t("chat.network.webpage")] : []),
+    ...(can.online ? [t("chat.network.metadata")] : []),
+  ];
+  return {
+    allows,
+    on: on && allows.length > 0,
+    webSearch: Boolean(can.webSearch),
+    ...(can.webSearch === false ? { missing: t("chat.network.webSearchMissing") } : {}),
+    onToggle,
+  };
+}
+
+/**
+ * Pure AI chat view shared by the right-dock `对话` tab and full-screen conversation tabs:
+ * message stream, `正在看` toggle and `@` reference strip, `@` mention picker, quick tasks, "+" menu, and in-app dictation.
  */
 export function useChatView(props: ChatViewProps) {
-  const { i18n, composer, recorder } = props;
+  const { i18n, composer } = props;
   const t = i18n.t;
   const chat = useChat(props);
-  const [materials, setMaterials] = useState(false);
+  const networkSwitch = networkSwitchFor(t, { webSearch: props.webSearch, webpage: props.webpage, online: props.online }, Boolean(composer.allowNetwork), () => props.updateComposer((current) => ({ allowNetwork: !current.allowNetwork })));
   const [traceRun, setTraceRun] = useState<string | null>(null);
   const context = chat.context;
 
@@ -69,14 +94,12 @@ export function useChatView(props: ChatViewProps) {
   latestRef.current = { props, chat };
 
   const actions = useMemo<BubbleActions>(() => ({
-    onJumpNote: (note) => latestRef.current.props.onJumpNote(note),
-    onJumpVoice: (voice, source) => latestRef.current.props.onJumpVoice(voice, source),
-    onEditNote: (note, text) => latestRef.current.chat.editNote(note.id, text),
-    onDeleteNote: (note) => latestRef.current.chat.deleteNote(note.id),
-    onCleanVoice: (voice) => latestRef.current.chat.cleanVoice(voice.id),
-    onDeleteVoice: (voice) => latestRef.current.chat.deleteVoice(voice.id),
-    onQuoteNote: (note) => latestRef.current.chat.quoteNote(note),
-    onOpenRecording: (voice) => latestRef.current.props.onOpenRecording(voice),
+    onJumpNote: (note) => latestRef.current.props.onJumpNote?.(note),
+    onJumpVoice: (voice, source) => latestRef.current.props.onJumpVoice?.(voice, source),
+    onEditNote: async () => false,
+    onDeleteNote: async () => undefined,
+    onQuoteNote: () => undefined,
+    onOpenRecording: (voice) => latestRef.current.props.onOpenRecording?.(voice),
     onRetry: (runId) => latestRef.current.props.onRetry(runId),
     onRegenerate: props.onRegenerate ? (runId) => {
       latestRef.current.chat.bumpScroll();
@@ -109,26 +132,14 @@ export function useChatView(props: ChatViewProps) {
     Boolean(props.onEditUser),
   ]);
 
-  const mic: ComposerProps["mic"] = recorder
-    ? {
-      t,
-      state: recorder.state,
-      enabled: true,
-      toggleKey: recorder.settings.toggleKey,
-      onToggle: recorder.toggle,
-      onStop: () => { void recorder.stop("user"); },
-    }
-    : null;
-
   const attach: "page" | "frame" | null = context?.kind === "comic" ? "page" : context?.kind === "video" ? "frame" : null;
   const composerProps: ComposerProps = {
     t,
     ...(props.draftKey !== undefined
       ? { draftKey: props.draftKey }
       : { value: composer.draft, onChange: (value) => props.patchComposer({ draft: value }) }),
-    mode: chat.mode,
-    onMode: chat.setMode,
-    canNote: chat.noteable,
+    contextStrip: typeof props.contextStrip === "function" ? props.contextStrip(chat.stream) : props.contextStrip,
+    mention: typeof props.mention === "function" ? props.mention(chat.stream) : (props.mention ?? null),
     tags: chat.tags,
     images: composer.images,
     files: composer.files ?? [],
@@ -149,27 +160,13 @@ export function useChatView(props: ChatViewProps) {
     sending: chat.sending,
     plus: {
       attach,
-      online: props.online,
       semantic: Boolean(props.semantic),
-      webpage: Boolean(props.webpage),
-      webSearch: props.webSearch,
-      subtitle: context?.kind === "video",
-      allowOnline: composer.allowOnline,
       allowSemantic: Boolean(composer.allowSemantic) && Boolean(props.semantic),
-      allowWebpage: Boolean(composer.allowWebpage) && Boolean(props.webpage),
-      allowWebSearch: Boolean(composer.allowWebSearch) && Boolean(props.webSearch),
-      subtitleAheadMin: composer.subtitleAheadMin,
-      materials: composer.materials.length + composer.noteMaterials.length + composer.recordings.length,
     },
     onAttach: props.onAttach,
-    onToggleOnline: () => props.updateComposer((current) => ({ allowOnline: !current.allowOnline })),
     onToggleSemantic: () => props.updateComposer((current) => ({ allowSemantic: !current.allowSemantic })),
-    onToggleWebpage: () => props.updateComposer((current) => ({ allowWebpage: !current.allowWebpage })),
-    onToggleWebSearch: () => props.updateComposer((current) => ({ allowWebSearch: !current.allowWebSearch })),
-    onSubtitleAhead: (minutes) => props.patchComposer({ subtitleAheadMin: minutes }),
-    onMaterials: () => setMaterials(true),
-    screenshot: props.screenshot ?? null,
-    mic,
+    context: props.context ?? null,
+    network: networkSwitch,
     dictation: props.dictation
       ? {
         active: props.dictation.active,
@@ -186,27 +183,12 @@ export function useChatView(props: ChatViewProps) {
         stream={chat.stream}
         formatDate={props.formatDate}
         wide={props.wide}
-        header={props.header}
+        header={typeof props.header === "function" ? props.header(chat.stream) : props.header}
         empty={props.empty}
         composer={composerProps}
         actions={actions}
         scrollSignal={chat.scrollSignal}
       />
-      {materials ? (
-        <MaterialsDialog
-          t={t}
-          resources={props.resources}
-          materials={composer.materials}
-          noteMaterials={composer.noteMaterials}
-          onMaterials={(ids) => props.patchComposer({ materials: ids })}
-          onNoteMaterials={(ids) => props.patchComposer({ noteMaterials: ids })}
-          recordingsOf={props.recordingsOf}
-          recordings={composer.recordings}
-          onRecordings={(ids) => props.patchComposer({ recordings: ids })}
-          formatDate={props.formatDate}
-          onClose={() => setMaterials(false)}
-        />
-      ) : null}
       {traceRun ? <TraceDialog t={t} runId={traceRun} formatNumber={i18n.formatNumber} onNotice={props.setNotice} onClose={() => setTraceRun(null)} /> : null}
     </>
   );

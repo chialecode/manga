@@ -1,0 +1,780 @@
+/** @vitest-environment jsdom */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createTranslator } from "@manga/i18n";
+import { App } from "../../apps/desktop/src/renderer/App.tsx";
+import { Composer } from "../../apps/desktop/src/renderer/components/chat/composer.tsx";
+import { DockContextStrip } from "../../apps/desktop/src/renderer/dock/dock-chat-tab.tsx";
+import { captureEditableTarget } from "../../apps/desktop/src/renderer/voice/editable-target.ts";
+import { resetCovers } from "../../apps/desktop/src/renderer/lib/covers.ts";
+import { quoteTags } from "../../apps/desktop/src/renderer/lib/quote-tags.ts";
+import { readerContext } from "../../apps/desktop/src/renderer/lib/reader-context.ts";
+import { shelfMemory } from "../../apps/desktop/src/renderer/lib/shelf-memory.ts";
+import { resetVideoSupport } from "../../apps/desktop/src/renderer/readers/video-support.ts";
+import { installMatchMedia, installMediaElement, installPointerEvent, removeMatchMedia } from "../helpers/dom.ts";
+import { installHost, workDetail, type HostOptions } from "../helpers/app-host.ts";
+import { openDockKind, openShelf, openWorkPage } from "../helpers/workspace-ui.ts";
+
+Element.prototype.scrollIntoView = () => {};
+
+const i18n = createTranslator("zh-CN");
+const t = i18n.t;
+
+let media: ReturnType<typeof installMediaElement>;
+
+const ALL_FACETS = ["agent", "library", "settings", "comic", "video", "notes", "voice", "projects"];
+
+const SAMPLE_NOTE = {
+  kind: "note" as const,
+  id: "note_1",
+  title: "第一集伏笔",
+  preview: "女主回头看时钟的镜头是伏笔",
+  text: "女主回头看时钟的镜头是伏笔",
+  at: "2026-11-28T08:00:00.000Z",
+  workId: "wv",
+  workTitle: "合成动画",
+  mediaKind: "video",
+  resourceId: "res_v1",
+  resourceLabel: "第 1 话",
+  unitKind: "ordinal" as const,
+  unitType: "episode",
+  unitNumber: 1,
+  unitLabel: "第 1 话",
+  tags: [],
+  stage: null,
+  audioState: null,
+  durationMs: null,
+  positionMs: 84_000,
+  pageId: null,
+  pageLabel: null,
+  subtitleText: null,
+  width: null,
+  height: null,
+  hasSource: true,
+  quote: "01:24",
+  revision: 1,
+};
+
+const SAMPLE_VOICE = {
+  kind: "recording" as const,
+  id: "cap_1",
+  title: "配乐转场感想",
+  preview: "这里的钢琴配乐转场非常克制",
+  text: "这里的钢琴配乐转场非常克制",
+  at: "2026-11-28T08:05:00.000Z",
+  workId: "wv",
+  workTitle: "合成动画",
+  mediaKind: "video",
+  resourceId: "res_v1",
+  resourceLabel: "第 1 话",
+  unitKind: "ordinal" as const,
+  unitType: "episode",
+  unitNumber: 1,
+  unitLabel: "第 1 话",
+  tags: [],
+  stage: "done",
+  audioState: "retained",
+  durationMs: 18_000,
+  positionMs: 90_000,
+  pageId: null,
+  pageLabel: null,
+  subtitleText: null,
+  width: null,
+  height: null,
+  hasSource: true,
+  playable: true,
+  segments: { total: 1, done: 1, failed: 0, pending: 0 },
+  sources: [],
+};
+
+const SAMPLE_SHOT = {
+  kind: "screenshot" as const,
+  id: "shot_1",
+  title: "第 1 话 01:24",
+  preview: "夜色中的钟楼剪影",
+  at: "2026-11-28T08:10:00.000Z",
+  workId: "wv",
+  workTitle: "合成动画",
+  mediaKind: "video",
+  resourceId: "res_v1",
+  resourceLabel: "第 1 话",
+  unitKind: "ordinal" as const,
+  unitType: "episode",
+  unitNumber: 1,
+  unitLabel: "第 1 话",
+  tags: [],
+  stage: null,
+  audioState: null,
+  durationMs: null,
+  positionMs: 84_000,
+  pageId: null,
+  pageLabel: null,
+  subtitleText: "夜色中的钟楼剪影",
+  width: 1280,
+  height: 720,
+  hasSource: true,
+};
+
+function setupDockHost(options: HostOptions = {}) {
+  const { overrides, ...rest } = options;
+  return installHost({
+    facets: ALL_FACETS,
+    projects: [{ id: "prj_1", name: "演出分析项目" }],
+    sessions: [
+      { sessionId: "ses_shared", title: "自由话题", kind: "shared", targetId: null, contextId: null, runCount: 1, activeRunId: null, activeRunStatus: null, updatedAt: "2026-11-28T09:00:00.000Z" },
+      { sessionId: "ses_w1", title: "角色动机讨论", kind: "work", targetId: "wv", contextId: null, runCount: 2, activeRunId: null, activeRunStatus: null, updatedAt: "2026-11-28T09:10:00.000Z" },
+      { sessionId: "ses_w2", title: "分镜节奏拆解", kind: "work", targetId: "wv", contextId: null, runCount: 1, activeRunId: null, activeRunStatus: null, updatedAt: "2026-11-28T08:00:00.000Z" },
+    ],
+    overrides: {
+      "settings.getRecording": () => ({}),
+      "capture.list": () => ({ sessions: [] }),
+      "project.list": () => ({ projects: [{ id: "prj_1", name: "演出分析项目" }] }),
+      "project.addMaterial": () => ({ added: true }),
+      "works.get": () => workDetail("wv", "video", "合成动画", [
+        { id: "res_v1", title: "开场", kind: "video", ordinalLabel: "第 1 话", available: true },
+        { id: "res_v2", title: "转折", kind: "video", ordinalLabel: "第 2 话", available: true },
+      ]),
+      "progress.get": () => ({ locator: { kind: "temporal", startMs: 84_000 }, completion: "in_progress" }),
+      "agent.send": (input) => ({ runId: "run_1", status: "succeeded", sessionId: input.sessionId ?? "ses_w1" }),
+      "notes.create": () => ({ objectId: "note_new" }),
+      "notes.delete": () => ({ deleted: true }),
+      "notes.undelete": () => ({ restored: true }),
+      "screenshot.save": () => ({ id: "shot_new", title: "新截图" }),
+      "scope.records": (input) => {
+        const type = input.filter?.type as string | undefined;
+        // Only the note belongs to the current unit; counts are those of the filtered set, as the service gives them.
+        const all = input.filter?.mode === "unit" ? [SAMPLE_NOTE] : [SAMPLE_NOTE, SAMPLE_VOICE, SAMPLE_SHOT];
+        const items = type && type !== "all" ? all.filter((item) => item.kind === type) : all;
+        const count = (kind: string) => all.filter((item) => item.kind === kind).length;
+        return {
+          scope: input.scope,
+          items,
+          total: items.length,
+          counts: { all: all.length, note: count("note"), recording: count("recording"), screenshot: count("screenshot") },
+        };
+      },
+      "scope.mentionCandidates": (input) => ({
+        scope: input.scope,
+        items: [
+          {
+            kind: "unit",
+            targetId: "res_v2",
+            workId: "wv",
+            label: "合成动画 · 第 2 话",
+            detail: "逻辑剧集",
+            inScope: true,
+            ordinalType: "episode",
+            ordinalNumber: 2,
+            ordinalLabel: "第 2 话",
+          },
+          {
+            kind: "note",
+            targetId: "note_1",
+            workId: "wv",
+            label: "第一集伏笔",
+            detail: "笔记",
+            inScope: true,
+          },
+        ],
+      }),
+      ...overrides,
+    },
+    ...rest,
+  });
+}
+
+async function openVideoReader() {
+  await openShelf("video");
+  await openWorkPage("open-res_v1");
+  fireEvent.click(screen.getByTestId("work-read"));
+  await waitFor(() => expect(screen.getByTestId("video-reader")).toBeTruthy());
+  const video = screen.getByTestId("video-element") as HTMLVideoElement;
+  await waitFor(() => expect(video.getAttribute("src")).toBeTruthy());
+  act(() => media.loaded(video, 180));
+  await waitFor(() => expect(readerContext.get()).toMatchObject({ kind: "video", resourceId: "res_v1" }));
+  return video;
+}
+
+const dock = () => within(screen.getByTestId("shell-dock"));
+
+beforeEach(() => {
+  window.innerWidth = 1600;
+  readerContext.reset();
+  quoteTags.reset();
+  shelfMemory.reset();
+  try { window.localStorage.clear(); } catch { /* none */ }
+  media = installMediaElement();
+  installPointerEvent();
+  installMatchMedia({ reducedMotion: true });
+  resetVideoSupport();
+  resetCovers();
+});
+
+afterEach(() => {
+  cleanup();
+  media.restore();
+  readerContext.reset();
+  quoteTags.reset();
+  vi.restoreAllMocks();
+  removeMatchMedia();
+});
+
+describe("Right Dock Chat and All Tabs", () => {
+  it("renders the two top tabs 对话 / 全部 with wrapping kind chips and live counts, keyboard navigation, scope header + quick Add-to-Project, and persists the view via settings.setShell", async () => {
+    const host = setupDockHost();
+    const first = render(<App />);
+    await openVideoReader();
+
+    await waitFor(() => expect(dock().getByTestId("dock-panel")).toBeTruthy());
+    expect(dock().getByTestId("dock-scope-header").textContent).toContain("合成动画");
+    // Only two top tabs, whatever the number of kinds: the kinds are chips inside 全部.
+    expect(dock().getAllByRole("tab").map((tab) => tab.getAttribute("data-testid"))).toEqual(["dock-tab-chat", "dock-tab-assets"]);
+    expect(dock().getByTestId("dock-tab-chat").getAttribute("aria-selected")).toBe("true");
+    expect(dock().queryByTestId("dock-tab-note")).toBeNull();
+    // 全部 counts every kind of the scope: 2 work conversations + 1 note + 1 recording + 1 screenshot.
+    await waitFor(() => expect(dock().getByTestId("dock-tab-assets-count").textContent).toBe("5"));
+
+    // Quick "加入项目" popover for implicit work scope calls project.addMaterial.
+    fireEvent.click(dock().getByTestId("dock-add-to-project"));
+    fireEvent.click(await dock().findByTestId("dock-add-project-prj_1"));
+    await waitFor(() => expect(host.of("project.addMaterial")).toHaveLength(1));
+    expect(host.of("project.addMaterial")[0]!.input).toMatchObject({ projectId: "prj_1", kind: "work", targetId: "wv", origin: "manual" });
+
+    // Keyboard tablist navigation opens 全部 on its 全部 chip; every kind chip carries its count.
+    fireEvent.keyDown(dock().getByTestId("dock-tabs"), { key: "ArrowRight" });
+    await waitFor(() => expect(dock().getByTestId("dock-tab-assets").getAttribute("aria-selected")).toBe("true"));
+    expect(dock().getByTestId("dock-tab-all").getAttribute("aria-pressed")).toBe("true");
+    expect(dock().getByTestId("dock-panel").getAttribute("data-active-tab")).toBe("all");
+    await waitFor(() => expect(dock().getByTestId("dock-tab-conversation-count").textContent).toBe("2"));
+    expect(dock().getByTestId("dock-tab-note-count").textContent).toBe("1");
+    expect(dock().getByTestId("dock-tab-voice-count").textContent).toBe("1");
+    expect(dock().getByTestId("dock-tab-screenshot-count").textContent).toBe("1");
+    await waitFor(() => expect(host.of("settings.setShell").some((c) => c.input.dock?.tab === "all")).toBe(true));
+
+    // Arrow keys move along the kind chips; the chosen kind persists.
+    fireEvent.keyDown(dock().getByTestId("dock-kinds"), { key: "ArrowLeft" });
+    await waitFor(() => expect(dock().getByTestId("dock-tab-screenshot").getAttribute("aria-pressed")).toBe("true"));
+    await waitFor(() => expect(host.of("settings.setShell").some((c) => c.input.dock?.tab === "screenshot")).toBe(true));
+
+    // 对话 -> 全部 comes back to the chip it was on.
+    fireEvent.click(dock().getByTestId("dock-tab-chat"));
+    await waitFor(() => expect(dock().getByTestId("dock-tab-chat").getAttribute("aria-selected")).toBe("true"));
+    fireEvent.click(dock().getByTestId("dock-tab-assets"));
+    await waitFor(() => expect(dock().getByTestId("dock-tab-screenshot").getAttribute("aria-pressed")).toBe("true"));
+
+    // Remount restores the persisted dock view from the shell preference.
+    first.unmount();
+    render(<App />);
+    await waitFor(() => expect(dock().getByTestId("dock-tab-screenshot").getAttribute("aria-pressed")).toBe("true"));
+    expect(dock().getByTestId("dock-tab-assets").getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("mixes the scope's conversations and records in 全部 newest first with right-aligned kind pills, continues a conversation in the dock, opens a record's kind with its card in sight, and starts a topic from the 对话 chip", async () => {
+    const host = setupDockHost();
+    render(<App />);
+    const videoEl = await openVideoReader();
+    await waitFor(() => expect(dock().getByTestId("conversation-title").textContent).toBe("角色动机讨论"));
+
+    openDockKind("all");
+    const list = await dock().findByTestId("dock-all-list");
+    await waitFor(() => expect(within(list).getAllByTestId(/^dock-all-open-/)).toHaveLength(5));
+    expect(within(list).getAllByTestId(/^dock-all-open-/).map((row) => row.getAttribute("data-testid"))).toEqual([
+      "dock-all-open-conversation-ses_w1",
+      "dock-all-open-screenshot-shot_1",
+      "dock-all-open-recording-cap_1",
+      "dock-all-open-conversation-ses_w2",
+      "dock-all-open-note-note_1",
+    ]);
+    // The kind pill is the row's last part (right-aligned), as in the sidebar.
+    const noteRow = dock().getByTestId("dock-all-open-note-note_1");
+    expect(noteRow.lastElementChild?.getAttribute("data-testid")).toBe("dock-all-pill");
+    expect(noteRow.lastElementChild?.textContent).toBe("笔记");
+    expect(dock().getByTestId("dock-all-open-conversation-ses_w1").getAttribute("aria-current")).toBe("true");
+
+    // A conversation row continues that topic in the dock's 对话 tab; the main panel's video reader is untouched.
+    fireEvent.click(dock().getByTestId("dock-all-open-conversation-ses_w2"));
+    await waitFor(() => expect(host.of("conversation.resume").some((c) => c.input.sessionId === "ses_w2")).toBe(true));
+    await waitFor(() => expect(dock().getByTestId("dock-tab-chat").getAttribute("aria-selected")).toBe("true"));
+    expect(screen.getByTestId("video-element")).toBe(videoEl);
+    expect(screen.queryByTestId("page-agent")).toBeNull();
+
+    // A record row opens its kind and marks its card.
+    fireEvent.click(dock().getByTestId("dock-tab-assets"));
+    fireEvent.click(await dock().findByTestId("dock-all-open-note-note_1"));
+    await waitFor(() => expect(dock().getByTestId("dock-tab-note").getAttribute("aria-pressed")).toBe("true"));
+    await waitFor(() => expect(dock().getByTestId("dock-note-card-note_1").getAttribute("data-focused")).toBe("true"));
+    // The card is shown once: coming back to 笔记 later does not jump to it again.
+    openDockKind("all");
+    fireEvent.click(dock().getByTestId("dock-tab-note"));
+    await waitFor(() => expect(dock().getByTestId("dock-note-card-note_1")).toBeTruthy());
+    expect(dock().getByTestId("dock-note-card-note_1").getAttribute("data-focused")).toBeNull();
+
+    // One scope filter for every chip: 当前集 asks for that unit and leaves the unit-less conversations out of 全部.
+    fireEvent.change(dock().getByTestId("dock-filter-scope"), { target: { value: "unit" } });
+    await waitFor(() => expect(host.of("scope.records").some((c) => c.input.filter?.type === "note" && c.input.filter?.mode === "unit" && c.input.filter?.resourceId === "res_v1")).toBe(true));
+    openDockKind("all");
+    await waitFor(() => expect(host.of("scope.records").some((c) => c.input.filter?.type === "all" && c.input.filter?.mode === "unit")).toBe(true));
+    await waitFor(() => expect(dock().getByTestId("dock-all-open-note-note_1")).toBeTruthy());
+    expect(dock().queryByTestId("dock-all-open-conversation-ses_w1")).toBeNull();
+    // The counts follow the filter: one note in this unit, and no conversation (a work's conversations belong to no episode).
+    await waitFor(() => expect(dock().getByTestId("dock-tab-all-count").textContent).toBe("1"));
+    expect(dock().queryByTestId("dock-tab-conversation-count")).toBeNull();
+    expect(dock().queryByTestId("dock-tab-voice-count")).toBeNull();
+    // The 对话 chip says the filter hides them rather than that there are none.
+    openDockKind("conversation");
+    await waitFor(() => expect(dock().getByTestId("dock-all-empty").textContent).toBe("对话属于整个范围，不按这个筛选归类；切回“整个空间”就能看到。"));
+    // 当前作品 in a work scope is the whole scope: its conversations are listed.
+    fireEvent.change(dock().getByTestId("dock-filter-scope"), { target: { value: "work" } });
+    await waitFor(() => expect(dock().getByTestId("dock-all-open-conversation-ses_w1")).toBeTruthy());
+    await waitFor(() => expect(dock().getByTestId("dock-tab-conversation-count").textContent).toBe("2"));
+    fireEvent.change(dock().getByTestId("dock-filter-scope"), { target: { value: "all" } });
+    openDockKind("all");
+
+    // 全部 cites a record into the dock's conversation in one click.
+    fireEvent.click(await dock().findByTestId("dock-all-cite-screenshot-shot_1"));
+    await waitFor(() => expect(host.of("conversation.setRefs").some((c) => c.input.refs?.some((r: { kind: string; targetId: string }) => r.kind === "screenshot" && r.targetId === "shot_1"))).toBe(true));
+
+    // The 对话 chip lists only conversations and starts a new topic in the dock.
+    openDockKind("conversation");
+    await waitFor(() => expect(dock().getByTestId("dock-all-open-conversation-ses_w1")).toBeTruthy());
+    expect(dock().queryByTestId("dock-all-open-note-note_1")).toBeNull();
+    fireEvent.click(dock().getByTestId("dock-all-new-conversation"));
+    await waitFor(() => expect(host.of("conversation.new")).toHaveLength(1));
+    expect(host.of("conversation.new")[0]!.input).toMatchObject({ scope: { kind: "work", id: "wv" } });
+    await waitFor(() => expect(dock().getByTestId("dock-tab-chat").getAttribute("aria-selected")).toBe("true"));
+    expect(screen.getByTestId("video-element")).toBe(videoEl);
+  });
+
+  it("switches, creates, renames, and deletes topics RIGHT INSIDE the dock without touching the main panel's video reader, and expands on demand", async () => {
+    const host = setupDockHost();
+    render(<App />);
+    const videoEl = await openVideoReader();
+
+    await waitFor(() => expect(dock().getByTestId("conversation-title").textContent).toBe("角色动机讨论"));
+
+    // Open in-dock conversation switcher -> lists ALL conversations in current work scope.
+    fireEvent.click(dock().getByTestId("conversation-history"));
+    await waitFor(() => expect(dock().getByTestId("conversation-panel")).toBeTruthy());
+    expect(dock().getByTestId("conversation-item-ses_w1")).toBeTruthy();
+    expect(dock().getByTestId("conversation-item-ses_w2")).toBeTruthy();
+
+    // Switch conversation inside dock -> video reader stays mounted and untouched!
+    fireEvent.click(dock().getByTestId("conversation-item-ses_w2"));
+    await waitFor(() => expect(host.of("conversation.resume").some((c) => c.input.sessionId === "ses_w2")).toBe(true));
+    expect(screen.getByTestId("video-reader")).toBeTruthy();
+    expect(screen.getByTestId("video-element")).toBe(videoEl);
+    expect(screen.queryByTestId("page-agent")).toBeNull();
+
+    // + 新对话 creates a fresh topic right inside the dock WITHOUT replacing main panel!
+    fireEvent.click(dock().getByTestId("conversation-new"));
+    await waitFor(() => expect(host.of("conversation.new")).toHaveLength(1));
+    expect(host.of("conversation.new")[0]!.input).toMatchObject({ scope: { kind: "work", id: "wv" } });
+    expect(screen.getByTestId("video-reader")).toBeTruthy();
+    expect(screen.queryByTestId("page-agent")).toBeNull();
+
+    // Inline rename inside the topic switcher updates topic title via conversation.rename.
+    fireEvent.click(dock().getByTestId("conversation-history"));
+    await waitFor(() => expect(dock().getByTestId("conversation-panel")).toBeTruthy());
+    fireEvent.click(dock().getByTestId("dock-chat-rename-ses_w2"));
+    const renameInput = dock().getByTestId("dock-chat-rename-input-ses_w2") as HTMLInputElement;
+    fireEvent.change(renameInput, { target: { value: "第二话伏笔汇总" } });
+    fireEvent.keyDown(renameInput, { key: "Enter" });
+    await waitFor(() => expect(host.of("conversation.rename")).toHaveLength(1));
+    expect(host.of("conversation.rename")[0]!.input).toMatchObject({ sessionId: "ses_w2", title: "第二话伏笔汇总" });
+
+    // Independent delete shows reassuring modal (notes/recordings/screenshots untouched) before deleting.
+    fireEvent.click(dock().getByTestId("dock-chat-delete-ses_w2"));
+    const modal = await screen.findByTestId("dock-chat-delete-confirm");
+    expect(modal.textContent).toContain("笔记");
+    expect(modal.textContent).toContain("录音");
+    expect(modal.textContent).toContain("截图");
+    fireEvent.click(screen.getByTestId("dock-chat-delete-ok"));
+    await waitFor(() => expect(host.of("conversation.delete")).toHaveLength(1));
+    expect(screen.getByTestId("video-reader")).toBeTruthy();
+
+    // Explicit "在主区展开" opens full-screen conversation tab while keeping right dock open for asset tabs only.
+    fireEvent.click(dock().getByTestId("dock-chat-expand"));
+    await waitFor(() => expect(screen.getByTestId("page-agent")).toBeTruthy());
+    expect(dock().getByTestId("dock-panel").getAttribute("data-chat-hidden")).toBe("true");
+    expect(dock().queryByTestId("dock-tab-chat")).toBeNull();
+    expect(dock().queryByTestId("dock-tabs")).toBeNull();
+    expect(dock().getByTestId("dock-tab-all").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("fixes narrow composer overflow via container query and ResizeObserver collapse, with pure AI controls and zero mode switcher", () => {
+    const callbacks: ResizeObserverCallback[] = [];
+    const OriginalRO = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class MockResizeObserver {
+      constructor(cb: ResizeObserverCallback) { callbacks.push(cb); }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    };
+
+    try {
+      render(
+        <Composer
+          t={t}
+          value="测试窄栏布局"
+          onChange={() => undefined}
+          tags={[]}
+          images={[]}
+          onRemoveTag={() => undefined}
+          onRemoveImage={() => undefined}
+          quick={[]}
+          onQuick={() => undefined}
+          noModel={false}
+          onSettings={() => undefined}
+          thinking={{ supported: true, enabled: true, levelLabel: "最高", onToggle: () => undefined }}
+          running={false}
+          onStop={() => undefined}
+          onSend={() => undefined}
+          sending={false}
+          plus={{ attach: null }}
+          network={{ allows: ["搜索网页"], on: true, webSearch: true, onToggle: () => undefined }}
+          onAttach={() => undefined}
+          dictation={{ active: false, onToggle: () => undefined }}
+          mention={{ scope: { kind: "global" }, onSelect: () => undefined }}
+        />,
+      );
+
+      // No mode switcher; dictation mic only; @ button present.
+      expect(screen.queryByTestId("chat-mode-note")).toBeNull();
+      expect(screen.queryByTestId("chat-mode-ask")).toBeNull();
+      expect(screen.getByTestId("chat-mic").getAttribute("data-mode")).toBe("dictation");
+      expect(screen.getByTestId("chat-mention-trigger")).toBeTruthy();
+
+      // Simulate narrow right dock width (340px <= 420px) -> enters narrow icon-only pill state with full tooltips.
+      act(() => {
+        for (const cb of callbacks) {
+          cb([{ contentRect: { width: 340 } } as ResizeObserverEntry], {} as ResizeObserver);
+        }
+      });
+      expect(screen.getByTestId("chat-composer").getAttribute("data-narrow")).toBe("true");
+      expect(screen.getByTestId("chat-pill-think").getAttribute("aria-label")).toContain("深度思考");
+      expect(screen.getByTestId("chat-pill-think").getAttribute("title")).toBeTruthy();
+      expect(screen.getByTestId("chat-pill-search").getAttribute("aria-label")).toBe("联网");
+      expect(screen.getByTestId("chat-pill-search").getAttribute("title")).toBeTruthy();
+      // Web search that is on shows only as the pressed pill: no second 联网 chip above the bar.
+      expect(screen.getByTestId("chat-pill-search").getAttribute("aria-pressed")).toBe("true");
+      expect(screen.queryByTestId("chat-opt-in-websearch")).toBeNull();
+      expect(screen.queryByTestId("chat-opt-in-tags")).toBeNull();
+
+      // Static CSS guard: container query & overflow protection stay intact in stylesheets.
+      const wsCss = readFileSync(join(process.cwd(), "apps/desktop/src/renderer/styles-workspace.css"), "utf8");
+      const chatCss = readFileSync(join(process.cwd(), "apps/desktop/src/renderer/styles-chat.css"), "utf8");
+      expect(wsCss).toContain("container-type: inline-size");
+      expect(wsCss).toContain("container-name: composer");
+      expect(wsCss).toContain("overflow: hidden");
+      expect(wsCss).toContain("max-width: 100%");
+      // One row at any width (the model picker gives way), and one family of 28 px borderless controls.
+      expect(wsCss).toMatch(/\.chat-bar \{[^}]*flex-wrap: nowrap/);
+      expect(chatCss).toMatch(/\.chat-pill \{[^}]*border: 0;/);
+      expect(chatCss).toContain("@container composer (max-width: 420px)");
+      expect(chatCss).toContain(".chat-pill-label");
+    } finally {
+      globalThis.ResizeObserver = OriginalRO;
+    }
+  });
+
+  it("names a cited recording by when it was made, never by its raw stored time", () => {
+    const onRemoveRef = vi.fn();
+    render(
+      <DockContextStrip
+        t={t}
+        refs={[{ id: "ref_1", kind: "recording", targetId: "cap_9", label: "2026-11-28T16:47:29.328Z", available: true } as never]}
+        onRemoveRef={onRemoveRef}
+        formatDate={i18n.formatDate}
+      />,
+    );
+    const chip = screen.getByTestId("dock-ref-recording-cap_9");
+    expect(chip.textContent).not.toContain("2026-11-28T16:47");
+    expect(chip.textContent).toContain(`@录音 ${i18n.formatDate("2026-11-28T16:47:29.328Z")}`);
+    fireEvent.click(screen.getByTestId("dock-ref-remove-recording-cap_9"));
+    expect(onRemoveRef).toHaveBeenCalledTimes(1);
+  });
+
+  it("supports context refs: the pointer button for what is being watched, @ mention picker (logical unit ref + IME guard), and one-click 引用到对话 from all 3 asset tabs", async () => {
+    const host = setupDockHost();
+    render(<App />);
+    await openVideoReader();
+
+    // What is being watched goes with the question while the bar's pointer button is pressed; no chip sits above the input (A-146).
+    await waitFor(() => expect(dock().getByTestId("chat-context").getAttribute("aria-pressed")).toBe("true"));
+    expect(dock().getByTestId("chat-context").getAttribute("title")).toContain("合成动画");
+    expect(dock().queryByTestId("dock-context-strip")).toBeNull();
+    // Released, the current resource and its position stay out of the question.
+    fireEvent.click(dock().getByTestId("chat-context"));
+    expect(dock().getByTestId("chat-context").getAttribute("aria-pressed")).toBe("false");
+    expect(dock().getByTestId("chat-context").getAttribute("title")).toContain("点一下附带");
+
+    fireEvent.change(dock().getByTestId("agent-composer"), { target: { value: "聊聊整体主题" } });
+    fireEvent.click(dock().getByTestId("agent-send"));
+    await waitFor(() => expect(host.of("agent.send")).toHaveLength(1));
+    expect(host.of("agent.send")[0]!.input.mediaContext).toBeUndefined();
+    expect(host.of("agent.send")[0]!.input.readResourceIds).not.toContain("res_v1");
+
+    // Pressed again, the next question carries what is being watched again.
+    fireEvent.click(dock().getByTestId("chat-context"));
+    expect(dock().getByTestId("chat-context").getAttribute("aria-pressed")).toBe("true");
+    fireEvent.change(dock().getByTestId("agent-composer"), { target: { value: "这一段呢" } });
+    fireEvent.click(dock().getByTestId("agent-send"));
+    await waitFor(() => expect(host.of("agent.send")).toHaveLength(2));
+    expect(host.of("agent.send")[1]!.input.readResourceIds).toContain("res_v1");
+
+    // Layer 2: @ mention picker via button + keyboard navigation selects logical `unit` ref and persists via conversation.setRefs.
+    fireEvent.click(dock().getByTestId("chat-mention-trigger"));
+    await waitFor(() => expect(dock().getByTestId("mention-option-unit-res_v2")).toBeTruthy());
+    const pickerInput = dock().getByTestId("mention-picker-search");
+    fireEvent.keyDown(pickerInput, { key: "Enter" });
+    await waitFor(() => expect(host.of("conversation.setRefs")).toHaveLength(1));
+    expect(host.of("conversation.setRefs")[0]!.input.refs).toEqual([
+      expect.objectContaining({
+        kind: "unit",
+        workId: "wv",
+        targetId: "res_v2",
+        ordinalType: "episode",
+        ordinalNumber: 2,
+        ordinalLabel: "第 2 话",
+      }),
+    ]);
+    await waitFor(() => expect(dock().getByTestId("dock-ref-unit-res_v2")).toBeTruthy());
+
+    // IME guard: typing "@" while composing does NOT open the inline mention picker.
+    const composerEl = dock().getByTestId("agent-composer");
+    fireEvent.compositionStart(composerEl);
+    fireEvent.change(composerEl, { target: { value: "@", selectionStart: 1 } });
+    expect(dock().queryByTestId("mention-picker")).toBeNull();
+    fireEvent.compositionEnd(composerEl);
+
+    // One-click "引用到对话" from the Notes, Voice, and Screenshots kinds all add persisted @ refs.
+    openDockKind("note");
+    await waitFor(() => expect(dock().getByTestId("dock-note-cite-note_1")).toBeTruthy());
+    fireEvent.click(dock().getByTestId("dock-note-cite-note_1"));
+    await waitFor(() => expect(host.of("conversation.setRefs").some((c) => c.input.refs?.some((r: { kind: string; targetId: string }) => r.kind === "note" && r.targetId === "note_1"))).toBe(true));
+    // A second click on a cited card takes it back out of the conversation; the other refs stay.
+    await waitFor(() => expect(dock().getByTestId("dock-note-cite-note_1").getAttribute("title")).toBe("已引用，再点一次取消引用"));
+    fireEvent.click(dock().getByTestId("dock-note-cite-note_1"));
+    await waitFor(() => expect(host.of("conversation.setRefs").at(-1)!.input.refs.some((r: { kind: string }) => r.kind === "note")).toBe(false));
+    expect(host.of("conversation.setRefs").at(-1)!.input.refs.some((r: { kind: string }) => r.kind === "unit")).toBe(true);
+    await waitFor(() => expect(dock().getByTestId("dock-note-cite-note_1").getAttribute("title")).toBeNull());
+
+    openDockKind("voice");
+    await waitFor(() => expect(dock().getByTestId("dock-voice-cite-cap_1")).toBeTruthy());
+    fireEvent.click(dock().getByTestId("dock-voice-cite-cap_1"));
+    await waitFor(() => expect(host.of("conversation.setRefs").some((c) => c.input.refs?.some((r: { kind: string; targetId: string }) => r.kind === "recording" && r.targetId === "cap_1"))).toBe(true));
+
+    openDockKind("screenshot");
+    await waitFor(() => expect(dock().getByTestId("dock-screenshot-cite-shot_1")).toBeTruthy());
+    fireEvent.click(dock().getByTestId("dock-screenshot-cite-shot_1"));
+    await waitFor(() => expect(host.of("conversation.setRefs").some((c) => c.input.refs?.some((r: { kind: string; targetId: string }) => r.kind === "screenshot" && r.targetId === "shot_1"))).toBe(true));
+  });
+
+  it("filters assets by 整个空间 / 当前作品 / 当前集 (logical unit), works with zero AI models configured, and supports Right-Alt dictation on quick-note input", async () => {
+    const host = setupDockHost({
+      overrides: {
+        "settings.get": () => ({ needsSetup: false, recoveryJobs: [], aiRuntime: "native", connections: [] }),
+      },
+    });
+    render(<App />);
+    await openVideoReader();
+
+    // Notes kind: the shared 整个空间 / 当前作品 / 当前集 filter sends exact scope.records filter modes.
+    openDockKind("note");
+    await waitFor(() => expect(dock().getByTestId("dock-notes-pane")).toBeTruthy());
+    fireEvent.change(dock().getByTestId("dock-filter-scope"), { target: { value: "work" } });
+    await waitFor(() => expect(host.of("scope.records").some((c) => c.input.filter?.type === "note" && c.input.filter?.mode === "work" && c.input.filter?.workId === "wv")).toBe(true));
+    fireEvent.change(dock().getByTestId("dock-filter-scope"), { target: { value: "unit" } });
+    await waitFor(() => expect(host.of("scope.records").some((c) => c.input.filter?.type === "note" && c.input.filter?.mode === "unit" && c.input.filter?.workId === "wv" && c.input.filter?.resourceId === "res_v1")).toBe(true));
+
+    // Zero-AI quick note: native textarea accepts Right-Alt dictation via captureEditableTarget and saves on Enter!
+    const noteInput = dock().getByTestId("dock-note-input") as HTMLTextAreaElement;
+    noteInput.focus();
+    const target = captureEditableTarget();
+    expect(target?.kind).toBe("native");
+    expect(target?.element).toBe(noteInput);
+    act(() => { target?.insert("零模型也能秒记笔记"); });
+    expect(noteInput.value).toBe("零模型也能秒记笔记");
+    target?.dispose();
+    fireEvent.keyDown(noteInput, { key: "Enter" });
+    await waitFor(() => expect(host.of("notes.create")).toHaveLength(1));
+    expect(host.of("notes.create")[0]!.input).toMatchObject({ text: "零模型也能秒记笔记", workId: "wv", resourceId: "res_v1" });
+
+    // Undoable note deletion calls notes.delete then notes.undelete from toast.
+    fireEvent.click(dock().getByTestId("dock-note-delete-note_1"));
+    await waitFor(() => expect(host.of("notes.delete")).toHaveLength(1));
+    const undoBtn = await screen.findByText(t("dock.undo"));
+    fireEvent.click(undoBtn);
+    await waitFor(() => expect(host.of("notes.undelete")).toHaveLength(1));
+
+    // The filter is chosen once for every kind: the Voice kind asks for the same unit.
+    openDockKind("voice");
+    await waitFor(() => expect(host.of("scope.records").some((c) => c.input.filter?.type === "recording" && c.input.filter?.mode === "unit" && c.input.filter?.resourceId === "res_v1")).toBe(true));
+
+    // Voice & Screenshots kinds also work with zero AI models configured (F8 bar + grid/list toggle + S screenshot).
+    await waitFor(() => expect(dock().getByTestId("dock-voice-record-toggle")).toBeTruthy());
+    openDockKind("screenshot");
+    await waitFor(() => expect(dock().getByTestId("dock-screenshots-list")).toBeTruthy());
+    expect(dock().getByTestId("dock-screenshots-list").getAttribute("data-view")).toBe("grid");
+    fireEvent.click(dock().getByTestId("dock-screenshots-view-list"));
+    expect(dock().getByTestId("dock-screenshots-list").getAttribute("data-view")).toBe("list");
+    expect(dock().getByTestId("dock-screenshot-take")).toBeTruthy();
+  });
+
+  it("keeps the right dock open with only its 全部 content beside a full-screen conversation tab and cites directly into that full-screen conversation", async () => {
+    const host = setupDockHost();
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId("session-open-ses_shared")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("session-open-ses_shared"));
+    await waitFor(() => expect(screen.getByTestId("page-agent")).toBeTruthy());
+
+    // Dock stays open with chatHidden=true, showing the 全部 content only (no duplicate Chat tab, no tab strip).
+    expect(dock().getByTestId("dock-panel").getAttribute("data-chat-hidden")).toBe("true");
+    expect(dock().queryByTestId("dock-tab-chat")).toBeNull();
+    expect(dock().getByTestId("dock-tab-all").getAttribute("aria-pressed")).toBe("true");
+    await waitFor(() => expect(dock().getByTestId("dock-all-cite-note-note_1")).toBeTruthy());
+
+    // Citing from the dock's 全部 list attaches the ref directly to the full-screen conversation (`ses_shared`)!
+    fireEvent.click(dock().getByTestId("dock-all-cite-note-note_1"));
+    await waitFor(() => expect(host.of("conversation.setRefs")).toHaveLength(1));
+    expect(host.of("conversation.setRefs")[0]!.input).toMatchObject({
+      sessionId: "ses_shared",
+      refs: [expect.objectContaining({ kind: "note", targetId: "note_1" })],
+    });
+
+    // The row's button now shows it is cited; a second click takes it back out of that conversation.
+    await waitFor(() => expect(dock().getByTestId("dock-all-cite-note-note_1").getAttribute("aria-pressed")).toBe("true"));
+    expect(dock().getByTestId("dock-all-cite-note-note_1").getAttribute("title")).toBe("已引用，再点一次取消引用");
+    fireEvent.click(dock().getByTestId("dock-all-cite-note-note_1"));
+    await waitFor(() => expect(host.of("conversation.setRefs")).toHaveLength(2));
+    expect(host.of("conversation.setRefs")[1]!.input).toMatchObject({ sessionId: "ses_shared", refs: [] });
+    await waitFor(() => expect(dock().getByTestId("dock-all-cite-note-note_1").getAttribute("aria-pressed")).toBe("false"));
+  });
+
+  it("never leaks prior scope's sessionId, draft, pendingRefs, or DockTopicBar popover across scope switches", async () => {
+    // Work `wv` has active session `ses_w1`; comic work `wc` has NO session yet.
+    // Delay `conversation.current` for `wc` to verify frame-0 synchronous session reset & async window isolation.
+    let resolveWcCurrent: (() => void) | null = null;
+    const host = setupDockHost({
+      overrides: {
+        "works.get": (input) => (input.workId === "wc"
+          ? workDetail("wc", "comic", "未建会话的漫画", [{ id: "res_c1", title: "第一话", kind: "comic", ordinalLabel: "第 1 话", available: true }])
+          : workDetail("wv", "video", "合成动画", [{ id: "res_v1", title: "开场", kind: "video", ordinalLabel: "第 1 话", available: true }])),
+        "conversation.current": (input) => {
+          const scope = input.scope as { kind: string; id?: string } | undefined;
+          if (scope?.kind === "work" && scope.id === "wv") {
+            return { conversation: { sessionId: "ses_w1", title: "角色动机讨论", runCount: 2, updatedAt: "2026-11-28T09:10:00.000Z" } };
+          }
+          if (scope?.kind === "work" && scope.id === "wc") {
+            return new Promise((resolve) => { resolveWcCurrent = () => resolve({ conversation: null }); });
+          }
+          return { conversation: { sessionId: "ses_shared", title: "自由话题", runCount: 1, updatedAt: "2026-11-28T09:00:00.000Z" } };
+        },
+      },
+    });
+
+    render(<App />);
+    await openVideoReader();
+    await waitFor(() => expect(dock().getByTestId("conversation-title").textContent).toBe("角色动机讨论"));
+
+    // Open topic popover in work `wv`, then switch to comic work `wc` (no session yet, async current pending).
+    fireEvent.click(dock().getByTestId("conversation-history"));
+    await waitFor(() => expect(dock().getByTestId("conversation-panel")).toBeTruthy());
+
+    fireEvent.click(screen.getByTestId("sidebar-entry-library"));
+    await openShelf("comic");
+    await openWorkPage("open-res_c1");
+    await waitFor(() => expect(dock().getByTestId("dock-scope-header").textContent).toContain("未建会话的漫画"));
+
+    // DockTopicBar MUST have closed & reset on scope change.
+    expect(dock().queryByTestId("conversation-panel")).toBeNull();
+
+    // While `conversation.current` for `wc` is still pending, type a draft and cite a note in `wc`:
+    // MUST NOT write into `ses_w1` or steal draft into `session:ses_w1`!
+    fireEvent.change(dock().getByTestId("agent-composer"), { target: { value: "漫画专属草稿" } });
+    openDockKind("note");
+    fireEvent.click(await dock().findByTestId("dock-note-cite-note_1"));
+    expect(host.of("conversation.setRefs")).toHaveLength(0);
+
+    // Resolve `wc` current -> null; switch back to chat tab -> both draft and pending ref remain intact on `wc`!
+    act(() => { resolveWcCurrent?.(); });
+    fireEvent.click(dock().getByTestId("dock-tab-chat"));
+    await waitFor(() => expect((dock().getByTestId("agent-composer") as HTMLTextAreaElement).value).toBe("漫画专属草稿"));
+    expect(dock().getByTestId("dock-ref-note-note_1")).toBeTruthy();
+
+    // Sending in `wc` creates a new session scoped to `wc`, NEVER sending into `ses_w1`!
+    fireEvent.click(dock().getByTestId("agent-send"));
+    await waitFor(() => expect(host.of("agent.send")).toHaveLength(1));
+    expect(host.of("agent.send")[0]!.input.sessionId).not.toBe("ses_w1");
+    expect(host.of("conversation.new")[0]!.input).toMatchObject({ scope: { kind: "work", id: "wc" } });
+  });
+
+  it("clears composer draft, attachments, opt-ins, and pendingRefs on first send in a session-less scope, and persists pendingRefs on + 新对话", async () => {
+    const host = setupDockHost({
+      sessions: [],
+      overrides: {
+        "works.get": (input) => (input.workId === "wc"
+          ? workDetail("wc", "comic", "首轮漫画", [{ id: "res_c1", title: "第一话", kind: "comic", ordinalLabel: "第 1 话", available: true }])
+          : workDetail("wv", "video", "首轮动画", [{ id: "res_v1", title: "开场", kind: "video", ordinalLabel: "第 1 话", available: true }])),
+        "agent.send": (input) => ({ runId: "run_first", status: "succeeded", sessionId: input.sessionId }),
+      },
+    });
+    render(<App />);
+    await openVideoReader();
+
+    // 1. Queue a pending `@` ref BEFORE any session exists in `wv`, then click `+ 新对话` -> persists refs & keeps chip visible!
+    openDockKind("note");
+    fireEvent.click(await dock().findByTestId("dock-note-cite-note_1"));
+    fireEvent.click(dock().getByTestId("dock-tab-chat"));
+    await waitFor(() => expect(dock().getByTestId("dock-ref-note-note_1")).toBeTruthy());
+
+    fireEvent.click(dock().getByTestId("conversation-new"));
+    await waitFor(() => expect(host.of("conversation.setRefs")).toHaveLength(1));
+    expect(host.of("conversation.setRefs")[0]!.input.refs).toEqual([
+      expect.objectContaining({ kind: "note", targetId: "note_1" }),
+    ]);
+    await waitFor(() => expect(dock().getByTestId("dock-ref-note-note_1")).toBeTruthy());
+
+    // 2. Switch to session-less comic work `wc`, queue pending ref + type draft + send -> clears draft cleanly after first send!
+    fireEvent.click(screen.getByTestId("sidebar-entry-library"));
+    await openShelf("comic");
+    await openWorkPage("open-res_c1");
+    await waitFor(() => expect(dock().getByTestId("dock-scope-header").textContent).toContain("首轮漫画"));
+    openDockKind("note");
+    fireEvent.click(await dock().findByTestId("dock-note-cite-note_1"));
+    fireEvent.click(dock().getByTestId("dock-tab-chat"));
+    await waitFor(() => expect(dock().getByTestId("dock-ref-note-note_1")).toBeTruthy());
+
+    const input = dock().getByTestId("agent-composer") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "第一次提问应该发完清空" } });
+    fireEvent.click(dock().getByTestId("agent-send"));
+    await waitFor(() => expect(host.of("agent.send")).toHaveLength(1));
+    await waitFor(() => expect((dock().getByTestId("agent-composer") as HTMLTextAreaElement).value).toBe(""));
+    expect(host.of("conversation.setRefs").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("gives expanded work ConversationTab its real work scope (not global) and shows work/project entity name in right dock header instead of conversation title", async () => {
+    const host = setupDockHost();
+    render(<App />);
+    await openVideoReader();
+    await waitFor(() => expect(dock().getByTestId("conversation-title").textContent).toBe("角色动机讨论"));
+
+    // Expand the implicit work conversation (`ses_w1`, titled "角色动机讨论") into a full-screen main tab.
+    fireEvent.click(dock().getByTestId("dock-chat-expand"));
+    await waitFor(() => expect(screen.getByTestId("page-agent")).toBeTruthy());
+
+    // Right dock header MUST show entity name `作品《合成动画》`, NEVER conversation title `角色动机讨论`!
+    await waitFor(() => expect(dock().getByTestId("dock-scope-header").textContent).toContain("合成动画"));
+    expect(dock().getByTestId("dock-scope-header").textContent).not.toContain("角色动机讨论");
+
+    // Full-screen ConversationTab's `@` MentionPicker & ConversationBar MUST query `{ kind: "work", id: "wv" }` (NOT `global`)!
+    const mainAgent = within(screen.getByTestId("page-agent"));
+    fireEvent.click(mainAgent.getByTestId("chat-mention-trigger"));
+    await waitFor(() => expect(host.of("scope.mentionCandidates").some((c) => c.input.scope?.kind === "work" && c.input.scope?.id === "wv")).toBe(true));
+
+    fireEvent.click(mainAgent.getByTestId("conversation-history"));
+    await waitFor(() => expect(host.of("conversation.history").some((c) => c.input.scope?.kind === "work" && c.input.scope?.id === "wv")).toBe(true));
+  });
+});

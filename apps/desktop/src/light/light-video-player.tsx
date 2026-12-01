@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Captions, ChevronLeft, ChevronRight, Fullscreen, Gauge, Languages, Maximize2, Minimize2, MoreHorizontal, Pause, Play, Repeat, Shrink, SkipBack, SkipForward, StepBack, StepForward } from "lucide-react";
+import { Captions, Fullscreen, Gauge, Languages, Maximize2, Minimize2, MoreHorizontal, Pause, Play, Repeat, Shrink, SkipBack, SkipForward } from "lucide-react";
 import type { Translator } from "@manga/i18n";
 import { Menu, type MenuGroup, type MenuItem } from "../renderer/components/menu.tsx";
 import { popupOpen } from "../renderer/components/popup.tsx";
@@ -126,6 +126,8 @@ export function LightVideoPlayer(props: { t: T; opened: VideoOpened; resume: unk
   const controls = useRef<HTMLDivElement>(null);
   const [controlsH, setControlsH] = useState(0);
   const [compact, setCompact] = useState(false);
+  // The "…" exists only on a narrow bar (A-147): a panel left open there does not come back by itself after the bar has been wide.
+  useEffect(() => { if (!compact) setMore(false); }, [compact]);
   useEffect(() => {
     const node = controls.current;
     if (!node) return;
@@ -306,17 +308,12 @@ export function LightVideoPlayer(props: { t: T; opened: VideoOpened; resume: unk
             <VolumeControl t={t} volume={settings.volume} muted={settings.muted} open={volumeOpen} onOpen={setVolumeOpen} onChange={(patch) => onSettings(patch)} />
             <button type="button" className="icon-button" data-testid="video-window-fullscreen" aria-pressed={windowFull.active} aria-label={windowFull.active ? t("window.fullscreen.exit") : t("window.fullscreen")} title={windowFull.active ? t("window.fullscreen.exit") : t("window.fullscreen")} onClick={windowFull.toggle}>{windowFull.active ? <Shrink size={18} /> : <Fullscreen size={18} />}</button>
             <button type="button" className="icon-button" data-testid="video-fullscreen" aria-label={fullscreen ? t("video.exitFullscreen") : t("video.fullscreen")} title={fullscreen ? t("video.exitFullscreen") : t("video.fullscreen")} onClick={toggleFullscreen}>{fullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}</button>
-            <button type="button" className="icon-button" data-testid="video-more" aria-expanded={more} aria-label={t("video.more")} title={t("video.more")} onClick={() => setMore((open) => !open)}><MoreHorizontal size={18} /></button>
+            {/* Seeking and frame steps are keys (A-147): the "…" only holds what a narrow bar cannot show. */}
+            {compact ? <button type="button" className="icon-button" data-testid="video-more" aria-expanded={more} aria-label={t("video.more")} title={t("video.more")} onClick={() => setMore((open) => !open)}><MoreHorizontal size={18} /></button> : null}
           </div>
-          {more ? (
+          {more && compact ? (
             <div className="video-more-panel" data-testid="video-more-panel">
-              <div className="video-row">
-                <button type="button" className="icon-button" data-testid="video-step-back" aria-label={t("video.back", { seconds: settings.seekStepSeconds })} title={t("video.back", { seconds: settings.seekStepSeconds })} disabled={!ready} onClick={() => playback.seekBy(-settings.seekStepSeconds * 1000)}><ChevronLeft size={18} /></button>
-                <button type="button" className="icon-button" data-testid="video-step-forward" aria-label={t("video.forward", { seconds: settings.seekStepSeconds })} title={t("video.forward", { seconds: settings.seekStepSeconds })} disabled={!ready} onClick={() => playback.seekBy(settings.seekStepSeconds * 1000)}><ChevronRight size={18} /></button>
-                <button type="button" className="icon-button" data-testid="video-prev-frame" aria-label={t("video.prevFrame")} title={t("video.prevFrame")} disabled={!ready} onClick={() => void playback.stepFrame(-1)}><StepBack size={16} /></button>
-                <button type="button" className="icon-button" data-testid="video-next-frame" aria-label={t("video.nextFrame")} title={t("video.nextFrame")} disabled={!ready} onClick={() => void playback.stepFrame(1)}><StepForward size={16} /></button>
-                {compact ? <>{episodes}{menus}</> : null}
-              </div>
+              <div className="video-row">{episodes}{menus}</div>
             </div>
           ) : null}
           {inputError ? <p className="video-input-error" role="alert" data-testid="video-input-error">{inputError}</p> : null}

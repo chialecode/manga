@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect } from "vitest";
 import { stay } from "./app-host.ts";
 
@@ -68,4 +68,14 @@ export async function walk(direction: "back" | "forward") {
 /** Lets what a tab does on its way out (saving the place) and what React does after it happen. */
 export async function settle() {
   await act(async () => { await new Promise<void>((resolve) => { setTimeout(resolve, 0); }); });
+}
+
+/**
+ * Shows one kind of the right dock's `全部` tab (A-144): `全部` / `对话` / `笔记` / `录音` / `截图` are chips inside that tab,
+ * so from the dock's `对话` tab the `全部` tab is opened first. Beside a full-screen conversation the chips are there already.
+ */
+export function openDockKind(kind: "all" | "conversation" | "note" | "voice" | "screenshot") {
+  const dock = within(screen.getByTestId("shell-dock"));
+  if (!dock.queryByTestId(`dock-tab-${kind}`)) fireEvent.click(dock.getByTestId("dock-tab-assets"));
+  fireEvent.click(dock.getByTestId(`dock-tab-${kind}`));
 }

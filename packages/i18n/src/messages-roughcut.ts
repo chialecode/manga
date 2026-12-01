@@ -18,7 +18,7 @@ export const zhCNRoughcut = {
   "roughcut.deleteConfirm": "删除序列“{name}”？它的片段列表一并删除；视频本身和已经导出的文件不受影响。",
   "roughcut.defaultTitle": "粗剪 {n}",
   "roughcut.counts": "{count} 段 · {length}",
-  "roughcut.empty": "还没有序列。新建一个，再在播放器的“更多”里设好起点和终点，选“加入粗剪”。",
+  "roughcut.empty": "还没有序列。新建一个，再在播放器里用 I / O 键或右键菜单标好起点和终点，点区间上方或右栏区间标签旁的“加入粗剪”。",
 
   // ---- one sequence ----
   "roughcut.undo": "撤销",
@@ -31,7 +31,7 @@ export const zhCNRoughcut = {
   "roughcut.op.remove": "移除片段",
   "roughcut.total": "{count} 段，请求的长度共 {length}",
   "roughcut.clips": "片段",
-  "roughcut.noClips": "这个序列还没有片段。在播放器的“更多”里设好起点和终点，选“加入粗剪”。",
+  "roughcut.noClips": "这个序列还没有片段。在播放器里用 I / O 键或右键菜单标好起点和终点，点区间上方或右栏区间标签旁的“加入粗剪”。",
   "roughcut.clip.in": "起点",
   "roughcut.clip.out": "终点",
   "roughcut.clip.label": "备注",

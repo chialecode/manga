@@ -345,6 +345,7 @@ describe("window-fullscreen bottom function bar: mouse/drag reveal and hidden no
             doc={videoDoc}
             settings={videoSettings}
             markers={[{ id: "rec-1", startMs: 30_000, endMs: 35_000, label: "笔记锚点" }]}
+            onMatch={vi.fn()}
             onSettings={vi.fn()}
             onBack={vi.fn()}
             onNext={vi.fn()}
@@ -410,7 +411,9 @@ describe("header-docked capsule: recording & note controls never obstruct the pi
     expect(workspaceCss).not.toMatch(/\.chat-capsule\b/);
     expect(frameCss).not.toMatch(/--capsule-room|--capsule-bar-w|\.chat-capsule/);
     expect(workspaceCss).toMatch(/\.edge-handle-zone \{[^}]*top: 25%; height: 50%; width: 12px;/);
-    expect(workspaceCss).toMatch(/\.quick-note-modal \{[^}]*position: fixed;/);
+    // The quick note is a tool window of its own (A-149); drawn inside a page that cannot open one, it floats over the page.
+    expect(workspaceCss).not.toMatch(/\.quick-note-modal \{[^}]*position: fixed;/);
+    expect(readCss("styles-popout.css")).toMatch(/\.popout-inline \{[^}]*position: fixed;/);
     expect(frameCss).toMatch(/--dv-tabs-and-actions-container-height:\s*var\(--column-top-h\)/);
     expect(frameCss).toMatch(/\.shell-main \{ --main-top-end: var\(--title-end-w, 0px\); \}/);
     expect(frameCss).toMatch(/\.dv-tabs-and-actions-container:has\(\.tab-actions\[data-top-right="true"\]\) \{ padding-right: var\(--main-top-end\); \}/);
@@ -509,10 +512,11 @@ describe("header-docked capsule: recording & note controls never obstruct the pi
     expect(screen.getByTestId("edge-screenshot")).toBeTruthy();
     expect(screen.getByTestId("edge-dock")).toBeTruthy();
 
-    // Entering window fullscreen (W) keeps EdgeHandle active with temporary dock drawer support.
+    // Entering window fullscreen (W) keeps EdgeHandle active, without a button that opens the dock over the picture (A-147).
     fireEvent.click(screen.getByTestId("video-window-fullscreen"));
     expect(screen.getByTestId("edge-handle-zone")).toBeTruthy();
-    expect(screen.getByTestId("edge-dock")).toBeTruthy();
+    expect(screen.queryByTestId("edge-dock")).toBeNull();
+    expect(screen.getByTestId("edge-note")).toBeTruthy();
 
     // Entering screen fullscreen (F) portals EdgeHandle directly into document.fullscreenElement and omits dock drawer button.
     const videoShell = screen.getByTestId("video-shell");

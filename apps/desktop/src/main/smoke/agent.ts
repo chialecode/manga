@@ -51,7 +51,6 @@ export async function runAgentSmoke(appService: MangaProductApp, grant: string, 
     // The home view of the rail has "新对话"; the sidebar is shown first if the window folded it.
     const agentPage = await toRail(view) && await viaSidebar(view, "conversation", "sidebar-new-conversation", 10_000);
     const pageShown = agentPage && await waitDrawn(view, "page-agent", 8000);
-    await clickTestId(view, "chat-mode-ask");
     await setField(view, "agent-composer", PROMPT);
     const sending = await clickTestId(view, "agent-send");
     // The task is shown as running at once, with the stop button in place of send.

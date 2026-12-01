@@ -9,6 +9,7 @@ import { createWindowTray, routeSecondInstance, type WindowTrayController } from
 import { handleMediaProtocol, registerMediaScheme } from "./media-protocol.ts";
 import { isAppPage, permissionAllowed } from "./permissions.ts";
 import { RecordingOverlay } from "./overlay.ts";
+import { PopoutWindows } from "./popouts.ts";
 import { PACKAGED_PLUGIN_ASSETS, REQUIRED_ASSETS, verifyBundledAssets } from "./bundled-assets.ts";
 import { createNetFetch } from "./net-fetch.ts";
 import { builtInDanmakuCredentials, SMOKE_DANMAKU_CREDENTIALS } from "./danmaku-credentials.ts";
@@ -458,19 +459,26 @@ if (!quitForUpdateFlag) void app.whenReady().then(async () => {
     window.show();
   }
   if (smoke) window.setIgnoreMouseEvents(true);
-  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  // The page opens nothing but its own tool windows (A-149): 对话, 速记, the screenshot just taken and 加入粗剪.
+  const popouts = new PopoutWindows({
+    parent: () => window,
+    backgroundColor: productWindow.backgroundColor,
+    save: (kind, bounds) => { void callOwner("settings.setShell", { popouts: { [kind]: bounds } }); },
+  });
+  window.webContents.setWindowOpenHandler((details) => popouts.answer(details));
+  window.webContents.on("did-create-window", (child, details) => popouts.adopt(child, details));
   const appUrl = rendererUrl();
   window.webContents.on("will-navigate", (event, target) => { if (!isAppPage(target, appUrl)) event.preventDefault(); });
   const isMainWindow = (contents: Electron.WebContents | null) => Boolean(contents && window && !window.isDestroyed() && contents === window.webContents);
   const permissions = window.webContents.session;
   permissions.setPermissionRequestHandler((contents, permission, callback, details) => {
     const media = (details as { mediaTypes?: string[] }).mediaTypes;
-    callback(permissionAllowed({ permission, requestingUrl: details.requestingUrl ?? contents.getURL(), mediaTypes: media, appUrl, fromAppWindow: isMainWindow(contents) }));
+    callback(permissionAllowed({ permission, requestingUrl: details.requestingUrl ?? contents.getURL(), mediaTypes: media, appUrl, fromAppWindow: isMainWindow(contents), fromPopout: popouts.owns(contents) }));
   });
   permissions.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => {
     const kind = (details as { mediaType?: string }).mediaType;
     return permissionAllowed({
-      permission, requestingUrl: details.requestingUrl ?? requestingOrigin, mediaTypes: kind === "audio" || kind === "unknown" ? ["audio"] : kind ? [kind] : [], appUrl, fromAppWindow: isMainWindow(contents),
+      permission, requestingUrl: details.requestingUrl ?? requestingOrigin, mediaTypes: kind === "audio" || kind === "unknown" ? ["audio"] : kind ? [kind] : [], appUrl, fromAppWindow: isMainWindow(contents), fromPopout: popouts.owns(contents),
     });
   });
   if (MAIN_WINDOW_VITE_DEV_SERVER_URL) await window.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
@@ -479,6 +487,11 @@ if (!quitForUpdateFlag) void app.whenReady().then(async () => {
   const callOwner = (commandId: string, input: unknown) => (appService && ownerGrant
     ? appService.call(actor, { commandId, idempotencyKey: createId("ovl"), input }, ownerGrant)
     : Promise.resolve(undefined));
+  // Where each tool window was left, for the next time it opens.
+  void callOwner("settings.getShell", {}).then(
+    (result) => popouts.remember((result as { value?: { popouts?: Parameters<PopoutWindows["remember"]>[0] } } | undefined)?.value?.popouts),
+    () => undefined,
+  );
   const overlay = new RecordingOverlay({
     preload: path.join(__dirname, "preload.cjs"),
     readRect: async () => {
