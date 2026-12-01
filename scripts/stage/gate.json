@@ -1456,8 +1456,7 @@
         "^the right pane's input: what goes with the next task ",
         "^quick tasks, notes and the reader context ",
         "^tasks sent from the comic and video pages ",
-        "^comic commands through the product app lets an agent read a page list inside its grant and nothing else",
-        "^the materials chooser: recordings of the open resource "
+        "^comic commands through the product app lets an agent read a page list inside its grant and nothing else"
       ]
     },
     {
@@ -1635,7 +1634,7 @@
         "^recording review shows the transcript as bubbles in time order",
         "^recording review plays one segment's interval from the kept audio and stops at its end",
         "^recording review explains that cleaned audio cannot be played",
-        "^recording review cleaning the audio asks for confirmation first",
+        "^recording review cleaning the audio shows a prominent button, supports cancel, and asks for confirmation first",
         "^recording review offers to keep audio that was staged under a discard setting",
         "^recording review a recording left pending is never described as deleted",
         "^a 30-minute reading session mapped to its sources cleaned the working audio only after every block and its anchors were stored"
@@ -1680,8 +1679,7 @@
         "^tasks sent from the comic and video pages ",
         "^pictures as material and the model that looks at them reports the missing capability instead of describing a picture it did not see",
         "^pictures as material and the model that looks at them lets a separate vision model read the picture",
-        "^pictures as material and the model that looks at them refuses more than four pictures",
-        "^the materials chooser: recordings of the open resource "
+        "^pictures as material and the model that looks at them refuses more than four pictures"
       ]
     },
     {
