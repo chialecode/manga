@@ -325,6 +325,24 @@ describe("opt-in tools and monotonic security invariants", () => {
     expect(JSON.stringify(requests[reqCountBeforeRegen]?.tools ?? [])).not.toContain("web_search");
   });
 
+  it("outside a project, reading web pages is left out of the 联网 switch's task before the check (A-146), on sending and on regenerating alike", async () => {
+    const server = await startMockProvider({ onRequest: () => undefined });
+    closers.push(server.close);
+    const ctx = await startApp();
+    apps.push(ctx);
+    ok(await run(ctx, "connections.upsert", {
+      label: "测试模型", protocol: "openai-chat-completions", baseUrl: server.url, modelId: "test-model", purpose: "text",
+      credentialHandle: ctx.app.stashSecret("outside-project-key"), profile: { capabilities: ["tools"], reasoningEffort: null },
+    }));
+    const sessionId = ok<{ id: string }>(await run(ctx, "agent.createSession", { title: "不在项目里" })).id;
+    ok(await run(ctx, "settings.setAgent", { disabledTools: ["webpage.fetch"] }));
+    const sent = ok<{ runId: string; allowedNetworkCommands: string[] }>(await run(ctx, "agent.send", { sessionId, text: "查一下", allowCommands: ["webpage.fetch"] }));
+    expect(sent.allowedNetworkCommands).toEqual([]);
+    await waitForRun(ctx.app, ctx.actor, ctx.grant.handle, sent.runId, 20_000);
+    const again = ok<{ runId: string }>(await run(ctx, "agent.regenerateRun", { runId: sent.runId, allowCommands: ["webpage.fetch"] }));
+    await waitForRun(ctx.app, ctx.actor, ctx.grant.handle, again.runId, 20_000);
+  });
+
   it("rejects unknown or OWNER_COMMANDS IDs in disabledTools and never widens privilege beyond existing boundaries", async () => {
     const ctx = await startApp();
     apps.push(ctx);

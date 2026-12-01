@@ -157,7 +157,7 @@ describe("tools turned off in 设置 › 智能体, in the chat (A-146: one 联�
     fireEvent.click(screen.getByTestId("chat-plus"));
     const semantic = screen.getByTestId("chat-plus-semantic") as HTMLButtonElement;
     expect(semantic.disabled).toBe(true);
-    expect(semantic.textContent).toContain("已在智能体设置中停用");
+    expect(semantic.textContent).toContain("已在设置 › 智能体中停用");
     expect(screen.queryByTestId("chat-plus-tools")).toBeNull();
     unmount();
 
@@ -166,6 +166,12 @@ describe("tools turned off in 设置 › 智能体, in the chat (A-146: one 联�
     const none = screen.getByTestId("chat-pill-search") as HTMLButtonElement;
     expect(none.disabled).toBe(true);
     expect(none.title).toBe("已在设置 › 智能体中停用：搜索网页、读取网页并存进本项目、查作品资料（Bangumi）");
+  });
+
+  it("the 联网 switch's hover text when search is unavailable here and also turned off: only that it was turned off", () => {
+    const network = networkSwitchFor(t, { webSearch: false, online: true }, false, () => undefined, { webSearch: true });
+    expect(network).toMatchObject({ allows: ["查作品资料（Bangumi）"], webSearch: false, missing: "已在设置 › 智能体中停用：搜索网页" });
+    expect(networkSwitchFor(t, { webSearch: false, online: true }, false, () => undefined)?.missing).toBe("搜索网页需要 DeepSeek 的对话模型或网页搜索服务");
   });
 
   it("the agent pane reads what is turned off and sends the 联网 switch without it", async () => {

@@ -247,7 +247,7 @@ export const zhCNWorkspace = {
   "chat.model.windowAll": "{size}（全部）",
   "chat.model.added": "已添加 {name}",
   "chat.plus.semantic": "本次允许语义检索（会调用 Embedding 服务）",
-  "chat.plus.semanticDisabled": "语义检索（已在智能体设置中停用）",
+  "chat.plus.semanticDisabled": "语义检索（已在设置 › 智能体中停用）",
   "chat.network.allows": "本次可以联网：{what}",
   "chat.network.privacy": "搜索词由模型根据对话生成，不放入资料库里的文件名与正文",
   "chat.network.webSearch": "搜索网页",

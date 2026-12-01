@@ -454,7 +454,7 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     return () => { live = false; };
   }, [active, shown.contextId, activeConnId, s.settings, s.shelfKey]);
 
-  // Keep per-tool disable state synchronized so opt-in items in "+" and search pill reflect Settings › 智能体.
+  // Keep what is turned off in 设置 › 智能体 (#157) in step, so the 联网 switch and semantic search in "+" show it.
   useEffect(() => {
     if (!active) return;
     let live = true;

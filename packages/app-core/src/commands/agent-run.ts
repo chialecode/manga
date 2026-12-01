@@ -1424,16 +1424,17 @@ function relaunchTurn(
   const projectId = typeof origSnapshot.contextId === "string" && app.projects.exists(origSnapshot.contextId) ? origSnapshot.contextId : null;
   const agentSettings = readAgentSettings(app.store);
   const disabledTools = new Set(agentSettings.disabledTools);
-  // A tool turned off in 设置 › 智能体 (#157) is refused when the retry asks for it again, and left out of what the first run was allowed.
-  for (const commandId of input.allowCommands ?? []) {
-    if (AGENT_OPT_IN_COMMANDS.includes(commandId) && disabledTools.has(commandId)) throw toolDisabledError(commandId);
-  }
   const asked = input.allowCommands !== undefined
     ? input.allowCommands
     : (origGrant?.allowedCommands ?? []).filter((cmd) => AGENT_OPT_IN_COMMANDS.includes(cmd) && !disabledTools.has(cmd));
   // The one 联网 switch asks for every outside lookup at once (A-146). Reading web pages into a project exists only in a project conversation, so
   // outside one it is left out of the task rather than refusing the whole task (a tab can outlive its conversation's move out of a project).
   const allowCommands = projectId ? asked : asked.filter((commandId) => commandId !== "webpage.fetch");
+  // A tool turned off in 设置 › 智能体 (#157) is refused when the retry asks for it again (after what is left out above, as on sending), and
+  // left out of what the first run was allowed.
+  for (const commandId of allowCommands) {
+    if (AGENT_OPT_IN_COMMANDS.includes(commandId) && disabledTools.has(commandId)) throw toolDisabledError(commandId);
+  }
 
   if (allowCommands.includes("metadata.search")) app.requireModule("metadata.search", "online metadata search");
   if (allowCommands.includes("semantic.search")) app.requireModule("semantic.search", "semantic search");
