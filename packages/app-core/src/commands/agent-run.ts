@@ -58,6 +58,7 @@ import {
   truncateToTokens,
 } from "../agent-context.ts";
 import { readAgentSettings } from "../agent-settings.ts";
+import { toolDisabledError } from "../agent-tools.ts";
 import { requestLimits } from "../model-probe.ts";
 import { connectionAccess } from "../providers/access.ts";
 import { estimateChatCost, providerFileOf, recordServiceUse } from "../providers/usage.ts";
@@ -458,8 +459,9 @@ async function agentLoop(
   const connection = snapshot.connectionId
     ? app.store.sqlite.prepare("SELECT * FROM provider_connections WHERE id = ?").get(snapshot.connectionId) as ConnectionRow | undefined
     : app.store.sqlite.prepare("SELECT * FROM provider_connections WHERE purpose = 'text' LIMIT 1").get() as ConnectionRow | undefined;
+  const disabledTools = new Set(readAgentSettings(app.store).disabledTools);
   const tools: ToolDefinition[] = [...AGENT_COMMANDS, ...AGENT_PROJECT_COMMANDS, ...AGENT_OPT_IN_COMMANDS]
-    .filter((commandId) => grant.allowedCommands.includes(commandId) && app.runtime.gateway.has(commandId) && (commandId !== "web.search" || hasSearchService(app)))
+    .filter((commandId) => !disabledTools.has(commandId) && grant.allowedCommands.includes(commandId) && app.runtime.gateway.has(commandId) && (commandId !== "web.search" || hasSearchService(app)))
     .map((commandId) => ({
       name: commandId,
       description: TOOL_DESCRIPTIONS[commandId] ?? commandId,
@@ -489,7 +491,7 @@ async function agentLoop(
   // Guard against sending native `deepseek_web_search` or `deepseek_read_url` / inline `title` to `deepseek-v4-pro` (even for older persisted profiles).
   const modelKey = ((connection as { provider_model?: string | null }).provider_model ?? connection.model_id).toLowerCase();
   const isV4Pro = extras.dialect === "deepseek" && modelKey === "deepseek-v4-pro";
-  const nativeSearch = grant.allowedCommands.includes("web.search") && extras.dialect === "deepseek" && !isV4Pro && profile.capabilities.includes("web_search");
+  const nativeSearch = !disabledTools.has("web.search") && grant.allowedCommands.includes("web.search") && extras.dialect === "deepseek" && !isV4Pro && profile.capabilities.includes("web_search");
   const autoReadUrl = extras.dialect === "deepseek" && !isV4Pro && (nativeSearch || URL_IN_TEXT.test(text));
   // Compute offered client tools BEFORE deciding `thinkingRaised`: only auto-raise thinking to `low` when `deepseek_web_search` is combined with client function tools.
   const ownTools = nativeSearch ? tools.filter((tool) => tool.name !== "web.search") : tools;
@@ -1112,14 +1114,17 @@ async function agentLoop(
         }
       }
       const commandId = call.name;
-      if (!grant.allowedCommands.includes(commandId) || !app.runtime.gateway.has(commandId)) {
+      const disabledNow = new Set(readAgentSettings(app.store).disabledTools);
+      const isDisabledTool = disabledNow.has(commandId);
+      if (isDisabledTool || !grant.allowedCommands.includes(commandId) || !app.runtime.gateway.has(commandId)) {
         const deniedId = createId("tool");
         const deniedAt = new Date().toISOString();
+        const err = isDisabledTool ? toolDisabledError(commandId) : new MangaError("FORBIDDEN", `tool ${commandId} is not admitted`);
         app.store.sqlite.prepare("INSERT INTO agent_tool_events(id, run_id, command_id, status, input_summary, created_at) VALUES (?,?,?,?,?,?)").run(deniedId, runId, commandId, "denied", call.arguments.slice(0, 200), deniedAt);
-        const deniedStep: AgentToolStep = { id: deniedId, name: commandId, status: "error", startedAt: deniedAt, elapsedMs: 0, error: `tool ${commandId} is not admitted` };
+        const deniedStep: AgentToolStep = { id: deniedId, name: commandId, status: "error", startedAt: deniedAt, elapsedMs: 0, error: err.message };
         liveRun.toolSteps = [...liveRun.toolSteps, deniedStep];
         app.emitAgentStream({ kind: "tool-step", sessionId, runId, step: deniedStep });
-        throw new MangaError("FORBIDDEN", `tool ${commandId} is not admitted`);
+        throw err;
       }
       if (AGENT_PROJECT_COMMANDS.includes(commandId) && takesProject(commandInputJsonSchema(commandId)) && parsed && typeof parsed === "object" && !("projectId" in parsed)) {
         try { parsed = { ...(parsed as Record<string, unknown>), projectId: app.agentAccess.projectOf(grant) }; } catch { /* the project is gone: the command itself says so */ }
@@ -1417,12 +1422,19 @@ function relaunchTurn(
   const origSnapshot = (orig.snapshot_json ? safeJsonValue(orig.snapshot_json) : {}) as Record<string, unknown>;
   const readResourceIds = (orig.read_resource_ids_json ? safeJsonValue(orig.read_resource_ids_json) : []) as string[];
   const projectId = typeof origSnapshot.contextId === "string" && app.projects.exists(origSnapshot.contextId) ? origSnapshot.contextId : null;
+  const agentSettings = readAgentSettings(app.store);
+  const disabledTools = new Set(agentSettings.disabledTools);
   const asked = input.allowCommands !== undefined
     ? input.allowCommands
-    : (origGrant?.allowedCommands ?? []).filter((cmd) => AGENT_OPT_IN_COMMANDS.includes(cmd));
+    : (origGrant?.allowedCommands ?? []).filter((cmd) => AGENT_OPT_IN_COMMANDS.includes(cmd) && !disabledTools.has(cmd));
   // The one 联网 switch asks for every outside lookup at once (A-146). Reading web pages into a project exists only in a project conversation, so
   // outside one it is left out of the task rather than refusing the whole task (a tab can outlive its conversation's move out of a project).
   const allowCommands = projectId ? asked : asked.filter((commandId) => commandId !== "webpage.fetch");
+  // A tool turned off in 设置 › 智能体 (#157) is refused when the retry asks for it again (after what is left out above, as on sending), and
+  // left out of what the first run was allowed.
+  for (const commandId of allowCommands) {
+    if (AGENT_OPT_IN_COMMANDS.includes(commandId) && disabledTools.has(commandId)) throw toolDisabledError(commandId);
+  }
 
   if (allowCommands.includes("metadata.search")) app.requireModule("metadata.search", "online metadata search");
   if (allowCommands.includes("semantic.search")) app.requireModule("semantic.search", "semantic search");
@@ -1431,7 +1443,6 @@ function relaunchTurn(
   const newRunId = createId("run");
   const now = new Date().toISOString();
   const runtime = currentRuntime(app);
-  const agentSettings = readAgentSettings(app.store);
   const chosenConn = chatConnection(app, projectId ? app.projects.modelConnectionOf(projectId) : null, agentSettings.chat.connectionId);
   const connectionRow = chosenConn ? app.store.sqlite.prepare("SELECT * FROM provider_connections WHERE id = ?").get(chosenConn.id) as ConnectionRow | undefined : undefined;
   const choice: ChatChoice = { reasoningEffort: agentSettings.chat.reasoningEffort, contextWindow: agentSettings.chat.contextWindow };

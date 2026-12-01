@@ -32,6 +32,7 @@ import { CoverService } from "./metadata/covers.ts";
 import { DEFAULT_MODEL_PROFILE } from "@manga/contracts/models";
 import { budgetOf } from "./agent-context.ts";
 import { readAgentSettings } from "./agent-settings.ts";
+import { toolDisabledError } from "./agent-tools.ts";
 import { sweepAgentMedia } from "./agent-media.ts";
 import { ResourceExtras } from "./metadata/extras.ts";
 import { MetadataService } from "./metadata/service.ts";
@@ -498,9 +499,10 @@ export class MangaProductApp {
     ], {
       hostFacets: ["service", "ui", "worker"],
       trustedScope: (actor, handle) => this.grants.trustedScope(actor, handle),
-      isCommandAdmitted: (_commandId, envelope) => {
+      isCommandAdmitted: (commandId, envelope) => {
         const grant = this.grants.get(envelope.scopeHandle);
         if (!grant || grant.revoked) return false;
+        if (grant.access !== "owner" && readAgentSettings(this.store).disabledTools.includes(commandId)) return false;
         return grant.allowedCommands.includes(envelope.commandId);
       },
     });
@@ -784,16 +786,18 @@ export class MangaProductApp {
   }
 
   issueAgentGrant(owner: ScopeGrant, actor: Actor, input: { sessionId?: string; runId?: string; readResourceIds: string[]; allowCommands?: string[]; projectId?: string | null }): ScopeGrant {
+    const disabled = new Set(readAgentSettings(this.store).disabledTools);
     return this.grants.issue({
       actor,
       sessionId: input.sessionId,
       runId: input.runId,
       // The network commands are not part of the standing set: the user adds them for one task, and only commands the task may ever use are accepted.
+      // User-disabled tools in `settings.agent.disabledTools` monotonically narrow this set and can never add commands outside the eligible pools.
       allowedCommands: [
         ...AGENT_COMMANDS,
         ...(input.projectId ? AGENT_PROJECT_COMMANDS : []),
         ...(input.allowCommands ?? []).filter((commandId) => AGENT_OPT_IN_COMMANDS.includes(commandId) && (commandId !== "webpage.fetch" || Boolean(input.projectId))),
-      ],
+      ].filter((commandId) => !disabled.has(commandId)),
       access: "enumerated",
       readResourceIds: input.readResourceIds,
       writeResourceIds: [],
@@ -898,6 +902,10 @@ export class MangaProductApp {
     }
     if (request.session_id !== (grant.sessionId ?? null) || request.run_id !== (grant.runId ?? null)) {
       throw new MangaError("FORBIDDEN", "idempotency key belongs to a different task");
+    }
+    if (grant.revoked) throw new MangaError("GRANT_REVOKED", "authorization has been revoked");
+    if (grant.access !== "owner" && readAgentSettings(this.store).disabledTools.includes(envelope.commandId)) {
+      throw toolDisabledError(envelope.commandId);
     }
     this.grants.assertCommand(grant, envelope.commandId);
     if (!this.runtime.gateway.has(envelope.commandId)) {
@@ -1076,8 +1084,12 @@ export class MangaProductApp {
       envelope.input = validateCommandInput(envelope.commandId, envelope.input);
       const grant = this.grants.get(grantHandle);
       if (!grant) throw new MangaError("FORBIDDEN", "unknown authorization handle");
-      this.grants.assertCommand(grant, envelope.commandId);
+      if (grant.revoked) throw new MangaError("GRANT_REVOKED", "authorization has been revoked");
       if (grant.actor.kind !== actor.kind || grant.actor.id !== actor.id) throw new MangaError("FORBIDDEN", "actor does not match grant");
+      if (grant.access !== "owner" && readAgentSettings(this.store).disabledTools.includes(envelope.commandId)) {
+        throw toolDisabledError(envelope.commandId);
+      }
+      this.grants.assertCommand(grant, envelope.commandId);
       const inputHash = createHash("sha256").update(JSON.stringify(envelope.input)).digest("hex");
       const request = this.store.sqlite.prepare("SELECT command_id, input_hash, actor_kind, actor_id, session_id, run_id, grant_fingerprint FROM command_requests WHERE idempotency_key = ?").get(envelope.idempotencyKey) as {
         command_id: string;
@@ -1356,7 +1368,9 @@ export class MangaProductApp {
       ? this.store.sqlite.prepare("SELECT id, status, input_text, snapshot_json, budget_json, runtime, model_id, input_tokens, output_tokens, created_at FROM agent_runs WHERE session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").get(session.id) as { id: string; status: string; input_text: string; snapshot_json: string | null; budget_json: string; runtime: string | null; model_id: string | null; input_tokens: number | null; output_tokens: number | null; created_at: string } | undefined
       : undefined;
     const snapshot = run?.snapshot_json ? safeJsonValue(run.snapshot_json) as { materials?: unknown[]; selection?: unknown; notes?: Array<{ objectId: string; revision: number; title: string; text?: string; truncated?: boolean }>; media?: FrozenMedia; history?: ChatMessage[]; contextText?: string | null; capturedAt?: string; runtime?: string } : undefined;
-    const chosenConn = chatConnection(this, session?.contextId ? this.projects.modelConnectionOf(session.contextId) : null, readAgentSettings(this.store).chat.connectionId);
+    const agentSettings = readAgentSettings(this.store);
+    const disabledTools = new Set(agentSettings.disabledTools);
+    const chosenConn = chatConnection(this, session?.contextId ? this.projects.modelConnectionOf(session.contextId) : null, agentSettings.chat.connectionId);
     const connection = chosenConn
       ? this.store.sqlite.prepare("SELECT id, protocol, model_id, runtime, base_url, purpose FROM provider_connections WHERE id = ?").get(chosenConn.id) as { id: string; protocol: string; model_id: string; runtime: string | null; base_url: string; purpose: string } | undefined
       : undefined;
@@ -1369,8 +1383,8 @@ export class MangaProductApp {
       buildInfo: this.buildInfo,
       scope: { sessionId: session?.id ?? null, sessionKind: session?.kind ?? null, targetId: session?.targetId ?? input.resourceId ?? input.workId ?? null, contextId: session?.contextId ?? null, page: input.page ?? null },
       model: connection ? { connectionId: connection.id, protocol: connection.protocol, modelId: connection.model_id, runtime: connection.runtime, host } : null,
-      tools: [...AGENT_COMMANDS, ...(session?.contextId ? AGENT_PROJECT_COMMANDS : [])].filter((commandId) => this.runtime.gateway.has(commandId)).map((commandId) => ({ id: commandId, description: TOOL_DESCRIPTIONS[commandId] ?? commandId })),
-      budget: run?.budget_json ? safeJsonValue(run.budget_json) : { ...readAgentSettings(this.store).limits, ...budgetOf(DEFAULT_MODEL_PROFILE) },
+      tools: [...AGENT_COMMANDS, ...(session?.contextId ? AGENT_PROJECT_COMMANDS : [])].filter((commandId) => !disabledTools.has(commandId) && this.runtime.gateway.has(commandId)).map((commandId) => ({ id: commandId, description: TOOL_DESCRIPTIONS[commandId] ?? commandId })),
+      budget: run?.budget_json ? safeJsonValue(run.budget_json) : { ...agentSettings.limits, ...budgetOf(DEFAULT_MODEL_PROFILE) },
       lastRun: run ? {
         runId: run.id, status: run.status, at: run.created_at, runtime: run.runtime, modelId: run.model_id, inputTokens: run.input_tokens, outputTokens: run.output_tokens,
         question: clip(run.input_text, 2000),
