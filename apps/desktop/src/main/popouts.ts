@@ -92,6 +92,28 @@ export class PopoutWindows {
       clearTimeout(timer);
       if (this.windows.get(kind) === win) this.windows.delete(kind);
     });
+    // Owned windows go with the app window when it is minimized, but not when it is hidden (closed to the tray): they hide
+    // with it then, and come back without taking the keys when it is shown again.
+    const parent = this.deps.parent();
+    let hiddenWithParent = false;
+    const parentHidden = () => {
+      if (win.isDestroyed() || !win.isVisible()) return;
+      hiddenWithParent = true;
+      win.hide();
+    };
+    const parentShown = () => {
+      if (!hiddenWithParent || win.isDestroyed()) return;
+      hiddenWithParent = false;
+      win.showInactive();
+    };
+    parent?.on("hide", parentHidden);
+    parent?.on("show", parentShown);
+    win.once("closed", () => {
+      if (parent && !parent.isDestroyed()) {
+        parent.removeListener("hide", parentHidden);
+        parent.removeListener("show", parentShown);
+      }
+    });
     if (kind === "shot") win.showInactive();
     else win.show();
   }

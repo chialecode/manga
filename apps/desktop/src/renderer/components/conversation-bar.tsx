@@ -1,3 +1,4 @@
+import { isNodeLike, windowOf } from "../lib/popout.tsx";
 import { useEffect, useRef, useState } from "react";
 import { History, MessageSquarePlus } from "lucide-react";
 import type { ConversationScope } from "@manga/contracts";
@@ -56,10 +57,12 @@ export function ConversationBar(props: {
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape" && !isImeEvent(event)) { event.stopPropagation(); setOpen(false); } };
-    const onDown = (event: MouseEvent) => { if (root.current && event.target instanceof Node && !root.current.contains(event.target)) setOpen(false); };
-    window.addEventListener("keydown", onKey, true);
-    window.addEventListener("mousedown", onDown);
-    return () => { window.removeEventListener("keydown", onKey, true); window.removeEventListener("mousedown", onDown); };
+    const onDown = (event: MouseEvent) => { if (root.current && isNodeLike(event.target) && !root.current.contains(event.target)) setOpen(false); };
+    // The window it is shown in: the app window, or 对话's own (A-149).
+    const win = windowOf(root.current);
+    win.addEventListener("keydown", onKey, true);
+    win.addEventListener("mousedown", onDown);
+    return () => { win.removeEventListener("keydown", onKey, true); win.removeEventListener("mousedown", onDown); };
   }, [open]);
 
   return (

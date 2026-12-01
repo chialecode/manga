@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import type { PopoutKind } from "@manga/contracts/reading";
@@ -127,6 +127,19 @@ function mirrorStyles(from: Document, to: Document): () => void {
   return () => { styles.disconnect(); theme.disconnect(); };
 }
 
+/**
+ * The document of the tool window something is drawn in, `null` in the app window: a dialog opened from inside (对话's
+ * confirmations) is put there, over what it belongs to, instead of in the app window behind it.
+ */
+const PopoutDocument = createContext<Document | null>(null);
+
+export function usePopoutDocument(): Document | null {
+  return useContext(PopoutDocument);
+}
+
+/** The one open window of each kind: opening another of the same kind (加入粗剪 from a second place) closes this one first. */
+const holders = new Map<PopoutKind, () => void>();
+
 export type PopoutWindowProps = {
   kind: PopoutKind;
   /** The window's title and the words on its top row. */
@@ -175,6 +188,8 @@ export function PopoutWindow(props: PopoutWindowProps) {
   focusRef.current = props.focus !== false;
 
   useEffect(() => {
+    // A window opened under a name that is still open is that window: the one there goes first, so this gets a new one.
+    holders.get(kind)?.();
     const win = opener(kind);
     if (!win) {
       setHost({ win: window, root: null });
@@ -189,27 +204,40 @@ export function PopoutWindow(props: PopoutWindowProps) {
     root.dataset.popout = kind;
     doc.body.appendChild(root);
     adopt(win);
-    // Closed from outside (Alt+F4, the app window closing): the page lets go of it as if its close button had been pressed.
     let done = false;
+    let shut = false;
+    const shutDown = () => {
+      if (shut) return;
+      shut = true;
+      window.clearInterval(watch);
+      win.removeEventListener("pagehide", lost);
+      release(win);
+      stopMirror();
+      if (holders.get(kind) === handOver) holders.delete(kind);
+      // A window opened again at once under the same name must be a new one, not this one on its way out.
+      try { win.name = ""; } catch { /* the window is gone */ }
+      win.close();
+    };
+    // Closed from outside (Alt+F4, the app window closing): the page lets go of it as if its close button had been pressed.
     const lost = () => {
       if (done) return;
       done = true;
       closeRef.current();
     };
+    // Another of this kind is opening: this one closes its window now and tells its owner it is gone.
+    const handOver = () => {
+      shutDown();
+      lost();
+    };
     win.addEventListener("pagehide", lost);
     const watch = window.setInterval(() => { if (win.closed) lost(); }, 500);
+    holders.set(kind, handOver);
     setHost({ win, root });
     if (focusRef.current) win.focus();
     else window.focus();
     return () => {
       done = true;
-      window.clearInterval(watch);
-      win.removeEventListener("pagehide", lost);
-      release(win);
-      stopMirror();
-      // A window opened again at once under the same name must be a new one, not this one on its way out.
-      try { win.name = ""; } catch { /* the window is gone */ }
-      win.close();
+      shutDown();
     };
   }, [kind]);
 
@@ -266,7 +294,7 @@ export function PopoutWindow(props: PopoutWindowProps) {
     </div>
   );
   if (host.root) {
-    return createPortal(frame, host.root);
+    return createPortal(<PopoutDocument.Provider value={host.win.document}>{frame}</PopoutDocument.Provider>, host.root);
   }
   return (
     <FullscreenPortal container={typeof document !== "undefined" ? document.body : null}>

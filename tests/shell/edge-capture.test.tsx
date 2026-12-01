@@ -487,7 +487,23 @@ describe("Dual fullscreen consistency (W & F) and 对话 in a window of its own"
     expect(shellRoot.getAttribute("data-immersive")).toBe("false");
   });
 
-  it("novel reader supports F shortcut for screen fullscreen and portals EdgeHandle + QuickNoteModal into document.fullscreenElement", async () => {
+  it("lets 对话's window go when its conversation is the tab in front, and does not bring it back over the picture on return (A-149)", async () => {
+    await openVideo();
+    fireEvent.keyDown(window, { key: "w" });
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true, altKey: true });
+    expect(await screen.findByTestId("chat-popout")).toBeTruthy();
+    // A conversation tab in front: 对话 is that tab, its window goes.
+    expect(screen.getByTestId("dock-tab-chat")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "n", ctrlKey: true });
+    await waitFor(() => expect(screen.queryByTestId("dock-tab-chat")).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId("chat-popout")).toBeNull());
+    // Back to the player: the window does not come back by itself.
+    fireEvent.keyDown(window, { key: "Tab", ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(screen.getByTestId("dock-tab-chat")).toBeTruthy());
+    expect(screen.queryByTestId("chat-popout")).toBeNull();
+  });
+
+  it("novel reader supports F shortcut for screen fullscreen, portals EdgeHandle + QuickNoteModal into document.fullscreenElement, and Ctrl+Alt+B there opens 对话 in a window of its own (A-149)", async () => {
     await openNovel();
     const page = screen.getByTestId("reading-page");
     const req = vi.fn(async () => { setFullscreenElement(page); });
@@ -504,6 +520,15 @@ describe("Dual fullscreen consistency (W & F) and 对话 in a window of its own"
     expect(page.contains(modal)).toBe(true);
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByTestId("quick-note-modal")).toBeNull();
+
+    // The dock's key opens 对话 in a window of its own here too (A-149); the dock behind the picture stays as it was.
+    const dockState = screen.getByTestId("shell-dock").getAttribute("data-shell-state");
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true, altKey: true });
+    expect(await screen.findByTestId("chat-popout")).toBeTruthy();
+    expect(screen.getByTestId("shell-dock").getAttribute("data-shell-state")).toBe(dockState);
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true, altKey: true });
+    await waitFor(() => expect(screen.queryByTestId("chat-popout")).toBeNull());
+    expect(screen.getByTestId("shell-dock").getAttribute("data-shell-state")).toBe(dockState);
   });
 });
 

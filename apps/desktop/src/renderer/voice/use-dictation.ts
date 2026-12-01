@@ -80,8 +80,14 @@ type SessionRuntime = {
   completed: boolean;
 };
 
+// The capsule and the pill are drawn in the app window: an input in a tool window of its own (A-149) has its rectangle in that
+// window's coordinates, so they keep their default place there instead of one measured in the wrong window.
+function inAppWindow(el: HTMLElement | null | undefined): boolean {
+  return Boolean(el) && el!.ownerDocument === document;
+}
+
 function computePaneAnchor(el: HTMLElement | null): CapsuleAnchor {
-  if (!el || typeof window === "undefined") return null;
+  if (!el || typeof window === "undefined" || !inAppWindow(el)) return null;
   const pane = el.closest(".dock-pane, .shell-dock, .settings-pane, [role='dialog'], .shell-main") as HTMLElement | null;
   if (!pane) return null;
   const rect = pane.getBoundingClientRect();
@@ -93,7 +99,7 @@ function computePaneAnchor(el: HTMLElement | null): CapsuleAnchor {
 }
 
 function computePillAnchor(target: EditableTargetHandle | null): { left: number; bottom: number } | null {
-  if (!target || typeof window === "undefined" || window.innerHeight <= 0) return null;
+  if (!target || typeof window === "undefined" || window.innerHeight <= 0 || !inAppWindow(target.element)) return null;
   const rect = target.getRect();
   if (!rect || rect.width <= 0 || rect.height <= 0) return null;
   return {

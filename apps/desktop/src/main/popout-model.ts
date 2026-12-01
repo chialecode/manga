@@ -23,6 +23,8 @@ const MIN_VISIBLE = 48;
 
 const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), Math.max(low, high));
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const overlap = (a: Rect, b: Rect) =>
+  Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
 
 /**
  * Which popout a `window.open` of the app window asks for. Only a blank page named for one of the kinds is one; any other
@@ -60,9 +62,11 @@ export function placePopout(kind: PopoutKind, saved: Partial<PopoutBounds> | nul
       width: finite(saved.width) ? saved.width : size.width,
       height: finite(saved.height) ? saved.height : size.height,
     };
-    // The top row (where the window is dragged) has to be reachable on the screen it is kept on.
-    const home = areas.find((area) => box.x + MIN_VISIBLE <= area.x + area.width && box.x + box.width - MIN_VISIBLE >= area.x
+    // The top row (where the window is dragged) has to be reachable on the screen it is kept on; of the screens where it is,
+    // the one with most of the window (a window mostly on the second screen stays there, not pulled onto the first).
+    const reachable = areas.filter((area) => box.x + MIN_VISIBLE <= area.x + area.width && box.x + box.width - MIN_VISIBLE >= area.x
       && box.y >= area.y - MIN_VISIBLE / 2 && box.y + MIN_VISIBLE / 2 <= area.y + area.height);
+    const home = reachable.reduce<Rect | null>((best, area) => (best && overlap(box, best) >= overlap(box, area) ? best : area), null);
     if (home) return fit(box, home);
   }
   const centerX = appWindow.x + appWindow.width / 2;

@@ -1,9 +1,11 @@
 /** @vitest-environment jsdom */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTranslator } from "@manga/i18n";
 import { QuickNoteModal } from "../../apps/desktop/src/renderer/components/capture/quick-note-modal.tsx";
+import { Modal } from "../../apps/desktop/src/renderer/components/modal.tsx";
+import { Popup } from "../../apps/desktop/src/renderer/components/popup.tsx";
 import { focusedDocument, listenEverywhere, PopoutWindow, setPopoutOpener } from "../../apps/desktop/src/renderer/lib/popout.tsx";
 import { captureEditableTarget } from "../../apps/desktop/src/renderer/voice/editable-target.ts";
 
@@ -109,6 +111,55 @@ describe("a tool window of its own (A-149)", () => {
     composing = false;
     fireEvent.keyDown(within(noteDoc.body).getByTestId("in-note"), { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes the window of the same kind that is open before it opens another (加入粗剪 from a second place)", async () => {
+    const opened = openInFrames();
+    const firstClosed = vi.fn();
+    const pair = (first: boolean, second: boolean) => (
+      <>
+        {first ? <PopoutWindow kind="roughcut" title="加入粗剪" closeLabel="关闭" onClose={firstClosed} testId="first-popout"><p>第一个</p></PopoutWindow> : null}
+        {second ? <PopoutWindow kind="roughcut" title="加入粗剪" closeLabel="关闭" onClose={() => undefined} testId="second-popout"><p data-testid="second-content">第二个</p></PopoutWindow> : null}
+      </>
+    );
+    const view = render(pair(true, false));
+    await waitFor(() => expect(opened).toHaveLength(1));
+    view.rerender(pair(true, true));
+    await waitFor(() => expect(opened).toHaveLength(2));
+    expect(firstClosed).toHaveBeenCalledTimes(1);
+    expect(opened[0]!.closed()).toBe(true);
+    expect(opened[0]!.win.name).toBe("");
+    // The second has a window of its own, and the first going away afterwards does not close it.
+    await waitFor(() => expect(within(opened[1]!.win.document.body).getByTestId("second-content")).toBeTruthy());
+    view.rerender(pair(false, true));
+    expect(opened).toHaveLength(2);
+    expect(opened[1]!.closed()).toBe(false);
+  });
+
+  it("puts a dialog opened inside in its window, and closes a menu there on a click elsewhere in it", async () => {
+    const opened = openInFrames();
+    const menuClosed = vi.fn();
+    function Inside() {
+      const anchor = useRef<HTMLButtonElement>(null);
+      return (
+        <>
+          <button type="button" ref={anchor} data-testid="menu-anchor">+</button>
+          <Popup anchor={anchor} onClose={menuClosed} testId="inside-menu"><p>菜单</p></Popup>
+          <p data-testid="elsewhere">别处</p>
+          <Modal title="删除这段对话？" closeLabel="取消" onClose={() => undefined} testId="inside-confirm"><p>确认</p></Modal>
+        </>
+      );
+    }
+    render(<PopoutWindow kind="chat" title="对话" closeLabel="关闭" onClose={() => undefined} testId="probe-popout" role="region" escape="keep"><Inside /></PopoutWindow>);
+    await waitFor(() => expect(opened).toHaveLength(1));
+    const doc = opened[0]!.win.document;
+    await waitFor(() => expect(within(doc.body).getByTestId("inside-confirm")).toBeTruthy());
+    expect(screen.queryByTestId("inside-confirm")).toBeNull();
+    expect(within(doc.body).getByTestId("inside-menu")).toBeTruthy();
+    fireEvent.pointerDown(within(doc.body).getByTestId("menu-anchor"));
+    expect(menuClosed).not.toHaveBeenCalled();
+    fireEvent.pointerDown(within(doc.body).getByTestId("elsewhere"));
+    expect(menuClosed).toHaveBeenCalledTimes(1);
   });
 
   it("is drawn inside the page when no window can be opened", async () => {

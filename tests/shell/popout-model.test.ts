@@ -47,6 +47,14 @@ describe("the tool windows of the app window (A-149)", () => {
     expect(fitted).toEqual({ x: 0, y: 0, width: 800, height: 500 });
   });
 
+  it("keeps one that straddles two screens on the screen with most of it", () => {
+    // Mostly on the left screen, its right edge over the primary one: it stays on the left screen.
+    const straddling = { x: -400, y: 300, width: 460, height: 260 };
+    expect(placePopout("note", straddling, [primary, left], appWindow)).toEqual({ x: -460, y: 300, width: 460, height: 260 });
+    // Mostly on the primary one: pulled onto it.
+    expect(placePopout("note", { x: -60, y: 300, width: 460, height: 260 }, [primary, left], appWindow)).toEqual({ x: 0, y: 300, width: 460, height: 260 });
+  });
+
   it("puts one left on a screen that is gone back beside the app window", () => {
     const gone = { x: 4000, y: 200, width: 420, height: 640 };
     expect(placePopout("chat", gone, [primary], appWindow)).toEqual(placePopout("chat", undefined, [primary], appWindow));

@@ -222,6 +222,10 @@ export function Workbench(props: {
   const focusedShot = useFocusedScreenshot();
   // 对话 in a tool window of its own (A-149): the dock's `对话` then says where it went and can take it back.
   const [chatOut, setChatOut] = useState(false);
+  // 对话 hidden here (its conversation is the tab in front, or nothing has one) ends its window: coming back does not bring it up
+  // again over the picture and take the keys from the player.
+  const chatGone = !dockScope || dockScope.chatHidden;
+  useEffect(() => { if (chatGone) setChatOut(false); }, [chatGone]);
   const chatOutRef = useRef<HTMLDivElement>(null);
   const focusChatOut = useCallback(() => {
     let tries = 0;

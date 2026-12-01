@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
+import { usePopoutDocument } from "../lib/popout.tsx";
 
 /**
  * A modal or side drawer on Radix Dialog: focus is trapped and restored, Escape closes, and the page behind is inert.
@@ -18,13 +19,17 @@ export function Modal(props: {
   className?: string;
   children: ReactNode;
   footer?: ReactNode;
-  /** Where the dialog is put instead of the page's body: the element in screen full screen, so the dialog shows over the picture. */
+  /**
+   * Where the dialog is put instead of the page's body: the element in screen full screen, so the dialog shows over the picture.
+   * Opened from inside a tool window of its own (A-149), it is put in that window by default.
+   */
   container?: Element | null;
 }) {
   const drawer = props.variant === "drawer";
+  const popoutDoc = usePopoutDocument();
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) props.onClose(); }}>
-      <Dialog.Portal container={props.container ?? undefined}>
+      <Dialog.Portal container={props.container ?? popoutDoc?.body ?? undefined}>
         <Dialog.Overlay className="modal-overlay" />
         <Dialog.Content
           className={`${drawer ? "modal-content modal-drawer" : "modal-content modal-dialog"}${props.className ? ` ${props.className}` : ""}`}

@@ -241,12 +241,15 @@ export function ShellFrame(props: {
   function pin(side: Side) {
     // The settings directory stays while the settings are on: the switch has nothing to fold.
     if (side === "sidebar" && settingsOn && chrome.sidebar === "dock") return;
+    // In either full screen the key opens 对话 in its own window instead of the dock over the picture (A-149); in screen full
+    // screen alone the dock would only change behind the picture.
+    const screenFull = typeof document !== "undefined" && Boolean(document.fullscreenElement);
+    if (side === "dock" && (immersive || screenFull) && dockActive && props.onImmersiveDock && hover.overlay !== "dock") {
+      props.onImmersiveDock();
+      return;
+    }
     if (side === "dock" && immersive) {
       if (!dockActive) return;
-      if (props.onImmersiveDock && hover.overlay !== "dock") {
-        props.onImmersiveDock();
-        return;
-      }
       if (hover.overlay === "dock") {
         setHover(initialHover());
       } else {
