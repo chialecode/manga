@@ -526,6 +526,8 @@
    a switch that is on takes the accent's soft ground (the same as `@` while its picker is open). Only "send" is a filled circle. */
 .chat-bar .icon-button, .chat-bar-right .menu-button { width: 28px; height: 28px; padding: 0; justify-content: center; border-radius: 8px; flex-shrink: 0; }
 .chat-mention-btn:hover, .chat-mention-btn.is-active { background: var(--color-accent-soft); color: var(--color-accent); }
+/* The pointer button: pressed while what the person is watching goes with the question (A-146). */
+.chat-context-btn.is-active { background: var(--color-accent-soft); color: var(--color-accent); }
 .chat-pill {
   display: inline-flex;
   align-items: center;

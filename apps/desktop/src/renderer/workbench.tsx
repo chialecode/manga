@@ -556,7 +556,7 @@ export function Workbench(props: {
         running: agent.running,
         readerContext: readerContext.get(),
         tags: quoteTags.all(),
-        composer: { draftLength: composer.draft.length, materials: composer.materials.length, notes: composer.noteMaterials.length, images: composer.images.map((image) => ({ materialId: image.materialId, width: image.width, height: image.height, bytes: image.bytes, preview: image.preview })), allowOnline: composer.allowOnline, subtitleAheadMin: composer.subtitleAheadMin, recordings: composer.recordings },
+        composer: { draftLength: composer.draft.length, images: composer.images.map((image) => ({ materialId: image.materialId, width: image.width, height: image.height, bytes: image.bytes, preview: image.preview })), allowNetwork: Boolean(composer.allowNetwork), refs: composer.pendingRefs?.length ?? 0 },
       }}
       events={noticeLog}
       version={s.shelfKey}

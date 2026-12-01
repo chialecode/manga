@@ -253,11 +253,9 @@ export async function runReadingLoopSmoke(appService: MangaProductApp, grant: st
   askTagShown = askBubbled && await waitUntil(view, `document.querySelector('[data-testid="chat-tag-selection"]')`, 8000);
   if (askTagShown && recorded) {
     await ensureDock(view);
-    await clickTestId(view, "chat-plus");
-    if (await clickTestId(view, "chat-plus-materials")) {
-      await clickTestId(view, `note-material-${recorded.id}`, 8000);
-      await clickTestId(view, "materials-dialog-close");
-    }
+    // The note goes with the question as an @ reference, cited from the dock's notes (A-146).
+    await openDockKind(view, "note");
+    await clickTestId(view, `dock-note-cite-${recorded.id}`, 8000);
     await clickTestId(view, "dock-tab-chat");
     await setField(view, "agent-composer", ASK_TEXT);
     await waitUntil(view, `(document.querySelector('[data-testid="agent-composer"]')?.value ?? "") === ${JSON.stringify(ASK_TEXT)}`, 3000);

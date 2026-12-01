@@ -479,6 +479,12 @@ describe("online metadata search for a task", () => {
     // The task may search by text but not attach a result to a work.
     const withWork = await run(ctx, "metadata.search", { query: "x", workId: "w" }, String(allowed.grantHandle), { kind: "agent", id: `agent:${allowed.runId}` });
     expect(withWork.error?.code).toBe("FORBIDDEN");
+    // The 联网 switch asks for reading web pages too (A-146); outside a project conversation that is left out, and the task still runs.
+    const bundled = ok<Record<string, any>>(await send(ctx, { sessionId, text: "查一下", allowCommands: ["metadata.search", "webpage.fetch"] }));
+    expect(bundled.allowedNetworkCommands).toEqual(["metadata.search"]);
+    await finish(ctx, { value: bundled } as Call);
+    const fetchDenied = await run(ctx, "webpage.fetch", { url: "https://example.invalid/" }, String(bundled.grantHandle), { kind: "agent", id: `agent:${bundled.runId}` });
+    expect(fetchDenied.status).toBe("error");
 
     ok(await run(ctx, "settings.setModule", { featureId: "metadata", enabled: false }));
     const off = await send(ctx, { sessionId, text: "查一下", allowCommands: ["metadata.search"] });

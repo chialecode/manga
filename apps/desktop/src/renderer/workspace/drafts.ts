@@ -73,13 +73,13 @@ export class Drafts {
     if (!from) return;
     const to = this.map.get(toKey);
     const fromHasContent = Boolean(
-      from.draft || from.materials.length || from.noteMaterials.length || from.images.length || (from.files?.length ?? 0) || from.recordings.length
+      from.draft || from.images.length || (from.files?.length ?? 0)
       || (from.pendingRefs?.length ?? 0)
-      || from.allowOnline || from.allowSemantic || from.allowWebpage || from.allowWebSearch || from.subtitleAheadMin,
+      || from.allowSemantic || from.allowNetwork,
     );
     if (!fromHasContent) return;
     const toHasContent = Boolean(
-      to && (to.draft || to.materials.length || to.noteMaterials.length || to.images.length || (to.files?.length ?? 0) || to.recordings.length || (to.pendingRefs?.length ?? 0)),
+      to && (to.draft || to.images.length || (to.files?.length ?? 0) || (to.pendingRefs?.length ?? 0)),
     );
     if (toHasContent) return;
     this.map.set(toKey, { ...from });
@@ -102,16 +102,10 @@ export class Drafts {
     const next: ComposerState = { ...existing, ...delta };
     const textChanged = next.draft !== existing.draft;
     const metaChanged = (
-      next.materials !== existing.materials
-      || next.noteMaterials !== existing.noteMaterials
-      || next.images !== existing.images
+      next.images !== existing.images
       || next.files !== existing.files
-      || next.recordings !== existing.recordings
-      || next.allowOnline !== existing.allowOnline
       || next.allowSemantic !== existing.allowSemantic
-      || next.allowWebpage !== existing.allowWebpage
-      || next.allowWebSearch !== existing.allowWebSearch
-      || next.subtitleAheadMin !== existing.subtitleAheadMin
+      || next.allowNetwork !== existing.allowNetwork
       || next.pendingRefs !== existing.pendingRefs
     );
     if (!textChanged && !metaChanged) return;
@@ -123,15 +117,13 @@ export class Drafts {
     this.emit(key, textChanged, metaChanged);
   }
 
-  /** Removes a deleted recording id from every open composer draft (recordings & pendingRefs). */
+  /** Removes a deleted recording from every open composer draft's pending `@` references. */
   pruneRecording(recordingId: string): void {
     for (const [key, state] of this.map.entries()) {
-      const hasRec = state.recordings.includes(recordingId);
       const hasPending = (state.pendingRefs ?? []).some((ref) => ref.kind === "recording" && ref.targetId === recordingId);
-      if (!hasRec && !hasPending) continue;
+      if (!hasPending) continue;
       this.update(key, (cur) => ({
-        ...(hasRec ? { recordings: cur.recordings.filter((id) => id !== recordingId) } : {}),
-        ...(hasPending ? { pendingRefs: (cur.pendingRefs ?? []).filter((ref) => !(ref.kind === "recording" && ref.targetId === recordingId)) } : {}),
+        pendingRefs: (cur.pendingRefs ?? []).filter((ref) => !(ref.kind === "recording" && ref.targetId === recordingId)),
       }));
     }
   }

@@ -101,8 +101,9 @@ export async function runDeepSeekSmoke(input: { appService: MangaProductApp; gra
   const expanded = thinking && await js<boolean>(view, `(() => { const box = document.querySelector('[data-testid^="bubble-thinking-"]'); if (!box) return false; box.querySelector("summary")?.click(); return box.open === true && (box.textContent ?? "").length > 0; })()`);
   chatDetail.loop = { looped, answered, thinking, expanded };
   await shot("chat-thinking", "page-agent");
-  const plus = await clickTestId(view, "chat-plus", 4000) && await waitUntil(view, present("chat-plus-websearch"), 4000);
-  const ticked = plus && await clickTestId(view, "chat-plus-websearch", 3000) && await waitUntil(view, `document.querySelector('[data-testid="chat-pill-search"]')?.getAttribute("aria-pressed") === "true"`, 4000);
+  // The one 联网 switch (A-146) turns web search on for this question.
+  const plus = await waitUntil(view, present("chat-pill-search"), 4000);
+  const ticked = plus && await clickTestId(view, "chat-pill-search", 3000) && await waitUntil(view, `document.querySelector('[data-testid="chat-pill-search"]')?.getAttribute("aria-pressed") === "true"`, 4000);
   const searched = ticked && await send("联网搜索一下示例来源");
   const sources = searched && await waitUntil(view, `document.querySelector('[data-testid^="bubble-sources-"]') && document.querySelector('[data-testid^="bubble-sources-"]').textContent.includes("示例来源")`, 10_000);
   const tickCleared = await js<boolean>(view, `document.querySelector('[data-testid="chat-pill-search"]')?.getAttribute("aria-pressed") !== "true"`);

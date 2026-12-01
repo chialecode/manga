@@ -108,8 +108,8 @@ export function useReaderContext(): ReaderContext | null {
   return useSyncExternalStore(readerContext.subscribe, readerContext.snapshot, readerContext.snapshot);
 }
 
-/** The mediaContext an `agent.send` carries, from the exact position. `subtitleAheadMs` is the user's explicit widening for this send. */
-export function mediaContextFor(context: ReaderContext | null, options: { region?: { x: number; y: number; width: number; height: number }; subtitleAheadMs?: number } = {}) {
+/** The mediaContext an `agent.send` carries, from the exact position. Subtitles are read only up to it: the composer offers no widening (A-146). */
+export function mediaContextFor(context: ReaderContext | null, options: { region?: { x: number; y: number; width: number; height: number } } = {}) {
   if (!context || context.kind === "novel") return undefined;
   if (context.kind === "comic") {
     return { comic: { resourceId: context.resourceId, resourceRevisionId: context.revisionId, pageId: context.pageId, ...(options.region ? { region: options.region } : {}) } };
@@ -121,7 +121,6 @@ export function mediaContextFor(context: ReaderContext | null, options: { region
       positionMs: Math.max(0, Math.round(context.positionMs)),
       ...(context.frame != null ? { frame: context.frame } : {}),
       ...(context.interval ? { interval: { startMs: Math.round(context.interval.startMs), endMs: Math.round(context.interval.endMs) } } : {}),
-      ...(options.subtitleAheadMs ? { subtitleAheadMs: options.subtitleAheadMs } : {}),
     },
   };
 }

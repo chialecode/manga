@@ -398,11 +398,8 @@ describe("Live IPC Stream Patching & Draft Isolation", () => {
             onStop={() => {}}
             onSend={() => {}}
             sending={false}
-            plus={{ attach: null, online: false, subtitle: false, allowOnline: false, subtitleAheadMin: 0, materials: 0 }}
+            plus={{ attach: null }}
             onAttach={() => {}}
-            onToggleOnline={() => {}}
-            onSubtitleAhead={() => {}}
-            onMaterials={() => {}}
             mic={null}
           />
         </div>
@@ -459,12 +456,9 @@ describe("Composer Pills, Pure-AI Running Stop, Drag/Paste, Balance & Dark Dange
         onStop={onStop}
         onSend={onSend}
         sending={false}
-        plus={{ attach: null, online: false, webSearch: true, allowWebSearch: true, subtitle: false, allowOnline: false, subtitleAheadMin: 0, materials: 0 }}
+        plus={{ attach: null }}
+        network={{ allows: ["搜索网页"], on: true, webSearch: true, onToggle: onToggleSearch }}
         onAttach={() => {}}
-        onToggleOnline={() => {}}
-        onToggleWebSearch={onToggleSearch}
-        onSubtitleAhead={() => {}}
-        onMaterials={() => {}}
       />,
     );
 
