@@ -248,8 +248,23 @@ describe("the shell preference", () => {
     const newer = { ...saved, toolbar: { pinned: true }, reading: { ...saved.reading, theme: "night", glyphs: "wide" }, popouts: { chat: { x: 10, y: 20, width: 420, height: 640, docked: true } } };
     expect(ShellPreferenceSchema.safeParse(newer).success).toBe(false);
     expect(readShellPreference(newer)).toEqual({ ...saved, reading: { ...saved.reading, theme: "night" }, popouts: { chat: { x: 10, y: 20, width: 420, height: 640 } } });
-    // A value it does not know (a dock tab added later) puts that part back to its default; the others stay.
-    expect(readShellPreference({ ...saved, dock: { visible: false, width: 400, tab: "whiteboard" } })).toEqual({ ...saved, dock: DEFAULT_SHELL_PREFERENCE.dock });
+    // A value it does not know inside a part takes that field's default, or leaves its list; the rest of the part stays.
+    expect(readShellPreference({ ...saved, dock: { visible: false, width: 400, tab: "whiteboard" } })).toEqual({ ...saved, dock: { visible: false, width: 400 } });
+    expect(readShellPreference({ ...saved, reading: { ...saved.reading, theme: "sepia", fontSizePx: 22 } })).toEqual({ ...saved, reading: { ...saved.reading, fontSizePx: 22 } });
+    const rail = { hidden: ["video"], view: "note", open: { note: ["", "prj_a"] }, settingsPage: "agent", order: ["note", "comic"], display: { comic: "list" } };
+    expect(readShellPreference({
+      ...saved,
+      rail: { hidden: ["video", "gallery"], view: "note", open: { note: ["", "prj_a"], gallery: [""] }, settingsPage: "agent", order: ["note", "gallery", "comic"], display: { comic: "list", gallery: "list" } },
+    })).toEqual({ ...saved, rail });
+    expect(readShellPreference({ ...saved, rail: { ...rail, view: "gallery" } })).toEqual({ ...saved, rail: { ...rail, view: "home" } });
+    // A part that does not read as a whole takes the part's default.
+    expect(readShellPreference({ ...saved, sidebar: "wide" })).toEqual({ ...saved, sidebar: DEFAULT_SHELL_PREFERENCE.sidebar });
+    expect(readShellPreference({ ...saved, popouts: { note: { x: 1, y: 2, width: 460, height: 260 }, chat: { x: 1 } } })).toEqual(saved);
+    // Keys from the saved text are only ever dropped, never followed into the prototype.
+    const tricky = JSON.parse(`{"__proto__": {"polluted": true}, "spoilerGuard": true, "reading": {"__proto__": {"polluted": true}}, "extra": 1}`) as Record<string, unknown>;
+    const read = readShellPreference({ ...DEFAULT_SHELL_PREFERENCE, ...tricky, reading: { ...DEFAULT_SHELL_PREFERENCE.reading, ...(tricky.reading as object) } });
+    expect(read).toEqual({ ...DEFAULT_SHELL_PREFERENCE, spoilerGuard: true });
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
     // Not a version 2 record: nothing is kept.
     for (const other of [{ ...saved, version: 3 }, { ...saved, version: 1 }, null, [], "shell", 2]) expect(readShellPreference(other), JSON.stringify(other)).toBeNull();
   });
