@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { startApp, tempProfile } from "../helpers/app.ts";
-import { seedComic } from "../helpers/media-seed.ts";
+import { seedComic, seedVideo } from "../helpers/media-seed.ts";
 
 type App = Awaited<ReturnType<typeof startApp>>;
 type Call = Awaited<ReturnType<App["app"]["call"]>>;
@@ -262,5 +262,53 @@ describe("mind maps (AT-27)", () => {
     ok(await run(ctx, "project.delete", { projectId }));
     expect(sqlite.prepare("SELECT COUNT(*) AS n FROM mindmaps").get()).toEqual({ n: 0 });
     expect(sqlite.prepare("SELECT COUNT(*) AS n FROM mindmap_nodes").get()).toEqual({ n: 0 });
+  });
+
+  it("uses dock-consistent labels for recording references and markdown export, never raw ISO timestamps", async () => {
+    const ctx = await boot();
+    const db = ctx.app.store.sqlite;
+    const ep2 = seedVideo(ctx.app, {
+      title: "[Fansub] Anime 02.mkv",
+      ordinal: { type: "episode", number: 2, label: "第 2 集" },
+    });
+    db.prepare("UPDATE works SET title = ? WHERE id = ?").run("导图番剧", ep2.workId);
+
+    const stamp = "2026-11-28T16:47:29.328Z";
+    db.prepare("INSERT INTO capture_sessions(id, clock_json, status, created_at, updated_at, stage, work_id) VALUES (?,?,?,?,?,?,?)")
+      .run("cap-mm-ep", "{}", "done", stamp, stamp, "done", ep2.workId);
+    db.prepare("INSERT INTO capture_events(session_id, payload_json, offset_ms, reason, resource_id, resource_revision_id, work_id, unit_kind, unit_type, unit_number, unit_label) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+      .run("cap-mm-ep", "{}", 0, "start", ep2.resourceId, ep2.revisionId, ep2.workId, "ordinal", "episode", 2, "第 2 集");
+    db.prepare("INSERT INTO capture_sessions(id, clock_json, status, created_at, updated_at, stage, work_id) VALUES (?,?,?,?,?,?,?)")
+      .run("cap-mm-free", "{}", "done", stamp, stamp, "done", null);
+
+    const dockRecs = ok<{ items: Array<{ id: string; title: string }> }>(
+      await run(ctx, "scope.records", { scope: { kind: "global" }, filter: { type: "recording" } }),
+    );
+    const { mapId } = await map(ctx, "录音导图");
+    const root = (await get(ctx, mapId)).nodes[0]!.id;
+    await edit(ctx, mapId, [
+      { type: "addRef", nodeId: root, kind: "recording", targetId: "cap-mm-ep" },
+      { type: "addRef", nodeId: root, kind: "recording", targetId: "cap-mm-free" },
+    ]);
+
+    const doc = await get(ctx, mapId);
+    const refs = doc.nodes[0]!.refs;
+    expect(refs.map((ref) => [ref.targetId, ref.label, ref.state])).toEqual([
+      ["cap-mm-ep", "导图番剧 · 第 2 集", "ok"],
+      ["cap-mm-free", "录音 2026-11-28 16:47", "ok"],
+    ]);
+    for (const ref of refs) {
+      expect(ref.label).toBe(dockRecs.items.find((item) => item.id === ref.targetId)?.title);
+      expect(ref.label).not.toContain("2026-11-28T16:47");
+    }
+
+    const dir = path.join(tempProfile(), "out");
+    fs.mkdirSync(dir);
+    const handle = ctx.app.registerPath("export", dir);
+    const md = ok<{ fileName: string }>(await run(ctx, "mindmap.export", { mapId, format: "markdown", pathHandle: handle }));
+    const exported = fs.readFileSync(path.join(dir, md.fileName), "utf8");
+    expect(exported).toContain("导图番剧 · 第 2 集");
+    expect(exported).toContain("录音 2026-11-28 16:47");
+    expect(exported).not.toContain("2026-11-28T16:47:29.328Z");
   });
 });

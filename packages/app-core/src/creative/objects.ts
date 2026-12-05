@@ -1,4 +1,5 @@
 import type { DrizzleStore } from "@manga/storage-drizzle";
+import { formatRecordingDisplayName, formatResourceDisplayName } from "../domain/resource-label.ts";
 import { resolveWorkFamily } from "../domain/virtual-entry.ts";
 import { inLibrarySql } from "../library-locations.ts";
 
@@ -35,8 +36,44 @@ export type ObjectOpens = {
   position?: { kind: "temporal"; startMs: number } | { kind: "image"; pageId: string };
 };
 
+/** Computes a recording's display name using the same work/episode/fallback rule as `scopeRecords`. */
+function describeRecordingLabel(store: DrizzleStore, id: string, sessionWorkId: string | null, createdAt: string | null): string {
+  const primaryEv = store.sqlite.prepare(
+    `SELECT resource_id AS resourceId, work_id AS workId, unit_label AS unitLabel
+     FROM capture_events
+     WHERE session_id = ?
+     ORDER BY CASE WHEN resource_id IS NOT NULL THEN 0 ELSE 1 END, offset_ms, id
+     LIMIT 1`,
+  ).get(id) as { resourceId: string | null; workId: string | null; unitLabel: string | null } | undefined;
+  const resource = primaryEv?.resourceId
+    ? store.sqlite.prepare("SELECT title, ordinal_label AS ordinalLabel, work_id AS workId FROM resources WHERE id = ?").get(primaryEv.resourceId) as { title: string; ordinalLabel: string | null; workId: string | null } | undefined
+    : undefined;
+  const resLabel = resource
+    ? formatResourceDisplayName({
+      resourceTitle: resource.title,
+      ordinalLabel: resource.ordinalLabel,
+      includeWorkTitle: false,
+    })
+    : "";
+  const primaryWorkId = sessionWorkId ?? primaryEv?.workId ?? resource?.workId ?? null;
+  const work = primaryWorkId
+    ? (store.sqlite.prepare("SELECT title FROM works WHERE id = ?").get(primaryWorkId)
+      ?? store.sqlite.prepare("SELECT title FROM removed_works WHERE id = ?").get(primaryWorkId)) as { title: string } | undefined
+    : undefined;
+  return formatRecordingDisplayName({
+    workTitle: work?.title,
+    resourceLabel: resLabel || primaryEv?.unitLabel || null,
+    createdAt,
+  });
+}
+
 /** What a reader can say about an object without opening it: its name, or nothing when it is gone. */
 export function describeObject(store: DrizzleStore, kind: ObjectKind, id: string): { exists: boolean; label: string; opens?: ObjectOpens } {
+  if (kind === "recording") {
+    const session = store.sqlite.prepare("SELECT work_id AS workId, created_at AS createdAt FROM capture_sessions WHERE id = ?").get(id) as { workId: string | null; createdAt: string | null } | undefined;
+    if (!session) return { exists: false, label: "" };
+    return { exists: true, label: describeRecordingLabel(store, id, session.workId, session.createdAt) };
+  }
   const spec = SPECS[kind];
   const row = store.sqlite.prepare(`SELECT ${spec.label} AS label FROM ${spec.table} WHERE id = ?${spec.where ? ` AND ${spec.where}` : ""}`).get(id) as { label: string | null } | undefined;
   if (!row) return { exists: false, label: "" };
