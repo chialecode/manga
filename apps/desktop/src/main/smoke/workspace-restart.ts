@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { app, ipcMain, type BrowserWindow } from "electron";
-import { clickTestId, closeTabs, openFromShelf, openLibrary, openProjectsPage, pointerClick, pressKey, railTo, showTab, sleep, tabsOf, waitDrawn, waitForTestId, waitFrames, waitUntil, type TabFact } from "./driver.ts";
+import { clickTestId, closeTabs, openFromShelf, openLibrary, openProjectsPage, pointerClick, pressKey, railTo, showTab, sleep, switchWorkspace, tabsOf, waitDrawn, waitForTestId, waitFrames, waitUntil, type TabFact } from "./driver.ts";
 import { js, leaveSettings, toRail, type caller, type FlowResult } from "./common.ts";
 import { chooseMenu, hostFacts, settledHost, waitContext } from "./workspace-walk.ts";
 import { hideRailIcon, railHidden, railOrder } from "./rail-walk.ts";
@@ -78,7 +78,7 @@ export async function prepareRestart(env: { view: BrowserWindow; call: Call; obs
   await toRail(view);
   await closeTabs(view, "all");
   // 最近: the library and a book side by side.
-  if (!(await clickTestId(view, "context-open-recent", 5000)) || !(await waitContext(view, ""))) problems.push("the window did not go to 最近");
+  if (!(await switchWorkspace(view, null, 6000)) || !(await waitContext(view, ""))) problems.push("the window did not go to 最近");
   await closeTabs(view, "all");
   const opened = novelId ? await openFromShelf(view, "novel", novelId, 10_000, []) : false;
   if (!opened) problems.push("the book did not open in 最近");
@@ -91,7 +91,7 @@ export async function prepareRestart(env: { view: BrowserWindow; call: Call; obs
     await sleep(50); // real time: poll until debounced two-column layout of recent context saves to store
   }
   // The project: its own page, in one column, and the window is left in it.
-  if (!(await clickTestId(view, `context-open-${projectId}`, 5000)) || !(await waitContext(view, projectId))) problems.push("the window did not go to the project");
+  if (!(await switchWorkspace(view, projectId, 6000)) || !(await waitContext(view, projectId))) problems.push("the window did not go to the project");
   await closeTabs(view, "all");
   await openProjectsPage(view, 4000);
   await waitUntil(view, `document.querySelector('[data-testid="context-host"][data-active="true"] [data-testid="tab"][data-kind="project"]')`, 6000);
@@ -101,8 +101,8 @@ export async function prepareRestart(env: { view: BrowserWindow; call: Call; obs
     await sleep(50); // real time: poll until debounced project context layout saves to store
   }
   const contexts = [await shapeOf(view, projectId)];
-  if (await clickTestId(view, "context-open-recent", 5000) && await waitContext(view, "")) contexts.unshift(await shapeOf(view, ""));
-  if (await clickTestId(view, `context-open-${projectId}`, 5000)) await waitContext(view, projectId);
+  if (await switchWorkspace(view, null, 6000) && await waitContext(view, "")) contexts.unshift(await shapeOf(view, ""));
+  if (await switchWorkspace(view, projectId, 6000)) await waitContext(view, projectId);
   await waitFrames(view, 2);
   const active = (await hostFacts(view))?.key ?? "";
   const persisted = [await persistedOf(call, ""), await persistedOf(call, projectId)];
@@ -159,7 +159,7 @@ export async function runRestartSmoke(input: { view: BrowserWindow; call: Call; 
   let at = before.active;
   for (const wanted of before.contexts) {
     if (wanted.key !== at) {
-      const switched = await clickTestId(view, wanted.key ? `context-open-${wanted.key}` : "context-open-recent", 5000) && await waitContext(view, wanted.key);
+      const switched = await switchWorkspace(view, wanted.key || null, 6000) && await waitContext(view, wanted.key);
       if (!switched) { problems.push(`${wanted.key ? "the project" : "最近"} could not be opened after the restart`); continue; }
       at = wanted.key;
     }
@@ -179,7 +179,7 @@ export async function runRestartSmoke(input: { view: BrowserWindow; call: Call; 
   // A tab that was not in front is brought up and shows its content, not an empty panel.
   const recent = before.contexts.find((shape) => shape.key === "");
   if (recent) {
-    if (!(await clickTestId(view, "context-open-recent", 5000)) || !(await waitContext(view, ""))) problems.push("最近 could not be opened to show its reader");
+    if (!(await switchWorkspace(view, null, 6000)) || !(await waitContext(view, ""))) problems.push("最近 could not be opened to show its reader");
     // The events the page gets from the click and the tab in focus after it, written down in case the tab does not come forward.
     else if (!(await js(view, `(() => {
       window.__walkClicks = [];
@@ -379,7 +379,7 @@ export async function runMigratedSmoke(input: { view: BrowserWindow; call: Call;
   if (empty.length) problems.push(`bound conversations without a turn are still listed: ${empty.join(", ")}`);
 
   // In 最近: the book that was open comes back as a tab, and the conversations are on the sidebar.
-  if (!(await clickTestId(view, "context-open-recent", 5000)) || !(await waitContext(view, ""))) problems.push("最近 could not be opened");
+  if (!(await switchWorkspace(view, null, 6000)) || !(await waitContext(view, ""))) problems.push("最近 could not be opened");
   else {
     const projectTabMounted = await waitUntil(view, `document.querySelector('[data-testid="context-host"][data-active="true"] [data-testid="tab"]')`, 4000);
     if (!projectTabMounted) problems.push("the project tab did not mount in the active context host");
@@ -387,7 +387,7 @@ export async function runMigratedSmoke(input: { view: BrowserWindow; call: Call;
     detail.recentTabs = tabs.map((tab) => `${tab.kind}`);
     const book = tabs.find((tab) => tab.kind === "reader");
     if (tabs.length !== 1 || !book || !book.title.includes("旧库作品")) problems.push(`最近 has ${JSON.stringify(tabs.map((tab) => `${tab.kind}:${tab.title}`))}, not the book that was open`);
-    const listed = await js<string[]>(view, `[...document.querySelectorAll('[data-testid="sidebar-recent"] [data-testid^="session-open-"]')].map((el) => el.getAttribute("data-testid").slice("session-open-".length))`);
+    const listed = await js<string[]>(view, `[...document.querySelectorAll('[data-testid="sidebar"][data-context="recent"] [data-testid^="session-open-"]')].map((el) => el.getAttribute("data-testid").slice("session-open-".length))`);
     detail.sidebarRows = listed.length;
     for (const id of ["ses-cre-res", "ses-shared-cre"]) if (!listed.includes(id) && !(await rows(null)).some((row) => row.sessionId === id)) problems.push(`${id} is not among the conversations of 最近`);
     // The book opens from its tab and the position it had in the old library is where it is read (percent and place were moved to 最近).

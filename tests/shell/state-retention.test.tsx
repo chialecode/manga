@@ -245,8 +245,9 @@ describe("AT-87 AT-112 two contexts are two workspaces", () => {
     },
   });
   const goTo = async (id: string) => {
-    fireEvent.click(screen.getByTestId(`context-open-${id}`));
-    await waitFor(() => expect(screen.getByTestId(`context-${id}`).getAttribute("data-current")).toBe("true"));
+    fireEvent.click(screen.getByTestId("workspace-switcher"));
+    fireEvent.click(await screen.findByTestId(`workspace-option-${id}`));
+    await waitFor(() => expect(screen.getByTestId("workspace-switcher").getAttribute("data-context")).toBe(id));
   };
 
   it("a project has its own tabs and conversation, and 最近 comes back as it was: the same player at the same place, the same draft", async () => {
@@ -343,7 +344,7 @@ describe("AT-87 AT-112 two contexts are two workspaces", () => {
     expect(tabTitles()).toEqual(before);
     expect(focusedTitle()).toBe(READER);
     // The settings directory stands where the sidebar was: there is no way to another context from it, and the page is kept for the next time.
-    expect(screen.queryByTestId("context-open-prj_1")).toBeNull();
+    expect(screen.queryByTestId("workspace-switcher")).toBeNull();
     await waitFor(() => expect(host.state.rail.settingsPage).toBeTruthy());
     fireEvent.click(screen.getByTestId("nav-home"));
     await waitFor(() => expect(screen.queryByTestId("settings-nav")).toBeNull());

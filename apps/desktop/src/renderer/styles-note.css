@@ -288,6 +288,12 @@
   font-size: 12.5px;
 }
 
+.note-banner-info {
+  background: var(--color-muted);
+  border-color: var(--color-border);
+  color: var(--color-subtle);
+}
+
 .note-banner-warn {
   background: var(--color-warn-soft);
   border-color: var(--color-warn-border);

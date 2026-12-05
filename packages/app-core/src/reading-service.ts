@@ -817,13 +817,40 @@ export function readNote(store: DrizzleStore, objectId: string): Record<string, 
       createdAt: src.createdAt ?? null,
     };
   });
-  const tags = store.sqlite.prepare("SELECT tags_json FROM content_objects WHERE id = ?").get(objectId) as { tags_json?: string } | undefined;
+  const meta = store.sqlite.prepare("SELECT tags_json AS tagsJson, work_id AS workId, scope_json AS scopeJson FROM content_objects WHERE id = ?").get(objectId) as { tagsJson?: string; workId?: string | null; scopeJson?: string | null } | undefined;
+  let scopeResourceId: string | null = null;
+  if (meta?.scopeJson) {
+    try {
+      const parsed = JSON.parse(meta.scopeJson) as { resourceId?: unknown };
+      if (typeof parsed.resourceId === "string" && parsed.resourceId) scopeResourceId = parsed.resourceId;
+    } catch { /* ignore malformed scope_json */ }
+  }
+  const scopeWorkId = scopeResourceId
+    ? (store.sqlite.prepare("SELECT work_id AS workId FROM resources WHERE id = ?").get(scopeResourceId) as { workId: string | null } | undefined)?.workId ?? null
+    : null;
+  const primaryWorkId = meta?.workId ?? sources.find((src) => src.workId)?.workId ?? scopeWorkId ?? null;
+  let primaryWorkTitle = primaryWorkId ? (sources.find((src) => src.workId === primaryWorkId && src.workTitle)?.workTitle ?? null) : null;
+  if (primaryWorkId && !primaryWorkTitle) {
+    const workRow = store.sqlite.prepare(
+      "SELECT COALESCE(w.title, remw.title) AS title, w.projection_json AS projection FROM (SELECT ? AS id) target LEFT JOIN works w ON w.id = target.id LEFT JOIN removed_works remw ON remw.id = target.id",
+    ).get(primaryWorkId) as { title: string | null; projection: string | null } | undefined;
+    if (workRow?.title) {
+      let projection: WorkProjection = {};
+      if (workRow.projection) {
+        try { projection = JSON.parse(workRow.projection) as WorkProjection; } catch { projection = {}; }
+      }
+      const projected = projectedValue(projection, "title");
+      primaryWorkTitle = typeof projected === "string" && projected.trim() ? projected : workRow.title;
+    }
+  }
   return {
     objectId,
     revision: row.revision,
     title: row.title,
     schemaVersion: row.schemaVersion,
-    tags: tags?.tags_json ? JSON.parse(tags.tags_json) as string[] : [],
+    tags: meta?.tagsJson ? JSON.parse(meta.tagsJson) as string[] : [],
+    workId: primaryWorkId,
+    workTitle: primaryWorkTitle,
     document,
     sources,
     sourceStatus: describeNoteSource(store, sources),

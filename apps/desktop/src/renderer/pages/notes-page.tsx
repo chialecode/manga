@@ -226,6 +226,12 @@ export function NotesPage(props: NotesPageProps) {
             </div>
           </header>
 
+          {doc.workTitle ? (
+            <div role="status" className="note-banner note-banner-info" data-testid="note-shared-work-banner">
+              <span>{i18n.t("notes.sharedWorkBanner", { title: doc.workTitle })}</span>
+            </div>
+          ) : null}
+
           {stale ? (
             <div role="status" className="note-banner note-banner-warn" data-testid="note-stale-banner">
               <span>{i18n.t("notes.sourceStale")}</span>

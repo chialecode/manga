@@ -75,6 +75,11 @@ function NoteCard(props: {
       {item.quote ? <blockquote className="bubble-quote">{item.quote}</blockquote> : null}
       {editing ? (
         <div className="bubble-edit">
+          {item.workTitle ? (
+            <p className="dock-note-shared-hint" role="status" data-testid={`dock-note-shared-hint-${item.id}`}>
+              {t("notes.sharedWorkBanner", { title: item.workTitle })}
+            </p>
+          ) : null}
           <textarea
             data-testid={`dock-note-edit-input-${item.id}`}
             value={draft}

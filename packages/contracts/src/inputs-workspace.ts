@@ -27,27 +27,31 @@ export const WorkspaceCommandInputs = {
   /** Where the person is when the application is left, so the next start comes back to it. */
   "workspace.setLastContext": z.object({ contextId: ContextIdSchema }).strict(),
   /**
-   * What the sidebar lists for one view of the icon rail (A-99): the projects and "最近", each with how many things of the kind it holds (the home: of every
-   * kind, the kinds with something in them) and the first few of them. `open` names the groups whose things are wanted (a group that is not named answers
-   * with its count only); without it every group answers in full. The downloads are not kept in a project and answer as one list.
+   * What the sidebar lists for one view of the active workspace (A-99, A-153): the switchable workspaces ("最近" and active projects ordered by recency),
+   * the active workspace's upper (`workspace`) and lower (`works`, with 1-level children) sections filtered by `view`, and hidden "最近" works.
    */
   "workspace.sidebar": z.object({
     view: RailViewSchema,
-    /** How many things each open group lists; without it the view's own number (the home 8, a medium 6, the rest 5). */
+    /** Active workspace to show (`null` for "最近", or a project id); defaults to "最近" (`null`) when omitted. */
+    contextId: ContextIdSchema.optional(),
+    /** How many things each section lists; without it the view's own number (the home 8, a medium 6, the rest 5). */
     perGroup: z.number().int().min(1).max(20).optional(),
+    /** Legacy parameter kept optional for callers that pass it; ignored under single-workspace sidebar (A-153). */
     open: z.array(ContextIdSchema).max(600).optional(),
   }).strict(),
-  /** More of one list of the sidebar: the things of one kind in one context, a page at a time. On the home, without `type` it is the mixed list of every kind (A-103). */
+  /** More of one section of the sidebar: the things of one section/kind in one workspace, a page at a time (A-153). */
   "workspace.items": z.object({
     view: RailViewSchema,
     contextId: ContextIdSchema,
     type: SidebarItemTypeSchema.optional(),
+    section: z.enum(["workspace", "works"]).optional(),
     limit: z.number().int().min(1).max(SIDEBAR_PAGE_MAX).default(20),
     cursor: z.string().min(1).max(200).optional(),
   }).strict().refine((value) => {
+    if (value.view === "downloads") return value.type === undefined && value.section === undefined;
     const own = itemTypeOfView(value.view);
     if (own) return value.type === undefined || value.type === own;
-    return value.view === "downloads" ? value.type === undefined : true;
+    return true;
   }, { message: "a view of one kind lists only that kind; the downloads have no kinds" }),
   /** The whiteboards, maps, drafts or cuts of every project, newest first, for the management tab of each. `q` narrows by name. */
   "workspace.objects": z.object({

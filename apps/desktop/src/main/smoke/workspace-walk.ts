@@ -1,7 +1,7 @@
 import type { BrowserWindow } from "electron";
 import type { MangaProductApp } from "@manga/app-core";
 import {
-  DRAWN, clickTestId, closeTabs, ensureSidebar, openFromShelf, openLibrary, openProjectsPage, pointerClick, pressChord, pressKey, railTo, showTab, sleep, tabsOf, trustedClick, viaSidebar,
+  DRAWN, clickTestId, closeTabs, ensureSidebar, openFromShelf, openLibrary, openProjectsPage, pointerClick, pressChord, pressKey, railTo, showTab, sleep, switchWorkspace, tabsOf, trustedClick, viaSidebar,
   waitDrawn, waitForTestId, waitFrames, waitUntil,
 } from "./driver.ts";
 import { js, leaveSettings, toRail, type caller } from "./common.ts";
@@ -464,7 +464,7 @@ async function walkTabs(env: WorkspaceEnv): Promise<Opened> {
   // The window reloaded: the tabs of each context come back as they were.
   await toRail(view);
   await waitUntil(view, `${HOST}?.getAttribute("data-context") === ""`, 4000);
-  if ((await hostFacts(view))?.key !== "") { await clickTestId(view, "context-open-recent"); await waitContext(view, ""); }
+  if ((await hostFacts(view))?.key !== "") { await switchWorkspace(view, null, 6000); await waitContext(view, ""); }
   const before = await tabsOf(view);
   const beforeHost = await hostFacts(view);
   const saveDeadline = Date.now() + 3000;
@@ -500,7 +500,7 @@ async function openBoard(env: WorkspaceEnv): Promise<{ ok: boolean; reason: stri
   if (!projectId || !boardId) return { ok: false, reason: "there was no project with a whiteboard" };
   await call("project.addMaterial", { projectId, kind: "whiteboard", targetId: boardId, label: "截图白板" });
   await view.webContents.executeJavaScript("true");
-  if (!(await clickTestId(view, `context-open-${projectId}`, 5000)) || !(await waitContext(view, projectId))) return { ok: false, reason: "the project was not on the sidebar to open" };
+  if (!(await switchWorkspace(view, projectId, 6000)) || !(await waitContext(view, projectId))) return { ok: false, reason: "the project was not on the sidebar to open" };
   // The project's home may already be a tab; materials is its first sub-page.
   if (!(await waitUntil(view, `${HOST}.querySelector('[data-testid="tab"][data-kind="project"]')`, 8000))) await openProjectsPage(view);
   await clickTestId(view, "project-tab-materials");
@@ -509,7 +509,7 @@ async function openBoard(env: WorkspaceEnv): Promise<{ ok: boolean; reason: stri
   const opened = await js<boolean>(view, `(() => { const row = [...document.querySelectorAll('[data-testid^="material-"][data-kind="whiteboard"]')][0]; const button = row?.querySelector('[data-testid^="material-open-"]'); if (!button) return false; button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); return true; })()`);
   const tab = opened && await waitUntil(view, `${HOST}.querySelector('[data-testid="tab"][data-kind="whiteboard"]')`, 8000);
   const title = tab ? (await tabsOf(view)).find((item) => item.kind === "whiteboard")?.title : undefined;
-  await clickTestId(view, "context-open-recent");
+  await switchWorkspace(view, null, 6000);
   await waitContext(view, "");
   if (!tab) return { ok: false, reason: "the whiteboard did not open as a tab of its own" };
   if (!title || !title.includes("白板")) return { ok: false, reason: `the whiteboard's tab is named "${title ?? ""}"`, title };
@@ -523,7 +523,7 @@ async function walkPresets(env: WorkspaceEnv): Promise<void> {
   const problems: string[] = [];
   const rows: Array<Record<string, unknown>> = [];
   await resize("wide");
-  await clickTestId(view, "context-open-recent");
+  await switchWorkspace(view, null, 6000);
   await waitContext(view, "");
   const baseline = await hostFacts(view);
   if (!baseline || baseline.ids.length < 4) { observe("split-presets", false, { problems: [`only ${baseline?.ids.length ?? 0} tabs to lay out`] }); return; }
@@ -759,7 +759,7 @@ async function walkContexts(env: WorkspaceEnv, opened: Opened): Promise<void> {
   const { view, call, observe, shot, projectId } = env;
   const problems: string[] = [];
   const detail: Record<string, unknown> = {};
-  await clickTestId(view, "context-open-recent");
+  await switchWorkspace(view, null, 6000);
   await waitContext(view, "");
   // 最近 is laid out in four, with the tabs it has; a draft is left in its dock.
   await chooseMenu(view, "layout-menu", "layout-quad");
@@ -794,13 +794,13 @@ async function walkContexts(env: WorkspaceEnv, opened: Opened): Promise<void> {
   await waitFrames(view, 2);
 
   // The first project, its own: one column, its project tab.
-  await clickTestId(view, `context-open-${projectId}`);
+  await switchWorkspace(view, projectId, 6000);
   await waitContext(view, projectId);
   const inOne = await settledHost(view);
   detail.projects = { two: { columns: twoState?.columns, tabs: twoState?.ids.length }, one: { columns: inOne?.columns, tabs: inOne?.ids.length } };
 
   // Back to 最近: four columns, the same tabs, the draft.
-  await clickTestId(view, "context-open-recent");
+  await switchWorkspace(view, null, 6000);
   const home = await waitContext(view, "");
   await waitFrames(view);
   const recentAgain = await settledHost(view);
@@ -808,32 +808,30 @@ async function walkContexts(env: WorkspaceEnv, opened: Opened): Promise<void> {
   detail.recentAgain = { columns: recentAgain?.columns, tabs: recentAgain?.ids.length, draft: draftBack.includes("最近的草稿") };
   if (!home || !recentAgain || !recent || recentAgain.columns !== 4 || recentAgain.ids.join() !== recent.ids.join()) problems.push(`back in 最近 the tabs or the layout changed (${recentAgain?.columns} columns, ${recentAgain?.ids.length} tabs; before ${recent?.columns}, ${recent?.ids.length})`);
   if (!draftBack.includes("最近的草稿")) problems.push("the draft left in 最近 is gone after the other contexts");
-  await clickTestId(view, `context-open-${two}`);
+  await switchWorkspace(view, two, 6000);
   await waitContext(view, two);
   const twoAgain = await settledHost(view);
   if (!twoAgain || twoAgain.columns !== 2 || twoAgain.ids.join() !== (twoState?.ids ?? []).join()) problems.push("the second project came back with other tabs or another layout");
-  await clickTestId(view, `context-open-${projectId}`);
+  await switchWorkspace(view, projectId, 6000);
   await waitContext(view, projectId);
   const oneAgain = await settledHost(view);
   if (!oneAgain || oneAgain.columns !== inOne?.columns || oneAgain.ids.join() !== (inOne?.ids ?? []).join()) problems.push("the first project came back with other tabs or another layout");
-  // From a view: a conversation listed under another project (its group opened in the conversations' view) is opened in that project, the window going to it first; the
-  // tabs the first project has stay as they were.
+  // From the conversations' view: switching workspace to the second project lists its conversation and opens it there without touching the first project's tabs.
   const made = ((await call("conversation.new", { contextId: two })).value as { sessionId?: string } | undefined)?.sessionId;
   if (!made) problems.push("a conversation could not be made in the second project");
   else {
     await railTo(view, "home");
     await railTo(view, "conversation");
     await ensureSidebar(view);
-    await clickTestId(view, `context-toggle-${two}`, 4000);
-    const row = await waitDrawn(view, `session-open-${made}`, 8000);
+    const there = await switchWorkspace(view, two, 8000);
+    const row = there && await waitDrawn(view, `session-open-${made}`, 8000);
     const clicked = row && await clickTestId(view, `session-open-${made}`, 3000);
-    const there = clicked && await waitContext(view, two, 8000);
-    const opensTab = there && await waitUntil(view, `${HOST}.querySelector('[data-testid="tab"][data-kind="conversation"]')`, 6000);
+    const opensTab = clicked && await waitUntil(view, `${HOST}.querySelector('[data-testid="tab"][data-kind="conversation"]')`, 6000);
     detail.fromView = { row, clicked: Boolean(clicked), there: Boolean(there), tab: Boolean(opensTab) };
-    if (!row) problems.push("a conversation of the second project is not listed under its group in the conversations' view");
-    else if (!there) problems.push("a row under another project opened without going to that project");
-    else if (!opensTab) problems.push("a row under another project opened no conversation tab in that project");
-    await clickTestId(view, `context-open-${projectId}`);
+    if (!there) problems.push("could not switch workspace to the second project in the conversations' view");
+    else if (!row) problems.push("a conversation of the second project is not listed in the conversations' view");
+    else if (!opensTab) problems.push("a conversation row of the second project opened no conversation tab in that project");
+    await switchWorkspace(view, projectId, 6000);
     await waitContext(view, projectId);
     // The conversations' view shows only its own tabs; the first project's were measured in 主页, which shows them all.
     await railTo(view, "home");
@@ -880,7 +878,7 @@ async function walkSameFile(env: WorkspaceEnv, two: string, nameTwo: string): Pr
 
   const workTitle = env.titles.comic;
   const cardOrigin = async (contextKey: string): Promise<string> => {
-    await clickTestId(view, `context-open-${contextKey || "recent"}`);
+    await switchWorkspace(view, contextKey || null, 6000);
     await waitContext(view, contextKey);
     await closeTabs(view, ["library"]);
     await openLibrary(view, 6000);
@@ -902,7 +900,7 @@ async function walkSameFile(env: WorkspaceEnv, two: string, nameTwo: string): Pr
   // The reader of each context starts where that context was; the second one starts at the beginning and offers the other.
   const position = () => js<string>(view, `${FRONT}?.querySelector('[data-testid="comic-position"]')?.textContent ?? ""`);
   const read = async (contextKey: string) => {
-    await clickTestId(view, `context-open-${contextKey || "recent"}`);
+    await switchWorkspace(view, contextKey || null, 6000);
     await waitContext(view, contextKey);
     await closeTabs(view, ["library", "reader"]);
     const open = await openFromShelf(view, "comic", comicId, 10_000, ["library", "reader"]);
@@ -948,7 +946,7 @@ async function walkSameFile(env: WorkspaceEnv, two: string, nameTwo: string): Pr
   } else problems.push("the line about the other context has no button to go there");
   void nameTwo;
   await closeTabs(view, ["reader"]);
-  await clickTestId(view, "context-open-recent");
+  await switchWorkspace(view, null, 6000);
   await waitContext(view, "");
   observe("same-file-contexts", problems.length === 0, { problems, ...detail, title: workTitle ? "set" : "" });
 }
@@ -961,7 +959,7 @@ async function walkDock(env: WorkspaceEnv, opened: Opened): Promise<void> {
   const detail: Record<string, unknown> = {};
   const scopeOfDock = () => js<string>(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-scope-header"]')?.textContent ?? ""`);
   const dockDrawn = () => js<boolean>(view, `${DRAWN}(document.querySelector('[data-testid="shell-dock"]'))`);
-  await clickTestId(view, "context-open-recent");
+  await switchWorkspace(view, null, 6000);
   await waitContext(view, "");
   await closeTabs(view, "all");
   await openLibrary(view, 6000);
@@ -1011,7 +1009,7 @@ async function walkDock(env: WorkspaceEnv, opened: Opened): Promise<void> {
   }
 
   // In a project: the project page and the whiteboard show the project's scope header.
-  await clickTestId(view, `context-open-${projectId}`);
+  await switchWorkspace(view, projectId, 6000);
   await waitContext(view, projectId);
   const projectName = String(((await call("project.get", { projectId })).value as { project?: { name?: string } } | undefined)?.project?.name ?? "");
   await openProjectsPage(view);
@@ -1056,7 +1054,7 @@ async function walkDock(env: WorkspaceEnv, opened: Opened): Promise<void> {
   if (!settingsLeft || !dockBack) problems.push("the dock did not come back when the settings were left");
   else if (scopeAfter !== scopeBefore) problems.push(`the dock scope says "${scopeAfter}" after the settings, it said "${scopeBefore}"`);
   await shot("workspace-dock");
-  await clickTestId(view, "context-open-recent");
+  await switchWorkspace(view, null, 6000);
   await waitContext(view, "");
   void opened;
   observe("dock-follows-focus", problems.length === 0, { problems, ...detail });

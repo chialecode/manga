@@ -366,7 +366,8 @@ describe("the dock after its conversation was deleted", () => {
       "agent.getRun": () => ({ status: "running" }),
     });
     render(<App />);
-    await userEvent.click(await screen.findByTestId("context-open-prj_1"));
+    await userEvent.click(await screen.findByTestId("workspace-switcher"));
+    await userEvent.click(await screen.findByTestId("workspace-option-prj_1"));
     await waitFor(() => expect(screen.getByTestId("page-project")).toBeTruthy());
     await waitFor(() => expect(host.of("conversation.current").some((call) => call.input.contextId === "prj_1")).toBe(true));
     // Mounting the project tab must not eagerly call session.open({ kind: "project" }).

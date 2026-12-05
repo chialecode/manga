@@ -230,7 +230,7 @@ describe("AT-121 choosing in the search box", () => {
     await waitFor(() => expect(host.of("workspace.setLastContext").at(-1)?.input).toEqual({ contextId: "prj_a" }));
     await waitFor(() => expect(tabTitles()).toContain("合成漫画"));
     expect(focusedTitle()).toBe("合成漫画");
-    expect(screen.getByTestId("context-prj_a").getAttribute("data-current")).toBe("true");
+    expect(screen.getByTestId("workspace-switcher").getAttribute("data-context")).toBe("prj_a");
   });
 
   it("wraps from the last row to the first and back, and opens a row with a click", async () => {

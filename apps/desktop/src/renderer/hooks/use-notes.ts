@@ -29,7 +29,7 @@ export function useNotes(deps: NotesDeps) {
 
   async function open(objectId: string, focusBlockId?: string, options?: { remount?: boolean }): Promise<void> {
     const mine = ++request.current;
-    let value: { revision?: number; title?: string; tags?: string[]; document?: { blocks?: NoteBlock[] }; sourceStatus?: string; sources?: NoteSourceMeta[] };
+    let value: { revision?: number; title?: string; tags?: string[]; workId?: string | null; workTitle?: string | null; document?: { blocks?: NoteBlock[] }; sourceStatus?: string; sources?: NoteSourceMeta[] };
     try {
       value = await call("notes.get", { objectId });
     } catch (error) {
@@ -46,6 +46,8 @@ export function useNotes(deps: NotesDeps) {
       blocks: value.document?.blocks ?? [],
       sourceStatus: value.sourceStatus,
       resourceId: sources[0]?.resourceId ?? null,
+      workId: value.workId ?? sources[0]?.workId ?? null,
+      workTitle: value.workTitle ?? sources[0]?.workTitle ?? null,
       sources,
     });
     if (options?.remount) setEpoch((current) => current + 1);
