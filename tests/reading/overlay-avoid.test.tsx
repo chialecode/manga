@@ -95,7 +95,7 @@ describe("the comic reader hands its bar's height and whether the window is full
     resourceId: "res_c", revisionId: "rev_c", title: "合成漫画", direction: null, available: true, warnings: [],
     pages: Array.from({ length: 2 }, (_, index) => ({ id: `page-${index}`, index, name: `${index}.png`, width: 800, height: 1200, spread: false, ok: true })),
   };
-  const mount = (wrap: (node: ReactNode) => ReactNode = (node) => node) => render(<>{wrap(<ComicReader t={i18n.t} doc={doc} settings={settings} onSettings={vi.fn()} onBack={vi.fn()} onPage={vi.fn()} onBackToNote={vi.fn()} onRepair={vi.fn()} />)}</>);
+  const mount = (wrap: (node: ReactNode) => ReactNode = (node) => node, extra: { next?: { resourceId: string; title: string } | null; onNext?: () => void } = {}) => render(<>{wrap(<ComicReader t={i18n.t} doc={doc} settings={settings} onSettings={vi.fn()} onBack={vi.fn()} onPage={vi.fn()} onBackToNote={vi.fn()} onRepair={vi.fn()} {...extra} />)}</>);
   beforeEach(() => {
     (window as unknown as { manga: unknown }).manga = { async command() { return { status: "ok", value: { pages: [] } }; } };
     installPointerEvent();
@@ -127,12 +127,13 @@ describe("the comic reader hands its bar's height and whether the window is full
   it("keeps the last-page prompt, the region tool's note and the page field in the reader, where the rules reach them", () => {
     const restore = withHeights({ "comic-footer": 52 });
     try {
-      mount(windowFull(true));
+      mount(windowFull(true), { next: { resourceId: "res_c2", title: "第 2 卷" }, onNext: vi.fn() });
       fireEvent.keyDown(window, { key: "ArrowLeft" });
       fireEvent.keyDown(window, { key: "ArrowLeft" });
       const root = screen.getByTestId("comic-reader");
       // The rules name them as children of the reader and of its frame; the prompt must not sit inside the bar, which would take it down with the bar.
       expect(screen.getByTestId("comic-frame").contains(screen.getByTestId("comic-end"))).toBe(true);
+      expect(screen.getByTestId("comic-end").contains(screen.getByTestId("comic-end-next"))).toBe(true);
       expect(screen.getByTestId("comic-footer").contains(screen.getByTestId("comic-end"))).toBe(false);
       fireEvent.click(screen.getByTestId("comic-region-tool"));
       expect(screen.getByTestId("comic-region-bar").parentElement).toBe(root);
@@ -164,7 +165,7 @@ describe("the player hands its bar's height and whether the window is full to th
     };
     const handlers = { onSettings: vi.fn(), onBack: vi.fn(), onNext: vi.fn(), onEpisode: vi.fn(), onProgress: vi.fn(), onBackToNote: vi.fn(), onRepair: vi.fn() };
     const keys = resolveKeys(undefined);
-    render(<>{wrap(<KeyTableProvider value={keys}><VideoPlayer t={i18n.t} doc={doc} settings={settings} {...handlers} /></KeyTableProvider>)}</>);
+    render(<>{wrap(<KeyTableProvider value={keys}><VideoPlayer t={i18n.t} doc={doc} settings={settings} next={{ resourceId: "res_v2", title: "第 2 话" }} {...handlers} /></KeyTableProvider>)}</>);
     await waitFor(() => expect(element().getAttribute("src")).toBeTruthy(), { timeout: 20_000 });
     act(() => media.loaded(element(), 120));
     await waitFor(() => expect(screen.getByTestId("video-reader").getAttribute("data-ready")).toBe("true"), { timeout: 20_000 });
@@ -187,6 +188,8 @@ describe("the player hands its bar's height and whether the window is full to th
       act(() => media.finish(element()));
       // The prompt is in the stage, which is where the variable is, and the bar is still there (it does not hide at the end).
       expect(screen.getByTestId("video-stage").contains(screen.getByTestId("video-end"))).toBe(true);
+      expect(screen.getByTestId("video-end").contains(screen.getByTestId("video-end-next"))).toBe(true);
+      expect(screen.getByTestId("video-controls").contains(screen.getByTestId("video-end"))).toBe(false);
       expect(screen.getByTestId("video-shell").hasAttribute("data-idle")).toBe(false);
       expect(screen.getByTestId("video-stage").style.getPropertyValue("--player-lift")).toBe("84px");
     } finally { restore(); }

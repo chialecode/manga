@@ -105,7 +105,7 @@ export async function walkPlayerControls(view: BrowserWindow, observe: Observe, 
   const problems: string[] = [];
   const detail: Record<string, unknown> = {};
   view.webContents.focus();
-  const bars = await js<{ gone: string[]; bars: string[]; title: string; named: boolean }>(view, noTopBar("video-reader", ["video-back", "video-title", "video-episode", "video-next", "video-end-next"], name));
+  const bars = await js<{ gone: string[]; bars: string[]; title: string; named: boolean }>(view, noTopBar("video-reader", ["video-back", "video-title", "video-episode", "video-next"], name));
   detail.topBar = bars;
   if (bars.gone.length || bars.bars.length) problems.push(`the player still has a bar of its own (${[...bars.gone, ...bars.bars].join(", ")})`);
   if (!bars.named) problems.push("the tab does not name the video");
