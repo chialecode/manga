@@ -238,6 +238,80 @@ describe("media pages in the app", () => {
     await waitFor(() => expect(screen.getByTestId("shelf-comic")).toBeTruthy());
   });
 
+  it("video end card switches to the next episode only on click and hides the button on the last episode (A-150)", async () => {
+    const calls = host(NEW_READER);
+    await openVideo();
+    expect(screen.queryByTestId("video-next")).toBeNull();
+    act(() => media.finish(element()));
+    const nextButton = screen.getByTestId("video-end-next");
+    expect(nextButton.textContent).toContain("下一集");
+    expect(calls.of("video.probe").some((call) => call.input.resourceId === "res_v2")).toBe(false);
+    fireEvent.click(nextButton);
+    await waitFor(() => expect(calls.of("video.probe").some((call) => call.input.resourceId === "res_v2")).toBe(true));
+    await waitFor(() => expect(focusedTitle()).toContain("第 2 话"));
+    await waitFor(() => expect(element().getAttribute("src")).toBeTruthy());
+    act(() => media.loaded(element(), 120));
+    await waitFor(() => expect(screen.getByTestId("video-reader").getAttribute("data-ready")).toBe("true"));
+    act(() => media.finish(element()));
+    expect(screen.getByTestId("video-end")).toBeTruthy();
+    expect(screen.getByTestId("video-replay")).toBeTruthy();
+    expect(screen.queryByTestId("video-end-next")).toBeNull();
+  });
+
+  it("comic end card switches to the next available comic volume only on click and hides the button on the last volume (A-150)", async () => {
+    const calls = host({
+      ...NEW_READER,
+      "works.open": (input) => ({ workId: String(input.resourceId).startsWith("res_c") ? "wc" : "wv", shelf: "reading", promoted: false }),
+      "works.get": (input) => input.workId === "wc"
+        ? workDetail("wc", "comic", "合成漫画", [
+          { id: "res_c1", title: "第一卷", kind: "comic", ordinalLabel: "第 1 卷", available: true },
+          { id: "res_c_missing", title: "缺失卷", kind: "comic", ordinalLabel: "第 1.5 卷", available: false },
+          { id: "res_c2", title: "第二卷", kind: "comic", ordinalLabel: "第 2 卷", available: true },
+          { id: "res_v_other", title: "附赠动画", kind: "video", ordinalLabel: "第 1 话", available: true },
+        ])
+        : workDetail("wv", "video", "合成动画", [
+          { id: "res_v1", title: "开场", kind: "video", ordinalLabel: "第 1 话", available: true },
+        ]),
+      "comic.pages": (input) => {
+        const id = String(input.resourceId);
+        return {
+          resourceId: id,
+          revisionId: `rev_${id}`,
+          title: id === "res_c2" ? "合成漫画 第 2 卷" : "合成漫画 第 1 卷",
+          direction: null,
+          available: true,
+          warnings: [],
+          pages: Array.from({ length: 2 }, (_, index) => ({ id: `${id}_p${index}`, index, name: `${index}.png`, width: 800, height: 1200, spread: false, ok: true })),
+        };
+      },
+    });
+    await openWork("comic", "open-res_c1");
+    fireEvent.click(screen.getByTestId("work-read"));
+    await waitFor(() => expect(screen.getByTestId("comic-reader")).toBeTruthy());
+    expect(screen.getByTestId("comic-position").textContent).toContain("1 / 2");
+    expect(within(screen.getByTestId("comic-footer")).queryByRole("button", { name: "下一卷" })).toBeNull();
+    // Advance to last page and one step past it: end card shows click-only "下一卷" targeting res_c2 (skipping unavailable res_c_missing).
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    const nextButton = screen.getByTestId("comic-end-next");
+    expect(nextButton.textContent).toBe("下一卷");
+    expect(nextButton.getAttribute("title")).toBe("第 2 卷 第二卷");
+    expect(calls.of("comic.pages").some((call) => call.input.resourceId === "res_c2")).toBe(false);
+    fireEvent.click(nextButton);
+    await waitFor(() => expect(calls.of("comic.pages").some((call) => call.input.resourceId === "res_c2")).toBe(true));
+    await waitFor(() => expect(focusedTitle()).toBe("合成漫画 第 2 卷"));
+    expect(screen.queryByTestId("comic-end")).toBeNull();
+    expect(screen.getByTestId("comic-position").textContent).toContain("1 / 2");
+    // Volume 1's position was recorded on res_c1, not res_c2.
+    await waitFor(() => expect(calls.of("progress.setPage").some((call) => call.input.resourceId === "res_c1" && call.input.pageId === "res_c1_p1")).toBe(true));
+    // Last comic volume (ignoring the trailing video resource in the same work) hides "下一卷".
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    expect(screen.getByTestId("comic-end")).toBeTruthy();
+    expect(screen.getByTestId("comic-end-back")).toBeTruthy();
+    expect(screen.queryByTestId("comic-end-next")).toBeNull();
+  });
+
   it("words a work's page by its medium: the way back, the tab of its files and the episodes (AT-100)", async () => {
     host(NEW_READER);
     await openWork("comic", "open-res_c1");

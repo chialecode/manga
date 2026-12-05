@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Captions, Fullscreen, Gauge, Languages, ListVideo, Maximize2, Minimize2, MoreHorizontal, NotebookPen, Pause, Play, Repeat, Shrink, Sparkles, X } from "lucide-react";
+import { Captions, Fullscreen, Gauge, Languages, ListVideo, Maximize2, Minimize2, MoreHorizontal, NotebookPen, Pause, Play, Repeat, Shrink, SkipForward, Sparkles, X } from "lucide-react";
 import { chordLabel } from "@manga/contracts/keys";
 import type { Translator } from "@manga/i18n";
 import { SelectionBubble } from "../components/capture/selection-bubble.tsx";
@@ -90,7 +90,7 @@ export function VideoPlayer(props: {
   onFocusApplied?: (nonce: number) => void;
   onFocusClear?: (nonce: number) => void;
   sourceCard?: SourceCard | null;
-  /** The next episode, used only when "play the next one when this ends" is on; there is no button for it. */
+  /** The next episode in the work, offered as a click-only button on the end card (A-150) and used when `autoNext` is on. */
   next?: { resourceId: string; title: string } | null;
   /** Recorded intervals of this video, drawn on the timeline as places to jump to. */
   markers?: Array<TimeRange & { id: string; label?: string }>;
@@ -685,9 +685,12 @@ export function VideoPlayer(props: {
           {playback.rewinding ? <span className="video-holding" role="status" data-testid="video-rewinding">{t("video.rewinding")}</span> : null}
           {subtitles.status === "failed" ? <span className="video-subtitle-notice" role="status" data-testid="video-subtitle-notice">{t("video.subtitleFailed", { reason: subtitles.message })}</span> : null}
           {playback.ended && !(settings.autoNext && props.next) ? (
-            <div className="video-end" role="status" data-testid="video-end" onClick={(event) => event.stopPropagation()}>
+            <div className="video-end" role="status" data-testid="video-end" onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
               <strong>{t("video.ended")}</strong>
               <button type="button" className="secondary-button" data-testid="video-replay" onClick={() => { playback.seekTo(0); void playback.play(); }}><Repeat size={14} />{t("video.replay")}</button>
+              {props.next ? (
+                <button type="button" className="primary-button" data-testid="video-end-next" title={props.next.title} onClick={props.onNext}><SkipForward size={14} />{t("video.nextEpisode")}</button>
+              ) : null}
             </div>
           ) : null}
           {interval ? (

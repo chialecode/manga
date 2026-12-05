@@ -6,6 +6,7 @@ import { autoAddMaterial } from "../lib/materials.ts";
 import { mediaPrefs } from "../lib/media-prefs.ts";
 import type { Elsewhere } from "../workspace/elsewhere.ts";
 import type { SourceCard } from "../lib/types.ts";
+import { nextResource, resourceLabel } from "../lib/works.ts";
 import type { Region } from "../readers/comic-model.ts";
 import type { ComicDoc, ComicFocus, ComicSettings } from "../readers/comic-reader.tsx";
 
@@ -31,6 +32,8 @@ type OpenOptions = {
   card?: SourceCard | null;
   returnTo?: { objectId: string; blockId: string | null } | null;
 };
+
+type ResourceRow = { id: string; title: string; kind: string; ordinalLabel: string | null; available: boolean };
 
 /** The note-source facts a jump into a page needs. */
 export type ImageSource = {
@@ -66,6 +69,7 @@ export function useComic(deps: ComicDeps) {
   // The settings page and the other comic tabs change the same preferences; this reader follows them.
   useEffect(() => mediaPrefs.subscribe((kind, patch) => { if (kind === "comic") setSettings((current) => ({ ...current, ...patch })); }), []);
   const [focus, setFocus] = useState<ComicFocus | null>(null);
+  const [next, setNext] = useState<{ resourceId: string; title: string } | null>(null);
   const [sourceCard, setSourceCard] = useState<SourceCard | null>(null);
   const [returnTo, setReturnTo] = useState<{ objectId: string; blockId: string | null } | null>(null);
   const workId = useRef<string | null>(null);
@@ -92,6 +96,7 @@ export function useComic(deps: ComicDeps) {
       setStatus("error");
       setDoc(null);
       docRef.current = null;
+      setNext(null);
       setError(pages.error.message);
       return;
     }
@@ -111,6 +116,11 @@ export function useComic(deps: ComicDeps) {
       attempt<{ workId: string | null }>("works.open", { resourceId, contextId }),
     ]);
     if (request !== viewRequest.current) return;
+    workId.current = options.workId ?? (touched.ok ? touched.value.workId : null) ?? null;
+    const work = workId.current ? await attempt<{ resources?: ResourceRow[] }>("works.get", { workId: workId.current }) : null;
+    if (request !== viewRequest.current) return;
+    const rows = work?.ok ? asArray<ResourceRow>(work.value.resources).filter((row) => row.kind === "comic") : [];
+    const following = nextResource(rows, resourceId);
     if (saved.ok && saved.value.comic) setSettings({ ...DEFAULT_COMIC_SETTINGS, ...saved.value.comic, ...pendingSettings.current });
     // A finished book starts again from its first page; an unfinished one resumes where it was left.
     const locator = progress.ok ? progress.value.locator : null;
@@ -120,13 +130,13 @@ export function useComic(deps: ComicDeps) {
     setStartPageId(options.focus ? options.focus.pageId : finished ? null : resume);
     setElsewhere(progress.ok && !options.focus ? progress.value.elsewhere ?? null : null);
     reached.current = null;
-    workId.current = options.workId ?? (touched.ok ? touched.value.workId : null) ?? null;
     loaded.workId = workId.current;
     docRef.current = loaded;
     setDoc(loaded);
     setSourceCard(options.card ?? null);
     setReturnTo(options.returnTo ?? null);
     setFocus(options.focus ? { ...options.focus, nonce: ++nonce.current } : null);
+    setNext(following ? { resourceId: following.id, title: resourceLabel(following) } : null);
     setStatus("ready");
     deps.onFacts?.({ workId: workId.current, heading: loaded.title });
     void autoAddMaterial(contextId, "resource", loaded.resourceId);
@@ -153,6 +163,7 @@ export function useComic(deps: ComicDeps) {
     setSourceCard(null);
     setReturnTo(null);
     setFocus(null);
+    setNext(null);
     setElsewhere(null);
   }
 
@@ -217,5 +228,5 @@ export function useComic(deps: ComicDeps) {
 
   const resumePageId = reached.current && doc && reached.current.resourceId === doc.resourceId ? reached.current.pageId : startPageId;
 
-  return { doc, status, elsewhere, dismissElsewhere: () => setElsewhere(null), startPageId: resumePageId, focusApplied, settings, focus, sourceCard, visible: doc !== null, open, openFromNote, close, backToNote, repair, changeSettings, recordPages, settled };
+  return { doc, status, elsewhere, dismissElsewhere: () => setElsewhere(null), startPageId: resumePageId, focusApplied, settings, next, focus, sourceCard, visible: doc !== null, open, openFromNote, close, backToNote, repair, changeSettings, recordPages, settled };
 }
