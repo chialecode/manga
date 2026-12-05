@@ -83,6 +83,8 @@ if (fs.existsSync(path.join(root, 'pnpm-workspace.yaml'))) {
       run(process.execPath, [knip, '--no-progress']);
     }
     const vitest = path.join(root, 'node_modules/vitest/vitest.mjs');
+    run(process.execPath, ['--test', 'scripts/check-gate-cases.test.mjs']);
+    run(process.execPath, ['scripts/check-gate-cases.mjs']);
     if (skipTests) {
       console.log('tests skipped (--skip-tests): node scripts/stage.mjs test runs them');
     } else if (!fs.existsSync(vitest)) {

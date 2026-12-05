@@ -6,6 +6,9 @@ import { currentStage, loadGate, optionalSamplesMissing, repoRoot, runDir, stage
 import { writeReport } from "./report.mjs";
 import { loadManifest } from "../samples/media-manifest.mjs";
 
+/** Node self-tests executed alongside Vitest by `stage test` and matched by name in gate.json. */
+export const STAGE_SELF_TESTS = ["scripts/stage-report.test.mjs", "scripts/check-docs.test.mjs"];
+
 /** A new attempt supersedes the old result immediately, including when the test process exits before writing its report. */
 export function beginTestEvidence(evidence, fields) {
   fs.rmSync(path.join(evidence, "cases.json"), { force: true });
@@ -58,7 +61,7 @@ export function runStageTest({ withReport = false, ci = process.argv.includes("-
     success: false, testResults: [], numTotalTests: 0, numPassedTests: 0, numFailedTests: 0, numPendingTests: 0,
   };
 
-  const selfTests = ["scripts/stage-report.test.mjs", "scripts/check-docs.test.mjs"];
+  const selfTests = [...STAGE_SELF_TESTS];
   const executed = [];
   for (const file of vitestReport.testResults ?? []) {
     const relative = path.relative(root, file.name).replaceAll("\\", "/");
