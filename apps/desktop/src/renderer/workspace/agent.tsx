@@ -437,11 +437,13 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     }
   }
 
-  const { picker: modelPicker, activeConnection, thinking } = useModelChoice(shown.contextId);
+  const { picker: modelPicker, activeConnection, thinking, ready: modelReady } = useModelChoice(shown.contextId);
   const activeConnectionRef = useRef(activeConnection);
   activeConnectionRef.current = activeConnection;
 
-  const activeConnId = activeConnection?.id ?? null;
+  // Avoid passing a global/stale connectionId while the project's model override is still loading (#92),
+  // so main-process `providers.capabilities` resolves `projectId`'s configured model immediately.
+  const activeConnId = modelReady ? (activeConnection?.id ?? null) : null;
   useEffect(() => {
     if (!active) return;
     let live = true;
@@ -449,10 +451,14 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
       projectId: shown.contextId,
       connectionId: activeConnId,
     }).then((res) => {
-      if (live) setCapabilities(res.ok ? res.value : null);
+      if (!live) return;
+      const valid = res.ok
+        && typeof res.value?.hasAvailableTextModel === "boolean"
+        && typeof res.value?.webSearchAvailable === "boolean";
+      setCapabilities(valid ? res.value : null);
     });
     return () => { live = false; };
-  }, [active, shown.contextId, activeConnId, s.settings, s.shelfKey]);
+  }, [active, shown.contextId, activeConnId, s.settings, s.shelfKey, s.projectsVersion]);
 
   // Keep what is turned off in 设置 › 智能体 (#157) in step, so the 联网 switch and semantic search in "+" show it.
   useEffect(() => {
@@ -894,6 +900,8 @@ export function webSearchAvailable(connections: Array<Record<string, unknown>>, 
   const profile = (text?.profile ?? {}) as { capabilities?: string[]; dialect?: string };
   let deepseekHost = false;
   try { deepseekHost = new URL(String(text?.baseUrl ?? "")).hostname === "api.deepseek.com"; } catch { /* not an address */ }
-  if (text && profile.capabilities?.includes("web_search") && (profile.dialect === "deepseek" || deepseekHost)) return true;
+  const modelKey = String(text?.providerModel ?? text?.modelId ?? "").toLowerCase();
+  const isV4Pro = modelKey === "deepseek-v4-pro";
+  if (text && !isV4Pro && profile.capabilities?.includes("web_search") && (profile.dialect === "deepseek" || deepseekHost)) return true;
   return connections.some((item) => item.purpose === "search" && usable(item));
 }

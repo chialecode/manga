@@ -56,7 +56,7 @@ export function ProjectPage(props: {
   projectId: string;
   tab: ProjectTab;
   facets: ReadonlySet<string>;
-  connections: Array<{ id: string; label: string; purpose: string; modelId?: string }>;
+  connections: Array<{ id: string; label: string; purpose: string; modelId?: string; account?: { available?: boolean } | null }>;
   /** Changes when something outside the page may have changed the project (a material added from another page). */
   version: number;
   focus: { kind: string; id: string } | null;
@@ -117,7 +117,7 @@ export function ProjectPage(props: {
     t, formatDate: props.formatDate, detail, reload, onError: props.onError, onNotice: props.onNotice,
     focus: props.focus, onFocus: props.onFocus, onTab: props.onTab, onOpenMaterial: props.onOpenMaterial,
     facets: props.facets, onOpenHit: props.onOpenHit, onOpenSettings: props.onOpenSettings,
-    webSearch: props.connections.some((connection) => connection.purpose === "search"),
+    webSearch: props.connections.some((connection) => connection.purpose === "search" && connection.account?.available !== false),
   };
   const body = tab === "materials"
     ? <MaterialsTab t={t} projectId={detail.project.id} materials={detail.materials} onChanged={reload} onOpen={props.onOpenMaterial} onError={props.onError} onNotice={props.onNotice} />
