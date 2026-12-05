@@ -53,7 +53,7 @@ function NovelBody({ env }: { env: TabEnv }) {
   const s = useServices();
   const { i18n, t } = s;
   const resourceId = str(env.model?.target.resourceId);
-  const novel = useNovel({ i18n, setError: s.setError, setNotice: s.setNotice, contextId: env.contextId, tabId: env.tabId, openNote: s.open.note, refresh: s.refresh, onFacts: useFacts(env) });
+  const novel = useNovel({ i18n, setError: s.setError, setNotice: s.setNotice, contextId: env.contextId, tabId: env.tabId, openNote: s.open.note, refresh: s.refresh, changedProjects: s.changedProjects, onFacts: useFacts(env) });
   const novelRef = useRef(novel);
   novelRef.current = novel;
   const envRef = useRef(env);
@@ -140,7 +140,7 @@ function ComicBody({ env }: { env: TabEnv }) {
   const { i18n, t } = s;
   const resourceId = str(env.model?.target.resourceId);
   const workId = str(env.model?.target.workId) || null;
-  const comic = useComic({ i18n, setError: s.setError, setNotice: s.setNotice, contextId: env.contextId, tabId: env.tabId, openNote: s.open.note, refresh: s.refresh, onFacts: useFacts(env) });
+  const comic = useComic({ i18n, setError: s.setError, setNotice: s.setNotice, contextId: env.contextId, tabId: env.tabId, openNote: s.open.note, refresh: s.refresh, changedProjects: s.changedProjects, onFacts: useFacts(env) });
   const comicRef = useRef(comic);
   comicRef.current = comic;
   const envRef = useRef(env);
@@ -203,7 +203,7 @@ function VideoBody({ env }: { env: TabEnv }) {
   const { i18n, t } = s;
   const resourceId = str(env.model?.target.resourceId);
   const workId = str(env.model?.target.workId) || null;
-  const video = useVideo({ i18n, setError: s.setError, setNotice: s.setNotice, contextId: env.contextId, tabId: env.tabId, openNote: s.open.note, refresh: s.refresh, onFacts: useFacts(env) });
+  const video = useVideo({ i18n, setError: s.setError, setNotice: s.setNotice, contextId: env.contextId, tabId: env.tabId, openNote: s.open.note, refresh: s.refresh, changedProjects: s.changedProjects, onFacts: useFacts(env) });
   const videoRef = useRef(video);
   videoRef.current = video;
   const envRef = useRef(env);

@@ -34,12 +34,13 @@ describe("references that opening something adds to a project (Q-33)", () => {
     const ctx = await boot();
     const comic = seedComic(ctx.app, { title: "打开后加入", pageCount: 3 });
     const project = ok<{ id: string }>(await run(ctx, "project.create", { name: "自动加入" }));
-    const first = ok<Material>(await run(ctx, "project.addMaterial", { projectId: project.id, kind: "work", targetId: comic.workId, origin: "auto" }));
-    expect(first).toMatchObject({ kind: "work", targetId: comic.workId, origin: "auto" });
-    // Opening it again, or adding it by hand, finds it there and changes nothing.
-    const again = ok<Material>(await run(ctx, "project.addMaterial", { projectId: project.id, kind: "work", targetId: comic.workId, origin: "auto" }));
-    const byHand = ok<Material>(await run(ctx, "project.addMaterial", { projectId: project.id, kind: "work", targetId: comic.workId }));
+    const first = ok<Material & { created: boolean }>(await run(ctx, "project.addMaterial", { projectId: project.id, kind: "work", targetId: comic.workId, origin: "auto" }));
+    expect(first).toMatchObject({ kind: "work", targetId: comic.workId, origin: "auto", created: true });
+    // Opening it again, or adding it by hand, finds it there and changes nothing (`created: false` so UI does not re-toast).
+    const again = ok<Material & { created: boolean }>(await run(ctx, "project.addMaterial", { projectId: project.id, kind: "work", targetId: comic.workId, origin: "auto" }));
+    const byHand = ok<Material & { created: boolean }>(await run(ctx, "project.addMaterial", { projectId: project.id, kind: "work", targetId: comic.workId }));
     expect([again.id, byHand.id]).toEqual([first.id, first.id]);
+    expect([again.created, byHand.created]).toEqual([false, false]);
     expect(byHand.origin).toBe("auto");
     expect(await materials(ctx, project.id)).toHaveLength(1);
     // What the person adds on their own is a manual reference.
@@ -56,8 +57,9 @@ describe("references that opening something adds to a project (Q-33)", () => {
     expect(await materials(ctx, project.id)).toEqual([]);
     expect(exclusions(ctx, project.id)).toEqual([{ kind: "work", target_id: comic.workId }]);
 
-    // Opening it in the project again adds nothing and says why.
+    // Opening it in the project again (or opening one of its resources) adds nothing and says why (A-155).
     expect(ok(await run(ctx, "project.addMaterial", { projectId: project.id, kind: "work", targetId: comic.workId, origin: "auto" }))).toEqual({ skipped: "excluded" });
+    expect(ok(await run(ctx, "project.addMaterial", { projectId: project.id, kind: "resource", targetId: comic.resourceId, origin: "auto" }))).toEqual({ skipped: "excluded" });
     expect(await materials(ctx, project.id)).toEqual([]);
     // Another project is not affected by what was taken out of this one.
     const other = ok<{ id: string }>(await run(ctx, "project.create", { name: "另一个项目" }));

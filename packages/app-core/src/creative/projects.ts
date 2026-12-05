@@ -251,11 +251,12 @@ export class ProjectService {
   }
 
   /**
-   * Adds a reference. `origin: "auto"` is what opening or making something inside the project does (Q-33): it adds nothing the person has taken out of the
-   * project before (the answer is then `{ skipped: "excluded" }`), skips a resource whose own work is already in the project (`{ skipped: "covered" }`),
-   * and a reference that is there already is left as it is. An addition by the person (the default) works even for something they removed earlier, and lifts that mark.
+   * Adds a reference. `origin: "auto"` is what opening or making something inside the project does (Q-33, A-155): it adds nothing the person has taken out of the
+   * project before (the answer is then `{ skipped: "excluded" }`), skips a resource whose own work is already in the project (`{ skipped: "covered" }`) or
+   * was removed from the project (`{ skipped: "excluded" }`), and a reference that is there already is left as it is (`created: false`). An addition by the
+   * person (the default) works even for something they removed earlier, and lifts that mark.
    */
-  addMaterial(input: { projectId: string; kind: ProjectMaterialKind; targetId: string; label?: string; origin?: MaterialOrigin }): ProjectMaterial | { skipped: "excluded" | "limit" | "covered" } {
+  addMaterial(input: { projectId: string; kind: ProjectMaterialKind; targetId: string; label?: string; origin?: MaterialOrigin }): (ProjectMaterial & { created: boolean }) | { skipped: "excluded" | "limit" | "covered" } {
     this.row(input.projectId);
     if (!(PROJECT_MATERIAL_KINDS as readonly string[]).includes(input.kind)) throw new MangaError("VALIDATION_ERROR", "that kind of material cannot be added to a project");
     const origin: MaterialOrigin = input.origin ?? "manual";
@@ -264,6 +265,7 @@ export class ProjectService {
     const existing = this.store.sqlite.prepare("SELECT id FROM project_materials WHERE project_id = ? AND kind = ? AND target_id = ?").get(input.projectId, input.kind, input.targetId) as { id: string } | undefined;
     const now = new Date().toISOString();
     let materialId = existing?.id;
+    const created = !materialId;
     if (!materialId) {
       const excluded = this.store.sqlite.prepare("SELECT 1 FROM project_material_exclusions WHERE project_id = ? AND kind = ? AND target_id = ?").get(input.projectId, input.kind, input.targetId);
       if (origin === "auto" && excluded) return { skipped: "excluded" };
@@ -274,6 +276,10 @@ export class ProjectService {
             "SELECT 1 FROM project_materials WHERE project_id = ? AND kind = 'work' AND target_id = ? LIMIT 1",
           ).get(input.projectId, owner.workId);
           if (covered) return { skipped: "covered" };
+          const workExcluded = this.store.sqlite.prepare(
+            "SELECT 1 FROM project_material_exclusions WHERE project_id = ? AND kind = 'work' AND target_id = ? LIMIT 1",
+          ).get(input.projectId, owner.workId);
+          if (workExcluded) return { skipped: "excluded" };
         }
       }
       if (this.count("SELECT COUNT(*) AS n FROM project_materials WHERE project_id = ?", input.projectId) >= MAX_MATERIALS) {
@@ -288,7 +294,7 @@ export class ProjectService {
         this.store.sqlite.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(now, input.projectId);
       })();
     }
-    return this.materials(input.projectId).find((item) => item.id === materialId)!;
+    return { ...this.materials(input.projectId).find((item) => item.id === materialId)!, created };
   }
 
   /** Takes a reference out. What the person removed is not added again by opening it in this project; adding it by hand lifts that. */

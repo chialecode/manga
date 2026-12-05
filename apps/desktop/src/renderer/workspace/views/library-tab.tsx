@@ -53,6 +53,7 @@ export function LibraryTab() {
           if (info.title) env.controller.retitle(env.tabId, info.title);
         }}
         onChanged={s.bump}
+        onProjectsChanged={s.changedProjects}
         onError={(message) => s.setError(message)}
         onNotice={s.setNotice}
         context={tab.contextId}

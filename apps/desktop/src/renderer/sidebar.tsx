@@ -363,6 +363,7 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
         ) : (
           <button type="button" className="sidebar-row" {...rowProps(item)}>
             <span className="truncate">{item.title}</span>
+            {item.autoAdded ? <span className="sidebar-auto-badge" data-testid="sidebar-auto-badge">{t("sidebar.autoAdded")}</span> : null}
             {/* The kind, after the name, only where kinds are mixed (A-103). */}
             {own ? null : <span className="sidebar-pill" data-testid="sidebar-pill">{t(sidebarPillKey(item))}</span>}
             {progress ? <span className="sidebar-row-note">{progress}</span> : null}
@@ -376,11 +377,13 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
   /** A thing of a medium as a cover (A-105): the cover, the name in at most two lines, and how far the person got. */
   function renderCover(item: SidebarItem) {
     const progress = progressText(item) ?? "";
+    const autoLabel = item.autoAdded ? t("sidebar.autoAdded") : "";
     return (
       <li key={item.key}>
-        <button type="button" className="sidebar-cover" aria-label={`${item.title}，${progress}`} {...rowProps(item)}>
+        <button type="button" className="sidebar-cover" aria-label={autoLabel ? `${item.title}，${autoLabel}，${progress}` : `${item.title}，${progress}`} {...rowProps(item)}>
           <span className="sidebar-cover-image" style={coverStyle}>
             <CoverImage url={cover(item.coverId)} coverId={item.coverId} kind={item.type as "novel" | "comic" | "video"} title={item.title} />
+            {autoLabel ? <span className="sidebar-cover-badge" data-testid="sidebar-auto-badge">{autoLabel}</span> : null}
           </span>
           <span className="sidebar-cover-title">{item.title}</span>
           <span className="sidebar-cover-note">{progress}</span>
@@ -529,6 +532,7 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
           {tip.item.detail && tip.item.type !== "download" ? <span>{tip.item.detail}</span> : null}
           {tip.item.type === "download" ? <span>{t("sidebar.card.download", { state: tip.item.detail ?? "" })}</span> : <span>{tip.item.contextId ? t("sidebar.card.project", { name: tip.item.contextName ?? "" }) : t("sidebar.card.recent")}</span>}
           {tip.item.updatedAt ? <span>{t("sidebar.card.updated", { time: s.i18n.formatDate(tip.item.updatedAt) })}</span> : null}
+          {tip.item.autoAdded ? <span>{t("sidebar.card.autoAdded")}</span> : null}
           {tip.item.running ? <span>{t("sidebar.card.running")}</span> : null}
         </div>
       ) : null}
