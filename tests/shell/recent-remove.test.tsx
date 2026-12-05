@@ -21,8 +21,8 @@ Element.prototype.scrollIntoView = () => {};
 
 /**
  * UI tests for removing items from "最近" and displaying furthest progress + per-context positions (A-129, AT-173):
- * - Right-click and keyboard context menu on media items in "最近" (cover, list and home views) offer "从最近移除", show an undoable toast, and restore on "撤销".
- * - Project media items, conversations and notes never offer "从最近移除".
+ * - Right-click and keyboard context menu on media items in "最近" (cover, list and home views) offer "隐藏", show an undoable toast and "已隐藏 N 部" footer, and restore on "撤销" or one-click footer restore.
+ * - Project media items, conversations and notes never offer "隐藏".
  * - Shelf cards and WorkHome display `progress_furthest`, mark project-only completions as finished, list per-context positions, and open the active context's own resource on "继续阅读/继续观看" (A-96).
  */
 
@@ -91,8 +91,8 @@ async function callReal<T = Record<string, any>>(ctx: Started, commandId: string
   return res.value as T;
 }
 
-describe("AT-173 sidebar 从最近移除 menu, keyboard access, and undoable toast", () => {
-  it("removes a comic from 最近 via right-click and Shift+F10, shows an undoable toast, restores on 撤销, and never offers 从最近移除 on projects, notes or conversations", async () => {
+describe("AT-173 sidebar 隐藏 menu, keyboard access, undoable toast, and 已隐藏 N 部 restore footer", () => {
+  it("hides a comic from 最近 via right-click and Shift+F10, shows an undoable toast and 已隐藏 footer, restores via 撤销 or footer popover, and never offers 隐藏 on projects, notes or conversations", async () => {
     const { ctx, libRow, bridge } = await bootRealApp();
     await callReal(ctx, "settings.skipAi", {});
     const projectA = (await callReal<{ id: string }>(ctx, "project.create", { name: "项目 A" })).id;
@@ -109,14 +109,14 @@ describe("AT-173 sidebar 从最近移除 menu, keyboard access, and undoable toa
     await callReal(ctx, "progress.setPage", { contextId: null, resourceId: recentComic.resourceId, resourceRevisionId: recentComic.revisionId, pageId: recentComic.pageIds[7], consumed: true });
     await callReal(ctx, "project.addMaterial", { projectId: projectA, kind: "work", targetId: projComic.workId });
 
-    // Seed a note and a shared conversation in "最近".
+    // Seed a free note and a shared conversation in "最近".
     const note = await callReal<{ objectId: string }>(ctx, "notes.create", { title: "最近的笔记", text: "正文" });
     const conv = await callReal<{ conversation?: { sessionId: string }; sessionId?: string; id?: string }>(ctx, "conversation.new", { contextId: null });
     const convId = conv.conversation?.sessionId ?? conv.sessionId ?? conv.id!;
 
     render(<App />);
 
-    // Home view: conversations and notes in "最近" must NOT show "从最近移除".
+    // Home view: conversations and notes in "最近" must NOT show "隐藏".
     const convRow = await screen.findByTestId(`session-open-${convId}`);
     fireEvent.contextMenu(convRow, { clientX: 40, clientY: 160 });
     expect(within(screen.getByTestId("sidebar-menu")).queryByTestId("sidebar-menu-remove-recent")).toBeNull();
@@ -127,17 +127,18 @@ describe("AT-173 sidebar 从最近移除 menu, keyboard access, and undoable toa
     expect(within(screen.getByTestId("sidebar-menu")).queryByTestId("sidebar-menu-remove-recent")).toBeNull();
     fireEvent.keyDown(screen.getByTestId("sidebar-menu"), { key: "Escape" });
 
-    // Switch to comic view: cover item in "最近" supports keyboard Shift+F10 context menu AND right-click removal.
+    // Switch to comic view: cover item in "最近" supports keyboard Shift+F10 context menu offering "隐藏".
     fireEvent.click(await screen.findByTestId("nav-comic"));
     const recentTestId = `sidebar-item-resource-${recentComic.resourceId}`;
     const recentItem = await screen.findByTestId(recentTestId);
     fireEvent.keyDown(recentItem, { key: "F10", shiftKey: true });
     const kbMenu = await screen.findByTestId("sidebar-menu");
-    expect(within(kbMenu).getAllByRole("menuitem").map((n) => (n.textContent ?? "").trim())).toEqual(["打开", "在后台打开", "打开作品主页", "从最近移除"]);
+    expect(within(kbMenu).getAllByRole("menuitem").map((n) => (n.textContent ?? "").trim())).toEqual(["打开", "在后台打开", "打开作品主页", "隐藏"]);
     fireEvent.keyDown(kbMenu, { key: "Escape" });
 
-    // Project A's comic shows "从这个项目移除" and NOT "从最近移除".
-    fireEvent.click(screen.getByTestId(`context-toggle-${projectA}`));
+    // Switch to Project A via workspace switcher: Project A's comic shows "从这个项目移除" and NOT "隐藏".
+    fireEvent.click(screen.getByTestId("workspace-switcher"));
+    fireEvent.click(await screen.findByTestId(`workspace-option-${projectA}`));
     const projItem = await screen.findByTestId(`sidebar-item-work-${projComic.workId}`);
     fireEvent.contextMenu(projItem, { clientX: 40, clientY: 240 });
     const projMenu = screen.getByTestId("sidebar-menu");
@@ -145,26 +146,41 @@ describe("AT-173 sidebar 从最近移除 menu, keyboard access, and undoable toa
     expect(within(projMenu).getByTestId("sidebar-menu-remove").textContent).toContain("从这个项目移除");
     fireEvent.keyDown(projMenu, { key: "Escape" });
 
-    // Switch comic sidebar to list view and remove via right-click -> disappears + undoable toast -> click "撤销" restores!
+    // Switch back to "最近" and toggle to list view, then hide via right-click -> disappears + undoable toast + "已隐藏 1 部" footer!
+    fireEvent.click(screen.getByTestId("workspace-switcher"));
+    fireEvent.click(await screen.findByTestId("workspace-option-recent"));
+    await screen.findByTestId(recentTestId);
     fireEvent.click(screen.getByTestId("sidebar-display"));
-    await waitFor(() => expect(screen.queryByTestId("sidebar-covers-recent")).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId("sidebar-covers")).toBeNull());
     fireEvent.contextMenu(screen.getByTestId(recentTestId), { clientX: 40, clientY: 180 });
     fireEvent.click(screen.getByTestId("sidebar-menu-remove-recent"));
 
     await waitFor(() => expect(bridge.calls.filter((c) => c.commandId === "workspace.dismissRecent").at(-1)?.input).toEqual({ key: `work:${recentComic.workId}` }));
     await waitFor(() => expect(screen.queryByTestId(recentTestId)).toBeNull());
-    // Project A's comic and underlying progress remain untouched.
-    expect(screen.getByTestId(`sidebar-item-work-${projComic.workId}`)).toBeTruthy();
     expect((await callReal<{ percent: number }>(ctx, "progress.get", { contextId: null, resourceId: recentComic.resourceId })).percent).toBeCloseTo(0.8, 5);
 
     const toast = await screen.findByTestId("toast-notice");
-    expect(toast.textContent).toContain("已从最近移除《最近看的漫画》");
+    expect(toast.textContent).toContain("已隐藏《最近看的漫画》");
     const undoBtn = screen.getByTestId("toast-notice-action");
     expect(undoBtn.textContent).toBe("撤销");
+    // Footer shows "已隐藏 1 部" while hidden.
+    await waitFor(() => expect(screen.getByTestId("sidebar-hidden-toggle").textContent).toContain("已隐藏 1 部"));
 
+    // Clicking "撤销" restores immediately and hides the footer.
     fireEvent.click(undoBtn);
     await waitFor(() => expect(bridge.calls.filter((c) => c.commandId === "workspace.undismissRecent").at(-1)?.input).toEqual({ key: `work:${recentComic.workId}`, previousDismissedAt: null }));
     await waitFor(() => expect(screen.getByTestId(recentTestId)).toBeTruthy());
+    await waitFor(() => expect(screen.queryByTestId("sidebar-hidden-footer")).toBeNull());
+
+    // Hide again and restore via the "已隐藏 1 部" footer popover one-click button (A-153).
+    fireEvent.contextMenu(screen.getByTestId(recentTestId), { clientX: 40, clientY: 180 });
+    fireEvent.click(screen.getByTestId("sidebar-menu-remove-recent"));
+    await waitFor(() => expect(screen.queryByTestId(recentTestId)).toBeNull());
+    fireEvent.click(await screen.findByTestId("sidebar-hidden-toggle"));
+    const restoreBtn = await screen.findByTestId(`sidebar-hidden-restore-work:${recentComic.workId}`);
+    fireEvent.click(restoreBtn);
+    await waitFor(() => expect(screen.getByTestId(recentTestId)).toBeTruthy());
+    await waitFor(() => expect(screen.queryByTestId("sidebar-hidden-footer")).toBeNull());
   });
 });
 

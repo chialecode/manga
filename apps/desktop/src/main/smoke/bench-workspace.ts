@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { BrowserWindow } from "electron";
 import type { MangaProductApp } from "@manga/app-core";
-import { clickTestId, closeTabs, DRAWN, ensureSidebar, openFromShelf, openProjectsPage, PICK, pressChord, railTo, sleep, tabsOf, viaSidebar, waitFrames, waitUntil, type TabFact } from "./driver.ts";
+import { clickTestId, closeTabs, DRAWN, ensureSidebar, openFromShelf, openProjectsPage, PICK, pressChord, railTo, sleep, switchWorkspace, tabsOf, viaSidebar, waitDrawn, waitFrames, waitUntil, type TabFact } from "./driver.ts";
 import { caller, js, toRail } from "./common.ts";
 import { median, readMemory } from "./bench-reader.ts";
 
@@ -165,9 +165,8 @@ async function openNote(view: BrowserWindow, noteId: string): Promise<boolean> {
 async function openDraft(view: BrowserWindow, seeds: Seeds): Promise<boolean> {
   const project = seeds.projects[0]!;
   if (!(await railTo(view, "draft")) || !(await ensureSidebar(view))) return false;
+  if (!(await switchWorkspace(view, project, 6000))) return false;
   if (!(await waitUntil(view, `${DRAWN}(document.querySelector('[data-testid="sidebar"][data-view="draft"]'))`, 6000))) return false;
-  const toggle = `document.querySelector('[data-testid="context-toggle-${project}"]')`;
-  if (await js<boolean>(view, `(${toggle}?.getAttribute("aria-expanded") ?? "") !== "true"`)) await clickTestId(view, `context-toggle-${project}`, 4000);
   if (!(await clickTestId(view, `sidebar-item-draft-${seeds.draftId}`, 6000))) return false;
   return waitUntil(view, `${DRAWN}(${PICK}("draft-surface"))`, 10_000);
 }
@@ -176,8 +175,7 @@ async function openDraft(view: BrowserWindow, seeds: Seeds): Promise<boolean> {
 async function enterProject(view: BrowserWindow, seeds: Seeds): Promise<boolean> {
   const project = seeds.projects[0]!;
   await railTo(view, "home");
-  if (!(await clickTestId(view, `context-open-${project}`, 6000))) return false;
-  return waitUntil(view, `${HOST}?.getAttribute("data-context") === ${JSON.stringify(project)}`, 8000);
+  return switchWorkspace(view, project, 8000);
 }
 
 /** The synthetic resources of the bench: two videos, a comic, ten novels, a note, two projects and a draft, all made the way the window's own flows make them. */
@@ -369,10 +367,15 @@ export async function measureWorkspaceBench(appService: MangaProductApp, grant: 
   // ---- context switch: 最近 and two projects, each left on a book ----
   note(`tab switch done (${tabMs.length} samples)`);
   const keys = ["", ...seeds.projects];
-  const rowFor = (key: string) => (key ? `context-open-${key}` : "context-open-recent");
+  const optionFor = (key: string) => (key ? `workspace-option-${key}` : "workspace-option-recent");
+  const openSwitcherFor = async (key: string): Promise<boolean> => {
+    const id = optionFor(key);
+    if (await waitDrawn(view, id, 100)) return true;
+    return (await clickTestId(view, "workspace-switcher", 4000)) && (await waitDrawn(view, id, 4000));
+  };
   const readerOf = (index: number) => seeds.novels[index % seeds.novels.length]!;
   for (const [index, key] of keys.entries()) {
-    if (!(await clickTestId(view, rowFor(key), 6000)) || !(await waitUntil(view, `${HOST}?.getAttribute("data-context") === ${JSON.stringify(key)}`, 8000))) { failures.push(`context ${index}: could not be entered`); continue; }
+    if (!(await switchWorkspace(view, key || null, 8000))) { failures.push(`context ${index}: could not be entered`); continue; }
     await closeTabs(view, "all");
     if (!(await openFromShelf(view, "novel", readerOf(index), 12_000, []))) failures.push(`context ${index}: its book did not open`);
     await waitUntil(view, contextShown(key), 8000);
@@ -380,7 +383,10 @@ export async function measureWorkspaceBench(appService: MangaProductApp, grant: 
   await waitFrames(view, 2);
   const contextMs: number[] = [];
   for (let round = 0; round < spec.contextRounds; round += 1) {
-    for (const key of [keys[1]!, keys[2]!, keys[0]!]) keep(`context ${key || "recent"}`, await timedPress(view, rowOf(rowFor(key)), contextShown(key), 10_000), contextMs, failures);
+    for (const key of [keys[1]!, keys[2]!, keys[0]!]) {
+      await openSwitcherFor(key);
+      keep(`context ${key || "recent"}`, await timedPress(view, rowOf(optionFor(key)), contextShown(key), 10_000), contextMs, failures);
+    }
   }
 
   // ---- context switch after a restart: the page is made anew, and each context other than the one it returns in is pressed once ----
@@ -392,13 +398,15 @@ export async function measureWorkspaceBench(appService: MangaProductApp, grant: 
     await js(view, PRELUDE);
     await waitUntil(view, `Boolean(${HOST}?.querySelector('[data-testid="tab-panel"][data-focused="true"] [data-testid="reading-body"]'))`, 10_000);
     const active = await js<string>(view, `${HOST}?.getAttribute("data-context") ?? ""`);
-    for (const key of keys.filter((item) => item !== active)) keep(`restore ${key || "recent"}`, await timedPress(view, rowOf(rowFor(key)), contextShown(key), 20_000), restoreMs, failures);
+    for (const key of keys.filter((item) => item !== active)) {
+      await openSwitcherFor(key);
+      keep(`restore ${key || "recent"}`, await timedPress(view, rowOf(optionFor(key)), contextShown(key), 20_000), restoreMs, failures);
+    }
   }
 
   // ---- readers kept loaded: ten books opened one after the other and pressed in turn ----
   note(`restore done (${restoreMs.length} samples)`);
-  await clickTestId(view, "context-open-recent", 5000);
-  await waitUntil(view, `${HOST}?.getAttribute("data-context") === ""`, 8000);
+  await switchWorkspace(view, null, 8000);
   await closeTabs(view, "all");
   let openedReaders = 0;
   for (const resource of seeds.novels) if (await openFromShelf(view, "novel", resource, 12_000, [])) openedReaders += 1;

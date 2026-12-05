@@ -291,7 +291,7 @@ export function createOpeners(get: () => OpenerDeps): Openers {
         if (!resumed.ok) { get().setError(resumed.error.message); return; }
         get().conversationsChanged();
       }
-      const contextId = place.kind === "project" ? place.id : null;
+      const contextId = found.contextId !== undefined ? found.contextId : (place.kind === "project" ? place.id : null);
       if (contextId !== c().activeContextId) await get().switchContext(contextId);
       const shows = (tab: { kind: string; target: Record<string, unknown> } | undefined) => Boolean(tab) && (place.kind === "project"
         ? tab!.kind !== "conversation"

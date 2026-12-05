@@ -1,5 +1,5 @@
 import type { BrowserWindow } from "electron";
-import { DRAWN, clickTestId, closeTabs, ensureSidebar, openFromShelf, openLibrary, pressChord, pressKey, railTo, sleep, trustedClick, waitDrawn, waitFrames, waitUntil } from "./driver.ts";
+import { DRAWN, clickTestId, closeTabs, ensureSidebar, openFromShelf, openLibrary, pressChord, pressKey, railTo, sleep, switchWorkspace, trustedClick, waitDrawn, waitFrames, waitUntil } from "./driver.ts";
 import { js, leaveSettings, openSettingsPage, toRail, type caller } from "./common.ts";
 
 /**
@@ -371,10 +371,11 @@ export async function runFrameWalk(env: FrameEnv): Promise<void> {
   await toRail(view);
   await library();
   await resize("short");
-  // The conversations' view lists them as one kind of thing, with "more" under the first five of each group.
+  // The conversations' view lists them as one kind of thing, with "more" under the first five of the active workspace.
   await railTo(view, "conversation");
   await ensureSidebar(view);
-  await waitDrawn(view, "sidebar-more-recent", 8000);
+  await switchWorkspace(view, null, 6000);
+  await waitDrawn(view, "sidebar-more-workspace", 8000);
   type RailMetrics = {
     settings: Rect | null; library: Rect | null; rail: Rect | null; heading: boolean; buttons: string[];
     scroll: { scrollHeight: number; clientHeight: number; top: number } | null;
@@ -390,7 +391,7 @@ export async function runFrameWalk(env: FrameEnv): Promise<void> {
       buttons: rail ? [...rail.querySelectorAll("button")].map((el) => el.getAttribute("data-testid")) : [],
       scroll: scroll ? { scrollHeight: scroll.scrollHeight, clientHeight: scroll.clientHeight, top: scroll.scrollTop } : null,
       railScroll: rail ? { scrollHeight: rail.scrollHeight, clientHeight: rail.clientHeight } : null, viewportH: window.innerHeight,
-      rows: document.querySelectorAll('[data-testid="sidebar-recent"] [data-testid^="session-open-"]').length,
+      rows: document.querySelectorAll('[data-testid="sidebar-section-workspace"] [data-testid^="session-open-"]').length,
     };
   })()`);
   const railBefore = await railFacts();
@@ -405,8 +406,8 @@ export async function runFrameWalk(env: FrameEnv): Promise<void> {
   if (railBefore.railScroll && railBefore.railScroll.scrollHeight > railBefore.railScroll.clientHeight + 1) railProblems.push("the rail scrolls");
   if (railBefore.rows !== 5) railProblems.push(`${railBefore.rows} conversations are listed under 最近 before "more", not 5`);
   // "More" shows the rest of the list: the sidebar is then longer than the short window and scrolls on its own, the icons and the settings button staying where they are.
-  const more = await clickTestId(view, "sidebar-more-recent");
-  await waitUntil(view, `document.querySelectorAll('[data-testid="sidebar-recent"] [data-testid^="session-open-"]').length > ${railBefore.rows}`, 2000);
+  const more = await clickTestId(view, "sidebar-more-workspace");
+  await waitUntil(view, `document.querySelectorAll('[data-testid="sidebar-section-workspace"] [data-testid^="session-open-"]').length > ${railBefore.rows}`, 2000);
   const expanded = await railFacts();
   if (!more || expanded.rows <= railBefore.rows) railProblems.push(`"more" did not list more conversations (${railBefore.rows} → ${expanded.rows})`);
   const longer = Boolean(expanded.scroll && expanded.scroll.scrollHeight > expanded.scroll.clientHeight + 1);
@@ -418,7 +419,7 @@ export async function runFrameWalk(env: FrameEnv): Promise<void> {
   if (railBefore.settings && railScrolled.settings && (!near(railBefore.settings.y, railScrolled.settings.y, 0.5) || !near(railBefore.settings.b, railScrolled.settings.b, 0.5))) railProblems.push("the settings button moved when the sidebar scrolled");
   if (railBefore.library && railScrolled.library && !near(railBefore.library.y, railScrolled.library.y, 0.5)) railProblems.push("the rail's icons moved when the sidebar scrolled");
   // The list only grows ("more" has no "less"): asking again lists no fewer, and the icons and the settings button stay where they were.
-  await clickTestId(view, "sidebar-more-recent", 1500);
+  await clickTestId(view, "sidebar-more-workspace", 1500);
   await waitFrames(view);
   const folded = await railFacts();
   if (folded.rows < expanded.rows) railProblems.push(`"more" asked again left ${folded.rows} conversations listed, fewer than ${expanded.rows}`);

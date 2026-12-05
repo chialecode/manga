@@ -1135,9 +1135,9 @@
       "id": "AT-61",
       "kind": "automated",
       "tests": [
-        "^AT-111 AT-114 AT-119 the home view of the sidebar switches the context from a project's name: its own tabs and conversation, and the last context is kept for the next start$",
+        "^AT-111 AT-114 AT-119 the home view of the sidebar switches the whole workspace via the top switcher: upper heading turns to 仅本项目, shows that project's items and tabs, and keeps lastContext \\(A-153\\)$",
         "^AT-87 AT-112 two contexts are two workspaces a project has its own tabs and conversation, and 最近 comes back as it was: the same player at the same place, the same draft$",
-        "^AT-111 AT-114 AT-119 the home view of the sidebar opens and folds a project's things without leaving the context on screen, and keeps what was left open for the next start$"
+        "^AT-111 AT-114 AT-119 the home view of the sidebar expands a work 1 level to list its notes, defaults expanded in note/conversation views, and opens a work's child note inside the active project without leaving it \\(A-153\\)$"
       ]
     },
     {
@@ -2228,7 +2228,7 @@
         "^the general conversation of 最近 \\(AT-75\\) ",
         "^the conversation bar at the top of the dock \\(AT-75\\) ",
         "^App restore shows the current conversation in the dock, starts a new topic and switches history in place without replacing the main tab, and can expand to a tab \\(AT-75\\)$",
-        "^AT-111 AT-114 AT-119 the home view of the sidebar starts a project from the projects' title, lists the projects before the recent things, and names the one on screen \\(A-110\\)$",
+        "^AT-111 AT-114 AT-119 the home view of the sidebar shows the active workspace with top workspace switcher, upper/lower sections and divider, and starts a project from the switcher bar \\(A-110, A-153\\)$",
         "^AT-111 AT-114 AT-119 a view of one kind starts a conversation from the conversations' view, in a tab of the context on screen \\(AT-75, A-110\\)$"
       ]
     },
