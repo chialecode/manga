@@ -207,8 +207,9 @@ export class SidebarService {
             title = wTitle;
           }
         }
-        // Where its dock shows it as the current conversation (A-148): a project's conversation in the project, one about a work at the work, one about a
-        // file of no work at the file (a file of a work shows the work's conversations in its dock, so its own has no place there).
+        // Where its dock shows it as the current conversation (A-148, A-156): a project's conversation in the project, one about a work at the work
+        // (even when the work's files are all outside library locations, so Work Home shows the outside-library guidance), one about a file of no work at the file
+        // (a file of a work shows the work's conversations in its dock, so its own has no place there).
         const dockPlace: SidebarPlace | undefined = kind === "project" && projectId
           ? { kind: "project", id: projectId }
           : projectId === null && kind === "work" && row.liveWork
@@ -322,7 +323,8 @@ export class SidebarService {
          WHERE o.type = 'notes.document' AND o.deleted_at IS NULL ${one ? "AND COALESCE(pm.project_id, '') = ?" : ""}`, ...(one ? [only] : []))) {
         const place = places.get(String(row.k));
         if (!place) continue;
-        // Where its dock lists it (A-148): the project that holds it; in 最近 the work it is about, else the file of no work it is about. The owner is read
+        // Where its dock lists it (A-148, A-156): the project that holds it; in 最近 the work it is about (even when all of the work's files are outside
+        // library locations, so Work Home shows the outside-library guidance), else the openable file of no work it is about. The owner is read
         // as the dock's own lists read it (the note's work, its first source, the file it was written beside).
         let dockPlace: SidebarPlace | undefined;
         if (row.k) dockPlace = { kind: "project", id: String(row.k) };

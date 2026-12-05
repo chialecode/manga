@@ -1,3 +1,4 @@
+import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_SHELL_PREFERENCE, ShellPreferenceSchema, type FindGroup, type ObjectRow, type SidebarItem, type SidebarView } from "@manga/contracts";
 import { EMPTY_WORKSPACE_STATE, type WorkspaceState } from "@manga/contracts/workspace-state";
@@ -37,9 +38,9 @@ async function openResourceSession(ctx: App, resourceId: string, contextId: stri
   return opened.id;
 }
 /** The file of a resource is under no library path: it cannot be opened (A-86). */
-function leaveLibrary(ctx: App, revisionId: string) {
+function leaveLibrary(ctx: App, revisionId: string, legacyPath = "/gone/x.cbz") {
   sql(ctx).prepare("INSERT INTO file_locations(id, resource_revision_id, library_path_id, relative_path, fingerprint, available, hosted, legacy_path) VALUES (?,?,NULL,?,?,0,0,?)")
-    .run(`loc-${revisionId}`, revisionId, "x.cbz", "f".repeat(64), "/gone/x.cbz");
+    .run(`loc-${revisionId}`, revisionId, path.basename(legacyPath), "f".repeat(64), legacyPath);
 }
 
 describe("the home: every project and what it holds, in one list", () => {
@@ -318,6 +319,72 @@ describe("a view of one kind", () => {
     // The home's one list carries the same places.
     const home = await sidebar(ctx, "home");
     expect(group(home, null).sections[0]!.items.find((item) => item.open.id === ofWork)!.open.place).toEqual({ kind: "work", id: comic.workId, mediaKind: "comic" });
+  });
+
+  it("keeps the work place for note and conversation rows even when the work's files are all outside library locations, and exposes folderToAdd only to owner works.get (A-156)", async () => {
+    const ctx = await boot();
+    const comic = seedComic(ctx.app, { title: "库外的漫画", pageCount: 2 });
+    const loose = seedComic(ctx.app, { title: "库外的散文件", pageCount: 2 });
+    sql(ctx).prepare("UPDATE resources SET work_id = NULL WHERE id = ?").run(loose.resourceId);
+
+    const aboutWork = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { scope: { kind: "work", id: comic.workId } })).sessionId;
+    const aboutLoose = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { scope: { kind: "resource", id: loose.resourceId } })).sessionId;
+    const onPage = ok<{ objectId: string }>(await run(ctx, "notes.create", {
+      title: "库外第一页", text: "分镜", resourceId: comic.resourceId, resourceRevisionId: comic.revisionId,
+      locator: { kind: "image", pageId: comic.pageIds[0] }, quoteText: "第 1 页",
+    })).objectId;
+    const ofWork = ok<{ objectId: string }>(await run(ctx, "notes.create", { title: "库外总评", text: "整体不错", workId: comic.workId })).objectId;
+    const ofLoose = ok<{ objectId: string }>(await run(ctx, "notes.create", { title: "库外散页", text: "一句", resourceId: loose.resourceId })).objectId;
+
+    const outsideFile = path.join("synthetic-outside", "comic-folder", "vol01.cbz");
+    const expectedFolder = path.dirname(outsideFile);
+    leaveLibrary(ctx, comic.revisionId, outsideFile);
+    leaveLibrary(ctx, loose.revisionId, path.join("synthetic-outside", "loose-folder", "single.cbz"));
+
+    const expectedPlace = { kind: "work", id: comic.workId, mediaKind: "comic" };
+    const placeOf = (view: SidebarView, id: string) => group(view, null).sections[0]!.items.find((item) => item.open.id === id)?.open.place;
+
+    const notes = await sidebar(ctx, "note");
+    expect(placeOf(notes, onPage)).toEqual(expectedPlace);
+    expect(placeOf(notes, ofWork)).toEqual(expectedPlace);
+    // Standalone resource outside library locations has no work home, so its note opens in the main area.
+    expect(placeOf(notes, ofLoose)).toBeUndefined();
+
+    const conversations = await sidebar(ctx, "conversation");
+    expect(placeOf(conversations, aboutWork)).toEqual(expectedPlace);
+    expect(group(conversations, null).sections[0]!.items.find((item) => item.open.id === aboutLoose)).toBeUndefined();
+
+    const home = await sidebar(ctx, "home");
+    expect(placeOf(home, onPage)).toEqual(expectedPlace);
+    expect(placeOf(home, ofWork)).toEqual(expectedPlace);
+    expect(placeOf(home, aboutWork)).toEqual(expectedPlace);
+    expect(placeOf(home, ofLoose)).toBeUndefined();
+
+    // Owner `works.get` exposes outside folder info for WorkHome's add-folder button; non-owner agent grants must not receive local paths.
+    const ownerDetail = ok<{ outsideCount: number; folderToAdd: string | null; outsideFolders: string[]; resources: Array<{ id: string; outside: boolean; available: boolean }> }>(
+      await run(ctx, "works.get", { workId: comic.workId }),
+    );
+    expect(ownerDetail.outsideCount).toBe(1);
+    expect(ownerDetail.folderToAdd).toBe(expectedFolder);
+    expect(ownerDetail.outsideFolders).toEqual([expectedFolder]);
+    expect(ownerDetail.resources[0]).toMatchObject({ id: comic.resourceId, outside: true, available: false });
+
+    const agentGrant = ctx.app.grants.issue({
+      actor: { kind: "agent", id: "a1" },
+      allowedCommands: ["works.get"],
+      access: "scoped",
+      readResourceIds: [comic.resourceId],
+      writeResourceIds: [],
+      writeObjectIds: [],
+      allowCreateObjects: false,
+      pathHandles: [],
+      moduleEpoch: ctx.grant.moduleEpoch,
+      bindingEpoch: ctx.grant.bindingEpoch,
+      registryGeneration: ctx.grant.registryGeneration,
+    });
+    const agentRes = await ctx.app.call({ kind: "agent", id: "a1" }, { commandId: "works.get", idempotencyKey: "agent-works-get", input: { workId: comic.workId } }, agentGrant.handle);
+    expect(agentRes.status).toBe("ok");
+    expect(agentRes.value).toMatchObject({ outsideCount: 1, folderToAdd: null, outsideFolders: [] });
   });
 
   it("whiteboards, maps, drafts and cuts: the objects of each project, and nothing under 最近, which has none", async () => {

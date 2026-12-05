@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowLeft, MoreHorizontal, Pencil, Play } from "lucide-react";
+import { ArrowLeft, FolderPlus, MoreHorizontal, Pencil, Play } from "lucide-react";
 import type { Translator } from "@manga/i18n";
 import { AddToProject } from "../components/add-to-project.tsx";
 import { Menu, type MenuItem } from "../components/menu.tsx";
 import { useAsyncGuard } from "../hooks/use-async-guard.ts";
 import { asArray, attempt } from "../lib/api.ts";
 import { coverMeta, forgetCover, useCovers } from "../lib/covers.ts";
+import { addLibraryFolder } from "../lib/relink.ts";
 import { useWorkDetail, type CoverSummary } from "../lib/use-work-detail.ts";
 import { SHELF_ORDER, formatContextPosition, percentOf, type Facets, type ProjectedField, type ShelfState, type WorkDetail, type WorkMediaKind } from "../lib/works.ts";
 import { DeleteEntryDialog } from "./delete-entry-dialog.tsx";
@@ -83,6 +84,7 @@ export function WorkHome(props: {
   const [match, setMatch] = useState<null | "link" | "refresh">(props.initialTab === "match" ? "link" : null);
   const [deleting, setDeleting] = useState(false);
   const [moving, setMoving] = useState<string | null>(null);
+  const [addingFolder, setAddingFolder] = useState(false);
   /** The resource whose own page (what was made on it, and its file) is shown in place of the work's page (A-67). */
   const [viewing, setViewing] = useState<string | null>(null);
   const [credits, setCredits] = useState<WorkCreditsState>({ status: "idle" });
@@ -102,6 +104,7 @@ export function WorkHome(props: {
     setMatch(props.initialTab === "match" ? "link" : null);
     setDeleting(false);
     setMoving(null);
+    setAddingFolder(false);
     setCredits({ status: "idle" });
   }, [props.workId, props.initialTab, creditsGuard]);
 
@@ -201,6 +204,25 @@ export function WorkHome(props: {
     ? (ownContextResourceId
       ?? (detail.lastResource && detail.resources.find((row) => row.id === detail.lastResource!.id && openable(row)) ? detail.lastResource.id : detail.resources.find(openable)?.id ?? null))
     : null;
+  const allOutside = Boolean(detail && detail.outsideCount > 0 && detail.resources.length > 0 && detail.resources.every((row) => row.outside));
+  const outsideFolder = detail?.folderToAdd ?? detail?.outsideFolders?.[0] ?? null;
+
+  async function addOutsideFolder() {
+    if (addingFolder) return;
+    if (outsideFolder && window.manga.pick) {
+      setAddingFolder(true);
+      try {
+        const added = await addLibraryFolder(outsideFolder, kind);
+        if (!creditsGuard.isAlive()) return;
+        if (added.kind === "failed") { props.onError(added.message); return; }
+        if (added.kind === "added") { props.onNotice(t("open.folderAdded")); await changed(); }
+      } finally {
+        if (creditsGuard.isAlive()) setAddingFolder(false);
+      }
+      return;
+    }
+    props.onAddPath?.();
+  }
   const completed = detail ? (detail.progressCompleted === true || (detail.resourceCount > 0 && detail.finishedCount >= detail.resourceCount)) : false;
   const percent = detail ? (completed ? 100 : percentOf(detail.progress)) : 0;
   const verb = kind === "video" ? t("work.watch") : t("work.read");
@@ -358,9 +380,28 @@ export function WorkHome(props: {
                   </select>
                 </label>
               ) : null}
-              {!target ? <p className="detail-muted" data-testid="work-no-resource">{detail.resources.length ? t("work.noneAvailable") : t("work.noResourcesKept")}</p> : null}
+              {!target && !allOutside ? <p className="detail-muted" data-testid="work-no-resource">{detail.resources.length ? t("work.noneAvailable") : t("work.noResourcesKept")}</p> : null}
               {detail.outsideCount > 0 ? (
-                <p className="detail-muted" data-testid="work-outside"><span className="chip chip-muted">{t("work.outside")}</span> {t("work.outsideHint", { count: detail.outsideCount })}{props.onAddPath ? <> <button type="button" className="link-button" data-testid="work-outside-add" onClick={props.onAddPath}>{t("work.outsideAdd")}</button></> : null}</p>
+                <p className="detail-muted" data-testid="work-outside">
+                  <span className="chip chip-muted">{t("work.outside")}</span>{" "}
+                  {allOutside ? t("work.allOutsideHint") : t("work.outsideHint", { count: detail.outsideCount })}
+                  {outsideFolder || props.onAddPath ? (
+                    <>
+                      {" "}
+                      <button
+                        type="button"
+                        className={allOutside ? "secondary-button" : "link-button"}
+                        data-testid="work-outside-add"
+                        disabled={addingFolder}
+                        title={outsideFolder ?? undefined}
+                        onClick={() => void addOutsideFolder()}
+                      >
+                        {allOutside ? <FolderPlus size={14} aria-hidden="true" /> : null}
+                        {t("work.outsideAdd")}
+                      </button>
+                    </>
+                  ) : null}
+                </p>
               ) : null}
             </div>
           </header>
