@@ -23,9 +23,9 @@
 | `docs/product-rules/`、`docs/dev-rules/`、`docs/design-rules/` | 按任务触发的持续约束 |
 | `docs/governance/`、`docs/decisions/` | 文档登记、治理和决定 |
 | `docs/delivery/`、`docs/evidence/gate/`、`docs/templates/` | 交付路线与实现现状；最近一次整套门禁的最终证据；模板 |
-| `scripts/verify.mjs` | 统一入口：语法、文档、工具锁引用形态、公开内容、依赖方向与轻量/语音推理闭包边界、无用代码与依赖（`knip`）、类型、全部 Vitest、`git diff --check` |
+| `scripts/verify.mjs` | 统一入口：语法、文档、工具锁引用形态、公开内容、依赖方向与轻量/语音推理闭包边界、无用代码与依赖（`knip`）、类型、`gate.json` 必需用例与 `optionalSampleTests` 正则匹配（`check-gate-cases.mjs`）、全部 Vitest、`git diff --check` |
 | `scripts/stage.mjs`、`scripts/stage/` | 阶段门禁与发布入口：`gate`/`test`/`bench`/`package`/`installer`/`install-dev`/`release`/`report`（含 `version-lib.mjs`、`installer-lib.mjs`、`install-dev.mjs`、`light-open.mjs`、`rollback-rehearsal.mjs`、`bench-dictation.mjs`、`release.mjs`、`release-decide.mjs`、`release-publish-verify.mjs`）；当前阶段取自登记表的 `currentStage`，门禁定义在 `scripts/stage/gate.json`（按输入分组的指纹与每份结果依赖哪些组、必需用例、基准目标、包烟测阶段与窗口场景） |
-| `scripts/check-docs.mjs`、`check-deps.mjs`、`check-publication.mjs`、`check-workflows.mjs` 及其 `.test.mjs` | 文档与登记、包依赖方向与轻量/`asr-host` 入口闭包、公开内容检查及反例、GitHub Actions 工作流安全检查；`stage-report.test.mjs` 为阶段报告门禁反例 |
+| `scripts/check-docs.mjs`、`check-deps.mjs`、`check-publication.mjs`、`check-workflows.mjs`、`check-gate-cases.mjs` 及其 `.test.mjs` | 文档与登记、包依赖方向与轻量/`asr-host` 入口闭包、公开内容检查及反例、GitHub Actions 工作流安全检查、`gate.json` 必需用例与 `optionalSampleTests` 正则匹配检查及反例；`stage-report.test.mjs` 为阶段报告门禁反例 |
 | `scripts/samples/` | 合成样本生成：媒体（`generate-media-samples.mjs`，输出 `dist/samples/media`）、阅读样本（`build-reading-samples.py`）与扫描页 PDF（`build-scan-pdf-sample.py`，需要本机 Python 与 PDF 库） |
 | `scripts/voice-eval/` | 离线语音评测与采集前端开关对比：`generate-corpus.mjs`、`corpus.json`（80 句虚构二次元语料）、`audio-dsp.mjs`、`sherpa-runner.mjs`、`metrics.mjs`、`run-eval.mjs` |
 | `scripts/tools/` | 随包与门禁工具的下载、锁定与链接预检（月末保留标签的 FFmpeg LGPL 构建、40 位提交 SHA 的 Silero VAD 模型、GTCRN 16 kHz 增强模型与字幕字体，以及门禁离线烟测专用的极速 ASR 模型锁 `speech-asr.lock.json`；`check-tool-links.mjs`） |
@@ -86,7 +86,7 @@
 | `node scripts/tools/fetch-ffmpeg.mjs`、`fetch-silero-vad.mjs`、`fetch-gtcrn.mjs`、`fetch-subtitle-font.mjs`、`fetch-speech-asr.mjs` | 需网络 | 按锁文件下载并校验随包工具与门禁离线极速 ASR 模型 |
 | `node scripts/deps.mjs` | 需网络 | 依赖版本盘点与满 7 天可升级项检查（npm 与锁文件） |
 | `node scripts/pack-plugin.mjs [目录] [--out 目录]` | 需第一方私钥 | 构建 `plugins/` 下的插件并签名到 `dist/plugins`；私钥取自 `MANGA_PLUGIN_SIGNING_KEY` 或 `%APPDATA%\manga-release\plugin-signing.key`，不输出私钥 |
-| `node scripts/check-docs.mjs`、`check-deps.mjs`、`check-publication.mjs` | 可用 | 文档/依赖方向/公开内容，含反例自测 |
+| `node scripts/check-docs.mjs`、`check-deps.mjs`、`check-publication.mjs`、`check-gate-cases.mjs` | 可用 | 文档/依赖方向/公开内容/`gate.json` 必需用例正则匹配，含反例自测 |
 
 真实服务与本机资源的开关见[质量门禁 2.1](quality-gates.md#21-真实服务与本机资源默认关闭不进-ci)。原生输入法的受影响路径与真实声学需要人工，尚未实现的校准/设备恢复由开发者先补齐，不要求用户代替工程验证。
 
