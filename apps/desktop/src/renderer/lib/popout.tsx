@@ -10,6 +10,11 @@ export const POPOUT_FRAME_PREFIX = "manga-popout-";
 /** Opens the window of a popout; `null` when the page cannot, and the popout is then drawn inside the page. */
 export type PopoutOpener = (kind: PopoutKind) => Window | null;
 
+/** Whether popouts must not call `focus()` on opening (tests, test installation identities, and `--manga-smoke`). */
+function popoutsInactive(): boolean {
+  return typeof window !== "undefined" && (window.manga?.popoutsInactive === true || window.manga?.channel === "test");
+}
+
 const openWindow: PopoutOpener = (kind) => {
   if (typeof window === "undefined" || !window.manga?.popouts) return null;
   try {
@@ -233,8 +238,10 @@ export function PopoutWindow(props: PopoutWindowProps) {
     const watch = window.setInterval(() => { if (win.closed) lost(); }, 500);
     holders.set(kind, handOver);
     setHost({ win, root });
-    if (focusRef.current) win.focus();
-    else window.focus();
+    if (!popoutsInactive()) {
+      if (focusRef.current) win.focus();
+      else window.focus();
+    }
     return () => {
       done = true;
       shutDown();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { permissionAllowed } from "../../apps/desktop/src/main/permissions.ts";
-import { placePopout, popoutKindOf, POPOUT_FRAME_PREFIX, POPOUT_SIZE } from "../../apps/desktop/src/main/popout-model.ts";
+import { placePopout, popoutKindOf, popoutsStayInactive, POPOUT_FRAME_PREFIX, POPOUT_SIZE } from "../../apps/desktop/src/main/popout-model.ts";
 import { POPOUT_FRAME_PREFIX as PAGE_PREFIX } from "../../apps/desktop/src/renderer/lib/popout.tsx";
 
 const APP = "file:///opt/manga/renderer/main_window/index.html";
@@ -72,5 +72,19 @@ describe("the tool windows of the app window (A-149)", () => {
     expect(permissionAllowed({ ...popout, requestingUrl: "https://example.com/", permission: "clipboard-sanitized-write" })).toBe(false);
     // The app window keeps what it had.
     expect(permissionAllowed({ permission: "fullscreen", requestingUrl: APP, appUrl: APP, fromAppWindow: true })).toBe(true);
+  });
+
+  it("keeps popouts inactive under smoke, hidden test, test channel, and test identities while leaving normal user modes focused (#186)", () => {
+    // Normal MANGA and MANGA Dev sessions take focus as expected.
+    expect(popoutsStayInactive({ smoke: false, hideWindow: false, testIdentity: false, channel: "release" })).toBe(false);
+    expect(popoutsStayInactive({ smoke: false, hideWindow: false, testIdentity: false, channel: "development" })).toBe(false);
+    // Test installation identities (MANGA Test / MANGA Dev Test).
+    expect(popoutsStayInactive({ smoke: false, hideWindow: false, testIdentity: true, channel: "release" })).toBe(true);
+    expect(popoutsStayInactive({ smoke: false, hideWindow: false, testIdentity: true, channel: "development" })).toBe(true);
+    // Smoke walks (`--manga-smoke`), hidden test runs (`MANGA_WINDOW_HIDDEN=1`), and the test channel.
+    expect(popoutsStayInactive({ smoke: true, hideWindow: true, testIdentity: false, channel: "development" })).toBe(true);
+    expect(popoutsStayInactive({ smoke: true, hideWindow: false, testIdentity: false, channel: "release" })).toBe(true);
+    expect(popoutsStayInactive({ smoke: false, hideWindow: true, testIdentity: false, channel: "release" })).toBe(true);
+    expect(popoutsStayInactive({ smoke: false, hideWindow: false, testIdentity: false, channel: "test" })).toBe(true);
   });
 });

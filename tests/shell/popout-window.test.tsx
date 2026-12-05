@@ -14,7 +14,7 @@ import { computePaneAnchor, computePillAnchor } from "../../apps/desktop/src/ren
 
 const { t } = createTranslator("zh-CN");
 
-type Opened = { kind: string; frame: HTMLIFrameElement; win: Window; closed: () => boolean };
+type Opened = { kind: string; frame: HTMLIFrameElement; win: Window; closed: () => boolean; focus: ReturnType<typeof vi.fn> };
 
 /** A window of its own for each popout, as the app window's `window.open` gives one: here an iframe's, closable from outside. */
 function openInFrames(): Opened[] {
@@ -26,8 +26,9 @@ function openInFrames(): Opened[] {
     let closed = false;
     Object.defineProperty(win, "closed", { configurable: true, get: () => closed });
     win.close = () => { closed = true; };
-    win.focus = () => undefined;
-    opened.push({ kind, frame, win, closed: () => closed });
+    const focus = vi.fn();
+    win.focus = focus;
+    opened.push({ kind, frame, win, closed: () => closed, focus });
     return win;
   });
   return opened;
@@ -44,6 +45,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   setPopoutOpener(null);
+  Reflect.deleteProperty(window, "manga");
+  vi.restoreAllMocks();
   document.getElementById("probe-style")?.remove();
   document.documentElement.removeAttribute("data-theme");
   for (const frame of Array.from(document.querySelectorAll("iframe"))) frame.remove();
@@ -303,5 +306,52 @@ describe("a tool window of its own (A-149)", () => {
     expect(input.value).toBe("听写进来的字");
     expect(drafts.at(-1)).toBe("听写进来的字");
     target?.dispose();
+  });
+
+  it("focuses popout windows in normal user modes, and skips win.focus() and window.focus() in test/smoke mode (#186)", async () => {
+    const appFocus = vi.spyOn(window, "focus").mockImplementation(() => undefined);
+
+    // Normal release and development modes: chat & note focus the popout window; shot focuses the app window.
+    for (const channel of ["release", "development"] as const) {
+      (window as unknown as { manga: unknown }).manga = { popouts: true, channel };
+      const opened = openInFrames();
+      appFocus.mockClear();
+      const view = render(
+        <>
+          <PopoutWindow kind="chat" title="对话" closeLabel="关闭" onClose={() => undefined} testId="normal-chat"><p>对话</p></PopoutWindow>
+          <PopoutWindow kind="note" title="速记" closeLabel="关闭" onClose={() => undefined} testId="normal-note"><p>速记</p></PopoutWindow>
+          <PopoutWindow kind="shot" title="截图" closeLabel="关闭" onClose={() => undefined} testId="normal-shot" focus={false}><p>截图</p></PopoutWindow>
+        </>,
+      );
+      await waitFor(() => expect(opened).toHaveLength(3));
+      expect(opened.find((item) => item.kind === "chat")!.focus, `${channel}:chat`).toHaveBeenCalledTimes(1);
+      expect(opened.find((item) => item.kind === "note")!.focus, `${channel}:note`).toHaveBeenCalledTimes(1);
+      expect(opened.find((item) => item.kind === "shot")!.focus, `${channel}:shot`).not.toHaveBeenCalled();
+      expect(appFocus, `${channel}:app`).toHaveBeenCalledTimes(1);
+      view.unmount();
+    }
+
+    // Test/smoke identities (preload sets `popoutsInactive: true`) and `channel: "test"`: never call `win.focus()` or `window.focus()`.
+    for (const bridge of [
+      { popouts: true, popoutsInactive: true, channel: "release" },
+      { popouts: true, popoutsInactive: true, channel: "development" },
+      { popouts: true, channel: "test" },
+    ]) {
+      (window as unknown as { manga: unknown }).manga = bridge;
+      const opened = openInFrames();
+      appFocus.mockClear();
+      const view = render(
+        <>
+          <PopoutWindow kind="chat" title="对话" closeLabel="关闭" onClose={() => undefined} testId="quiet-chat"><p>对话</p></PopoutWindow>
+          <PopoutWindow kind="note" title="速记" closeLabel="关闭" onClose={() => undefined} testId="quiet-note"><p>速记</p></PopoutWindow>
+          <PopoutWindow kind="roughcut" title="加入粗剪" closeLabel="关闭" onClose={() => undefined} testId="quiet-roughcut"><p>粗剪</p></PopoutWindow>
+          <PopoutWindow kind="shot" title="截图" closeLabel="关闭" onClose={() => undefined} testId="quiet-shot" focus={false}><p>截图</p></PopoutWindow>
+        </>,
+      );
+      await waitFor(() => expect(opened).toHaveLength(4));
+      for (const item of opened) expect(item.focus, `${JSON.stringify(bridge)}:${item.kind}`).not.toHaveBeenCalled();
+      expect(appFocus, `${JSON.stringify(bridge)}:app`).not.toHaveBeenCalled();
+      view.unmount();
+    }
   });
 });

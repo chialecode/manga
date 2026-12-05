@@ -12,18 +12,24 @@ ipcRenderer.on("manga:save-now", (_event: unknown, token: string) => {
 });
 
 const CHANNEL_ARG = "--manga-channel=";
+const POPOUTS_INACTIVE_ARG = "--manga-popouts-inactive";
 const VALID_CHANNELS = new Set(["release", "development", "test"]);
 function readPreloadChannel(): "release" | "development" | "test" | undefined {
   if (typeof process === "undefined" || !Array.isArray(process.argv)) return undefined;
   const raw = process.argv.find((arg) => arg.startsWith(CHANNEL_ARG))?.slice(CHANNEL_ARG.length);
   return raw && VALID_CHANNELS.has(raw) ? (raw as "release" | "development" | "test") : undefined;
 }
+function readPopoutsInactive(): boolean {
+  return typeof process !== "undefined" && Array.isArray(process.argv) && process.argv.includes(POPOUTS_INACTIVE_ARG);
+}
 const preloadChannel = readPreloadChannel();
+const popoutsInactive = readPopoutsInactive();
 
 contextBridge.exposeInMainWorld("manga", {
   ...(preloadChannel ? { channel: preloadChannel } : {}),
   // The main process lets the app window open its tool windows (A-149); the light player has a preload of its own and none.
   popouts: true,
+  ...(popoutsInactive ? { popoutsInactive: true } : {}),
   command: (payload: unknown) => ipcRenderer.invoke("manga:command", payload),
   state: () => ipcRenderer.invoke("manga:state"),
   chooseDirectory: () => ipcRenderer.invoke("manga:choose-directory"),
