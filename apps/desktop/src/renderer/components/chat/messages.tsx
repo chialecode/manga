@@ -18,8 +18,8 @@ type T = Translator["t"];
 
 export type { BubbleActions };
 
-function ScrollButton(props: { label: string; streaming?: boolean }) {
-  const { isAtBottom, scrollToBottom } = useStickToBottomContext();
+function ScrollButton(props: { label: string; streaming?: boolean; onPin?: () => void }) {
+  const { isAtBottom, scrollToBottom, state } = useStickToBottomContext();
   if (isAtBottom) return null;
   return (
     <button
@@ -29,7 +29,11 @@ function ScrollButton(props: { label: string; streaming?: boolean }) {
       data-streaming={props.streaming ? "true" : "false"}
       aria-label={props.label}
       title={props.label}
-      onClick={() => { void scrollToBottom(); }}
+      onClick={() => {
+        state.escapedFromLock = false;
+        props.onPin?.();
+        void scrollToBottom("instant");
+      }}
     >
       <ArrowDown size={16} />
     </button>
@@ -80,14 +84,16 @@ function ScrollMemory(props: { memoryKey: string | undefined; ready: boolean }) 
  */
 export const MessageList = memo(function MessageList(props: ListProps) {
   const { t } = props;
+  const [manualPin, setManualPin] = useState(0);
+  const handleManualPin = useCallback(() => setManualPin((n) => n + 1), []);
   return (
     <StickToBottom className="chat-log" initial="instant" resize="instant" role="log" aria-label={t("chat.log")} data-testid="chat-log">
       <StickToBottom.Content className={`chat-log-content ${props.limited ? "chat-log-wide" : ""}`}>
         {props.hasMore ? <button type="button" className="link-button chat-older" data-testid="chat-older" disabled={props.loadingOlder} onClick={() => { void props.onOlder(); }}>{t("chat.older")}</button> : null}
         {props.items.length === 0 ? <div className={`chat-empty ${props.limited ? "chat-empty-wide" : ""}`} data-testid="chat-empty">{props.empty}</div> : null}
-        <VirtualRows {...props} />
+        <VirtualRows {...props} scrollSignal={(props.scrollSignal ?? 0) + manualPin} />
       </StickToBottom.Content>
-      <ScrollButton label={t("chat.toBottom")} streaming={props.streaming} />
+      <ScrollButton label={t("chat.toBottom")} streaming={props.streaming} onPin={handleManualPin} />
       <ScrollMemory memoryKey={props.memoryKey} ready={props.ready ?? props.items.length > 0} />
     </StickToBottom>
   );
@@ -133,7 +139,7 @@ function VirtualRows(props: ListProps) {
   const leftAt = useRef<{ top: number; height: number } | null>(null);
   // Another conversation in the same list starts at its newest message (or where the scroll memory puts it back, which is a scroll of its own).
   const shownKey = useRef(props.memoryKey);
-  if (shownKey.current !== props.memoryKey) { shownKey.current = props.memoryKey; pinned.current = true; leftAt.current = null; lastScrollTop.current = 0; }
+  if (shownKey.current !== props.memoryKey) { shownKey.current = props.memoryKey; pinned.current = true; leftAt.current = null; lastScrollTop.current = 0; state.escapedFromLock = false; }
   const atBottom = useRef(isAtBottom);
   atBottom.current = isAtBottom;
   const [margin, setMargin] = useState(0);
@@ -156,22 +162,28 @@ function VirtualRows(props: ListProps) {
   // scrolled up, only a row above the viewport moves the position, so what is being read stays put.
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance: Virtualizer<HTMLElement, Element>) => !atBottom.current && item.start < (instance.scrollOffset ?? 0);
 
-  // Explicit user send or quick task: re-pin and scroll cleanly to the newest message.
-  const lastScrollSignal = useRef(props.scrollSignal ?? 0);
-  useEffect(() => {
-    const sig = props.scrollSignal ?? 0;
-    if (sig === lastScrollSignal.current) return;
-    lastScrollSignal.current = sig;
+  // Explicit user send, quick task, retry/regenerate/continue/edit, or scroll-to-bottom button: clear any lock escape and re-pin cleanly (#91).
+  const pinToBottom = useCallback(() => {
     pinned.current = true;
+    state.escapedFromLock = false;
     const node = scrollRef.current;
     if (node) {
       const bottom = Math.max(0, node.scrollHeight - node.clientHeight);
-      node.scrollTop = bottom;
+      state.scrollTop = bottom;
+      state.lastScrollTop = bottom;
       lastScrollTop.current = bottom;
       leftAt.current = { top: bottom, height: node.scrollHeight };
     }
-    void scrollToBottom();
-  }, [props.scrollSignal, scrollRef, scrollToBottom]);
+    void scrollToBottom("instant");
+  }, [scrollRef, scrollToBottom, state]);
+
+  const lastScrollSignal = useRef(props.scrollSignal ?? 0);
+  useLayoutEffect(() => {
+    const sig = props.scrollSignal ?? 0;
+    if (sig === lastScrollSignal.current) return;
+    lastScrollSignal.current = sig;
+    pinToBottom();
+  }, [props.scrollSignal, pinToBottom]);
 
   // The rows start below the "older messages" button and the padding; the virtualizer counts from the top of the scroll container.
   const isEmpty = items.length === 0;
@@ -229,13 +241,24 @@ function VirtualRows(props: ListProps) {
     if (!node || node.clientHeight === 0) return;
     const was = leftAt.current;
     if (was !== null && was.top - node.scrollTop > Math.max(0, was.height - node.scrollHeight) + 1) pinned.current = false;
-    if (pinned.current && !state.escapedFromLock && state.isAtBottom) {
-      const bottom = node.scrollHeight - node.clientHeight;
-      if (bottom - node.scrollTop > 1) node.scrollTop = bottom;
+    if (pinned.current) {
+      const bottom = Math.max(0, node.scrollHeight - node.clientHeight);
+      if (state.escapedFromLock || !state.isAtBottom) {
+        state.escapedFromLock = false;
+        void scrollToBottom("instant");
+      }
+      if (bottom - node.scrollTop > 1) {
+        state.scrollTop = bottom;
+        state.lastScrollTop = bottom;
+      } else if (was !== null && node.scrollHeight < was.height) {
+        // Content shrank while pinned at bottom: keep use-stick-to-bottom from treating the browser's clamped scrollTop as an upward scroll (#91).
+        state.lastScrollTop = node.scrollTop;
+        state.ignoreScrollToTop = node.scrollTop;
+      }
     }
     lastScrollTop.current = node.scrollTop;
     leftAt.current = { top: node.scrollTop, height: node.scrollHeight };
-  }, [items, props.memoryKey, margin, totalSize, scrollRef, state]);
+  }, [items, props.memoryKey, margin, totalSize, scrollRef, scrollToBottom, state]);
 
   // Near the top the next older page is read on its own; the button stays for the keyboard.
   const older = useRef({ hasMore: props.hasMore, loading: props.loadingOlder, onOlder: props.onOlder });
@@ -244,12 +267,22 @@ function VirtualRows(props: ListProps) {
     const node = scrollRef.current;
     if (!node) return;
     lastScrollTop.current = node.scrollTop;
+    const onWheel = (event: WheelEvent) => {
+      if (event.deltaY >= 0 || node.scrollHeight <= node.clientHeight) return;
+      let el = event.target as HTMLElement | null;
+      while (el && el !== node) {
+        const oy = getComputedStyle(el).overflowY;
+        if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight) return;
+        el = el.parentElement;
+      }
+      pinned.current = false;
+    };
     const onScroll = () => {
       const top = node.scrollTop;
       const distFromBottom = node.scrollHeight - top - node.clientHeight;
       const scrolledUp = top < lastScrollTop.current - 1;
       lastScrollTop.current = top;
-      // Only unpin when the user explicitly scrolls upward away from the bottom; height growth alone keeps `pinned.current` intact (#91).
+      // Only unpin when the user explicitly scrolls upward away from the bottom; height growth or shrink at bottom keeps `pinned.current` intact (#91).
       if (scrolledUp && distFromBottom > NEAR_BOTTOM_PX) {
         pinned.current = false;
       } else if (distFromBottom <= NEAR_BOTTOM_PX) {
@@ -259,8 +292,12 @@ function VirtualRows(props: ListProps) {
       const now = older.current;
       if (now.hasMore && !now.loading && node.clientHeight > 0 && top < OLDER_PX && node.scrollHeight > node.clientHeight) void now.onOlder();
     };
+    node.addEventListener("wheel", onWheel, { passive: true });
     node.addEventListener("scroll", onScroll, { passive: true });
-    return () => node.removeEventListener("scroll", onScroll);
+    return () => {
+      node.removeEventListener("wheel", onWheel);
+      node.removeEventListener("scroll", onScroll);
+    };
   }, [scrollRef, keepAnchor]);
 
   // Bring a message into view: by its index once it is loaded, the older pages read until it is or there are none.
@@ -278,6 +315,7 @@ function VirtualRows(props: ListProps) {
       return;
     }
     handled.current = reveal.token;
+    pinned.current = false;
     stopScroll();
     virtualizer.scrollToIndex(index, { align: "center" });
     setHighlight(reveal.id);

@@ -66,7 +66,7 @@ ul.bubble-sources { display: flex; flex-wrap: wrap; gap: 4px; list-style: none; 
 .bubble-thinking .bubble-text { margin-top: 4px; font-size: 12px; }
 div.bubble-sources, .bubble-citations { display: block; font-size: 12px; }
 div.bubble-sources ol, .bubble-citations ol { margin: 4px 0 0; padding-left: 20px; }
-.bubble-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; }
+.bubble-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; min-height: 28px; }
 .bubble-tools { opacity: 0; transition: opacity 120ms ease; }
 .bubble:hover .bubble-tools, .bubble:focus-within .bubble-tools { opacity: 1; }
 .bubble-edit { display: flex; flex-direction: column; gap: 6px; }
@@ -610,5 +610,5 @@ div.bubble-sources ol, .bubble-citations ol { margin: 4px 0 0; padding-left: 20p
 .rate-input[aria-invalid="true"] { border-color: var(--color-danger); }
 .rate-new .rate-input { width: 7ch; text-align: left; }
 
-/* Reading an answer aloud: the controls sit in the bubble's action row. */
-.read-aloud { display: inline-flex; align-items: center; gap: 3px; flex-wrap: wrap; }
+/* Reading an answer aloud: the controls stay on a single fixed-height row in the bubble's action bar (#91). */
+.read-aloud { display: inline-flex; align-items: center; gap: 3px; flex-wrap: nowrap; height: 26px; flex-shrink: 0; }

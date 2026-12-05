@@ -117,7 +117,10 @@ export function useChatView(props: ChatViewProps) {
     onDeleteNote: async () => undefined,
     onQuoteNote: () => undefined,
     onOpenRecording: (voice) => latestRef.current.props.onOpenRecording?.(voice),
-    onRetry: (runId) => latestRef.current.props.onRetry(runId),
+    onRetry: (runId) => {
+      latestRef.current.chat.bumpScroll();
+      latestRef.current.props.onRetry(runId);
+    },
     onRegenerate: props.onRegenerate ? (runId) => {
       latestRef.current.chat.bumpScroll();
       latestRef.current.props.onRegenerate?.(runId);
