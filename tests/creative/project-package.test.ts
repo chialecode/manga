@@ -87,7 +87,7 @@ describe("a project package: what it holds and how it is written (AT-25, AT-28)"
     const byKind = (kind: string) => snapshots.filter((snap) => snap.kind === kind);
     expect(byKind("note").map((snap) => snap.label).sort()).toEqual(["笔记乙", "笔记甲"].sort());
     expect(byKind("note").find((snap) => snap.label === "笔记甲")!.text).toContain("雨夜与石桥");
-    expect(byKind("recording")[0]).toMatchObject({ id: "cap-1" });
+    expect(byKind("recording")[0]).toMatchObject({ id: "cap-1", label: "雨夜行人" });
     expect(byKind("recording")[0]!.text).toContain("灯塔");
     expect(byKind("work")[0]).toMatchObject({ id: made.book.workId, label: "雨夜行人" });
     expect(byKind("resource")[0]).toMatchObject({ id: made.book.resourceId });
@@ -249,13 +249,13 @@ describe("importing a package into another profile", () => {
 
     const imported = ok<{ projectId: string; mode: string; missing: Array<{ kind: string; id: string; label: string }> }>(await importFrom(other, out.file));
     expect(imported).toMatchObject({ projectId: made.projectId, mode: "restore" });
-    expect(imported.missing.map((item) => [item.kind, item.label]).sort()).toEqual([["note", "笔记乙"], ["note", "笔记甲"], ["recording", expect.any(String)], ["resource", "雨夜行人"], ["work", "雨夜行人"]].sort());
+    expect(imported.missing.map((item) => [item.kind, item.label]).sort()).toEqual([["note", "笔记乙"], ["note", "笔记甲"], ["recording", "雨夜行人"], ["resource", "雨夜行人"], ["work", "雨夜行人"]].sort());
 
     const detail = ok<{ materials: Array<{ kind: string; targetId: string; label: string; state: string; snapshot?: { text: string } }> }>(await run(other, "project.get", { projectId: made.projectId }));
     const byKind = (kind: string) => detail.materials.find((item) => item.kind === kind)!;
     expect(byKind("note")).toMatchObject({ state: "missing", label: "笔记甲", targetId: made.noteA });
     expect(byKind("note").snapshot!.text).toContain("雨夜与石桥");
-    expect(byKind("recording")).toMatchObject({ state: "missing", snapshot: { text: expect.stringContaining("灯塔") } });
+    expect(byKind("recording")).toMatchObject({ state: "missing", label: "雨夜行人", snapshot: { text: expect.stringContaining("灯塔") } });
     expect(byKind("work")).toMatchObject({ state: "missing", label: "雨夜行人" });
     // What the project owns is here, and is not missing.
     expect(byKind("excerpt")).toMatchObject({ state: "ok", targetId: made.excerptId });

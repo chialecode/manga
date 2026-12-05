@@ -6,7 +6,7 @@ import {
   type SourceLocator,
 } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
-import { formatResourceDisplayName } from "../domain/resource-label.ts";
+import { formatRecordingDisplayName, formatResourceDisplayName } from "../domain/resource-label.ts";
 import { readLayout } from "../domain/revision-layout.ts";
 import { logicalUnitOfResource, resolveWorkFamily } from "../domain/virtual-entry.ts";
 import { inLibrarySql } from "../library-locations.ts";
@@ -561,8 +561,12 @@ export function scopeRecords(
       const fullTranscript = doneSegs.map((s) => s.text).join("").trim();
       const preview = (doneSegs[0]?.text ?? fullTranscript).trim();
       const workInfo = primaryWorkId ? works.get(primaryWorkId) : undefined;
-      const resourceLabel = resMeta?.label ?? primaryEv?.unitLabel ?? null;
-      const title = [workInfo?.title, resourceLabel].filter(Boolean).join(" · ") || "语音记录";
+      const resourceLabel = resMeta?.label || primaryEv?.unitLabel || null;
+      const title = formatRecordingDisplayName({
+        workTitle: workInfo?.title,
+        resourceLabel,
+        createdAt: row.created_at,
+      });
 
       if (needle) {
         const hay = `${title}\n${fullTranscript}\n${workInfo?.title ?? ""}\n${resourceLabel ?? ""}`.toLowerCase();

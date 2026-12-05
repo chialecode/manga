@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { describeObject } from "../../packages/app-core/src/creative/objects.ts";
 import { startApp } from "../helpers/app.ts";
-import { seedComic } from "../helpers/media-seed.ts";
+import { seedComic, seedVideo } from "../helpers/media-seed.ts";
 
 type App = Awaited<ReturnType<typeof startApp>>;
 type Call = Awaited<ReturnType<App["app"]["call"]>>;
@@ -250,5 +251,103 @@ describe("whiteboards (AT-26)", () => {
     expect(ctx.app.store.sqlite.prepare("SELECT COUNT(*) AS n FROM whiteboard_nodes WHERE board_id = ?").get(boardId)).toEqual({ n: 1 });
     ok(await run(ctx, "settings.setModule", { featureId: "whiteboard", enabled: true }));
     expect((await get(ctx, boardId)).nodes).toHaveLength(1);
+  });
+
+  it("names recording references on whiteboards, projects and conversations the same way as the dock, with readable fallbacks", async () => {
+    const ctx = await boot();
+    const db = ctx.app.store.sqlite;
+    const ep1 = seedVideo(ctx.app, {
+      title: "[Sub] Show 01.mkv",
+      ordinal: { type: "episode", number: 1, label: "第 1 集" },
+    });
+    db.prepare("UPDATE works SET title = ? WHERE id = ?").run("白板动画", ep1.workId);
+    const comic = seedComic(ctx.app, { title: "单卷漫画", pageCount: 2 });
+
+    const capEpisode = "cap-wb-ep";
+    const capComic = "cap-wb-comic";
+    const capFree = "cap-wb-free";
+    const capBlank = "cap-wb-blank";
+    const capRemoved = "cap-wb-removed";
+    const stamp = "2026-11-28T16:47:29.328Z";
+    const insertSession = db.prepare(
+      "INSERT INTO capture_sessions(id, clock_json, status, created_at, updated_at, stage, work_id) VALUES (?,?,?,?,?,?,?)",
+    );
+    insertSession.run(capEpisode, "{}", "done", stamp, stamp, "done", ep1.workId);
+    db.prepare(
+      "INSERT INTO capture_events(session_id, payload_json, offset_ms, reason, resource_id, resource_revision_id, work_id, unit_kind, unit_type, unit_number, unit_label) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+    ).run(capEpisode, "{}", 0, "start", ep1.resourceId, ep1.revisionId, ep1.workId, "ordinal", "episode", 1, "第 1 集");
+
+    insertSession.run(capComic, "{}", "done", stamp, stamp, "done", comic.workId);
+    db.prepare(
+      "INSERT INTO capture_events(session_id, payload_json, offset_ms, reason, resource_id, resource_revision_id, work_id, unit_kind) VALUES (?,?,?,?,?,?,?,?)",
+    ).run(capComic, "{}", 0, "start", comic.resourceId, comic.revisionId, comic.workId, "sole");
+
+    // Free recording without work, resource, or transcript.
+    insertSession.run(capFree, "{}", "done", stamp, stamp, "done", null);
+    // Edge case: free recording whose created_at is blank.
+    insertSession.run(capBlank, "{}", "done", "", "", "done", null);
+
+    // Recording pointing at a removed work with a saved unit_label and deleted resource.
+    db.prepare("INSERT INTO removed_works(id, title, media_kind, removed_at) VALUES (?,?,?,?)").run("work-gone", "已删作品", "video", stamp);
+    insertSession.run(capRemoved, "{}", "done", stamp, stamp, "done", "work-gone");
+    db.prepare(
+      "INSERT INTO capture_events(session_id, payload_json, offset_ms, reason, resource_id, work_id, unit_kind, unit_type, unit_number, unit_label) VALUES (?,?,?,?,?,?,?,?,?,?)",
+    ).run(capRemoved, "{}", 0, "start", null, "work-gone", "ordinal", "episode", 3, "第 3 话");
+
+    const dockRecs = ok<{ items: Array<{ id: string; title: string }> }>(
+      await run(ctx, "scope.records", { scope: { kind: "global" }, filter: { type: "recording" } }),
+    );
+    const dockTitleOf = (id: string) => dockRecs.items.find((item) => item.id === id)?.title;
+
+    expect(describeObject(ctx.app.store, "recording", capEpisode)).toEqual({ exists: true, label: "白板动画 · 第 1 集" });
+    expect(describeObject(ctx.app.store, "recording", capComic)).toEqual({ exists: true, label: "单卷漫画" });
+    expect(describeObject(ctx.app.store, "recording", capFree)).toEqual({ exists: true, label: "录音 2026-11-28 16:47" });
+    expect(describeObject(ctx.app.store, "recording", capBlank)).toEqual({ exists: true, label: "录音" });
+    expect(describeObject(ctx.app.store, "recording", capRemoved)).toEqual({ exists: true, label: "已删作品 · 第 3 话" });
+    expect(describeObject(ctx.app.store, "recording", "cap-missing")).toEqual({ exists: false, label: "" });
+
+    for (const id of [capEpisode, capComic, capFree, capBlank, capRemoved]) {
+      expect(describeObject(ctx.app.store, "recording", id).label).toBe(dockTitleOf(id));
+      expect(describeObject(ctx.app.store, "recording", id).label).not.toContain("2026-11-28T16:47");
+    }
+
+    const { boardId, projectId } = await board(ctx);
+    ok(await run(ctx, "project.addMaterial", { projectId, kind: "recording", targetId: capEpisode }));
+    ok(await run(ctx, "project.addMaterial", { projectId, kind: "recording", targetId: capFree }));
+    const projectObjs = ok<{ objects: Array<{ kind: string; id: string; label: string }> }>(
+      await run(ctx, "project.objects", { projectId }),
+    ).objects;
+    expect(projectObjs.find((item) => item.kind === "recording" && item.id === capEpisode)?.label).toBe("白板动画 · 第 1 集");
+    expect(projectObjs.find((item) => item.kind === "recording" && item.id === capFree)?.label).toBe("录音 2026-11-28 16:47");
+
+    await edit(ctx, boardId, [
+      { type: "addNode", id: "rec-ep", kind: "ref", x: 0, y: 0, data: { refKind: "recording", targetId: capEpisode } },
+      { type: "addNode", id: "rec-free", kind: "ref", x: 200, y: 0, data: { refKind: "recording", targetId: capFree } },
+    ]);
+    const doc = await get(ctx, boardId);
+    expect(doc.refs["rec-ep"]).toMatchObject({ state: "ok", label: "白板动画 · 第 1 集" });
+    expect(doc.refs["rec-free"]).toMatchObject({ state: "ok", label: "录音 2026-11-28 16:47" });
+
+    // Conversation @ refs use the same label as the dock and whiteboard.
+    const conv = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { scope: { kind: "project", id: projectId } }));
+    const setRefs = ok<{ refs: Array<{ kind: string; targetId: string; label: string; available: boolean }> }>(
+      await run(ctx, "conversation.setRefs", {
+        sessionId: conv.sessionId,
+        refs: [
+          { kind: "recording", targetId: capEpisode },
+          { kind: "recording", targetId: capFree },
+        ],
+      }),
+    );
+    expect(setRefs.refs.map((ref) => [ref.targetId, ref.label, ref.available])).toEqual([
+      [capEpisode, "白板动画 · 第 1 集", true],
+      [capFree, "录音 2026-11-28 16:47", true],
+    ]);
+
+    // Deleting the recording marks the whiteboard ref missing while preserving its readable stored label.
+    db.prepare("DELETE FROM capture_events WHERE session_id = ?").run(capEpisode);
+    db.prepare("DELETE FROM capture_sessions WHERE id = ?").run(capEpisode);
+    const afterDelete = await get(ctx, boardId);
+    expect(afterDelete.refs["rec-ep"]).toMatchObject({ state: "missing", label: "白板动画 · 第 1 集" });
   });
 });
