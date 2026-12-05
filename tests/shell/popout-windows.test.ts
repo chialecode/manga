@@ -138,6 +138,33 @@ describe("the main process side of the tool windows (A-149)", () => {
     expect(parent.listenerCount("hide")).toBe(0);
     expect(parent.listenerCount("show")).toBe(0);
   });
+
+  it("shows every popout with showInactive when configured inactive for test/smoke runs, while normal mode still shows chat, note and roughcut active (#186)", () => {
+    // Normal mode (`inactive` omitted/false): chat, note, roughcut call `show()`, shot calls `showInactive()`.
+    for (const kind of ["chat", "note", "roughcut"] as const) {
+      const win = new FakeWindow({ x: 0, y: 0, width: 420, height: 300 });
+      popouts.adopt(win as never, named(kind));
+      expect(win.shown, `normal:${kind}`).toEqual(["show"]);
+      win.emit("closed");
+    }
+
+    // Test/smoke mode (`inactive: true`): every kind opens with `showInactive()` and never steals focus.
+    const quiet = new PopoutWindows({
+      parent: () => parent as never,
+      backgroundColor: "#ffffff",
+      save: (kind, bounds) => { saved.push([kind, bounds]); },
+      inactive: true,
+    });
+    for (const kind of ["chat", "note", "roughcut", "shot"] as const) {
+      const win = new FakeWindow({ x: 0, y: 0, width: 420, height: 300 });
+      quiet.adopt(win as never, named(kind));
+      expect(win.shown, `inactive:${kind}`).toEqual(["showInactive"]);
+      parent.emit("hide");
+      parent.emit("show");
+      expect(win.shown, `inactive-restore:${kind}`).toEqual(["showInactive", "showInactive"]);
+      win.emit("closed");
+    }
+  });
 });
 
 describe("where the tool windows were left is kept with the shell preference (A-149)", () => {

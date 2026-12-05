@@ -10,6 +10,7 @@ import { handleMediaProtocol, registerMediaScheme } from "./media-protocol.ts";
 import { isAppPage, permissionAllowed } from "./permissions.ts";
 import { RecordingOverlay } from "./overlay.ts";
 import { PopoutWindows } from "./popouts.ts";
+import { POPOUTS_INACTIVE_ARG, popoutsStayInactive } from "./popout-model.ts";
 import { PACKAGED_PLUGIN_ASSETS, REQUIRED_ASSETS, verifyBundledAssets } from "./bundled-assets.ts";
 import { createNetFetch } from "./net-fetch.ts";
 import { builtInDanmakuCredentials, SMOKE_DANMAKU_CREDENTIALS } from "./danmaku-credentials.ts";
@@ -111,6 +112,12 @@ const asrService = new AsrService({ resourcesPath: process.resourcesPath });
 let ownerGrant: string | undefined;
 const actor = { kind: "user" as const, id: "desktop-user" };
 const hideWindow = smoke || process.env.MANGA_WINDOW_HIDDEN === "1";
+const inactivePopouts = popoutsStayInactive({
+  smoke,
+  hideWindow,
+  testIdentity: channelInfo.testIdentity,
+  channel: layout.channel,
+});
 // `--background` (A-135) or a recent tray-state release update restart keeps the main window parked in the tray.
 let startInTray = !hideWindow && launchArgs.background;
 let window: BrowserWindow | undefined;
@@ -428,7 +435,10 @@ if (!quitForUpdateFlag) void app.whenReady().then(async () => {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      additionalArguments: [`--manga-channel=${buildInfo.channel}`],
+      additionalArguments: [
+        `--manga-channel=${buildInfo.channel}`,
+        ...(inactivePopouts ? [POPOUTS_INACTIVE_ARG] : []),
+      ],
       enableBlinkFeatures: "AudioVideoTracks",
       ...(smoke ? { backgroundThrottling: false } : {}),
     },
@@ -470,6 +480,7 @@ if (!quitForUpdateFlag) void app.whenReady().then(async () => {
     parent: () => window,
     backgroundColor: productWindow.backgroundColor,
     save: (kind, bounds) => { void callOwner("settings.setShell", { popouts: { [kind]: bounds } }); },
+    inactive: inactivePopouts,
   });
   window.webContents.setWindowOpenHandler((details) => popouts.answer(details));
   window.webContents.on("did-create-window", (child, details) => popouts.adopt(child, details));

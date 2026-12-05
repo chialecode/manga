@@ -62,6 +62,8 @@ export interface MangaHost {
   readonly channel?: Channel;
   /** The app window can open its tool windows as windows of their own (A-149); without it they are drawn inside the page. */
   readonly popouts?: boolean;
+  /** Tool windows must stay inactive without calling `focus()` (tests, test installation identities, and `--manga-smoke`). */
+  readonly popoutsInactive?: boolean;
   command(payload: { commandId: string; idempotencyKey: string; input: unknown }): Promise<CommandResult>;
   state(): Promise<HostState>;
   chooseDirectory(): Promise<string | null>;

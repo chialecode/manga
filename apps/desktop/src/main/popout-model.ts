@@ -8,6 +8,23 @@ import type { Rect } from "./overlay-model.ts";
 /** The name the page gives `window.open` for a popout: the prefix and the kind (the page's `lib/popout.tsx` uses the same). */
 export const POPOUT_FRAME_PREFIX = "manga-popout-";
 
+/** Passed to the main window's preload when popouts must open without taking focus (tests, test identities, `--manga-smoke`). */
+export const POPOUTS_INACTIVE_ARG = "--manga-popouts-inactive";
+
+/**
+ * Whether tool windows must open without taking focus: true under smoke walks (`--manga-smoke`), hidden test runs
+ * (`MANGA_WINDOW_HIDDEN=1`), the test channel (`channel === "test"`), or the test installation identities
+ * (`MANGA Test` / `MANGA Dev Test`). Normal user sessions (`MANGA` / `MANGA Dev`) return false.
+ */
+export function popoutsStayInactive(input: {
+  smoke?: boolean;
+  hideWindow?: boolean;
+  testIdentity?: boolean;
+  channel?: string;
+}): boolean {
+  return Boolean(input.smoke || input.hideWindow || input.testIdentity || input.channel === "test");
+}
+
 /** The size a popout opens at the first time, and the least it can be made. */
 export const POPOUT_SIZE: Record<PopoutKind, { width: number; height: number; minWidth: number; minHeight: number }> = {
   chat: { width: 420, height: 640, minWidth: 320, minHeight: 360 },
