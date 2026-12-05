@@ -930,16 +930,36 @@ describe("video player: progress", () => {
 });
 
 describe("video player: ending and episodes", () => {
-  it("offers a replay and no next-episode button when a video ends, even when there is a next episode", async () => {
+  it("offers a replay and a click-only next-episode button on the end card without countdown or auto-play (A-150)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const { handlers } = await ready({ next: { resourceId: "res_v2", title: "第 2 话" } });
     expect(screen.queryByTestId("video-next")).toBeNull();
-    act(() => media.finish(element()));
-    expect(screen.getByTestId("video-end")).toBeTruthy();
     expect(screen.queryByTestId("video-end-next")).toBeNull();
+    act(() => media.finish(element()));
+    const endCard = screen.getByTestId("video-end");
+    const nextButton = screen.getByTestId("video-end-next");
+    expect(endCard.contains(nextButton)).toBe(true);
+    expect(screen.getByTestId("video-controls").contains(nextButton)).toBe(false);
+    expect(screen.queryByTestId("video-next")).toBeNull();
+    expect(nextButton.textContent).toContain("下一集");
+    expect(nextButton.getAttribute("title")).toBe("第 2 话");
+    // No countdown or automatic switch when autoNext is off.
+    act(() => { vi.advanceTimersByTime(10_000); });
     expect(handlers.onNext).not.toHaveBeenCalled();
+    fireEvent.click(nextButton);
+    expect(handlers.onNext).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByTestId("video-replay"));
     expect(media.state(element()).time).toBe(0);
     await waitFor(() => expect(media.state(element()).paused).toBe(false));
+  });
+
+  it("hides the next-episode button on the end card on the last episode (A-150)", async () => {
+    const { handlers } = await ready({ next: null });
+    act(() => media.finish(element()));
+    expect(screen.getByTestId("video-end")).toBeTruthy();
+    expect(screen.getByTestId("video-replay")).toBeTruthy();
+    expect(screen.queryByTestId("video-end-next")).toBeNull();
+    expect(handlers.onNext).not.toHaveBeenCalled();
   });
 
   it("moves to the next episode by itself only when that is turned on", async () => {
@@ -1489,7 +1509,7 @@ describe("video player controls (AT-83)", () => {
     expect(screen.queryByTestId("reader-match")).toBeNull();
     openMore();
     expect(controls.contains(screen.getByTestId("reader-match"))).toBe(true);
-    // Nothing in the player goes to another episode by itself unless "play the next one" is on; the episode list is the way.
+    // No persistent next-episode button in the bottom bar; end-card next only appears after playback ends (A-150), and the episode list stays available.
     expect(handlers.onNext).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("video-episodes"));
     fireEvent.click(screen.getByTestId("video-episodes-res_v2"));

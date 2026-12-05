@@ -40,7 +40,7 @@ function installHost(options: { missing?: string[] } = {}) {
 type Props = Partial<Parameters<typeof ComicReader>[0]>;
 
 function mount(doc: ComicDoc, props: Props = {}) {
-  const handlers = { onSettings: vi.fn(), onBack: vi.fn(), onPage: vi.fn(), onBackToNote: vi.fn(), onRepair: vi.fn() };
+  const handlers = { onSettings: vi.fn(), onBack: vi.fn(), onNext: vi.fn(), onPage: vi.fn(), onBackToNote: vi.fn(), onRepair: vi.fn() };
   const result = render(<ComicReader t={i18n.t} doc={doc} settings={settings} {...handlers} {...props} />);
   return { ...result, handlers, rerenderWith: (next: Props) => result.rerender(<ComicReader t={i18n.t} doc={doc} settings={settings} {...handlers} {...props} {...next} />) };
 }
@@ -208,6 +208,39 @@ describe("comic reader", () => {
     // A key back leaves the end card.
     fireEvent.keyDown(window, { key: "ArrowRight" });
     expect(screen.queryByTestId("comic-end")).toBeNull();
+  });
+
+  it("offers a click-only next-volume button on the last-page end card without countdown or auto-advance (A-150)", () => {
+    vi.useFakeTimers();
+    const { handlers } = mount(makeDoc(2), { next: { resourceId: "res_c2", title: "第 2 卷" } });
+    // No persistent next-volume button in the bottom bar while reading.
+    expect(within(screen.getByTestId("comic-footer")).queryByRole("button", { name: "下一卷" })).toBeNull();
+    expect(screen.queryByTestId("comic-end-next")).toBeNull();
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    const endCard = screen.getByTestId("comic-end");
+    const nextButton = screen.getByTestId("comic-end-next");
+    expect(endCard.contains(nextButton)).toBe(true);
+    expect(screen.getByTestId("comic-footer").contains(nextButton)).toBe(false);
+    expect(nextButton.textContent).toBe("下一卷");
+    expect(nextButton.getAttribute("title")).toBe("第 2 卷");
+    // Extra keys, taps on the open side, and elapsed time never auto-switch to the next volume.
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    fireEvent.click(screen.getByTestId("comic-stage"), { clientX: 1, clientY: 5 });
+    act(() => { vi.advanceTimersByTime(10_000); });
+    expect(handlers.onNext).not.toHaveBeenCalled();
+    fireEvent.click(nextButton);
+    expect(handlers.onNext).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides the next-volume button on the end card on the last volume (A-150)", () => {
+    const { handlers } = mount(makeDoc(2), { next: null });
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    expect(screen.getByTestId("comic-end")).toBeTruthy();
+    expect(screen.getByTestId("comic-end-back")).toBeTruthy();
+    expect(screen.queryByTestId("comic-end-next")).toBeNull();
+    expect(handlers.onNext).not.toHaveBeenCalled();
   });
 
   it("shows a placeholder with the reason for a page that cannot be read, and retries it on request", async () => {

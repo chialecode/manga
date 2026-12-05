@@ -185,8 +185,10 @@ function ComicBody({ env }: { env: TabEnv }) {
         focus={comic.focus}
         onFocusApplied={comic.focusApplied}
         sourceCard={comic.sourceCard}
+        next={comic.next}
         onMatch={onMatch}
         onBack={() => env.controller.closeTab(env.tabId)}
+        onNext={() => { const next = comic.next; if (next) void s.open.episode(env.tabId, next.resourceId); }}
         onPage={comic.recordPages}
         onBackToNote={() => void comic.backToNote()}
         onRepair={() => void comic.repair()}

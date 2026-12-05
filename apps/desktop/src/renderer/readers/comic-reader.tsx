@@ -72,6 +72,9 @@ export function ComicReader(props: {
   onMatch?: () => void;
   /** The last page's "back": the title bar's back button does the same. */
   onBack: () => void;
+  /** The next volume in this work, offered as a click-only button on the last-page end card (A-150). */
+  next?: { resourceId: string; title: string } | null;
+  onNext?: () => void;
   /** The pages now on screen, in reading order. The host records them as read once the reader has stayed. */
   /** `consumed: false` keeps only the place, for leaving before the pages have counted as read; the book is named then because the host may already have let go of it. */
   onPage: (pageIds: string[], consumed?: boolean, book?: { resourceId: string; revisionId: string }) => void;
@@ -649,6 +652,9 @@ export function ComicReader(props: {
           <div className="comic-end" role="status" data-testid="comic-end">
             <p>{t("comic.lastPage")}</p>
             <button type="button" className="secondary-button" data-testid="comic-end-back" onClick={props.onBack}>{t("common.back")}</button>
+            {props.next && props.onNext ? (
+              <button type="button" className="primary-button" data-testid="comic-end-next" title={props.next.title} onClick={props.onNext}>{t("comic.nextVolume")}</button>
+            ) : null}
           </div>
         ) : null}
       </div>
