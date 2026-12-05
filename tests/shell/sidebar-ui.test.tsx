@@ -557,6 +557,56 @@ describe("AT-199 the home opens a conversation or a note at its place (A-148)", 
     expect(focusedTitle()).toBe("合成动画");
     expect(host.of("settings.setShell").slice(asked).some((call) => call.input.dock?.tab === "chat")).toBe(false);
   });
+
+  it("opens an outside-library work's home with outside guidance while showing the clicked note or conversation in the right dock (A-156)", async () => {
+    const outsideNote = { ...NOTE, id: "note_out", title: "库外作品的笔记", workId: "wv_out", workTitle: "库外动画" };
+    const host = installHost({
+      facets: FACETS,
+      items: [
+        { type: "note", id: "note_out", title: "库外作品的笔记", contextId: null, updatedAt: "2026-01-05T00:00:00.000Z", place: { kind: "work", id: "wv_out", mediaKind: "video" } },
+      ],
+      overrides: {
+        "works.get": (input) => (input.workId === "wv_out"
+          ? {
+            id: "wv_out", title: "库外动画", originalTitle: "库外动画", author: null, mediaKind: "video", shelf: "reading", coverId: null,
+            lastResource: null, progress: 0, finishedCount: 0, resourceCount: 1, versionCount: 1, outsideCount: 1, missingCount: 0, linked: false,
+            createdAt: "2026-01-01T00:00:00.000Z", lastOpenedAt: null, fields: {}, override: { fields: {}, locked: [], cleared: [] }, links: [], snapshots: [],
+            coverState: "auto", coverCount: 0, folderToAdd: "media/outside-anime", outsideFolders: ["media/outside-anime"],
+            resources: [{ id: "r_out", title: "第 1 话", kind: "video", ordinalLabel: "第 1 话", revisionId: "rev_out", available: false, outside: true, total: 1, progress: { percent: 0, completion: "new", locator: null, lastInteractionAt: null } }],
+          }
+          : {
+            id: String(input.workId ?? "wv"), title: "合成动画", originalTitle: "合成动画", author: null, mediaKind: "video", shelf: "reading", coverId: null,
+            lastResource: null, progress: 0, finishedCount: 0, resourceCount: 0, versionCount: 1, outsideCount: 0, missingCount: 0, linked: false,
+            createdAt: "2026-01-01T00:00:00.000Z", lastOpenedAt: null, fields: {}, override: { fields: {}, locked: [], cleared: [] }, links: [], snapshots: [],
+            coverState: "auto", coverCount: 0, resources: [],
+          }),
+        "scope.records": (input) => {
+          const scope = input.scope as { kind: string; id?: string };
+          const items = scope.kind === "work" && scope.id === "wv_out" ? [outsideNote] : [];
+          return { scope, items, total: items.length, counts: { all: items.length, note: items.length, recording: 0, screenshot: 0 } };
+        },
+      },
+    });
+    seed(host);
+    host.sessions.push(
+      row("ses_out", "库外作品的对话", "work", null, { targetId: "wv_out", runCount: 1, place: { kind: "work", id: "wv_out", mediaKind: "video" }, updatedAt: "2026-01-04T00:00:00.000Z" }),
+    );
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId("sidebar-item-note-note_out")).toBeTruthy());
+
+    // Clicking the note opens the outside-library work home in the main area and flashes the note in the right dock.
+    fireEvent.click(screen.getByTestId("sidebar-item-note-note_out"));
+    await waitFor(() => expect(focusedTitle()).toBe("库外动画"));
+    await waitFor(() => expect(screen.getByTestId("work-outside").textContent).toContain("这部作品的文件不在资源库位置里"));
+    expect(screen.getByTestId("work-outside-add").textContent).toContain("把文件夹加为资源库位置");
+    await waitFor(() => expect(dock().getByTestId("dock-note-card-note_out").getAttribute("data-focused")).toBe("true"));
+
+    // Clicking the conversation opens the same work home in the main area and resumes that conversation in the right dock.
+    fireEvent.click(screen.getByTestId("session-open-ses_out"));
+    await waitFor(() => expect(host.of("conversation.resume").some((call) => call.input.sessionId === "ses_out")).toBe(true));
+    await waitFor(() => expect(dock().getByTestId("conversation-title").textContent).toBe("库外作品的对话"));
+    expect(focusedTitle()).toBe("库外动画");
+  });
 });
 
 describe("AT-128 the keys on a tab (LOOP-24 3)", () => {

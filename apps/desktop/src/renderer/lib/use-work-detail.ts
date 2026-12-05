@@ -104,5 +104,19 @@ export function useWorkDetail(workId: string, options: { metadata: boolean; voic
     return () => { token.current += 1; };
   }, [reload]);
 
+  useEffect(() => {
+    const off = window.manga.onNotice?.((notice) => {
+      if (notice.topic === "scan.finished" || notice.topic === "library.pathRemoved") {
+        void reload();
+        return;
+      }
+      if (notice.topic === "work.updated") {
+        const ids = asArray<string>(notice.payload.workIds);
+        if (notice.payload.workId === workId || ids.includes(workId) || notice.payload.reason === "outside-removed") void reload();
+      }
+    });
+    return () => off?.();
+  }, [workId, reload]);
+
   return { detail, status, error, covers, related, relatedStatus, notes, captures, reload };
 }
