@@ -8,6 +8,8 @@ type PopoutDeps = {
   backgroundColor: string;
   /** Keeps where a popout was left (its place and size), for the next time it opens. */
   save: (kind: PopoutKind, bounds: PopoutBounds) => void;
+  /** Open every popout with `showInactive()` instead of `show()` (tests, test identities, `--manga-smoke`). */
+  inactive?: boolean;
 };
 
 /**
@@ -63,7 +65,7 @@ export class PopoutWindows {
     };
   }
 
-  /** A popout the page has just opened: shown (the screenshot without taking the keys from the picture), kept in place, remembered. */
+  /** A popout the page has just opened: shown (the screenshot, or any popout in test/smoke runs, without taking the keys), kept in place, remembered. */
   adopt(win: BrowserWindow, details: Pick<HandlerDetails, "url" | "frameName">): void {
     const kind = popoutKindOf(details);
     if (!kind) { win.destroy(); return; }
@@ -114,7 +116,7 @@ export class PopoutWindows {
         parent.removeListener("show", parentShown);
       }
     });
-    if (kind === "shot") win.showInactive();
+    if (kind === "shot" || this.deps.inactive) win.showInactive();
     else win.show();
   }
 }

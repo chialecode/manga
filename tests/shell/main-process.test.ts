@@ -12,6 +12,7 @@ import {
   placeOverlay,
 } from "../../apps/desktop/src/main/overlay-model.ts";
 import { WINDOW_ACTIONS, parseWindowAction, productWindow, windowControlsDrawn } from "../../apps/desktop/src/main/window-options.ts";
+import { POPOUTS_INACTIVE_ARG } from "../../apps/desktop/src/main/popout-model.ts";
 
 // Built from parts: the publication check refuses literal drive paths in a public file.
 const DRIVE = ["C", ":"].join("");
@@ -301,12 +302,24 @@ describe("AT-105 what the page may ask of the window", () => {
 
   it("passes the resolved build channel synchronously into the main window preload without touching the recording overlay (#124)", () => {
     const main = readFileSync(new URL("../../apps/desktop/src/main/index.ts", import.meta.url), "utf8");
-    expect(main).toContain("additionalArguments: [`--manga-channel=${buildInfo.channel}`]");
+    expect(main).toMatch(/additionalArguments:\s*\[\s*`--manga-channel=\$\{buildInfo\.channel\}`/);
     const preload = readFileSync(new URL("../../apps/desktop/src/preload/preload.ts", import.meta.url), "utf8");
     expect(preload).toContain('const CHANNEL_ARG = "--manga-channel=";');
     expect(preload).toContain("...(preloadChannel ? { channel: preloadChannel } : {}),");
     const overlayBlock = /exposeInMainWorld\("mangaOverlay",\s*\{([\s\S]*?)\}\);/.exec(preload)![1]!;
     expect(overlayBlock).not.toContain("channel");
+  });
+
+  it("wires inactive popouts from main into PopoutWindows and the main window preload without touching the recording overlay (#186)", () => {
+    const main = readFileSync(new URL("../../apps/desktop/src/main/index.ts", import.meta.url), "utf8");
+    expect(main).toMatch(/const inactivePopouts = popoutsStayInactive\(\{\s*smoke,\s*hideWindow,\s*testIdentity: channelInfo\.testIdentity,\s*channel: layout\.channel,\s*\}\);/);
+    expect(main).toMatch(/additionalArguments:\s*\[\s*`--manga-channel=\$\{buildInfo\.channel\}`,\s*\.\.\.\(inactivePopouts \? \[POPOUTS_INACTIVE_ARG\] : \[\]\),?\s*\]/);
+    expect(main).toContain("inactive: inactivePopouts,");
+    const preload = readFileSync(new URL("../../apps/desktop/src/preload/preload.ts", import.meta.url), "utf8");
+    expect(preload).toContain(`const POPOUTS_INACTIVE_ARG = "${POPOUTS_INACTIVE_ARG}";`);
+    expect(preload).toContain("...(popoutsInactive ? { popoutsInactive: true } : {}),");
+    const overlayBlock = /exposeInMainWorld\("mangaOverlay",\s*\{([\s\S]*?)\}\);/.exec(preload)![1]!;
+    expect(overlayBlock).not.toContain("popoutsInactive");
   });
 });
 
