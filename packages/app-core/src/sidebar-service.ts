@@ -275,7 +275,8 @@ export class SidebarService {
         for (const familyId of resolveWorkFamily(this.store, targetId)) covered.add(familyId);
         add(place.key, this.item(place, {
           key: `work:${targetId}`, type, title: workTitle(row.wTitle, row.wProjection), open: { kind: "work", id: targetId, mediaKind: type }, updatedAt: at,
-          materialId: String(row.materialId), coverId: row.wCover ? String(row.wCover) : null, progress: this.progressOf(place.key, null, targetId),
+          materialId: String(row.materialId), ...(row.materialOrigin === "auto" ? { autoAdded: true } : {}),
+          coverId: row.wCover ? String(row.wCover) : null, progress: this.progressOf(place.key, null, targetId),
         }), at);
       }
       // Pass 2: emit standalone or manually pinned resource rows; skip auto-added episodes covered by a work row in the same project.
@@ -295,6 +296,7 @@ export class SidebarService {
         add(place.key, this.item(place, {
           key: `resource:${targetId}`, type, title, detail: resourceDetail(raw, title, parent, ordinal),
           open: { kind: "resource", id: targetId, workId: rWork, mediaKind: type }, updatedAt: at, materialId: String(row.materialId),
+          ...(row.materialOrigin === "auto" ? { autoAdded: true } : {}),
           coverId: row.rwCover ? String(row.rwCover) : null, progress: this.progressOf(place.key, targetId, null),
         }), at);
       }

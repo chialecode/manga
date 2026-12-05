@@ -6,6 +6,7 @@ import { Menu, type MenuItem } from "../components/menu.tsx";
 import { useAsyncGuard } from "../hooks/use-async-guard.ts";
 import { asArray, attempt } from "../lib/api.ts";
 import { coverMeta, forgetCover, useCovers } from "../lib/covers.ts";
+import { autoAddMaterial } from "../lib/materials.ts";
 import { addLibraryFolder } from "../lib/relink.ts";
 import { useWorkDetail, type CoverSummary } from "../lib/use-work-detail.ts";
 import { SHELF_ORDER, formatContextPosition, percentOf, type Facets, type ProjectedField, type ShelfState, type WorkDetail, type WorkMediaKind } from "../lib/works.ts";
@@ -64,8 +65,10 @@ export function WorkHome(props: {
   /** The work's name and author once they are known, for the conversation beside the page (quick tasks fill them in). */
   onLoaded?: (work: { workId: string; title: string; author: string | null; mediaKind: string }) => void;
   onChanged: () => void;
+  /** Called when an auto-add undo removes the work from the current project, so open project views refresh. */
+  onProjectsChanged?: () => void;
   onError: (message: string) => void;
-  onNotice: (message: string) => void;
+  onNotice: (message: string, action?: { label: string; onClick: () => void }) => void;
   /** Current workspace context (`null` for "最近"), so "继续" resumes that context's own resource when it has one (A-96, A-129). */
   context?: string | null;
 }) {
@@ -90,6 +93,13 @@ export function WorkHome(props: {
   const [credits, setCredits] = useState<WorkCreditsState>({ status: "idle" });
   const creditsGuard = useAsyncGuard();
   const prevWorkIdRef = useRef(props.workId);
+  const autoAddedKeyRef = useRef<string | null>(null);
+  const onNoticeRef = useRef(props.onNotice);
+  onNoticeRef.current = props.onNotice;
+  const onErrorRef = useRef(props.onError);
+  onErrorRef.current = props.onError;
+  const onProjectsChangedRef = useRef(props.onProjectsChanged);
+  onProjectsChangedRef.current = props.onProjectsChanged;
   const tabRefs = useRef<Partial<Record<WorkTab, HTMLButtonElement | null>>>({});
 
   useEffect(() => {
@@ -112,6 +122,22 @@ export function WorkHome(props: {
   useEffect(() => {
     if (detail && loaded) loaded({ workId: detail.id, title: detail.title, author: detail.author ?? null, mediaKind: detail.mediaKind });
   }, [detail?.id, detail?.title, detail?.author, detail?.mediaKind, loaded]);
+
+  // Opening a work inside a project adds it automatically with an undo toast (A-155); outside-library/unavailable works are skipped.
+  const hasOpenableResource = Boolean(detail && detail.resources.some((row) => row.available !== false && row.outside !== true));
+  useEffect(() => {
+    if (!props.context || !detail || !hasOpenableResource) return;
+    const key = `${props.context}:${detail.id}`;
+    if (autoAddedKeyRef.current === key) return;
+    autoAddedKeyRef.current = key;
+    void autoAddMaterial(props.context, "work", detail.id, detail.title, {
+      t,
+      setNotice: (message, action) => { if (message) onNoticeRef.current(message, action); },
+      setError: (message) => { if (message) onErrorRef.current(message); },
+      onUndone: () => onProjectsChangedRef.current?.(),
+      isActive: () => creditsGuard.isAlive() && autoAddedKeyRef.current === key,
+    });
+  }, [props.context, detail, hasOpenableResource, t, creditsGuard]);
 
   const coverIds = useMemo(() => state.covers?.covers.map((cover) => cover.id) ?? [], [state.covers]);
   const thumb = useCovers([detail?.coverId, ...coverIds], "detail");

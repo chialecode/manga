@@ -1066,3 +1066,195 @@ describe("sidebar active row highlight: single-context and 1-to-1 work vs resour
     expect(markedIn(sidebar)).toHaveLength(1);
   });
 });
+
+describe("A-155 auto-added project materials badge and undo toast", () => {
+  const makeItem = (item: Pick<SidebarItem, "key" | "type" | "title" | "open"> & Partial<SidebarItem>): SidebarItem => ({
+    detail: null, contextId: null, contextName: null, updatedAt: "2026-01-05T00:00:00.000Z", running: false, materialId: null, coverId: null, progress: null,
+    ...item,
+  });
+
+  it("marks auto-added works with 自动 in both home list and media cover views, and omits it on manual works and recent rows", async () => {
+    const projectItems: SidebarItem[] = [
+      makeItem({ key: "work:wc_auto", type: "comic", title: "自动加入漫画", contextId: "prj_a", contextName: "合集解说", materialId: "mat_auto", autoAdded: true, open: { kind: "work", id: "wc_auto", mediaKind: "comic" } }),
+      makeItem({ key: "work:wc_manual", type: "comic", title: "手动加入漫画", contextId: "prj_a", contextName: "合集解说", materialId: "mat_manual", open: { kind: "work", id: "wc_manual", mediaKind: "comic" } }),
+    ];
+    const recentItems: SidebarItem[] = [
+      makeItem({ key: "work:wc_auto", type: "comic", title: "自动加入漫画", contextId: null, contextName: null, open: { kind: "resource", id: "res_c1", workId: "wc_auto", mediaKind: "comic" } }),
+    ];
+    start({
+      overrides: {
+        "workspace.sidebar": (input) => {
+          const view = String(input.view);
+          const sectionType = view === "home" ? "all" : view;
+          return {
+            view,
+            groups: [
+              { contextId: "prj_a", kind: "project", name: "合集解说", sections: [{ type: sectionType, total: projectItems.length, items: projectItems, loaded: true, nextCursor: null }] },
+              { contextId: null, kind: "recent", name: "最近", sections: [{ type: sectionType, total: recentItems.length, items: recentItems, loaded: true, nextCursor: null }] },
+            ],
+            downloads: null,
+          };
+        },
+      },
+    });
+
+    fireEvent.click(await screen.findByTestId("context-toggle-prj_a"));
+    const groupA = await screen.findByTestId("context-prj_a");
+    const groupRecent = await screen.findByTestId("context-recent");
+    await waitFor(() => expect(within(groupA).getByTestId("sidebar-item-work-wc_auto")).toBeTruthy());
+
+    // Home list view: auto-added work shows both 自动 badge and kind pill; manual work and 最近 show no 自动 badge.
+    const autoRow = within(groupA).getByTestId("sidebar-item-work-wc_auto");
+    const manualRow = within(groupA).getByTestId("sidebar-item-work-wc_manual");
+    const recentRow = within(groupRecent).getByTestId("sidebar-item-resource-res_c1");
+    expect(within(autoRow).getByTestId("sidebar-auto-badge").textContent).toBe("自动");
+    expect(within(autoRow).getByTestId("sidebar-pill").textContent).toBe("漫画");
+    expect(within(manualRow).queryByTestId("sidebar-auto-badge")).toBeNull();
+    expect(within(manualRow).getByTestId("sidebar-pill").textContent).toBe("漫画");
+    expect(within(recentRow).queryByTestId("sidebar-auto-badge")).toBeNull();
+
+    // Comic view defaults to cover grid: 自动 badge still renders on the auto-added cover, not on the manual cover.
+    fireEvent.click(screen.getByTestId("nav-comic"));
+    const comicGroupA = await screen.findByTestId("context-prj_a");
+    if (screen.getByTestId("context-toggle-prj_a").getAttribute("aria-expanded") !== "true") {
+      fireEvent.click(screen.getByTestId("context-toggle-prj_a"));
+    }
+    await waitFor(() => expect(within(comicGroupA).getByTestId("sidebar-covers-prj_a")).toBeTruthy());
+    expect(within(within(comicGroupA).getByTestId("sidebar-item-work-wc_auto")).getByTestId("sidebar-auto-badge").textContent).toBe("自动");
+    expect(within(within(comicGroupA).getByTestId("sidebar-item-work-wc_manual")).queryByTestId("sidebar-auto-badge")).toBeNull();
+  });
+
+  it("shows an undo toast when opening a new work in a project, removes and excludes it on undo, and does not re-toast already-present works", async () => {
+    let materials: Array<{ id: string; kind: string; targetId: string; label: string; origin: "manual" | "auto" }> = [];
+    const excluded = new Set<string>();
+    const workList = [
+      { id: "wc_new", title: "新打开漫画", mediaKind: "comic", author: null, shelf: "none", coverId: null, lastResource: { id: "res_cnew", title: "第 1 话" }, progress: 0, finishedCount: 0, resourceCount: 1, versionCount: 1, outsideCount: 0, missingCount: 0, linked: false, createdAt: "2026-01-01T00:00:00.000Z", lastOpenedAt: null },
+      { id: "wc_kept", title: "已有漫画", mediaKind: "comic", author: null, shelf: "none", coverId: null, lastResource: { id: "res_ckept", title: "第 1 话" }, progress: 0, finishedCount: 0, resourceCount: 1, versionCount: 1, outsideCount: 0, missingCount: 0, linked: false, createdAt: "2026-01-01T00:00:00.000Z", lastOpenedAt: null },
+    ];
+    materials.push({ id: "mat_kept", kind: "work", targetId: "wc_kept", label: "已有漫画", origin: "manual" });
+
+    const host = start({
+      overrides: {
+        "workspace.sidebar": (input) => {
+          const view = String(input.view);
+          const sectionType = view === "home" ? "all" : view;
+          const items: SidebarItem[] = materials.map((entry) => makeItem({
+            key: `work:${entry.targetId}`, type: "comic", title: entry.label, contextId: "prj_a", contextName: "合集解说",
+            materialId: entry.id, ...(entry.origin === "auto" ? { autoAdded: true } : {}),
+            open: { kind: "work", id: entry.targetId, mediaKind: "comic" },
+          }));
+          return {
+            view,
+            groups: [
+              { contextId: "prj_a", kind: "project", name: "合集解说", sections: [{ type: sectionType, total: items.length, items, loaded: true, nextCursor: null }] },
+              { contextId: null, kind: "recent", name: "最近", sections: [{ type: sectionType, total: 0, items: [], loaded: true, nextCursor: null }] },
+            ],
+            downloads: null,
+          };
+        },
+        "works.list": (input) => {
+          const items = input.kind === "comic" || !input.kind ? workList : [];
+          return { items, total: items.length, nextCursor: null };
+        },
+        "works.get": (input) => {
+          const id = String(input.workId ?? "wc_new");
+          const entry = workList.find((item) => item.id === id) ?? workList[0]!;
+          return {
+            ...entry,
+            originalTitle: entry.title, fields: {}, override: { fields: {}, locked: [], cleared: [] }, links: [], snapshots: [],
+            coverState: "auto", coverCount: 0,
+            resources: [{ id: entry.lastResource!.id, title: "第 1 话", kind: "comic", ordinalLabel: "第 1 话", revisionId: `rev_${id}`, available: true, outside: false, total: 1, progress: { percent: 0, completion: "new", locator: null, lastInteractionAt: null } }],
+          };
+        },
+        "project.addMaterial": (input) => {
+          const kind = String(input.kind);
+          const targetId = String(input.targetId);
+          const origin = (input.origin === "auto" ? "auto" : "manual") as "auto" | "manual";
+          const existing = materials.find((entry) => entry.kind === kind && entry.targetId === targetId);
+          if (existing) return { ...existing, state: "ok", addedAt: "2026-01-01T00:00:00.000Z", created: false };
+          if (origin === "auto" && excluded.has(`${kind}:${targetId}`)) return { skipped: "excluded" };
+          const added = { id: `mat_${materials.length + 1}`, kind, targetId, label: String(input.label ?? targetId), origin };
+          materials = [...materials, added];
+          return { ...added, state: "ok", addedAt: "2026-01-01T00:00:00.000Z", created: true };
+        },
+        "project.removeMaterial": (input) => {
+          const removed = materials.find((entry) => entry.id === input.materialId);
+          if (removed) {
+            excluded.add(`${removed.kind}:${removed.targetId}`);
+            materials = materials.filter((entry) => entry.id !== input.materialId);
+          }
+          return { projectId: input.projectId, materialId: input.materialId };
+        },
+      },
+    });
+
+    // Switch to project prj_a, then open Library and click the new work card.
+    fireEvent.click(await screen.findByTestId("context-open-prj_a"));
+    await waitFor(() => expect(screen.getByTestId("context-prj_a").getAttribute("data-current")).toBe("true"));
+    fireEvent.click(screen.getByTestId("sidebar-entry-library"));
+    await waitFor(() => expect(screen.getByTestId("open-res_cnew")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("open-res_cnew"));
+
+    // Toast announces auto-add with "撤销" button, and sidebar shows the auto-added work with "自动".
+    await waitFor(() => expect(screen.getByTestId("toast-notice").textContent).toContain("已自动将《新打开漫画》加入当前项目"));
+    const undoBtn = screen.getByTestId("toast-notice-action");
+    expect(undoBtn.textContent).toBe("撤销");
+    await waitFor(() => {
+      const groupA = screen.getByTestId("context-prj_a");
+      expect(within(within(groupA).getByTestId("sidebar-item-work-wc_new")).getByTestId("sidebar-auto-badge").textContent).toBe("自动");
+    });
+
+    // Clicking "撤销" calls project.removeMaterial and removes the work from prj_a.
+    fireEvent.click(undoBtn);
+    await waitFor(() => expect(host.of("project.removeMaterial")).toHaveLength(1));
+    await waitFor(() => expect(within(screen.getByTestId("context-prj_a")).queryByTestId("sidebar-item-work-wc_new")).toBeNull());
+
+    // Going back and reopening the undone work does NOT re-add it or show the toast again; opening an already-present work also does not toast.
+    fireEvent.click(screen.getByTestId("work-back"));
+    await waitFor(() => expect(screen.getByTestId("open-res_cnew")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("open-res_cnew"));
+    await waitFor(() => expect(screen.getByTestId("detail-title").textContent).toBe("新打开漫画"));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(screen.queryByTestId("toast-notice")).toBeNull();
+    expect(within(screen.getByTestId("context-prj_a")).queryByTestId("sidebar-item-work-wc_new")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("work-back"));
+    await waitFor(() => expect(screen.getByTestId("open-res_ckept")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("open-res_ckept"));
+    await waitFor(() => expect(screen.getByTestId("detail-title").textContent).toBe("已有漫画"));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(screen.queryByTestId("toast-notice")).toBeNull();
+  });
+
+  it("shows an undo toast for a newly auto-added standalone resource when opened in a reader inside a project, and suppresses it when already present or skipped", async () => {
+    const host = start({
+      overrides: {
+        "project.addMaterial": (input) => {
+          if (input.targetId === "res_new") return { id: "mat_r1", kind: "resource", targetId: "res_new", label: "独立资源", state: "ok", addedAt: "2026-01-01T00:00:00.000Z", origin: "auto", created: true };
+          if (input.targetId === "res_existing") return { id: "mat_r2", kind: "resource", targetId: "res_existing", label: "已有资源", state: "ok", addedAt: "2026-01-01T00:00:00.000Z", origin: "auto", created: false };
+          return { skipped: "excluded" };
+        },
+        "project.removeMaterial": (input) => ({ projectId: input.projectId, materialId: input.materialId }),
+      },
+    });
+    const notices: Array<{ text?: string; action?: { label: string; onClick: () => void } }> = [];
+    const { autoAddMaterial } = await import("../../apps/desktop/src/renderer/lib/materials.ts");
+    const { createTranslator } = await import("@manga/i18n");
+    const i18n = createTranslator("zh-CN");
+    const feedback = { t: i18n.t, setNotice: (text?: string, action?: { label: string; onClick: () => void }) => { notices.push({ text, action }); } };
+
+    // Newly auto-added resource triggers toast with "撤销"; clicking undo calls project.removeMaterial.
+    await autoAddMaterial("prj_a", "resource", "res_new", "独立资源", feedback);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]!.text).toContain("独立资源");
+    expect(notices[0]!.action?.label).toBe("撤销");
+    notices[0]!.action!.onClick();
+    await waitFor(() => expect(host.of("project.removeMaterial").at(-1)?.input).toEqual({ projectId: "prj_a", materialId: "mat_r1" }));
+
+    // Existing (`created: false`), excluded (`{ skipped: "excluded" }`), and "最近" (`contextId: null`) do not toast.
+    await autoAddMaterial("prj_a", "resource", "res_existing", "已有资源", feedback);
+    await autoAddMaterial("prj_a", "resource", "res_excluded", "已排除资源", feedback);
+    await autoAddMaterial(null, "work", "wc_new", "最近作品", feedback);
+    expect(notices).toHaveLength(1);
+  });
+});

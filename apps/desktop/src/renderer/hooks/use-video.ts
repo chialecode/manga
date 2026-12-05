@@ -20,6 +20,7 @@ export type VideoDeps = {
   tabId: string;
   openNote: (objectId: string, focusBlockId?: string) => void | Promise<void>;
   refresh: () => Promise<void>;
+  changedProjects?: () => void;
   /** The player knows more about what it shows than the tab was opened with. */
   onFacts?: (facts: { workId: string | null; heading: string }) => void;
 };
@@ -166,8 +167,15 @@ export function useVideo(deps: VideoDeps) {
     const following = nextResource(rows, resourceId);
     setNext(following ? { resourceId: following.id, title: resourceLabel(following) } : null);
     setStatus("ready");
-    deps.onFacts?.({ workId: workId.current, heading: [loaded.title, loaded.episodeLabel].filter(Boolean).join(" ") });
-    void autoAddMaterial(contextId, "resource", resourceId);
+    const heading = [loaded.title, loaded.episodeLabel].filter(Boolean).join(" ");
+    deps.onFacts?.({ workId: workId.current, heading });
+    void autoAddMaterial(contextId, "resource", resourceId, heading || undefined, {
+      t: i18n.t,
+      setNotice,
+      setError,
+      onUndone: deps.changedProjects,
+      isActive: () => request === viewRequest.current,
+    });
   }
 
   /** A note's source at a time: open that video there, with the interval it framed. */

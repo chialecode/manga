@@ -28,6 +28,7 @@ export type NovelDeps = {
   /** A note is opened in its own tab. */
   openNote: (objectId: string, focusBlockId?: string) => void | Promise<void>;
   refresh: () => Promise<void>;
+  changedProjects?: () => void;
   /** The reader knows more about what it shows (its work, its title) than the tab was opened with. */
   onFacts?: (facts: { workId: string | null; heading: string }) => void;
 };
@@ -164,8 +165,15 @@ export function useNovel(deps: NovelDeps) {
     if (request !== viewRequest.current) return;
     const info = named?.status === "ok" ? (named.value as { title?: string; resources?: unknown[] } | undefined) : undefined;
     setWork(info?.title ? { title: info.title, many: asArray(info.resources).length > 1 } : null);
-    if (document) deps.onFacts?.({ workId: ownerWork, heading: readerHeading(document.title, info?.title ? { title: info.title, many: asArray(info.resources).length > 1 } : null) });
-    void autoAddMaterial(contextId, "resource", resourceId);
+    const heading = document ? readerHeading(document.title, info?.title ? { title: info.title, many: asArray(info.resources).length > 1 } : null) : info?.title;
+    if (document) deps.onFacts?.({ workId: ownerWork, heading: heading ?? document.title });
+    void autoAddMaterial(contextId, "resource", resourceId, heading, {
+      t: i18n.t,
+      setNotice,
+      setError,
+      onUndone: deps.changedProjects,
+      isActive: () => request === viewRequest.current,
+    });
     await loadBookmarks(resourceId);
     if (request !== viewRequest.current) return;
     if (document) await loadAssets(document, request);

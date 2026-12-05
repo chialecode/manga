@@ -8,7 +8,7 @@ import { WorkPicker } from "../../components/work-picker.tsx";
 import { ExportProjectPackage } from "./project-package.tsx";
 
 type T = Translator["t"];
-export type Material = { id: string; kind: string; targetId: string; label: string; state: "ok" | "missing" | "disabled"; addedAt: string; opens?: { resourceId: string; mediaKind: string; workId: string | null };
+export type Material = { id: string; kind: string; targetId: string; label: string; state: "ok" | "missing" | "disabled"; addedAt: string; origin?: "manual" | "auto"; opens?: { resourceId: string; mediaKind: string; workId: string | null };
   /** What a package recorded of a reference that is not in this profile: enough to read what it was. */
   snapshot?: { text: string; takenAt: string } };
 export type Term = { id: string; term: string; heard: string | null; note: string | null };
@@ -103,6 +103,7 @@ export function MaterialsTab(props: {
           {props.materials.map((material) => (
             <li key={material.id} data-testid={`material-${material.id}`} data-state={material.state} data-kind={material.kind}>
               <span className="chip">{t(`projects.materials.kind.${material.kind}` as "projects.materials.kind.work")}</span>
+              {material.origin === "auto" ? <span className="chip chip-muted" data-testid={`material-origin-${material.id}`}>{t("sidebar.autoAdded")}</span> : null}
               {material.state === "ok"
                 ? <button type="button" className="link-button" data-testid={`material-open-${material.id}`} onClick={() => props.onOpen(material)}>{material.label}</button>
                 : <span className="material-gone">{material.label}</span>}
