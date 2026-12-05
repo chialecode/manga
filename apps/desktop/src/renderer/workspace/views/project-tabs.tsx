@@ -30,7 +30,7 @@ function ProjectList() {
   );
 }
 
-const connectionsOf = (settings: Record<string, unknown> | null) => (settings?.connections as Array<{ id: string; label: string; purpose: string; modelId?: string }> | undefined) ?? [];
+const connectionsOf = (settings: Record<string, unknown> | null) => (settings?.connections as Array<{ id: string; label: string; purpose: string; modelId?: string; account?: { available?: boolean } | null }> | undefined) ?? [];
 
 function ProjectHome({ env, projectId }: { env: TabEnv; projectId: string }) {
   const s = useServices();

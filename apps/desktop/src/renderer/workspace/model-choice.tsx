@@ -17,13 +17,16 @@ const NO_CHOICE: AgentChatSettings = { connectionId: null, reasoningEffort: null
 const WINDOWS = [32_768, 65_536, 131_072, 262_144, 524_288];
 const FALLBACK_LEVELS: ReasoningEffort[] = ["low", "medium", "high"];
 
+type ChoiceSnapshot = { value: AgentChatSettings; loaded: boolean };
+const UNLOADED_CHOICE: ChoiceSnapshot = { value: NO_CHOICE, loaded: false };
+
 /**
  * The conversation's choice (A-137), shared by every conversation surface on the page (the dock and the chat page show the same), read once from the
  * agent settings and written back there via a serialized patch queue.
  */
 const choiceStore = (() => {
-  let value: AgentChatSettings = NO_CHOICE;
-  let loaded = false;
+  let hostRef: unknown = null;
+  let snapshot: ChoiceSnapshot = UNLOADED_CHOICE;
   let lastError: string | undefined;
   const listeners = new Set<() => void>();
   const notify = () => { for (const listener of [...listeners]) listener(); };
@@ -35,21 +38,40 @@ const choiceStore = (() => {
       if (!result.ok) return { ok: false, error: result.error.message };
       return { ok: true, state: { ...NO_CHOICE, ...result.value.chat } };
     },
-    onState: (next) => { value = next; notify(); },
+    onState: (next) => {
+      snapshot = { value: next, loaded: snapshot.loaded };
+      notify();
+    },
     onError: (message) => { lastError = message; },
   });
+  const ensureHost = () => {
+    const currentHost = typeof window !== "undefined" ? window.manga : null;
+    if (hostRef !== currentHost) {
+      hostRef = currentHost;
+      snapshot = UNLOADED_CHOICE;
+      queue.reset(NO_CHOICE);
+    }
+  };
   return {
-    get: () => value,
-    loaded: () => loaded,
+    get: (): ChoiceSnapshot => (typeof window !== "undefined" && hostRef !== window.manga ? UNLOADED_CHOICE : snapshot),
+    loaded: () => (typeof window !== "undefined" && hostRef === window.manga && snapshot.loaded),
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     async load() {
+      ensureHost();
+      const expectedHost = hostRef;
       const result = await attempt<{ chat?: AgentChatSettings }>("settings.getAgent");
+      if (typeof window !== "undefined" && window.manga !== expectedHost) return;
       if (result.ok) {
-        loaded = true;
+        snapshot = { value: snapshot.value, loaded: true };
         queue.hydrate({ ...NO_CHOICE, ...result.value.chat });
+      } else {
+        snapshot = { value: snapshot.value, loaded: true };
+        notify();
       }
     },
     async save(patch: Partial<AgentChatSettings>): Promise<string | null> {
+      ensureHost();
+      snapshot = { value: snapshot.value, loaded: true };
       lastError = undefined;
       const ok = await queue.enqueue(patch);
       return ok ? null : (lastError ?? "failed to save");
@@ -81,12 +103,17 @@ export function useModelChoice(contextId: string | null): {
   picker: ReactNode;
   activeConnection: Connection | null;
   thinking: ComposerThinkingControl | null;
+  /** False while global chat choice or the active project's model override is still loading (prevents overriding `projectId` in `providers.capabilities`). */
+  ready: boolean;
 } {
   const s = useServices();
   const t = s.t;
-  const choice = useSyncExternalStore(choiceStore.subscribe, choiceStore.get, choiceStore.get);
+  const choiceSnap = useSyncExternalStore(choiceStore.subscribe, choiceStore.get, choiceStore.get);
+  const choice = choiceSnap.value;
   const [providers, setProviders] = useState<Providers | null>(null);
-  const [projectModel, setProjectModel] = useState<string | null>(null);
+  const [projectState, setProjectState] = useState<{ contextId: string; version: number; modelId: string | null } | null>(null);
+  const projectReady = !contextId || (projectState !== null && projectState.contextId === contextId && projectState.version === s.projectsVersion);
+  const projectModel = contextId && projectReady ? projectState!.modelId : null;
   const connections = useMemo(
     () => ((s.settings?.connections as Connection[] | undefined) ?? []).filter(
       (item) => item.purpose === "text" && typeof item.id === "string" && item.account?.available !== false,
@@ -110,10 +137,11 @@ export function useModelChoice(contextId: string | null): {
     return () => { live = false; };
   }, [s.facets, connections]);
   useEffect(() => {
-    if (!contextId) { setProjectModel(null); return; }
+    if (!contextId) { setProjectState(null); return; }
+    const version = s.projectsVersion;
     let live = true;
     void attempt<{ project?: { modelConnectionId?: string | null } }>("project.get", { projectId: contextId }).then((result) => {
-      if (live) setProjectModel(result.ok ? result.value.project?.modelConnectionId ?? null : null);
+      if (live) setProjectState({ contextId, version, modelId: result.ok ? result.value.project?.modelConnectionId ?? null : null });
     });
     return () => { live = false; };
   }, [contextId, s.projectsVersion]);
@@ -127,7 +155,7 @@ export function useModelChoice(contextId: string | null): {
     if (contextId && projectModel) {
       const result = await attempt("project.update", { projectId: contextId, modelConnectionId: connectionId });
       if (!result.ok) { sRef.current.setError(result.error.message); return; }
-      setProjectModel(connectionId);
+      setProjectState({ contextId, version: sRef.current.projectsVersion, modelId: connectionId });
       return;
     }
     await save({ connectionId });
@@ -142,7 +170,8 @@ export function useModelChoice(contextId: string | null): {
     sRef.current.setNotice(t("chat.model.added", { name: model.name }));
   }, [chooseConnection, t]);
 
-  if (!connections.length) return { picker: null, activeConnection: null, thinking: null };
+  if (!connections.length) return { picker: null, activeConnection: null, thinking: null, ready: true };
+  const ready = choiceSnap.loaded && projectReady;
   const valid = (id: string | null) => (id && connections.some((item) => item.id === id) ? id : null);
   const currentId = valid(projectModel) ?? valid(choice.connectionId) ?? connections[0]!.id;
   const current = connections.find((item) => item.id === currentId)!;
@@ -220,5 +249,5 @@ export function useModelChoice(contextId: string | null): {
     }
     : null;
 
-  return { picker, activeConnection: current, thinking };
+  return { picker, activeConnection: current, thinking, ready };
 }
