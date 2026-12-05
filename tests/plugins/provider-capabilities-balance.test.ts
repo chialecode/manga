@@ -181,6 +181,58 @@ describe("providers.capabilities, providers.balance, and fetch/ocr services", ()
     });
   });
 
+  it("resolves providers.capabilities from each conversation's own model choice ahead of project model and global default (A-151, #195)", async () => {
+    const rig = await deepseekApp({
+      add: {
+        models: ["deepseek-flash", "deepseek-v4-pro"],
+        services: [],
+      },
+    });
+    closers.push(rig.close);
+
+    const flashConn = rig.added.connections.find((c) => c.purpose === "text" && c.modelId === "deepseek-flash")!;
+    const proConn = rig.added.connections.find((c) => c.purpose === "text" && c.modelId === "deepseek-v4-pro")!;
+    const prjPro = (await call(rig.ctx, "project.create", { name: "项目默认 V4 Pro" })).value as { id: string };
+    expect((await call(rig.ctx, "project.update", { projectId: prjPro.id, modelConnectionId: proConn.id })).status).toBe("ok");
+    expect((await call(rig.ctx, "settings.setAgent", { chat: { connectionId: flashConn.id } })).status).toBe("ok");
+
+    // 1. New project conversation starts with project model (deepseek-v4-pro -> webSearchAvailable=false).
+    const convP1 = (await call(rig.ctx, "conversation.new", { contextId: prjPro.id })).value as { sessionId: string };
+    expect((await call(rig.ctx, "providers.capabilities", { projectId: prjPro.id, sessionId: convP1.sessionId })).value as ProviderCapabilities).toMatchObject({
+      webSearchAvailable: false,
+      nativeWebSearchAvailable: false,
+      activeTextModelId: "deepseek-v4-pro",
+    });
+
+    // 2. Switching convP1 to deepseek-flash enables webSearchAvailable for convP1 ONLY, leaving project model untouched!
+    expect((await call(rig.ctx, "conversation.setChoice", { sessionId: convP1.sessionId, choice: { connectionId: flashConn.id } })).status).toBe("ok");
+    expect((await call(rig.ctx, "providers.capabilities", { projectId: prjPro.id, sessionId: convP1.sessionId })).value as ProviderCapabilities).toMatchObject({
+      webSearchAvailable: true,
+      nativeWebSearchAvailable: true,
+      activeTextModelId: "deepseek-flash",
+    });
+    // Without sessionId, projectId still reports the project's configured model (v4-pro).
+    expect((await call(rig.ctx, "providers.capabilities", { projectId: prjPro.id })).value as ProviderCapabilities).toMatchObject({
+      webSearchAvailable: false,
+      nativeWebSearchAvailable: false,
+      activeTextModelId: "deepseek-v4-pro",
+    });
+
+    // 3. A second conversation in "最近" set to v4-pro reports false even while global default is flash.
+    const convR1 = (await call(rig.ctx, "conversation.new", { contextId: null, choice: { connectionId: proConn.id } })).value as { sessionId: string };
+    expect((await call(rig.ctx, "providers.capabilities", { sessionId: convR1.sessionId })).value as ProviderCapabilities).toMatchObject({
+      webSearchAvailable: false,
+      nativeWebSearchAvailable: false,
+      activeTextModelId: "deepseek-v4-pro",
+    });
+    // Explicit connectionId still takes highest precedence over sessionId.
+    expect((await call(rig.ctx, "providers.capabilities", { sessionId: convR1.sessionId, connectionId: flashConn.id })).value as ProviderCapabilities).toMatchObject({
+      webSearchAvailable: true,
+      nativeWebSearchAvailable: true,
+      activeTextModelId: "deepseek-flash",
+    });
+  });
+
   it("queries providers.balance through the provider gate and makes zero requests when plugin is disabled", async () => {
     const rig = await deepseekApp({
       mock: {

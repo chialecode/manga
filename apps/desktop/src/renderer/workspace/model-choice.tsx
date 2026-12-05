@@ -20,11 +20,23 @@ const FALLBACK_LEVELS: ReasoningEffort[] = ["low", "medium", "high"];
 type ChoiceSnapshot = { value: AgentChatSettings; loaded: boolean };
 const UNLOADED_CHOICE: ChoiceSnapshot = { value: NO_CHOICE, loaded: false };
 
+type SessionChoiceSnapshot = { value: AgentChatSettings | null; loaded: boolean };
+const UNLOADED_SESSION: SessionChoiceSnapshot = { value: null, loaded: false };
+const EMPTY_DRAFT_CHOICE: Partial<AgentChatSettings> = {};
+
+function mergeChoice(base: AgentChatSettings, patch: Partial<AgentChatSettings>): AgentChatSettings {
+  return {
+    connectionId: patch.connectionId !== undefined ? patch.connectionId : base.connectionId,
+    reasoningEffort: patch.reasoningEffort !== undefined ? patch.reasoningEffort : base.reasoningEffort,
+    contextWindow: patch.contextWindow !== undefined ? patch.contextWindow : base.contextWindow,
+  };
+}
+
 /**
- * The conversation's choice (A-137), shared by every conversation surface on the page (the dock and the chat page show the same), read once from the
- * agent settings and written back there via a serialized patch queue.
+ * Default model choice for new conversations (`settings.agent.chat`, A-151), written only by "设为默认"
+ * and read once per host so pre-session and legacy conversations know the fallback default.
  */
-const choiceStore = (() => {
+const defaultChoiceStore = (() => {
   let hostRef: unknown = null;
   let snapshot: ChoiceSnapshot = UNLOADED_CHOICE;
   let lastError: string | undefined;
@@ -32,11 +44,12 @@ const choiceStore = (() => {
   const notify = () => { for (const listener of [...listeners]) listener(); };
   const queue = createPatchQueue<AgentChatSettings, Partial<AgentChatSettings>>({
     initial: NO_CHOICE,
-    apply: (state, patch) => ({ ...state, ...patch }),
+    apply: mergeChoice,
     send: async (patch) => {
-      const result = await attempt<{ chat: AgentChatSettings }>("settings.setAgent", { chat: patch });
+      const result = await attempt<{ chat?: AgentChatSettings }>("settings.setAgent", { chat: patch });
       if (!result.ok) return { ok: false, error: result.error.message };
-      return { ok: true, state: { ...NO_CHOICE, ...result.value.chat } };
+      const saved = result.value?.chat ? { ...NO_CHOICE, ...result.value.chat } : mergeChoice(snapshot.value, patch);
+      return { ok: true, state: saved };
     },
     onState: (next) => {
       snapshot = { value: next, loaded: snapshot.loaded };
@@ -79,6 +92,157 @@ const choiceStore = (() => {
   };
 })();
 
+/**
+ * Per-conversation model/thinking/window choice store (A-151), keyed by `sessionId` and scoped to the active host.
+ * Both the right dock and a full-screen conversation tab reading the same `sessionId` stay synchronized without affecting any other conversation.
+ */
+const sessionChoiceStore = (() => {
+  type Entry = {
+    snapshot: SessionChoiceSnapshot;
+    loading: boolean;
+    version: number;
+    queue?: ReturnType<typeof createPatchQueue<AgentChatSettings, Partial<AgentChatSettings>>>;
+    lastError?: string;
+  };
+  let hostRef: unknown = null;
+  const map = new Map<string, Entry>();
+  const listeners = new Set<() => void>();
+  const notify = () => { for (const listener of [...listeners]) listener(); };
+  const ensureHost = () => {
+    const currentHost = typeof window !== "undefined" ? window.manga : null;
+    if (hostRef !== currentHost) {
+      hostRef = currentHost;
+      map.clear();
+    }
+  };
+  const entryOf = (sessionId: string): Entry => {
+    ensureHost();
+    let entry = map.get(sessionId);
+    if (!entry) {
+      entry = { snapshot: UNLOADED_SESSION, loading: false, version: 0 };
+      map.set(sessionId, entry);
+    }
+    return entry;
+  };
+  return {
+    get: (sessionId: string): SessionChoiceSnapshot => {
+      if (typeof window !== "undefined" && hostRef !== window.manga) return UNLOADED_SESSION;
+      return map.get(sessionId)?.snapshot ?? UNLOADED_SESSION;
+    },
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    async load(sessionId: string) {
+      const entry = entryOf(sessionId);
+      if (entry.snapshot.loaded || entry.loading) return;
+      const expectedHost = hostRef;
+      const expectedVersion = entry.version;
+      entry.loading = true;
+      const result = await attempt<{ choice?: AgentChatSettings | null }>("conversation.getChoice", { sessionId });
+      if (typeof window !== "undefined" && window.manga !== expectedHost) return;
+      const current = map.get(sessionId);
+      if (!current || current !== entry) return;
+      current.loading = false;
+      if (current.version !== expectedVersion) return;
+      const value = result.ok && result.value && "choice" in result.value && result.value.choice
+        ? { ...NO_CHOICE, ...result.value.choice }
+        : null;
+      current.snapshot = { value, loaded: true };
+      if (current.queue && value) current.queue.hydrate(value);
+      notify();
+    },
+    hydrate(sessionId: string, choice: AgentChatSettings | null) {
+      const entry = entryOf(sessionId);
+      entry.version += 1;
+      entry.loading = false;
+      const normalized = choice ? { ...NO_CHOICE, ...choice } : null;
+      entry.snapshot = { value: normalized, loaded: true };
+      if (entry.queue && normalized) entry.queue.hydrate(normalized);
+      notify();
+    },
+    forget(sessionIds: string[]) {
+      ensureHost();
+      let changed = false;
+      for (const id of sessionIds) {
+        if (map.delete(id)) changed = true;
+      }
+      if (changed) notify();
+    },
+    async save(sessionId: string, patch: Partial<AgentChatSettings>, baseFallback: AgentChatSettings): Promise<string | null> {
+      const entry = entryOf(sessionId);
+      entry.version += 1;
+      entry.loading = false;
+      if (!entry.queue) {
+        const initialBase = entry.snapshot.value ?? baseFallback;
+        entry.queue = createPatchQueue<AgentChatSettings, Partial<AgentChatSettings>>({
+          initial: initialBase,
+          apply: mergeChoice,
+          send: async (delta, nextState) => {
+            const result = await attempt<{ choice?: AgentChatSettings }>("conversation.setChoice", { sessionId, choice: delta });
+            if (!result.ok) return { ok: false, error: result.error.message };
+            const saved = result.value?.choice ? { ...NO_CHOICE, ...result.value.choice } : nextState;
+            return { ok: true, state: saved };
+          },
+          onState: (next) => {
+            entry.snapshot = { value: next, loaded: true };
+            notify();
+          },
+          onError: (message) => { entry.lastError = message; },
+        });
+      }
+      entry.lastError = undefined;
+      const ok = await entry.queue.enqueue(patch);
+      return ok ? null : (entry.lastError ?? "failed to save");
+    },
+  };
+})();
+
+/**
+ * In-memory pre-session model/thinking/window choice per `draftKey` (before lazy `conversation.new` runs).
+ * Never mutates global defaults or project settings; persisted onto the newly created session on first send or `+ 新对话`.
+ */
+const draftChoiceStore = (() => {
+  let hostRef: unknown = null;
+  const map = new Map<string, Partial<AgentChatSettings>>();
+  const listeners = new Set<() => void>();
+  const notify = () => { for (const listener of [...listeners]) listener(); };
+  const ensureHost = () => {
+    const currentHost = typeof window !== "undefined" ? window.manga : null;
+    if (hostRef !== currentHost) {
+      hostRef = currentHost;
+      map.clear();
+    }
+  };
+  return {
+    get: (draftKey: string): Partial<AgentChatSettings> => {
+      if (typeof window !== "undefined" && hostRef !== window.manga) return EMPTY_DRAFT_CHOICE;
+      return map.get(draftKey) ?? EMPTY_DRAFT_CHOICE;
+    },
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    patch(draftKey: string, delta: Partial<AgentChatSettings>) {
+      ensureHost();
+      const prev = map.get(draftKey) ?? {};
+      map.set(draftKey, { ...prev, ...delta });
+      notify();
+    },
+    peek(draftKey: string): Partial<AgentChatSettings> | undefined {
+      ensureHost();
+      const existing = map.get(draftKey);
+      if (!existing) return undefined;
+      return Object.keys(existing).length ? { ...existing } : undefined;
+    },
+    clear(draftKey: string) {
+      ensureHost();
+      if (map.delete(draftKey)) notify();
+    },
+  };
+})();
+
+/** Reads any unsaved pre-session model choice for `draftKey` so `conversation.new` can persist it atomically. */
+export const peekDraftChoice = (draftKey: string): Partial<AgentChatSettings> | undefined => draftChoiceStore.peek(draftKey);
+/** Clears the pre-session model choice after `conversation.new` has persisted it on the new session. */
+export const clearDraftChoice = (draftKey: string): void => draftChoiceStore.clear(draftKey);
+/** Hydrates the per-session choice cache right after `conversation.new` returns so the UI transitions without flicker. */
+export const hydrateSessionChoice = (sessionId: string, choice: AgentChatSettings): void => sessionChoiceStore.hydrate(sessionId, choice);
+
 /** 131072 → "128K", 1048576 → "1M". */
 export function windowLabel(tokens: number): string {
   if (tokens >= 1_048_576 && tokens % 1_048_576 === 0) return `${tokens / 1_048_576}M`;
@@ -94,22 +258,39 @@ function modelName(connection: Connection): string {
 }
 
 /**
- * The picker on the conversation page (A-137) plus the effective active text connection and quick thinking toggle it resolves to:
- * which model the next message goes to, how hard it thinks, and how much of the window a task may fill. A
- * project with its own model shows that one, and choosing another there changes the project's model. A model of a provider's catalogue that the account
- * has not added yet is offered too; choosing it adds it to that account. Without any text model there is nothing to pick (the composer says so).
+ * Per-conversation model picker (A-151) plus the effective active text connection and quick thinking toggle:
+ * - Picking a model, thinking effort, or context window affects ONLY this conversation (or its pre-session draft before first send),
+ *   never mutating global defaults (`settings.agent.chat`) or the project's configured model (`projects.model_connection_id`).
+ * - Clicking "设为默认" saves the current choice to `settings.agent.chat` as the initial value for newly started conversations.
+ * - A project with its own model seeds new conversations in that project; project settings are the only place that edits it.
  */
-export function useModelChoice(contextId: string | null): {
+export function useModelChoice(params: {
+  contextId: string | null;
+  sessionId: string | undefined;
+  sessionResolved: boolean;
+  draftKey: string;
+}): {
   picker: ReactNode;
   activeConnection: Connection | null;
   thinking: ComposerThinkingControl | null;
-  /** False while global chat choice or the active project's model override is still loading (prevents overriding `projectId` in `providers.capabilities`). */
+  /** False while defaults, session choice, or the active project's model override is still loading. */
   ready: boolean;
 } {
+  const { contextId, sessionId, sessionResolved, draftKey } = params;
   const s = useServices();
   const t = s.t;
-  const choiceSnap = useSyncExternalStore(choiceStore.subscribe, choiceStore.get, choiceStore.get);
-  const choice = choiceSnap.value;
+  const defaultSnap = useSyncExternalStore(defaultChoiceStore.subscribe, defaultChoiceStore.get, defaultChoiceStore.get);
+  const defaultChoice = defaultSnap.value;
+  const getSessionSnap = useCallback(
+    () => (sessionId ? sessionChoiceStore.get(sessionId) : UNLOADED_SESSION),
+    [sessionId],
+  );
+  const sessionSnap = useSyncExternalStore(sessionChoiceStore.subscribe, getSessionSnap, () => UNLOADED_SESSION);
+  const getDraftChoice = useCallback(
+    () => (!sessionId ? draftChoiceStore.get(draftKey) : EMPTY_DRAFT_CHOICE),
+    [sessionId, draftKey],
+  );
+  const draftChoice = useSyncExternalStore(draftChoiceStore.subscribe, getDraftChoice, () => EMPTY_DRAFT_CHOICE);
   const [providers, setProviders] = useState<Providers | null>(null);
   const [projectState, setProjectState] = useState<{ contextId: string; version: number; modelId: string | null } | null>(null);
   const projectReady = !contextId || (projectState !== null && projectState.contextId === contextId && projectState.version === s.projectsVersion);
@@ -123,10 +304,21 @@ export function useModelChoice(contextId: string | null): {
   const sRef = useRef(s);
   sRef.current = s;
 
-  useEffect(() => { if (!choiceStore.loaded()) void choiceStore.load(); }, []);
+  useEffect(() => { if (!defaultChoiceStore.loaded()) void defaultChoiceStore.load(); }, []);
+  useEffect(() => {
+    if (sessionId && !sessionSnap.loaded) void sessionChoiceStore.load(sessionId);
+  }, [sessionId, sessionSnap.loaded]);
   useEffect(() => {
     const off = window.manga?.onNotice?.((notice) => {
-      if (notice.topic === "settings.changed") void choiceStore.load();
+      if (notice.topic === "settings.changed") void defaultChoiceStore.load();
+      else if (notice.topic === "conversation.choiceChanged") {
+        const sid = typeof notice.payload.sessionId === "string" ? notice.payload.sessionId : null;
+        const choice = notice.payload.choice as AgentChatSettings | null | undefined;
+        if (sid && choice) sessionChoiceStore.hydrate(sid, choice);
+      } else if (notice.topic === "conversation.deleted") {
+        const ids = Array.isArray(notice.payload.sessionIds) ? notice.payload.sessionIds.filter((id): id is string => typeof id === "string") : [];
+        if (ids.length) sessionChoiceStore.forget(ids);
+      }
     });
     return () => { off?.(); };
   }, []);
@@ -146,20 +338,30 @@ export function useModelChoice(contextId: string | null): {
     return () => { live = false; };
   }, [contextId, s.projectsVersion]);
 
-  const save = useCallback(async (patch: Partial<AgentChatSettings>) => {
-    const error = await choiceStore.save(patch);
-    if (error) sRef.current.setError(error);
-  }, []);
+  const valid = (id: string | null | undefined) => (id && connections.some((item) => item.id === id) ? id : null);
+  const baseConnectionId = connections.length
+    ? (valid(projectModel) ?? valid(defaultChoice.connectionId) ?? connections[0]!.id)
+    : null;
+  const baseChoice: AgentChatSettings = {
+    connectionId: baseConnectionId,
+    reasoningEffort: defaultChoice.reasoningEffort,
+    contextWindow: defaultChoice.contextWindow,
+  };
+  const baseChoiceRef = useRef(baseChoice);
+  baseChoiceRef.current = baseChoice;
 
-  const chooseConnection = useCallback(async (connectionId: string) => {
-    if (contextId && projectModel) {
-      const result = await attempt("project.update", { projectId: contextId, modelConnectionId: connectionId });
-      if (!result.ok) { sRef.current.setError(result.error.message); return; }
-      setProjectState({ contextId, version: sRef.current.projectsVersion, modelId: connectionId });
+  const saveChoice = useCallback(async (patch: Partial<AgentChatSettings>) => {
+    if (sessionId) {
+      const error = await sessionChoiceStore.save(sessionId, patch, baseChoiceRef.current);
+      if (error) sRef.current.setError(error);
       return;
     }
-    await save({ connectionId });
-  }, [contextId, projectModel, save]);
+    draftChoiceStore.patch(draftKey, patch);
+  }, [sessionId, draftKey]);
+
+  const chooseConnection = useCallback(async (connectionId: string) => {
+    await saveChoice({ connectionId });
+  }, [saveChoice]);
 
   const addAndChoose = useCallback(async (providerRef: string, accountId: string, model: CatalogModel) => {
     const added = await attempt<{ connections: Array<{ id: string; purpose: string; modelId: string }> }>("providers.add", { providerRef, accountId, models: [model.id], services: [] });
@@ -171,9 +373,18 @@ export function useModelChoice(contextId: string | null): {
   }, [chooseConnection, t]);
 
   if (!connections.length) return { picker: null, activeConnection: null, thinking: null, ready: true };
-  const ready = choiceSnap.loaded && projectReady;
-  const valid = (id: string | null) => (id && connections.some((item) => item.id === id) ? id : null);
-  const currentId = valid(projectModel) ?? valid(choice.connectionId) ?? connections[0]!.id;
+  const sessionReady = sessionResolved && (!sessionId || sessionSnap.loaded);
+  const ready = defaultSnap.loaded && projectReady && sessionReady;
+  const ownChoice = sessionId ? sessionSnap.value : null;
+  const activeChoice: AgentChatSettings = sessionId
+    ? (ownChoice ?? baseChoice)
+    : {
+      connectionId: draftChoice.connectionId !== undefined ? draftChoice.connectionId : baseChoice.connectionId,
+      reasoningEffort: draftChoice.reasoningEffort !== undefined ? draftChoice.reasoningEffort : baseChoice.reasoningEffort,
+      contextWindow: draftChoice.contextWindow !== undefined ? draftChoice.contextWindow : baseChoice.contextWindow,
+    };
+
+  const currentId = valid(activeChoice.connectionId) ?? baseConnectionId!;
   const current = connections.find((item) => item.id === currentId)!;
   const profile = current.profile;
 
@@ -199,31 +410,52 @@ export function useModelChoice(contextId: string | null): {
   // How hard it thinks: the model's own levels (and off), only for a model that reasons.
   const reasons = Boolean(profile?.capabilities.includes("reasoning"));
   const levels = (profile?.reasoningLevels?.length ? profile.reasoningLevels : FALLBACK_LEVELS) as ReasoningEffort[];
-  const chosenEffort = choice.reasoningEffort === "off" || (choice.reasoningEffort && levels.includes(choice.reasoningEffort)) ? choice.reasoningEffort : null;
+  const chosenEffort = activeChoice.reasoningEffort === "off" || (activeChoice.reasoningEffort && levels.includes(activeChoice.reasoningEffort)) ? activeChoice.reasoningEffort : null;
   const effort: ReasoningEffort | "off" = chosenEffort ?? profile?.reasoningEffort ?? "off";
   if (reasons) {
     groups.push({
       id: "effort",
       title: t("chat.model.effort"),
       items: (["off", ...levels] as const).map((level) => ({
-        id: level, testId: `chat-effort-${level}`, label: t(`models.effort.${level}` as MessageKey), checked: effort === level, onSelect: () => { void save({ reasoningEffort: level }); },
+        id: level, testId: `chat-effort-${level}`, label: t(`models.effort.${level}` as MessageKey), checked: effort === level, onSelect: () => { void saveChoice({ reasoningEffort: level }); },
       })),
     });
   }
 
   // The window: the model's whole one, or less.
   const whole = profile?.contextWindow ?? 128_000;
-  const contextSize = choice.contextWindow && choice.contextWindow < whole ? choice.contextWindow : whole;
+  const contextSize = activeChoice.contextWindow && activeChoice.contextWindow < whole ? activeChoice.contextWindow : whole;
   groups.push({
     id: "window",
     title: t("chat.model.window"),
     items: [
-      ...WINDOWS.filter((size) => size < whole).map((size) => ({ id: String(size), testId: `chat-window-${size}`, label: windowLabel(size), checked: contextSize === size, onSelect: () => { void save({ contextWindow: size }); } })),
-      { id: "whole", testId: "chat-window-whole", label: t("chat.model.windowAll", { size: windowLabel(whole) }), checked: contextSize === whole, onSelect: () => { void save({ contextWindow: null }); } },
+      ...WINDOWS.filter((size) => size < whole).map((size) => ({ id: String(size), testId: `chat-window-${size}`, label: windowLabel(size), checked: contextSize === size, onSelect: () => { void saveChoice({ contextWindow: size }); } })),
+      { id: "whole", testId: "chat-window-whole", label: t("chat.model.windowAll", { size: windowLabel(whole) }), checked: contextSize === whole, onSelect: () => { void saveChoice({ contextWindow: null }); } },
     ],
   });
 
   const summary = [modelName(current), reasons ? t(`models.effort.${effort}` as MessageKey) : null, windowLabel(contextSize)].filter(Boolean).join(" · ");
+  const setAsDefault = async () => {
+    const nextDefault: AgentChatSettings = {
+      connectionId: currentId,
+      reasoningEffort: reasons ? chosenEffort : null,
+      contextWindow: contextSize < whole ? contextSize : null,
+    };
+    const error = await defaultChoiceStore.save(nextDefault);
+    if (error) sRef.current.setError(error);
+    else sRef.current.setNotice(t("chat.model.defaultSaved", { summary }));
+  };
+  groups.push({
+    id: "actions",
+    title: "",
+    items: [{
+      id: "set-default",
+      testId: "chat-model-set-default",
+      label: t("chat.model.setDefault"),
+      onSelect: () => { void setAsDefault(); },
+    }],
+  });
+
   const picker = (
     <Menu
       label={t("chat.model")}
@@ -244,7 +476,7 @@ export function useModelChoice(contextId: string | null): {
       enabled: effort !== "off",
       levelLabel: effort !== "off" ? t(`models.effort.${effort}` as MessageKey) : "",
       onToggle: () => {
-        void save({ reasoningEffort: effort === "off" ? defaultOnLevel : "off" });
+        void saveChoice({ reasoningEffort: effort === "off" ? defaultOnLevel : "off" });
       },
     }
     : null;

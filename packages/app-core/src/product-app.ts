@@ -84,7 +84,7 @@ import { notesModule } from "./commands/notes.ts";
 import { clearStaleProviderFailures } from "./commands/connections.ts";
 import { settingsModule, recoverJobs } from "./commands/settings.ts";
 import { inventoryModule } from "./commands/inventory.ts";
-import { agentModule, chatConnection } from "./commands/agent.ts";
+import { agentModule, resolveSessionChat } from "./commands/agent.ts";
 import { projectsModule, canvasModules, semanticScope, semanticModule, pluginsModule, acquisitionModule, roughcutModule, researchModule } from "./commands/creative.ts";
 
 export type ProductAppOptions = LaunchRequest & {
@@ -1370,7 +1370,7 @@ export class MangaProductApp {
     const snapshot = run?.snapshot_json ? safeJsonValue(run.snapshot_json) as { materials?: unknown[]; selection?: unknown; notes?: Array<{ objectId: string; revision: number; title: string; text?: string; truncated?: boolean }>; media?: FrozenMedia; history?: ChatMessage[]; contextText?: string | null; capturedAt?: string; runtime?: string } : undefined;
     const agentSettings = readAgentSettings(this.store);
     const disabledTools = new Set(agentSettings.disabledTools);
-    const chosenConn = chatConnection(this, session?.contextId ? this.projects.modelConnectionOf(session.contextId) : null, agentSettings.chat.connectionId);
+    const chosenConn = resolveSessionChat(this, session?.id ?? null, session?.contextId ?? null).connection;
     const connection = chosenConn
       ? this.store.sqlite.prepare("SELECT id, protocol, model_id, runtime, base_url, purpose FROM provider_connections WHERE id = ?").get(chosenConn.id) as { id: string; protocol: string; model_id: string; runtime: string | null; base_url: string; purpose: string } | undefined
       : undefined;

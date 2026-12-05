@@ -24,7 +24,7 @@ export const OWNER_COMMANDS = [
   "quickTasks.list", "quickTasks.save", "quickTasks.delete", "quickTasks.reorder", "quickTasks.restore",
   "log.query", "usage.query", "records.list", "notes.delete", "notes.undelete", "session.stream", "scope.records", "scope.mentionCandidates", "debug.context",
   "project.list", "project.overview", "project.create", "project.get", "project.update", "project.delete", "project.addMaterial", "project.removeMaterial", "project.objects", "project.terms", "project.addTerm", "project.updateTerm", "project.removeTerm", "project.importTerms", "project.exportPackage", "project.packagePreview", "project.importPackage",
-  "conversation.current", "conversation.new", "conversation.history", "conversation.resume", "conversation.rename", "conversation.move", "conversation.setRefs", "conversation.list", "conversation.delete", "conversation.deleteAll",
+  "conversation.current", "conversation.new", "conversation.history", "conversation.resume", "conversation.rename", "conversation.move", "conversation.setRefs", "conversation.getChoice", "conversation.setChoice", "conversation.list", "conversation.delete", "conversation.deleteAll",
   "dictionary.list", "dictionary.removedWorks", "dictionary.add", "dictionary.update", "dictionary.remove", "dictionary.importBatch", "dictionary.importMetadata", "dictionary.cancelImportMetadata", "dictionary.prompt",
   "dictionary.observeEdit", "dictionary.suggestions.list", "dictionary.suggestions.decide",
   "dictation.start", "dictation.append", "dictation.stop", "dictation.cancel", "dictation.status",

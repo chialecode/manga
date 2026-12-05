@@ -94,6 +94,16 @@ describe("creative & cleanup regressions", () => {
 
       // Work 3: no user content -> eligible to purge, AND if commit throws, host.forget* must NOT fire.
       seedMissing("wrk_del", "res_del", "rev_del", "del.cbz");
+      // Seed 0-run work/resource sessions with per-conversation model choices to confirm cleanup leaves no orphan schema_meta keys (#195).
+      env.store.sqlite.prepare("INSERT INTO agent_sessions(id, title, grant_handle, kind, target_id, project_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)")
+        .run("ses_del_work", "del work", "g", "work", "wrk_del", null, now, now);
+      env.store.sqlite.prepare("INSERT INTO agent_sessions(id, title, grant_handle, kind, target_id, project_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)")
+        .run("ses_del_res", "del res", "g", "resource", "res_del", null, now, now);
+      env.store.sqlite.prepare("INSERT INTO agent_sessions(id, title, grant_handle, kind, target_id, project_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)")
+        .run("ses_keep_work", "keep work", "g", "work", "wrk_mat", null, now, now);
+      env.store.setMeta("conversation.choice.ses_del_work", JSON.stringify({ connectionId: null, reasoningEffort: "high", contextWindow: null }));
+      env.store.setMeta("conversation.choice.ses_del_res", JSON.stringify({ connectionId: null, reasoningEffort: "low", contextWindow: null }));
+      env.store.setMeta("conversation.choice.ses_keep_work", JSON.stringify({ connectionId: null, reasoningEffort: "max", contextWindow: null }));
 
       const forgottenRevs: string[] = [];
       const forgottenCovers: string[][] = [];
@@ -115,6 +125,9 @@ describe("creative & cleanup regressions", () => {
       expect(forgottenRevs).toEqual(["rev_del"]);
       expect(forgottenCovers).toEqual([["wrk_del"]]);
       expect(env.store.sqlite.prepare("SELECT id FROM works ORDER BY id").all()).toEqual([{ id: "wrk_cov" }, { id: "wrk_mat" }]);
+      expect(env.store.getMeta("conversation.choice.ses_del_work")).toBeUndefined();
+      expect(env.store.getMeta("conversation.choice.ses_del_res")).toBeUndefined();
+      expect(env.store.getMeta("conversation.choice.ses_keep_work")).toBeTruthy();
     } finally {
       env.close();
     }

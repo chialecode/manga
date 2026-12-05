@@ -10,7 +10,7 @@ import {
 } from "@manga/contracts";
 import { applyProfile, DEFAULT_MODEL_PROFILE, effectiveProfile, type ModelProfile, type ReasoningEffort } from "@manga/contracts/models";
 import { fetchDeepSeekBalance, joinApiPath, mapHttpError, networkError } from "@manga/model-protocol";
-import { readAgentSettings } from "../agent-settings.ts";
+import { readAgentSettings, readConversationChoice } from "../agent-settings.ts";
 import { failureOf } from "../model-probe.ts";
 import type { MangaProductApp } from "../product-app.ts";
 import { readCredential, saveCredential } from "../credentials.ts";
@@ -268,12 +268,13 @@ const DEFAULT_SPEECH_VOICES = [
 ];
 
 /**
- * Single main-process source of truth for active chat and provider capabilities (`providers.capabilities`, #92).
+ * Single main-process source of truth for active chat and provider capabilities (`providers.capabilities`, #92, A-151).
  * Verifies `account.available !== false` (enabled provider plugin) for every connection so disabled plugins never report available.
+ * Precedence: explicit `connectionId` -> session's saved choice (`sessionId`) -> project's model (`projectId`) -> `settings.agent.chat` -> first available text model.
  */
 export function providerCapabilities(
   app: ProvidersHost,
-  input: { projectId?: string | null; connectionId?: string | null } = {},
+  input: { projectId?: string | null; sessionId?: string | null; connectionId?: string | null } = {},
 ): ProviderCapabilities {
   const rows = app.store.sqlite.prepare(`SELECT c.id, c.adapter_id, c.base_url, c.purpose, c.model_id, c.verified_capabilities_json, c.profile_json, c.account_id, c.provider_model, a.provider_ref
     FROM provider_connections c LEFT JOIN provider_accounts a ON a.id = c.account_id ORDER BY c.rowid`).all() as Array<{
@@ -298,12 +299,17 @@ export function providerCapabilities(
   const availableText = availableRows.filter((row) => row.purpose === "text");
   const hasAvailableTextModel = availableText.length > 0;
 
-  const projectConnId = input.projectId && app.projects?.exists(input.projectId)
-    ? app.projects.modelConnectionOf(input.projectId)
+  const sessionRow = input.sessionId
+    ? app.store.sqlite.prepare("SELECT id, project_id FROM agent_sessions WHERE id = ?").get(input.sessionId) as { id: string; project_id: string | null } | undefined
+    : undefined;
+  const sessionChoice = sessionRow ? readConversationChoice(app.store, sessionRow.id) : null;
+  const effectiveProjectId = input.projectId ?? sessionRow?.project_id ?? null;
+  const projectConnId = effectiveProjectId && app.projects?.exists(effectiveProjectId)
+    ? app.projects.modelConnectionOf(effectiveProjectId)
     : null;
   const chatConnId = readAgentSettings(app.store).chat.connectionId;
   const pickText = (id: string | null | undefined) => (id ? availableText.find((row) => row.id === id) : undefined);
-  const activeText = pickText(input.connectionId) ?? pickText(projectConnId) ?? pickText(chatConnId) ?? availableText[0];
+  const activeText = pickText(input.connectionId) ?? pickText(sessionChoice?.connectionId) ?? pickText(projectConnId) ?? pickText(chatConnId) ?? availableText[0];
 
   let activeTextModelId: string | null = null;
   let activeTextDialect: "deepseek" | null = null;

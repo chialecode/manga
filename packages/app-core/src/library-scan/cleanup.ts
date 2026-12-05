@@ -138,6 +138,7 @@ export function cleanupManualScan(
       { sql: `DELETE FROM import_receipts WHERE resource_id IN (${inRes})`, params: purgeResourceIds },
       { sql: `DELETE FROM progress WHERE resource_id IN (${inRes})`, params: purgeResourceIds },
       { sql: `DELETE FROM recent_dismissals WHERE key IN (${purgeResourceIds.map(() => "'resource:' || ?").join(",")})`, params: purgeResourceIds },
+      { sql: `DELETE FROM schema_meta WHERE key IN (SELECT 'conversation.choice.' || id FROM agent_sessions WHERE kind = 'resource' AND target_id IN (${inRes}) AND NOT EXISTS (SELECT 1 FROM agent_runs ar WHERE ar.session_id = agent_sessions.id))`, params: purgeResourceIds },
       { sql: `DELETE FROM agent_sessions WHERE kind = 'resource' AND target_id IN (${inRes}) AND NOT EXISTS (SELECT 1 FROM agent_runs ar WHERE ar.session_id = agent_sessions.id)`, params: purgeResourceIds },
       { sql: `DELETE FROM resource_revisions WHERE resource_id IN (${inRes})`, params: purgeResourceIds },
       { sql: `DELETE FROM resources WHERE id IN (${inRes})`, params: purgeResourceIds },
@@ -157,6 +158,7 @@ export function cleanupManualScan(
     }
     mutations.push(
       { sql: `DELETE FROM recent_dismissals WHERE key IN (${purgeWorkIds.map(() => "'work:' || ?").join(",")})`, params: purgeWorkIds },
+      { sql: `DELETE FROM schema_meta WHERE key IN (SELECT 'conversation.choice.' || id FROM agent_sessions WHERE kind = 'work' AND target_id IN (${inWorks}) AND NOT EXISTS (SELECT 1 FROM agent_runs ar WHERE ar.session_id = agent_sessions.id))`, params: purgeWorkIds },
       { sql: `DELETE FROM agent_sessions WHERE kind = 'work' AND target_id IN (${inWorks}) AND NOT EXISTS (SELECT 1 FROM agent_runs ar WHERE ar.session_id = agent_sessions.id)`, params: purgeWorkIds },
       { sql: `DELETE FROM works WHERE id IN (${inWorks})`, params: purgeWorkIds },
     );

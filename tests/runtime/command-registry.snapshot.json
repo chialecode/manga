@@ -577,6 +577,15 @@
       "noteContent": false
     },
     {
+      "commandId": "conversation.getChoice",
+      "moduleId": "manga.agent",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
       "commandId": "conversation.history",
       "moduleId": "manga.agent",
       "owner": true,
@@ -623,6 +632,15 @@
     },
     {
       "commandId": "conversation.resume",
+      "moduleId": "manga.agent",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
+      "commandId": "conversation.setChoice",
       "moduleId": "manga.agent",
       "owner": true,
       "agent": false,

@@ -4,8 +4,8 @@
 | --- | --- |
 | 模块 ID / 产品名称 / 负责人 | `manga.agent` / Agent / 开发者 |
 | 文档状态 / 实现状态 | 会话/运行循环、即时 runId、材料快照、持久消息/工具检查点、同 run 重试与双 runtime 已接线；停靠栏是聊天窗口、对话标签没有停靠栏、上下文调试面板、快捷任务模板与使用记录（A-47、A-48、A-52）已实现并自检（见[实现现状](../delivery/status.md)）；对话记录可以在设置里删除（A-89）、模型的添加与编辑在弹窗里（A-90）已实现并自检；技能与完整阅读上下文待实现；产品验收为 not-run |
-| 需求 / 设计依据 | AGENT-01—07、MODEL-01、MODEL-04—MODEL-07、SEARCH-03、AT-49/50、AT-184—AT-188、AT-192、AT-193、AT-95—AT-97 |
-| 包与公开入口 | `packages/app-core`、`packages/model-protocol`；`agent.createSession`、`agent.send`、`agent.cancel`、`agent.retry`、`agent.continueRun`、`agent.regenerateRun`、`agent.editAndResend`、`agent.getRun`、`providers.capabilities`、`providers.balance`、`ocr.recognize`；另有 `session.stream`、`conversation.current/new/history/resume/rename/move/setRefs/list/delete/deleteAll`、`scope.records`、`scope.mentionCandidates`、`library.resolveTarget`、`debug.context`、`quickTasks.list/save/delete/reorder/restore`、`usage.query`（契约见 `packages/contracts/src/scope.ts`、`inputs-creative.ts`、`inputs-workspace.ts` 与 `inputs-models.ts`） |
+| 需求 / 设计依据 | AGENT-01—07、MODEL-01、MODEL-04—MODEL-08、SEARCH-03、AT-49/50、AT-184—AT-188、AT-192、AT-193、AT-196、AT-197、AT-95—AT-97 |
+| 包与公开入口 | `packages/app-core`、`packages/model-protocol`；`agent.createSession`、`agent.send`、`agent.cancel`、`agent.retry`、`agent.continueRun`、`agent.regenerateRun`、`agent.editAndResend`、`agent.getRun`、`providers.capabilities`、`providers.balance`、`ocr.recognize`；另有 `session.stream`、`conversation.current/new/history/resume/rename/move/setRefs/getChoice/setChoice/list/delete/deleteAll`、`scope.records`、`scope.mentionCandidates`、`library.resolveTarget`、`debug.context`、`quickTasks.list/save/delete/reorder/restore`、`usage.query`（契约见 `packages/contracts/src/scope.ts`、`inputs-creative.ts`、`inputs-workspace.ts` 与 `inputs-models.ts`） |
 
 ## 1. 责任与依赖
 
@@ -24,6 +24,7 @@ AgentRun 固定会话、grant、材料修订快照、冻结 runtime、会话历�
 ### 模型配置、上下文预算与调用追踪（A-82、A-83）
 
 - **模型配置：** `provider_connections.profile_json` 保存每个模型的配置（`ModelProfile`）：上下文窗口、最大输出、输入类型（文本/图片/视频/PDF/音频）、能力（工具调用/结构化输出/原生联网搜索/推理）、推理等级；默认保守（128k/8k，文本与工具调用）。命令 `connections.setProfile` 保存；`connections.probe` 做测试连接，逐项探测并写入 `last_test_json`。推理等级按协议映射：Chat Completions 的 `reasoning_effort`、Responses 的 `reasoning.effort`，不支持时不发送。
+- **按对话保存的模型选择（A-137、A-151）：** 每个对话的模型、思考强度与上下文窗口经所有者命令 `conversation.getChoice` / `conversation.setChoice` 存在 `schema_meta` 的 `conversation.choice.<sessionId>`（读时丢弃未知字段，删除对话或扫描清理 0 轮空会话时同事务清理），只影响该对话；任务发出时冻结在运行快照里，重试沿用。`settings.agent.chat` 作为新对话的默认初值（由选择器“设为默认”写入，已有对话无自身记录时回退使用）；项目有自己配置的模型时，项目内 `conversation.new` 以项目模型为初值，对话选择器不改写 `projects.model_connection_id`；`providers.capabilities` 接受 `sessionId` 按当前对话实际连接计算联网等能力。
 - **删除对话（A-89，AT-103）：** `conversation.list`（按项目、类型、时间筛选与标题搜索，分页）、`conversation.delete`（一个或多个会话，最多 500 个）与 `conversation.deleteAll`（可带同一组筛选）只给所有者，不在 Agent 的命令表里。`app-core/src/conversations.ts` 在一个事务里删除会话，连同它的运行、消息、工具事件、调用追踪（`agent_requests`）、检查点、冻结的材料、关闭会话的记录，以及语义索引里来自这些会话的片段；不删 Agent 写下的笔记、白板、导图与文稿等内容对象，也不删用户的笔记、录音、书签与进度。有任务还在进行的会话不删，结果里列出它们；停靠栏正显示被删的对话时，渲染进程回退到剩余最新对话或回到空态（不立即生成空对话，下次发送或新建时按需创建），历史列表同步（`tests/creative/conversation-delete.test.ts`、`tests/shell/conversation-records-ui.test.tsx`）。迁移前自动复制的数据库副本（`manga.sqlite.premigrate-v<版本>`）里仍有当时的对话：副本是升级当时的完整库（只去掉调用追踪），删除对话不改动它，页面如实写明。
 - **测试连接：** 成功时写延迟、模型回复的前几个字与探测到的窗口等能力，失败分类为密钥被拒、地址不对、模型不存在、超时、限流、协议不符，各有中文原因与解决办法；服务返回的正文不会进入结果（`model-probe.ts`）。
 - **上下文预算：** `agent-context.ts`。按 Token 计：可用 = 窗口 − 最大输出 − 余量（窗口的 5%，至少 4k）。估算不用模型自己的分词器且偏高，服务报告过用量后按其比例修正；图片按固定 Token 计。超出时先把旧的工具结果截成摘要，再把较早的对话压缩成一条摘要消息（用同一连接，算一次模型请求，记入调用追踪）；连续压缩失败 3 次才报错并给出办法。PI 与自研两个运行时共用同一套预算与压缩。
