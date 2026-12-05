@@ -230,6 +230,7 @@ const zhCNBase = {
   "notes.merge": "与下一块合并",
   "notes.sourceEdit": "编辑此块源码",
   "notes.sourceStale": "来源已失效",
+  "notes.sharedWorkBanner": "这条笔记属于《{title}》，其他地方也会看到这次修改",
   "notes.repairSource": "重新指定来源文件",
   "notes.titleSaved": "标题/标签已保存",
   "package.decisions": "逐项选择",

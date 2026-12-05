@@ -74,20 +74,26 @@ function seedStandaloneVideo(ctx: App, title: string, durationMs = 1_200_000) {
   return { resourceId: seeded.resourceId, revisionId: seeded.revisionId, durationMs, filePath };
 }
 
+type SidebarSnap = {
+  groups: Array<{ kind: string; contextId: string | null; sections: Array<{ type: string; items: Array<{ key: string; title: string; children?: Array<{ key: string }> }> }> }>;
+  hiddenRecent: { total: number; items: Array<{ key: string; title: string }> } | null;
+};
+
+const recentSidebar = async (ctx: App, view: "home" | "comic" | "video" | "novel") =>
+  ok<SidebarSnap>(await run(ctx, "workspace.sidebar", { view, contextId: null, perGroup: 20 }));
+
 const recentKeys = async (ctx: App, view: "home" | "comic" | "video" | "novel") => {
-  const res = ok<{ groups: Array<{ kind: string; sections: Array<{ items: Array<{ key: string; title: string }> }> }> }>(
-    await run(ctx, "workspace.sidebar", { view, perGroup: 20 }),
-  );
+  const res = await recentSidebar(ctx, view);
   const recent = res.groups.find((g) => g.kind === "recent");
-  return (recent?.sections ?? []).flatMap((s) => s.items.map((item) => item.key));
+  return (recent?.sections ?? []).flatMap((s) => s.items.flatMap((item) => [item.key, ...(item.children ?? []).map((c) => c.key)]));
 };
 
 const projectKeys = async (ctx: App, projectId: string, view: "home" | "comic" | "video") => {
-  const res = ok<{ groups: Array<{ contextId: string | null; sections: Array<{ items: Array<{ key: string }> }> }> }>(
-    await run(ctx, "workspace.sidebar", { view, perGroup: 20, open: [projectId] }),
+  const res = ok<SidebarSnap>(
+    await run(ctx, "workspace.sidebar", { view, contextId: projectId, perGroup: 20 }),
   );
   const group = res.groups.find((g) => g.contextId === projectId);
-  return (group?.sections ?? []).flatMap((s) => s.items.map((item) => item.key));
+  return (group?.sections ?? []).flatMap((s) => s.items.flatMap((item) => [item.key, ...(item.children ?? []).map((c) => c.key)]));
 };
 
 describe("dismissing items from 最近 (A-129, AT-173)", () => {
@@ -128,9 +134,21 @@ describe("dismissing items from 最近 (A-129, AT-173)", () => {
     ctx.app.store.sqlite.prepare("INSERT INTO capture_events(session_id, payload_json, offset_ms, reason, resource_id, resource_revision_id) VALUES (?,?,?,?,?,?)")
       .run("cap_keep_1", "{}", 0, "start", comic.resourceId, comic.revisionId);
 
+    // Also seed a free note and a shared conversation (upper "不属于作品" section) plus a project-only work.
+    const freeNote = ok<{ objectId: string }>(await run(ctx, "notes.create", { title: "自由笔记", text: "不属于任何作品" }));
+    const freeConv = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { contextId: null }));
+    const projectOnlyComic = seedOpenableComic(ctx, "仅项目打开漫画", 4);
+    ok(await run(ctx, "progress.setPage", { contextId: projectA, resourceId: projectOnlyComic.resourceId, resourceRevisionId: projectOnlyComic.revisionId, pageId: projectOnlyComic.pageIds[1], consumed: true }));
+    ok(await run(ctx, "project.addMaterial", { projectId: projectA, kind: "work", targetId: projectOnlyComic.workId }));
+
     expect(await recentKeys(ctx, "comic")).toContain(`work:${comic.workId}`);
+    expect(await recentKeys(ctx, "comic")).not.toContain(`work:${projectOnlyComic.workId}`);
     expect(await recentKeys(ctx, "video")).toContain(`resource:${soloVideo.resourceId}`);
-    expect(await recentKeys(ctx, "home")).toEqual(expect.arrayContaining([`work:${comic.workId}`, `resource:${soloVideo.resourceId}`, `conversation:${session.id}`, `note:${note.objectId}`]));
+    expect(await recentKeys(ctx, "home")).toEqual(expect.arrayContaining([
+      `work:${comic.workId}`, `resource:${soloVideo.resourceId}`, `conversation:${session.id}`, `note:${note.objectId}`,
+      `note:${freeNote.objectId}`, `conversation:${freeConv.sessionId}`,
+    ]));
+    expect(await recentKeys(ctx, "home")).not.toContain(`work:${projectOnlyComic.workId}`);
 
     // Dismiss both the comic work and the standalone video, and verify idempotent replay.
     const dismissedComic = ok<{ key: string; dismissedAt: string; previousDismissedAt: string | null }>(
@@ -144,14 +162,17 @@ describe("dismissing items from 最近 (A-129, AT-173)", () => {
 
     ok(await run(ctx, "workspace.dismissRecent", { key: `resource:${soloVideo.resourceId}` }));
 
-    // Gone from "最近" media views, home view, and paginated workspace.items!
+    // Gone from "最近" media views, home view, and paginated workspace.items, and listed in `hiddenRecent` for one-click restore!
     expect(await recentKeys(ctx, "comic")).not.toContain(`work:${comic.workId}`);
     expect(await recentKeys(ctx, "video")).not.toContain(`resource:${soloVideo.resourceId}`);
-    const homeAfter = await recentKeys(ctx, "home");
+    const homeSnapAfter = await recentSidebar(ctx, "home");
+    const homeAfter = homeSnapAfter.groups[0]!.sections.flatMap((s) => s.items.flatMap((i) => [i.key, ...(i.children ?? []).map((c) => c.key)]));
     expect(homeAfter).not.toContain(`work:${comic.workId}`);
     expect(homeAfter).not.toContain(`resource:${soloVideo.resourceId}`);
-    // Conversation and note in "最近" remain untouched!
-    expect(homeAfter).toEqual(expect.arrayContaining([`conversation:${session.id}`, `note:${note.objectId}`]));
+    expect(homeSnapAfter.hiddenRecent?.total).toBe(2);
+    expect(homeSnapAfter.hiddenRecent?.items.map((item) => item.key)).toEqual(expect.arrayContaining([`work:${comic.workId}`, `resource:${soloVideo.resourceId}`]));
+    // Free note and shared conversation in "最近"'s upper section remain untouched!
+    expect(homeAfter).toEqual(expect.arrayContaining([`note:${freeNote.objectId}`, `conversation:${freeConv.sessionId}`]));
 
     const itemsAfter = ok<{ total: number; items: Array<{ key: string }> }>(
       await run(ctx, "workspace.items", { view: "comic", contextId: null, limit: 20 }),
@@ -170,9 +191,14 @@ describe("dismissing items from 最近 (A-129, AT-173)", () => {
     expect(ctx.app.store.sqlite.prepare("SELECT COUNT(*) AS n FROM capture_sessions WHERE id = 'cap_keep_1'").get()).toEqual({ n: 1 });
     expect(ctx.app.store.sqlite.prepare("SELECT COUNT(*) AS n FROM agent_sessions WHERE id = ?").get(session.id)).toEqual({ n: 1 });
 
-    // Undo restores the comic to "最近".
+    // Undo restores the comic (along with its child note and conversation) to "最近" and decrements `hiddenRecent`.
     ok(await run(ctx, "workspace.undismissRecent", { key: `work:${comic.workId}`, previousDismissedAt: dismissedComic.previousDismissedAt }));
     expect(await recentKeys(ctx, "comic")).toContain(`work:${comic.workId}`);
+    const restoredHome = await recentSidebar(ctx, "home");
+    expect(restoredHome.hiddenRecent?.total).toBe(1);
+    expect(restoredHome.hiddenRecent?.items.map((item) => item.key)).toEqual([`resource:${soloVideo.resourceId}`]);
+    const restoredWork = restoredHome.groups[0]!.sections.find((s) => s.type === "works")!.items.find((i) => i.key === `work:${comic.workId}`);
+    expect(restoredWork?.children?.map((c) => c.key)).toEqual(expect.arrayContaining([`note:${note.objectId}`, `conversation:${session.id}`]));
   });
 
   it("keeps a dismissed item hidden when opened or read in a project, and restores it at 最近's own position when reopened in 最近", async () => {

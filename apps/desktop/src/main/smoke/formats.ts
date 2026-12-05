@@ -3,7 +3,7 @@ import path from "node:path";
 import type { BrowserWindow } from "electron";
 import { buildEpubFixture, buildMobiFixture, buildPdfFixture, type MangaProductApp } from "@manga/app-core";
 import { testHooks } from "../test-hooks.ts";
-import { clickTestId, openDockKind, openFromShelf, pressKey, setField, setSelect, tabsOf, waitDrawn, waitForTestId, waitUntil } from "./driver.ts";
+import { clickTestId, openDockKind, openFromShelf, pressKey, setField, setSelect, switchWorkspace, tabsOf, waitDrawn, waitForTestId, waitUntil } from "./driver.ts";
 import { caller, ensureDock, js, openSettingsPage, toRail, type FlowResult } from "./common.ts";
 
 /**
@@ -182,14 +182,14 @@ export async function runFormatsSmoke(appService: MangaProductApp, grant: string
   const created = await clickTestId(view, "sidebar-new-project")
     && await setField(view, "project-name", "格式烟测项目")
     && await clickTestId(view, "project-create-submit");
-  const inProject = created && await waitUntil(view, `document.querySelector('[data-testid^="context-"][data-current="true"]')?.getAttribute("data-testid") !== "context-recent" && document.querySelector('[data-testid="context-host"][data-active="true"]')?.getAttribute("data-context")`, 10_000);
+  const inProject = created && await waitUntil(view, `document.querySelector('[data-testid="workspace-switcher"]')?.getAttribute("data-context") !== "recent" && document.querySelector('[data-testid="context-host"][data-active="true"]')?.getAttribute("data-context")`, 10_000);
   const projectTabs = await tabsOf(view);
   const switched = Boolean(inProject) && projectTabs.length > 0 && projectTabs.every((tab) => tab.kind !== "reader")
     && await waitUntil(view, `(${dockComposer}?.value ?? "") !== "formats recent draft"`, 8000);
   const composerNow = () => js<string | null>(view, `${dockComposer}?.value ?? null`).catch(() => null);
   const composers = () => js<Array<{ dock: boolean; shown: boolean; value: string }>>(view, `[...document.querySelectorAll('[data-testid="agent-composer"]')].map((el) => ({ dock: Boolean(el.closest('[data-testid="shell-dock"]')), shown: el.getClientRects().length > 0, value: el.value }))`).catch(() => []);
   const inProjectComposer = await composerNow();
-  const back = await clickTestId(view, "context-open-recent");
+  const back = await switchWorkspace(view, null, 6000);
   const draftBack = back && await waitUntil(view, `(${dockComposer}?.value ?? "") === "formats recent draft"`, 8000);
   const tabsBack = await tabsOf(view);
   const returned = draftBack && tabsBack.length === recentTabs;
