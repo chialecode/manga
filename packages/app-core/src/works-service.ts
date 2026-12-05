@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 import {
   MangaError,
   METADATA_FIELD_KEYS,
@@ -344,12 +345,16 @@ export function getWork(store: DrizzleStore, grant: ScopeGrant, grants: GrantReg
     id: string; title: string; kind: string; ordinal_label: string | null; ordinal_number: number | null; ordinal_type: string | null; outside: number;
   }>;
   const layouts = new Map<string, ReturnType<typeof readLayout>>();
+  const outsideFolderSet = new Set<string>();
   const resources: WorkResourceRow[] = resourceRows.filter((item) => readable.has(item.id)).map((item) => {
     const revision = store.sqlite.prepare("SELECT id FROM resource_revisions WHERE resource_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").get(item.id) as { id: string } | undefined;
     const progress = revision ? store.sqlite.prepare("SELECT percent, completion_state, last_locator_json, last_interaction_at, context_id FROM progress_furthest WHERE resource_id = ? AND resource_revision_id = ?").get(item.id, revision.id) as { percent: number; completion_state: string; last_locator_json: string | null; last_interaction_at: string; context_id: string } | undefined : undefined;
     const layout = revision ? readLayout(store, revision.id) : undefined;
     if (revision) layouts.set(revision.id, layout);
     const location = revision ? resolveLocation(store, revision.id) ?? undefined : undefined;
+    if (grant.access === "owner" && item.outside === 1 && location?.outside && location.legacyPath) {
+      outsideFolderSet.add(path.dirname(location.legacyPath));
+    }
     return {
       id: item.id,
       title: item.title,
@@ -377,6 +382,7 @@ export function getWork(store: DrizzleStore, grant: ScopeGrant, grants: GrantReg
   const links = store.sqlite.prepare("SELECT provider_id AS providerId, external_id AS externalId, namespace, subject_type AS subjectType, link_state AS linkState, match_basis AS matchBasis, confirmed_at AS confirmedAt FROM work_links WHERE work_id = ? ORDER BY confirmed_at DESC").all(workId);
   const snapshots = store.sqlite.prepare("SELECT provider_id AS providerId, external_id AS externalId, fetched_at AS fetchedAt, source_url AS sourceUrl, api_version AS apiVersion, detached FROM metadata_snapshots WHERE work_id = ?").all(workId) as Array<{ providerId: string; externalId: string; fetchedAt: string | null; sourceUrl: string | null; apiVersion: string | null; detached: number }>;
   const override = readOverride(store, workId);
+  const outsideFolders = grant.access === "owner" ? [...outsideFolderSet] : [];
   return {
     ...summarize(store, [row], grant.access === "owner" ? undefined : [...readable])[0]!,
     originalTitle: row.title,
@@ -388,6 +394,9 @@ export function getWork(store: DrizzleStore, grant: ScopeGrant, grants: GrantReg
     coverCount: (store.sqlite.prepare("SELECT COUNT(*) AS n FROM covers WHERE work_id = ?").get(workId) as { n: number }).n,
     resources,
     contextPositions,
+    // Outside-library folders (A-156): owner-only so local filesystem paths are never exposed to an agent.
+    outsideFolders,
+    folderToAdd: outsideFolders[0] ?? null,
     // The other versions of this title; the owner's page offers them, an agent's view of the work has no use for them.
     versions: grant.access === "owner" ? versionsOf(store, workId) : [],
   };

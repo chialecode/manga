@@ -233,6 +233,86 @@ describe("the library is what the library paths hold (AT-79)", () => {
     expect(screen.queryByTestId("work-outside")).toBeNull();
   });
 
+  it("explains when all files of a work are outside library locations and adds the folder directly from WorkHome (A-156)", async () => {
+    const picks: Array<Record<string, unknown>> = [];
+    const onChanged = vi.fn();
+    const onError = vi.fn();
+    const onNotice = vi.fn();
+    const onAddPath = vi.fn();
+    const host = installHost({
+      "works.get": () => detail({
+        outsideCount: 1,
+        missingCount: 0,
+        folderToAdd: "media/outside-series",
+        outsideFolders: ["media/outside-series"],
+        resources: [resource("r1", { available: false, outside: true })],
+      }),
+    }, {
+      pick: async (request: Record<string, unknown>) => {
+        picks.push(request);
+        return { pathHandle: "handle-outside-dir", name: "outside-series", mode: request.mode };
+      },
+    });
+    render(
+      <WorkHome
+        t={t} workId="w1" facets={new Set(["library", "video", "voice"])} formatDate={i18n.formatDate} onBack={() => undefined}
+        onOpenResource={() => undefined} onOpenNote={() => undefined} onOpenWork={() => undefined}
+        onOpenConversation={() => undefined} onOpenRecording={() => undefined} onAddPath={onAddPath}
+        onChanged={onChanged} onError={onError} onNotice={onNotice}
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId("work-outside")).toBeTruthy());
+    expect(screen.getByTestId("work-outside").textContent).toContain("这部作品的文件不在资源库位置里");
+    expect(screen.queryByTestId("work-no-resource")).toBeNull();
+    const addBtn = screen.getByTestId("work-outside-add");
+    expect(addBtn.textContent).toContain("把文件夹加为资源库位置");
+    expect((screen.getByTestId("work-read") as HTMLButtonElement).disabled).toBe(true);
+
+    const getsBefore = host.of("works.get").length;
+    fireEvent.click(addBtn);
+    await waitFor(() => expect(host.of("library.paths.add")).toHaveLength(1));
+    expect(picks).toEqual([{ mode: "directory", defaultPath: "media/outside-series" }]);
+    expect(host.of("library.paths.add")[0]!.input).toEqual({ pathHandle: "handle-outside-dir", mediaKind: "video" });
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(host.of("works.get").length).toBeGreaterThan(getsBefore);
+    expect(onNotice).toHaveBeenCalledWith(expect.stringContaining("资源库位置"));
+    expect(onAddPath).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("keeps missing-file state distinct from outside-library state on WorkHome, and falls back to settings when folderToAdd is unknown (A-156)", async () => {
+    installHost({
+      "works.get": () => detail({
+        outsideCount: 0,
+        missingCount: 1,
+        folderToAdd: null,
+        outsideFolders: [],
+        resources: [resource("r1", { available: false, outside: false })],
+      }),
+    });
+    mountHome();
+    await waitFor(() => expect(screen.getByTestId("work-no-resource")).toBeTruthy());
+    expect(screen.getByTestId("work-no-resource").textContent).toContain("文件当前都无法访问");
+    expect(screen.queryByTestId("work-outside")).toBeNull();
+
+    cleanup();
+    installHost({
+      "works.get": () => detail({
+        outsideCount: 1,
+        missingCount: 0,
+        folderToAdd: null,
+        outsideFolders: [],
+        resources: [resource("r1", { available: false, outside: true })],
+      }),
+    });
+    const home = mountHome();
+    await waitFor(() => expect(screen.getByTestId("work-outside")).toBeTruthy());
+    expect(screen.getByTestId("work-outside").textContent).toContain("这部作品的文件不在资源库位置里");
+    expect(screen.queryByTestId("work-no-resource")).toBeNull();
+    fireEvent.click(screen.getByTestId("work-outside-add"));
+    expect(home.opened.add).toEqual([1]);
+  });
+
   it("flags an entry on the shelf that holds a resource outside the paths, and one whose files are gone", async () => {
     installHost({
       "works.list": () => ({

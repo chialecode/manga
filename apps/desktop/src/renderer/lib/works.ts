@@ -43,6 +43,10 @@ export type WorkDetail = WorkSummary & {
   coverCount: number;
   resources: WorkResourceRow[];
   contextPositions?: WorkContextPosition[];
+  /** Folders of outside-library resources owned by this work (owner-only, A-156). */
+  outsideFolders?: string[];
+  /** First outside-library folder to pre-fill when adding as a library path (owner-only, A-156). */
+  folderToAdd?: string | null;
   suggestedQuery?: string;
   linkedSource?: {
     providerId: string;
