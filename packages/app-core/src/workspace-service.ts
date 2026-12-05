@@ -44,27 +44,9 @@ export class WorkspaceService {
       const latest = [touched, chats?.at ?? null, saved?.updated_at ?? null].filter((value): value is string => Boolean(value)).sort().pop() ?? null;
       return { contextId: key || null, kind, name, status, conversationCount: chats?.n ?? 0, tabCount: saved ? this.parse(saved).state.tabs.length : 0, lastActivityAt: latest };
     };
-    const projects = (sqlite.prepare(`SELECT id, name, status, updated_at FROM projects ${includeArchived ? "" : "WHERE status = 'active'"}`).all() as Array<{ id: string; name: string; status: "active" | "archived"; updated_at: string }>)
-      .map((row) => describe(row.id, "project", row.name, row.status, row.updated_at))
-      .sort((a, b) => {
-        const atA = a.lastActivityAt ?? "";
-        const atB = b.lastActivityAt ?? "";
-        if (atA !== atB) return atA < atB ? 1 : -1;
-        return (a.contextId ?? "").localeCompare(b.contextId ?? "");
-      });
+    const projects = (sqlite.prepare(`SELECT id, name, status, updated_at FROM projects ${includeArchived ? "" : "WHERE status = 'active'"} ORDER BY updated_at DESC, id`).all() as Array<{ id: string; name: string; status: "active" | "archived"; updated_at: string }>)
+      .map((row) => describe(row.id, "project", row.name, row.status, row.updated_at));
     return { contexts: [describe("", "recent", "最近", "active", null), ...projects] };
-  }
-
-  /** Marks a context as just visited so the workspace switcher orders projects by most recent use (A-153). */
-  touch(contextId: ContextId): void {
-    const key = contextKey(contextId);
-    const updatedAt = new Date().toISOString();
-    const existing = this.store.sqlite.prepare("SELECT 1 FROM workspace_contexts WHERE context_id = ?").get(key);
-    if (existing) {
-      this.store.sqlite.prepare("UPDATE workspace_contexts SET updated_at = ? WHERE context_id = ?").run(updatedAt, key);
-    } else {
-      this.store.sqlite.prepare("INSERT INTO workspace_contexts(context_id, state_json, updated_at) VALUES (?,?,?)").run(key, JSON.stringify(EMPTY_WORKSPACE_STATE), updatedAt);
-    }
   }
 
   load(contextId: ContextId): { contextId: ContextId; state: WorkspaceState; updatedAt: string | null; damaged: boolean } {

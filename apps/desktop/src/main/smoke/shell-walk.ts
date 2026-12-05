@@ -1,5 +1,5 @@
 import type { BrowserWindow } from "electron";
-import { DRAWN, PICK, clickTestId, closeTabs, ensureSidebar, openFromShelf, openLibrary, pressKey, railTo, sleep, switchWorkspace, waitFrames, waitUntil, type RailName } from "./driver.ts";
+import { DRAWN, PICK, clickTestId, closeTabs, ensureSidebar, openFromShelf, openLibrary, pressKey, railTo, sleep, waitFrames, waitUntil, type RailName } from "./driver.ts";
 import { js, leaveSettings, toRail, type caller } from "./common.ts";
 import { boxOf, centreOf, cssColor, hex, mouse, near3, parseRgb, pixelsOf, type Box, type Point, type Rgb } from "./input.ts";
 import type { Observe } from "./reader-controls-walk.ts";
@@ -492,59 +492,48 @@ async function walkRailReorder(env: ShellEnv): Promise<void> {
 
 // ------------------------------------------------------------------------------------------------------------------------ sidebar-home-list
 
-type HomeRow = { id: string; text: string; pill: string | null; leadIcon: boolean; pillWhole: boolean };
-type HomeFacts = {
-  context: string | null;
-  switcherLabel: string;
-  switcherIcon: string | null;
-  hasDivider: boolean;
-  headings: { workspace: string | null; works: string | null };
-  upperRows: HomeRow[];
-  lowerRows: HomeRow[];
-  entries: string[];
-  projectsAdd: boolean;
-};
+type HomeRow = { id: string; text: string; pill: string | null; leadIcon: boolean; nameLeft: number; pillWhole: boolean };
+type HomeGroup = { key: string; current: boolean; open: boolean; icon: string | null; toggle: string | null; guide: { drawn: boolean; color: string; x: number } | null; headIconX: number | null; nameLeft: number | null; rows: HomeRow[] };
 
-/** What the single-workspace home sidebar draws (A-153): switcher, upper/lower headings, divider, and rows. */
-const homeFacts = (view: BrowserWindow) => js<HomeFacts>(view, `(() => {
+/** What the home draws, read from the page: per context its icon, its guide line and its rows. */
+const homeFacts = (view: BrowserWindow) => js<{ groups: HomeGroup[]; recentTitles: number; entries: string[]; projectsAdd: boolean }>(view, `(() => {
   const root = document.querySelector('[data-testid="sidebar"][data-view="home"]');
-  if (!root) return { context: null, switcherLabel: "", switcherIcon: null, hasDivider: false, headings: { workspace: null, works: null }, upperRows: [], lowerRows: [], entries: [], projectsAdd: false };
-  const readRows = (sel) => [...root.querySelectorAll(sel)].map((r) => {
-    const name = r.querySelector(".truncate");
-    const pill = r.querySelector(".sidebar-pill");
-    const first = r.firstElementChild;
-    const pb = pill?.getBoundingClientRect();
-    const rb = r.getBoundingClientRect();
+  if (!root) return { groups: [], recentTitles: 0, entries: [], projectsAdd: false };
+  const groups = [...root.querySelectorAll(".sidebar-context")].map((g) => {
+    const toggle = g.querySelector(".sidebar-folder");
+    const icon = toggle?.querySelector("svg");
+    const body = g.querySelector(".sidebar-context-body");
+    const bodyStyle = body ? getComputedStyle(body) : null;
+    const nameEl = g.querySelector(".sidebar-context-name .truncate");
+    const rows = [...g.querySelectorAll(".sidebar-row")].map((r) => {
+      const name = r.querySelector(".truncate");
+      const pill = r.querySelector(".sidebar-pill");
+      const first = r.firstElementChild;
+      const pb = pill?.getBoundingClientRect();
+      const rb = r.getBoundingClientRect();
+      return { id: r.getAttribute("data-testid") ?? "", text: name?.textContent ?? "", pill: pill?.textContent ?? null, leadIcon: Boolean(first && first.tagName.toLowerCase() === "svg"),
+        nameLeft: name ? name.getBoundingClientRect().left : -1, pillWhole: !pill || (pill.scrollWidth <= pill.clientWidth + 1 && pb.right <= rb.right + 0.5) };
+    });
+    const ib = icon?.getBoundingClientRect();
     return {
-      id: r.getAttribute("data-testid") ?? "",
-      text: name?.textContent ?? "",
-      pill: pill?.textContent ?? null,
-      leadIcon: Boolean(first && first.tagName.toLowerCase() === "svg"),
-      pillWhole: !pill || (pill.scrollWidth <= pill.clientWidth + 1 && pb.right <= rb.right + 0.5),
+      key: (g.getAttribute("data-testid") ?? "").slice("context-".length), current: g.getAttribute("data-current") === "true", open: g.getAttribute("data-open") === "true",
+      icon: icon ? [...icon.classList].find((c) => c.startsWith("lucide-") && c !== "lucide") ?? null : null, toggle: toggle?.getAttribute("aria-expanded") ?? null,
+      guide: body ? { drawn: bodyStyle.borderLeftStyle !== "none" && parseFloat(bodyStyle.borderLeftWidth) > 0, color: bodyStyle.borderLeftColor, x: body.getBoundingClientRect().left } : null,
+      headIconX: ib ? ib.left + ib.width / 2 : null, nameLeft: nameEl ? nameEl.getBoundingClientRect().left : null, rows,
     };
   });
-  const sw = root.querySelector('[data-testid="workspace-switcher"]');
-  const icon = sw?.querySelector("svg");
   return {
-    context: sw?.getAttribute("data-context") ?? null,
-    switcherLabel: root.querySelector('[data-testid="workspace-switcher-label"]')?.textContent ?? "",
-    switcherIcon: icon ? [...icon.classList].find((c) => c.startsWith("lucide-") && c !== "lucide") ?? null : null,
-    hasDivider: Boolean(root.querySelector('[data-testid="sidebar-divider"]')),
-    headings: {
-      workspace: root.querySelector('[data-testid="sidebar-heading-workspace"]')?.textContent ?? null,
-      works: root.querySelector('[data-testid="sidebar-heading-works"]')?.textContent ?? null,
-    },
-    upperRows: readRows('[data-testid="sidebar-section-workspace"] .sidebar-row'),
-    lowerRows: readRows('[data-testid="sidebar-section-works"] .sidebar-row'),
+    groups,
+    recentTitles: [...root.querySelectorAll("*")].filter((el) => el.children.length === 0 && (el.textContent ?? "").trim() === "最近").length,
     entries: [...root.querySelectorAll('[data-testid="sidebar-entries"] > button')].map((b) => b.getAttribute("data-testid") ?? ""),
-    projectsAdd: Boolean(root.querySelector('[data-testid="sidebar-new-project"]')),
+    projectsAdd: Boolean(root.querySelector('[data-testid="sidebar-projects"] .sidebar-group-head [data-testid="sidebar-new-project"]')),
   };
 })()`);
 
 /**
- * A-103, A-110, A-153, AT-123: the home shows the active workspace with a top switcher, an upper workspace-only section ("仅本项目"/"不属于作品"),
- * a divider, and a lower works section ("作品"), newest activity first, no leading icon on rows, kind pill after the name, no "新对话", "+" next
- * to the switcher, and at 200 px the pills stay whole.
+ * A-103, A-110, AT-123: the home has one list per context, newest activity first, no icon in front of a row and the kind in a pill after the name; a project
+ * is a folder that is open or closed with its group; the rows hang from a guide line, the accent for the context of the window; "最近" has one title; no
+ * "新对话", and the projects' title has a "+"; at 200 px the pills stay whole. The order is the command's, which sorts by the newest activity.
  */
 async function walkHomeList(env: ShellEnv): Promise<void> {
   const { view, call, observe, shot, projectId } = env;
@@ -554,68 +543,82 @@ async function walkHomeList(env: ShellEnv): Promise<void> {
   await railTo(view, "home");
   await ensureSidebar(view);
   await waitUntil(view, `document.querySelector('[data-testid="sidebar"][data-view="home"]') && !document.querySelector('[data-testid="sidebar-loading"]')`, 6000);
-  // Something new in the project, so it has a newest row in "仅本项目": a note written now and put in it.
+  // Something new in the project, so it has a newest row: a note written now and put in it.
   const fresh = (await call("notes.create", { title: "主页混排的新笔记", text: "最新的一条" })).value as { objectId?: string } | undefined;
   if (fresh?.objectId) await call("project.addMaterial", { projectId, kind: "note", targetId: fresh.objectId }).catch(() => null);
   await waitFrames(view, 2);
-
-  // 1. Project workspace view via top switcher.
-  await switchWorkspace(view, projectId, 6000);
-  await waitUntil(view, `document.querySelector('[data-testid="sidebar-section-workspace"] .sidebar-row')`, 4000);
-  const projectFacts = await homeFacts(view);
-  const apiProject = (await call("workspace.sidebar", { view: "home", contextId: projectId })).value as { groups: Array<{ contextId: string | null; sections: Array<{ type: string; total: number; items: Array<{ title: string; type: string }> }> }> };
-  const projGroup = apiProject.groups[0];
-  const projUpper = projGroup?.sections.find((s) => s.type === "workspace");
-  const projLower = projGroup?.sections.find((s) => s.type === "works");
-  detail.project = {
-    context: projectFacts.context,
-    icon: projectFacts.switcherIcon,
-    headings: projectFacts.headings,
-    hasDivider: projectFacts.hasDivider,
-    upper: projectFacts.upperRows.slice(0, 8).map((row) => `${row.text}|${row.pill}`),
-    lower: projectFacts.lowerRows.slice(0, 8).map((row) => `${row.text}|${row.pill}`),
+  const expand = async (key: string) => {
+    if ((await attr(view, `context-toggle-${key}`, "aria-expanded")) !== "true" && (await attr(view, `context-toggle-${key}`, "disabled")) === null) await clickTestId(view, `context-toggle-${key}`);
+    await waitUntil(view, `${PICK}("context-toggle-${key}")?.getAttribute("aria-expanded") === "true" && document.querySelector('[data-testid="context-${key}"] .sidebar-row')`, 3000);
   };
-  detail.entries = projectFacts.entries;
-  detail.sections = projGroup?.sections.map((section) => `${section.type}:${section.total}`);
-  if (projectFacts.context !== projectId) problems.push(`switching to project left switcher on ${projectFacts.context}`);
-  if (projectFacts.switcherIcon !== "lucide-folder-open") problems.push(`the project switcher icon is ${projectFacts.switcherIcon}, not lucide-folder-open`);
-  if (projectFacts.headings.workspace !== "仅本项目" || projectFacts.headings.works !== "作品") problems.push(`project home headings are ${JSON.stringify(projectFacts.headings)}, expected 仅本项目 / 作品`);
-  if (!projectFacts.hasDivider) problems.push("the project home has no divider between upper and lower sections");
-  const allProjectRows = [...projectFacts.upperRows, ...projectFacts.lowerRows];
-  if (projectFacts.upperRows.length === 0) problems.push("the project upper section lists nothing");
-  if (allProjectRows.some((row) => row.leadIcon)) problems.push("a row of the home has an icon in front of its name");
-  if (allProjectRows.some((row) => !row.pill)) problems.push("a row of the home has no pill naming its kind");
-  if (!projUpper || !projLower) problems.push(`the project home API sections are ${detail.sections}, expected workspace + works`);
+  const fold = async (key: string) => {
+    if ((await attr(view, `context-toggle-${key}`, "aria-expanded")) === "true" && (await attr(view, `context-toggle-${key}`, "disabled")) === null) {
+      await clickTestId(view, `context-toggle-${key}`);
+      await waitUntil(view, `${PICK}("context-toggle-${key}")?.getAttribute("aria-expanded") === "false"`, 2000);
+    }
+  };
+  await fold(projectId);
+  const foldedFacts = await homeFacts(view);
+  await expand(projectId);
+  await expand("recent");
+  const facts = await homeFacts(view);
+  const project = facts.groups.find((group) => group.key === projectId);
+  const projectFolded = foldedFacts.groups.find((group) => group.key === projectId);
+  const recent = facts.groups.find((group) => group.key === "recent");
+  const accent = parseRgb((await js<string>(view, `(() => { const p = document.createElement("div"); p.style.color = "var(--color-accent)"; document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c; })()`)));
+  const api = (await call("workspace.sidebar", { view: "home", open: [projectId, null] })).value as { groups: Array<{ contextId: string | null; sections: Array<{ type: string; total: number; items: Array<{ title: string; type: string; updatedAt?: string | null }> }> }> };
+  const apiProject = api.groups.find((group) => group.contextId === projectId);
+  detail.project = project ? { icon: project.icon, folded: projectFolded?.icon, rows: project.rows.slice(0, 8).map((row) => `${row.text}|${row.pill}`), guide: project.guide } : null;
+  detail.recent = recent ? { icon: recent.icon, rows: recent.rows.length, guide: recent.guide } : null;
+  detail.entries = facts.entries;
+  detail.sections = apiProject?.sections.map((section) => `${section.type}:${section.total}`);
+  if (!project) problems.push("the project is not in the home");
   else {
-    const wantUpper = projUpper.items.map((item) => item.title).slice(0, projectFacts.upperRows.length);
-    if (JSON.stringify(projectFacts.upperRows.map((row) => row.text)) !== JSON.stringify(wantUpper)) problems.push(`project upper lists ${JSON.stringify(projectFacts.upperRows.map((r) => r.text))}, API ${JSON.stringify(wantUpper)}`);
-    if (projectFacts.upperRows[0]?.text !== "主页混排的新笔记") problems.push(`the note written last is not first in project upper (${projectFacts.upperRows[0]?.text})`);
-    if (projectFacts.upperRows.length > 8 || projectFacts.lowerRows.length > 8) problems.push(`a section lists more than 8 rows before "更多" (${projectFacts.upperRows.length}/${projectFacts.lowerRows.length})`);
+    if (project.icon !== "lucide-folder-open" || projectFolded?.icon !== "lucide-folder") problems.push(`the project's folder is ${projectFolded?.icon} folded and ${project.icon} open, not a closed and an open folder`);
+    if (project.toggle !== "true" || projectFolded?.toggle !== "false") problems.push("the folder does not say whether its group is open");
+    if (project.rows.length === 0) problems.push("the open project lists nothing");
+    if (project.rows.some((row) => row.leadIcon)) problems.push("a row of the home has an icon in front of its name");
+    if (project.rows.some((row) => !row.pill)) problems.push("a row of the home has no pill naming its kind");
+    if (!project.guide?.drawn) problems.push("the project's rows do not hang from a guide line");
+    else if (project.headIconX !== null && Math.abs(project.guide.x - project.headIconX) > 3) problems.push(`the guide line is at ${Math.round(project.guide.x)}, not under the folder's middle ${Math.round(project.headIconX)}`);
+    if (project.nameLeft !== null && project.rows.some((row) => Math.abs(row.nameLeft - project.nameLeft!) > 3)) problems.push("the names of the rows do not line up with the project's name");
+    // One mixed list: one section of every kind, the command's order.
+    if (!apiProject || apiProject.sections.length !== 1 || apiProject.sections[0]!.type !== "all") problems.push(`the home's project is not one mixed list (${detail.sections})`);
+    else {
+      const want = apiProject.sections[0]!.items.map((item) => item.title).slice(0, project.rows.length);
+      if (JSON.stringify(project.rows.map((row) => row.text)) !== JSON.stringify(want)) problems.push(`the project lists ${JSON.stringify(project.rows.map((row) => row.text))}, the command ${JSON.stringify(want)}`);
+      const kinds = new Set(apiProject.sections[0]!.items.map((item) => item.type));
+      if (kinds.size < 2) problems.push(`the project's list has one kind only (${[...kinds].join(",")}): nothing shows the kinds mixed`);
+      if (project.rows[0]?.text !== "主页混排的新笔记") problems.push(`the note written last is not first in the project (${project.rows[0]?.text})`);
+      if (project.rows.length > 8) problems.push(`the project lists ${project.rows.length} rows before "更多", more than 8`);
+    }
   }
-  if (projectFacts.entries.includes("sidebar-new-conversation")) problems.push("the home still has 新对话");
-  if (!projectFacts.projectsAdd) problems.push("the switcher bar has no \"+\" to make a project");
+  if (!recent) problems.push("最近 is not in the home");
+  else {
+    if (recent.icon !== "lucide-clock") problems.push(`最近 has the icon ${recent.icon}, not the clock`);
+    if (!recent.guide?.drawn) problems.push("最近's rows do not hang from a guide line");
+  }
+  if (facts.recentTitles !== 1) problems.push(`"最近" is written ${facts.recentTitles} times in the home, not once`);
+  if (facts.entries.includes("sidebar-new-conversation")) problems.push("the home still has 新对话");
+  if (!facts.projectsAdd) problems.push("the projects' title has no \"+\"");
+  // The guide of the context of the window is the accent; another context's is not.
+  const current = facts.groups.find((group) => group.current && group.guide);
+  const other = facts.groups.find((group) => !group.current && group.guide);
+  detail.guides = { current: current ? `${current.key}:${current.guide!.color}` : null, other: other ? `${other.key}:${other.guide!.color}` : null };
+  if (current && !near3(parseRgb(current.guide!.color), accent, 12)) problems.push(`the guide line of the window's context is ${current.guide!.color}, not the accent`);
+  if (other && near3(parseRgb(other.guide!.color), accent, 12)) problems.push("the guide line of another context is the accent too");
   await shot("sidebar-home");
-
-  // 2. Dark theme screenshot.
+  // Dark: the same page in the dark theme, for the picture.
   const theme = await js<string | null>(view, `document.documentElement.getAttribute("data-theme")`);
   await js(view, `document.documentElement.setAttribute("data-theme", "dark"); true`);
   await waitFrames(view, 2);
   await shot("sidebar-home-dark");
   await js(view, theme === null ? `document.documentElement.removeAttribute("data-theme"); true` : `document.documentElement.setAttribute("data-theme", ${JSON.stringify(theme)}); true`);
-
-  // 3. "最近" workspace view via top switcher.
-  await switchWorkspace(view, null, 6000);
-  const recentFacts = await homeFacts(view);
-  detail.recent = { context: recentFacts.context, label: recentFacts.switcherLabel, icon: recentFacts.switcherIcon, headings: recentFacts.headings, hasDivider: recentFacts.hasDivider, upper: recentFacts.upperRows.length, lower: recentFacts.lowerRows.length };
-  if (recentFacts.context !== "recent" || recentFacts.switcherLabel !== "最近") problems.push(`switching to 最近 left switcher on ${recentFacts.context}/${recentFacts.switcherLabel}`);
-  if (recentFacts.switcherIcon !== "lucide-clock") problems.push(`最近 switcher icon is ${recentFacts.switcherIcon}, not lucide-clock`);
-  if (recentFacts.headings.workspace !== "不属于作品" || recentFacts.headings.works !== "作品") problems.push(`最近 home headings are ${JSON.stringify(recentFacts.headings)}, expected 不属于作品 / 作品`);
-  if (!recentFacts.hasDivider) problems.push("最近 home has no divider between upper and lower sections");
-
-  // 4. At 200 px: the pills whole, the names cut.
+  // At 200 px: the pills whole, the names cut.
   const grip = await centreOf(view, "shell-resize-sidebar");
   const width0 = await widthOf(view, "shell-sidebar");
   if (grip && width0) {
+    // With text selected all over the page: a press on a divider is a drag of the divider, not of the selection.
     await js(view, `(() => { getSelection()?.selectAllChildren(document.body); return true; })()`);
     await mouse(view, "mouseMove", grip);
     await mouse(view, "mouseDown", grip);
@@ -624,7 +627,7 @@ async function walkHomeList(env: ShellEnv): Promise<void> {
     await waitUntil(view, `Math.abs((document.querySelector('[data-testid="shell-sidebar"]')?.getBoundingClientRect().width ?? 0) - 200) <= 3`, 2000);
     await js(view, `(() => { getSelection()?.removeAllRanges(); return true; })()`);
     const narrow = await homeFacts(view);
-    const rows = [...narrow.upperRows, ...narrow.lowerRows];
+    const rows = narrow.groups.flatMap((group) => group.rows);
     const broken = rows.filter((row) => !row.pillWhole).map((row) => row.text);
     const narrowWidth = await widthOf(view, "shell-sidebar");
     detail.narrow = { width: narrowWidth, rows: rows.length, broken };
@@ -639,6 +642,7 @@ async function walkHomeList(env: ShellEnv): Promise<void> {
       await waitUntil(view, `Math.abs((document.querySelector('[data-testid="shell-sidebar"]')?.getBoundingClientRect().width ?? 0) - ${width0}) <= 3`, 2000);
     }
   }
+  await fold(projectId);
   observe("sidebar-home-list", problems.length === 0, { ...detail, problems });
 }
 
@@ -681,33 +685,31 @@ async function walkCounts(env: ShellEnv): Promise<void> {
   await toRail(view);
   const comicOpened = await openFromShelf(view, "comic", comicId, 8000) && await waitUntil(view, `document.querySelector('.comic-page[data-state="ready"]')`, 15_000);
   for (let i = 0; i < 40; i += 1) {
-    const check = (await call("workspace.sidebar", { view: "home", contextId: null })).value as { groups: Array<{ contextId: string | null; sections: Array<{ items: Array<{ open: { id: string } }> }> }> };
+    const check = (await call("workspace.sidebar", { view: "home", open: [null] })).value as { groups: Array<{ contextId: string | null; sections: Array<{ items: Array<{ open: { id: string } }> }> }> };
     if (check.groups.some((g) => g.contextId === null && g.sections.some((s) => s.items.some((item) => item.open.id === comicId)))) break;
     await sleep(50); // real time: poll until reader progress write registers comic in recent list
   }
   await closeTabs(view, ["reader"]);
   const material = (await call("project.addMaterial", { projectId, kind: "resource", targetId: novelId }).catch(() => null))?.value as { id?: string } | undefined;
   const ids = [comicId, novelId];
-  const beforeRecent = (await call("workspace.sidebar", { view: "home", contextId: null })).value as { groups: Array<{ contextId: string | null; sections: Array<{ items: Array<{ open: { id: string } }> }> }> };
-  const beforeProject = (await call("workspace.sidebar", { view: "home", contextId: projectId })).value as { groups: Array<{ contextId: string | null; sections: Array<{ items: Array<{ open: { id: string } }> }> }> };
-  const listedBefore = [...beforeRecent.groups, ...beforeProject.groups].flatMap((group) => group.sections.flatMap((section) => section.items.map((item) => item.open.id))).filter((id) => ids.includes(id));
+  const before = (await call("workspace.sidebar", { view: "home", open: [projectId, null] })).value as { groups: Array<{ contextId: string | null; sections: Array<{ items: Array<{ open: { id: string } }> }> }> };
+  const listedBefore = before.groups.flatMap((group) => group.sections.flatMap((section) => section.items.map((item) => item.open.id))).filter((id) => ids.includes(id));
   detail.before = { comicOpened, material: Boolean(material), listed: listedBefore.length };
   if (listedBefore.length < 2) problems.push(`before their files went, the home listed ${listedBefore.length} of the two resources (the walk's set-up did not take)`);
   fs.rmSync(comicFile, { force: true });
   fs.rmSync(novelFile, { force: true });
-  type Section = { type: "workspace" | "works"; total: number; items: Array<{ open: { id: string } }>; nextCursor: string | null };
+  type Section = { type: string; total: number; items: Array<{ open: { id: string } }>; nextCursor: string | null };
   const check = async (name: RailName) => {
-    for (const ctxId of [null, projectId] as Array<string | null>) {
-      const answer = (await call("workspace.sidebar", { view: name, contextId: ctxId })).value as { groups: Array<{ contextId: string | null; sections: Section[] }> };
-      const group = answer.groups[0];
-      if (!group) continue;
-      const where = `${name}/${ctxId === null ? "recent" : "project"}`;
+    const answer = (await call("workspace.sidebar", { view: name, open: [projectId, null] })).value as { groups: Array<{ contextId: string | null; sections: Section[] }> };
+    for (const group of answer.groups) {
+      if (group.contextId !== projectId && group.contextId !== null) continue;
+      const where = `${name}/${group.contextId === null ? "recent" : "project"}`;
       for (const section of group.sections) {
         let rows = section.items.length;
         if (section.items.some((item) => ids.includes(item.open.id))) problems.push(`${where}: an unopenable resource is listed`);
         let next = section.nextCursor;
         for (let page = 0; next && page < 20; page += 1) {
-          const more = (await call("workspace.items", { view: name, contextId: ctxId, section: section.type, limit: 25, cursor: next }).catch(() => null))?.value as { items?: Array<{ open: { id: string } }>; nextCursor?: string | null } | undefined;
+          const more = (await call("workspace.items", { view: name, contextId: group.contextId, ...(section.type === "all" ? {} : { type: section.type }), limit: 25, cursor: next }).catch(() => null))?.value as { items?: Array<{ open: { id: string } }>; nextCursor?: string | null } | undefined;
           const got = more?.items ?? [];
           if (got.length === 0) { problems.push(`${where}/${section.type}: "更多" brings an empty page`); break; }
           if (got.some((item) => ids.includes(item.open.id))) problems.push(`${where}: "更多" lists an unopenable resource`);
@@ -723,11 +725,10 @@ async function walkCounts(env: ShellEnv): Promise<void> {
   // As drawn: the comic view's 最近 has neither an empty title nor a number without rows.
   await railTo(view, "comic");
   await ensureSidebar(view);
-  await switchWorkspace(view, null, 6000);
-  await waitUntil(view, `document.querySelector('[data-testid="sidebar"][data-view="comic"] [data-testid="workspace-body-recent"]') && !document.querySelector('[data-testid="sidebar-loading"]')`, 4000);
+  await waitUntil(view, `document.querySelector('[data-testid="sidebar"][data-view="comic"] [data-testid="context-recent"]') && !document.querySelector('[data-testid="sidebar-loading"]')`, 4000);
   await waitFrames(view, 2);
   const drawnFacts = await js<{ more: string[]; empty: boolean; rows: number; ids: string[] }>(view, `(() => {
-    const group = document.querySelector('[data-testid="sidebar"][data-view="comic"] [data-testid="workspace-body-recent"]');
+    const group = document.querySelector('[data-testid="sidebar"][data-view="comic"] [data-testid="context-recent"]');
     if (!group) return { more: [], empty: false, rows: 0, ids: [] };
     const cells = [...group.querySelectorAll(".sidebar-row, .sidebar-cover")];
     return { more: [...group.querySelectorAll('[data-testid^="sidebar-more-"]')].map((b) => b.textContent ?? ""), empty: Boolean(group.querySelector('[data-testid^="sidebar-empty-"]')), rows: cells.length, ids: cells.map((c) => c.getAttribute("data-testid") ?? "") };
@@ -760,22 +761,22 @@ async function walkCovers(env: ShellEnv): Promise<void> {
       display: root.querySelector('[data-testid="sidebar-display"]')?.getAttribute("data-display") ?? null,
       covers: cells.length, perRow: tops.filter((t) => Math.abs(t - first) <= 2).length,
       placeholders: cells.filter((c) => !c.querySelector("img")).length, images: cells.filter((c) => c.querySelector("img")).length,
-      keys: [...root.querySelectorAll('[data-testid="workspace-body-recent"] .sidebar-cover')].map((c) => c.getAttribute("data-testid") ?? ""),
+      keys: [...root.querySelectorAll('[data-testid="context-recent"] .sidebar-cover')].map((c) => c.getAttribute("data-testid") ?? ""),
       rows: root.querySelectorAll(".sidebar-row").length, width: Math.round(root.getBoundingClientRect().width),
     };
   })()`);
   // 260 px wide, the sidebar's first width.
   const shellNow = await saved(call);
   detail.width = shellNow.sidebar.width;
-  await switchWorkspace(view, null, 6000);
   for (const name of ["novel", "comic", "video"] as const) {
     await railTo(view, name);
     await ensureSidebar(view);
+    if ((await attr(view, "context-toggle-recent", "aria-expanded")) !== "true" && (await attr(view, "context-toggle-recent", "disabled")) === null) await clickTestId(view, "context-toggle-recent");
     await waitUntil(view, `document.querySelector('[data-testid="sidebar"][data-view="${name}"] .sidebar-cover') && !document.querySelector('[data-testid="sidebar-loading"]')`, 6000);
     await waitFrames(view, 2);
     const got = await facts(name);
     // 最近 merged by work: the command's items of 最近 are one per work.
-    const answer = (await call("workspace.sidebar", { view: name, contextId: null })).value as { groups: Array<{ contextId: string | null; sections: Array<{ items: Array<{ key: string; open: { workId?: string | null; id: string } }> }> }> };
+    const answer = (await call("workspace.sidebar", { view: name, open: [null] })).value as { groups: Array<{ contextId: string | null; sections: Array<{ items: Array<{ key: string; open: { workId?: string | null; id: string } }> }> }> };
     const recentItems = answer.groups.find((group) => group.contextId === null)?.sections.flatMap((section) => section.items) ?? [];
     const workIds = recentItems.map((item) => item.open.workId ?? null).filter(Boolean);
     (detail as Record<string, unknown>)[name] = { ...got, recent: recentItems.map((item) => item.key) };

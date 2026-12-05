@@ -3,7 +3,7 @@ import http from "node:http";
 import path from "node:path";
 import type { BrowserWindow } from "electron";
 import type { MangaProductApp } from "@manga/app-core";
-import { clickTestId, closeTabs, DRAWN, ensureSidebar, openFromShelf, pressChord, railTo, setField, sleep, switchWorkspace, tabsOf, viaSidebar, waitFrames, waitUntil } from "./driver.ts";
+import { clickTestId, closeTabs, DRAWN, ensureSidebar, openFromShelf, pressChord, railTo, setField, sleep, tabsOf, viaSidebar, waitFrames, waitUntil } from "./driver.ts";
 import { seedLongSession, value, type Call } from "./fixtures.ts";
 import { caller, capturePage, ensureDock, js, openSettingsPage, leaveSettings, toRail, type FlowResult } from "./common.ts";
 
@@ -241,7 +241,8 @@ async function lastTabEmpty(call: Call, view: BrowserWindow, observe: (name: str
     const project = (await value<{ id: string }>(call, "project.create", { name: "空主区项目" })).id;
     await toRail(view);
     await railTo(view, "home");
-    await switchWorkspace(view, null, 6000);
+    await clickTestId(view, "context-open-recent", 6000);
+    await waitUntil(view, `${HOST}?.getAttribute("data-context") === ""`, 6000);
     await closeTabs(view, "all");
     const closed = await tabCount();
     for (let i = 0; i < 40; i += 1) {
@@ -255,8 +256,8 @@ async function lastTabEmpty(call: Call, view: BrowserWindow, observe: (name: str
     await waitFrames(view, 2);
     const afterReload = await tabCount();
     await railTo(view, "home");
-    const intoProject = await switchWorkspace(view, project, 6000);
-    const back = await switchWorkspace(view, null, 6000);
+    const intoProject = await clickTestId(view, `context-open-${project}`, 6000) && await waitUntil(view, `${HOST}?.getAttribute("data-context") === ${JSON.stringify(project)}`, 6000);
+    const back = await clickTestId(view, "context-open-recent", 6000) && await waitUntil(view, `${HOST}?.getAttribute("data-context") === ""`, 6000);
     await waitFrames(view, 2);
     const afterSwitch = await tabCount();
     if (closed !== 0) problems.push(`${closed} tabs left after closing all of them`);
@@ -371,8 +372,8 @@ async function screens(view: BrowserWindow, evidenceDir: string | undefined, pro
 }
 
 /**
- * `recent-remove` (AT-173, A-153): right-click "隐藏" in "最近"'s comic list hides the item with an undoable toast and "已隐藏 N 部" footer,
- * undo restores it, hiding again and opening from the library brings it back at "最近"'s own position, the shelf card shows the
+ * `recent-remove` (AT-173, A-129, A-157): right-click "从最近移除" in "最近"'s comic list hides the item with an undoable toast (no bottom hidden footer),
+ * undo restores it, removing again and opening from the library brings it back at "最近"'s own position, the shelf card shows the
  * furthest progress across contexts (and "已读" when completed in a project only), and the work homepage lists per-context positions.
  */
 async function recentRemove(
@@ -424,13 +425,14 @@ async function recentRemove(
     await toRail(view);
     await ensureSidebar(view);
     await railTo(view, "comic");
-    // Ensure we are in "最近" and its works section is visible.
-    await switchWorkspace(view, null, 6000);
+    // Ensure we are in "最近" and its group is visible.
+    await clickTestId(view, "context-open-recent", 4000);
+    await waitUntil(view, `document.querySelector('[data-testid="context-recent"][data-current="true"]')`, 4000);
     await closeTabs(view, "all");
 
-    const recentItemSel = `[data-testid="sidebar-section-works"] [data-testid="sidebar-item-resource-${comicA.resourceId}"]`;
+    const recentItemSel = `[data-testid="context-recent"] [data-testid="sidebar-item-resource-${comicA.resourceId}"]`;
     const initiallyShown = await waitUntil(view, `${DRAWN}(document.querySelector(${JSON.stringify(recentItemSel)}))`, 6000);
-    if (!initiallyShown) problems.push("comicA did not appear in 最近 comic sidebar before hiding");
+    if (!initiallyShown) problems.push("comicA did not appear in 最近 comic sidebar before removal");
 
     const openContextMenuOnItem = () => js<boolean>(view, `(() => {
       const el = document.querySelector(${JSON.stringify(recentItemSel)});
@@ -440,16 +442,16 @@ async function recentRemove(
       return true;
     })()`);
 
-    // 1. Right-click -> "隐藏": disappears + undoable toast + "已隐藏 1 部" footer.
+    // 1. Right-click -> "从最近移除": disappears + undoable toast (no bottom hidden footer, A-157).
     const menuOpened1 = await openContextMenuOnItem() && await waitUntil(view, `document.querySelector('[data-testid="sidebar-menu-remove-recent"]')`, 4000);
     const clickedRemove1 = menuOpened1 && await clickTestId(view, "sidebar-menu-remove-recent", 4000);
     const goneAfterRemove1 = clickedRemove1 && await waitUntil(view, `!document.querySelector(${JSON.stringify(recentItemSel)})`, 6000);
-    const toastShown = await waitUntil(view, `(document.querySelector('[data-testid="toast-notice"]')?.textContent ?? "").includes("已隐藏《合成远进度漫画》") && Boolean(document.querySelector('[data-testid="toast-notice-action"]'))`, 4000);
-    const hiddenFooterShown = await waitUntil(view, `(document.querySelector('[data-testid="sidebar-hidden-toggle"]')?.textContent ?? "").includes("已隐藏 1 部")`, 4000);
+    const toastShown = await waitUntil(view, `(document.querySelector('[data-testid="toast-notice"]')?.textContent ?? "").includes("已从“最近”移除《合成远进度漫画》") && Boolean(document.querySelector('[data-testid="toast-notice-action"]'))`, 4000);
+    const hasHiddenFooter = await js<boolean>(view, `Boolean(document.querySelector('[data-testid="sidebar-hidden-footer"]'))`);
     const toastText = await js<string>(view, `document.querySelector('[data-testid="toast-notice"]')?.textContent ?? ""`);
-    if (!goneAfterRemove1) problems.push("comicA did not disappear from 最近 after right-click hide");
-    if (!toastShown) problems.push(`undoable hide toast did not appear (${toastText})`);
-    if (!hiddenFooterShown) problems.push("sidebar 已隐藏 1 部 footer did not appear after hiding");
+    if (!goneAfterRemove1) problems.push("comicA did not disappear from 最近 after right-click remove");
+    if (!toastShown) problems.push(`undoable removal toast did not appear (${toastText})`);
+    if (hasHiddenFooter) problems.push("sidebar-hidden-footer must not appear after removing from 最近 (A-157)");
 
     // 2. Click "撤销": item reappears in "最近".
     const clickedUndo = toastShown && await clickTestId(view, "toast-notice-action", 4000);

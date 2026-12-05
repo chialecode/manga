@@ -15,7 +15,7 @@ const LISTS: Array<{ file: string; fn: string }> = [
   { file: "packages/app-core/src/works-service.ts", fn: "listWorks" },
   { file: "packages/app-core/src/works-service.ts", fn: "summarize" },
   { file: "packages/app-core/src/works-delete.ts", fn: "listUnassigned" },
-  { file: "packages/app-core/src/sidebar-service.ts", fn: "buildWorkspaceTree" },
+  { file: "packages/app-core/src/sidebar-service.ts", fn: "entries" },
   { file: "packages/app-core/src/sidebar-service.ts", fn: "find" },
   { file: "packages/app-core/src/library-locations.ts", fn: "resourcesListed" },
   { file: "packages/app-core/src/commands/library-io.ts", fn: "libraryList" },

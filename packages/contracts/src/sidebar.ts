@@ -93,8 +93,8 @@ export const SidebarProgressSchema = z.object({
 }).strict();
 export type SidebarProgress = z.infer<typeof SidebarProgressSchema>;
 
-/** One leaf entry in a sidebar list or 1-level child under a work (A-153). */
-export const SidebarLeafItemSchema = z.object({
+/** One thing in a list: what it is called, where it opens, where it belongs, and what can be done to it. */
+export const SidebarItemSchema = z.object({
   /** Stable among the items of a context: the same thing keeps its key while the list changes. */
   key: z.string().min(1).max(300),
   type: z.enum([...SIDEBAR_ITEM_TYPES, "download", "project"]),
@@ -121,37 +121,14 @@ export const SidebarLeafItemSchema = z.object({
    */
   progress: SidebarProgressSchema.nullable(),
 }).strict();
-export type SidebarLeafItem = z.infer<typeof SidebarLeafItemSchema>;
-
-/** One thing in a list: what it is called, where it opens, where it belongs, and (for works, A-153) its 1-level children. */
-export const SidebarItemSchema = SidebarLeafItemSchema.extend({
-  /** 1-level children of a work/standalone resource: all notes about it, plus (in "最近") its work conversations (A-153). */
-  children: z.array(SidebarLeafItemSchema).optional(),
-}).strict();
 export type SidebarItem = z.infer<typeof SidebarItemSchema>;
 
-/** One switchable workspace in the sidebar's top switcher: "最近" or an active project ordered by most recent use (A-153). */
-export const SidebarWorkspaceEntrySchema = z.object({
-  contextId: ContextIdSchema,
-  kind: z.enum(["recent", "project"]),
-  name: z.string(),
-  lastActivityAt: z.string().nullable(),
-}).strict();
-export type SidebarWorkspaceEntry = z.infer<typeof SidebarWorkspaceEntrySchema>;
-
-/** Hidden works/resources in "最近" for the "已隐藏 N 部" footer & restore popover (A-153). */
-export const SidebarHiddenRecentSchema = z.object({
-  total: z.number().int().nonnegative(),
-  items: z.array(SidebarLeafItemSchema),
-}).strict();
-export type SidebarHiddenRecent = z.infer<typeof SidebarHiddenRecentSchema>;
-
 /**
- * One section of the active workspace's sidebar (A-153): upper (`workspace`, local to this workspace) or lower (`works`, shared works & 1-level
- * children), or a flat `download` list. `total` is always the exact count of listed rows.
+ * The things of one kind in one context, or (`all`, the home, A-103, A-157) of every kind in one list by latest activity: how many there are —
+ * exactly the number the list holds — the first of them (when the group is open) and where the rest start.
  */
 export const SidebarSectionSchema = z.object({
-  type: z.enum([...SIDEBAR_ITEM_TYPES, "download", "all", "workspace", "works"]),
+  type: z.enum([...SIDEBAR_ITEM_TYPES, "download", "all"]),
   total: z.number().int().nonnegative(),
   items: z.array(SidebarItemSchema),
   /** False when the group was not open: the count is there, the items are asked for when it is opened. */
@@ -168,16 +145,10 @@ export const SidebarGroupSchema = z.object({
 }).strict();
 export type SidebarGroup = z.infer<typeof SidebarGroupSchema>;
 
-/** The answer for one view of the active workspace (A-153): the switchable workspaces, the active workspace's upper/lower sections, and hidden "最近" works. */
+/** The answer for one view: the projects and "最近" with what they hold of the kind (the home: of every kind), or the downloads. */
 export const SidebarViewSchema = z.object({
   view: RailViewSchema,
-  /** The active workspace rendered (`null` for "最近", or a project id). */
-  contextId: ContextIdSchema,
-  /** Switchable workspaces: "最近" and active projects ordered by most recent use (A-153). */
-  workspaces: z.array(SidebarWorkspaceEntrySchema),
   groups: z.array(SidebarGroupSchema),
-  /** Hidden works/resources in "最近" for the "已隐藏 N 部" footer (null in projects or downloads). */
-  hiddenRecent: SidebarHiddenRecentSchema.nullable(),
   downloads: SidebarSectionSchema.nullable(),
 }).strict();
 export type SidebarView = z.infer<typeof SidebarViewSchema>;
@@ -186,7 +157,7 @@ export type SidebarView = z.infer<typeof SidebarViewSchema>;
 export const FIND_TYPES = ["project", ...SIDEBAR_ITEM_TYPES] as const;
 export type FindType = (typeof FIND_TYPES)[number];
 /** A thing found by name opens in `contextId` when it has one of its own (a conversation, a project's object, a project); the rest opens where the person is. */
-export const FindItemSchema = SidebarLeafItemSchema.omit({ contextId: true }).extend({ contextId: ContextIdSchema.optional() }).strict();
+export const FindItemSchema = SidebarItemSchema.omit({ contextId: true }).extend({ contextId: ContextIdSchema.optional() }).strict();
 export type FindItem = z.infer<typeof FindItemSchema>;
 export const FindGroupSchema = z.object({
   type: z.enum(FIND_TYPES),
