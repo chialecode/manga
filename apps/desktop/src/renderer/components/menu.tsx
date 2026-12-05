@@ -97,8 +97,8 @@ export function Menu(props: {
             if (!props.groups) return entries;
             const titleId = `${listId}-${group.id}`;
             return (
-              <div key={group.id} className="menu-group" role="group" aria-labelledby={titleId} data-testid={props.testId ? `${props.testId}-group-${group.id}` : undefined}>
-                <div id={titleId} className="menu-group-title">{group.title}</div>
+              <div key={group.id} className="menu-group" role="group" aria-labelledby={group.title ? titleId : undefined} data-testid={props.testId ? `${props.testId}-group-${group.id}` : undefined}>
+                {group.title ? <div id={titleId} className="menu-group-title">{group.title}</div> : null}
                 {entries}
               </div>
             );

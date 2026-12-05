@@ -118,7 +118,7 @@ export function settingsModule(app: SettingsHost & Pick<MangaProductApp, "plugin
       app.runtime.registerCommand("manga.settings", "providers.setKey", (envelope) => setAccountKey(app, envelope));
       app.runtime.registerCommand("manga.settings", "providers.deleteAccount", (envelope) => deleteAccount(app, envelope));
       app.runtime.registerCommand("manga.settings", "providers.balance", (envelope, signal) => providerBalance(app, envelope, signal));
-      app.runtime.registerCommand("manga.settings", "providers.capabilities", (envelope) => providerCapabilities(app, envelope.input as { projectId?: string | null; connectionId?: string | null }));
+      app.runtime.registerCommand("manga.settings", "providers.capabilities", (envelope) => providerCapabilities(app, envelope.input as { projectId?: string | null; sessionId?: string | null; connectionId?: string | null }));
       app.runtime.registerCommand("manga.settings", "ocr.recognize", (envelope, signal) => recognizeOcrDocument(app, envelope, signal));
       app.runtime.registerCommand("manga.settings", "settings.getAgent", () => {
         const saved = readAgentSettings(app.store);
@@ -137,6 +137,8 @@ export function settingsModule(app: SettingsHost & Pick<MangaProductApp, "plugin
         app.trace.prune();
         if (input.disabledTools !== undefined) {
           app.notify("settings.changed", { scope: "agent.tools" });
+        } else if (input.chat !== undefined) {
+          app.notify("settings.changed", { scope: "agent.chat" });
         }
         return { ...saved, tools: buildAgentToolCatalog(app.runtime, saved.disabledTools) };
       });
