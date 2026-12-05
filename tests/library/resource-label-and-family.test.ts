@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { formatResourceDisplayName } from "../../packages/app-core/src/domain/resource-label.ts";
+import { formatRecordingDisplayName, formatResourceDisplayName } from "../../packages/app-core/src/domain/resource-label.ts";
 import { resolveWorkFamily, workFamilyKey } from "../../packages/app-core/src/domain/virtual-entry.ts";
 import { startApp } from "../helpers/app.ts";
 import { seedComic, seedVideo } from "../helpers/media-seed.ts";
@@ -53,6 +53,31 @@ describe("formatResourceDisplayName", () => {
     expect(formatResourceDisplayName({ resourceTitle: "某番第1话", workTitle: "某番", ordinalLabel: "   " })).toBe("某番第1话");
     expect(formatResourceDisplayName({ resourceTitle: "", workTitle: "兜底作品", ordinalLabel: null })).toBe("兜底作品");
     expect(formatResourceDisplayName({ resourceTitle: null, workTitle: null, ordinalLabel: null })).toBe("");
+  });
+});
+
+describe("formatRecordingDisplayName", () => {
+  it("joins work title and episode/resource label and deduplicates identical names", () => {
+    expect(formatRecordingDisplayName({
+      workTitle: "相反的你和我",
+      resourceLabel: "第 1 集",
+      createdAt: "2026-11-28T16:47:29.328Z",
+    })).toBe("相反的你和我 · 第 1 集");
+    expect(formatRecordingDisplayName({
+      workTitle: "雨夜行人",
+      resourceLabel: "  雨夜行人  ",
+      createdAt: "2026-11-28T16:47:29.328Z",
+    })).toBe("雨夜行人");
+    expect(formatRecordingDisplayName({ workTitle: "雨夜行人", resourceLabel: null, createdAt: "2026-11-28T16:47:29.328Z" })).toBe("雨夜行人");
+    expect(formatRecordingDisplayName({ workTitle: null, resourceLabel: "第 2 集", createdAt: "2026-11-28T16:47:29.328Z" })).toBe("第 2 集");
+  });
+
+  it("falls back to formatted timestamp or plain 录音 when neither work nor resource is present", () => {
+    const label = formatRecordingDisplayName({ workTitle: null, resourceLabel: null, createdAt: "2026-11-28T16:47:29.328Z" });
+    expect(label).toBe("录音 2026-11-28 16:47");
+    expect(label).not.toContain("T");
+    expect(formatRecordingDisplayName({ workTitle: "   ", resourceLabel: "", createdAt: "" })).toBe("录音");
+    expect(formatRecordingDisplayName({ workTitle: null, resourceLabel: null, createdAt: null })).toBe("录音");
   });
 });
 

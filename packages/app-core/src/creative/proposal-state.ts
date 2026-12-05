@@ -334,8 +334,9 @@ export function projectExportFingerprint(store: DrizzleStore, projectId: string)
       feed(`ref:${key}`, note ?? null, Math.min(note?.bytes ?? 0, BUNDLE_LIMITS.snapshotText));
     } else if (kind === "recording") {
       const rec = sqlite.prepare("SELECT id, created_at FROM capture_sessions WHERE id = ?").get(id);
+      const label = rec ? describeObject(store, "recording", id).label : null;
       const segs = rec ? sqlite.prepare("SELECT COALESCE(NULLIF(revised_text, ''), text) AS t FROM transcript_segments WHERE session_id = ? ORDER BY seq").all(id) : [];
-      feed(`ref:${key}`, { rec: rec ?? null, segs });
+      feed(`ref:${key}`, { rec: rec ?? null, label, segs });
     } else if (kind === "work") {
       const work = sqlite.prepare("SELECT title, updated_at FROM works WHERE id = ?").get(id);
       const res = work ? sqlite.prepare("SELECT title FROM resources WHERE work_id = ? ORDER BY sort_key, created_at LIMIT 20").all(id) : [];
