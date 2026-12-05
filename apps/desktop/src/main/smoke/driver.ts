@@ -231,47 +231,6 @@ export async function ensureSidebar(view: BrowserWindow, timeoutMs = 4000): Prom
 }
 
 /**
- * Switch the active workspace via the top sidebar switcher ("最近" when `contextId` is null/empty, else project id) (A-153).
- * Returns once the active context host and sidebar switcher both settle on the requested workspace.
- */
-export async function switchWorkspace(view: BrowserWindow, contextId: string | null, timeoutMs = 6000): Promise<boolean> {
-  const hostKey = contextId ?? "";
-  const optionKey = hostKey || "recent";
-  const already = await view.webContents.executeJavaScript(`(() => {
-    const host = document.querySelector('[data-testid="context-host"][data-active="true"]');
-    const switcher = ${PICK}("workspace-switcher");
-    return host?.getAttribute("data-context") === ${JSON.stringify(hostKey)}
-      && (!switcher || switcher.getAttribute("data-context") === ${JSON.stringify(optionKey)})
-      && !document.querySelector('[data-testid="sidebar-loading"]');
-  })()`) as boolean;
-  if (already) return true;
-  if (!(await ensureSidebar(view, timeoutMs))) return false;
-  const hasSwitcher = await waitUntil(view, `${DRAWN}(${PICK}("workspace-switcher"))`, 1200);
-  if (!hasSwitcher) {
-    if (!(await railTo(view, "home", timeoutMs))) return false;
-    if (!(await ensureSidebar(view, timeoutMs))) return false;
-    if (!(await waitUntil(view, `${DRAWN}(${PICK}("workspace-switcher"))`, timeoutMs))) return false;
-  }
-  const optionId = `workspace-option-${optionKey}`;
-  if (!(await waitUntil(view, `${DRAWN}(${PICK}(${JSON.stringify(optionId)}))`, 100))) {
-    if (!(await clickTestId(view, "workspace-switcher", timeoutMs))) return false;
-    if (!(await waitDrawn(view, optionId, timeoutMs))) return false;
-  }
-  if (!(await clickTestId(view, optionId, timeoutMs))) return false;
-  return waitUntil(
-    view,
-    `(() => {
-      const host = document.querySelector('[data-testid="context-host"][data-active="true"]');
-      const switcher = ${PICK}("workspace-switcher");
-      return host?.getAttribute("data-context") === ${JSON.stringify(hostKey)}
-        && (!switcher || switcher.getAttribute("data-context") === ${JSON.stringify(optionKey)})
-        && !document.querySelector('[data-testid="sidebar-loading"]');
-    })()`,
-    timeoutMs,
-  );
-}
-
-/**
  * An entry or a row of the sidebar of one view, reached the way a person reaches it: the view's icon on the rail, the sidebar (shown if it was folded),
  * then the click. The click waits until the sidebar is the one of that view, so an entry of the view left behind is never the one that is pressed.
  */
