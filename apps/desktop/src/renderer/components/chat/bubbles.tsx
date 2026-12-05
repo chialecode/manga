@@ -454,9 +454,9 @@ function ReadAloudButton(props: { t: T; id: string; text: string; streamingTts?:
   const problem = mine && state.status === "error" ? readAloudProblem(state.error) : null;
   if (problem) {
     return (
-      <span className="read-aloud" data-testid={`bubble-read-error-${props.id}`}>
-        <span className="bubble-error" role="alert">{t(problem.key as MessageKey)}</span>
-        {problem.retry ? <button type="button" className="link-button" data-testid={`bubble-read-retry-${props.id}`} onClick={() => start()}><RotateCcw size={13} />{t("readAloud.retry")}</button> : null}
+      <span className="read-aloud read-aloud-error" data-testid={`bubble-read-error-${props.id}`}>
+        <span className="bubble-error read-aloud-error-text" role="alert" title={t(problem.key as MessageKey)}>{t(problem.key as MessageKey)}</span>
+        {problem.retry ? <button type="button" className="bubble-action-btn" data-testid={`bubble-read-retry-${props.id}`} onClick={() => start()}><RotateCcw size={13} aria-hidden="true" /><span>{t("readAloud.retry")}</span></button> : null}
       </span>
     );
   }
@@ -569,8 +569,10 @@ const AgentBubble = memo(function AgentBubble(props: { t: T; item: StreamAgent; 
         </div>
       ) : null}
 
-      {showActions ? (
-        <div className="bubble-actions bubble-agent-actions">
+      {/* Always reserve fixed-height action bar slot so streaming->done and read-aloud state transitions never shift bubble height (#91). */}
+      <div className="bubble-actions bubble-agent-actions" data-testid={`bubble-actions-${item.id}`} data-empty={!showActions ? "true" : undefined}>
+        {showActions ? (
+          <>
           {!live && item.text ? (
             <button
               type="button"
@@ -669,8 +671,9 @@ const AgentBubble = memo(function AgentBubble(props: { t: T; item: StreamAgent; 
               {usageParts.join(" · ")}
             </span>
           ) : null}
-        </div>
-      ) : null}
+          </>
+        ) : null}
+      </div>
     </article>
   );
 });
