@@ -19,6 +19,7 @@ export type ComicDeps = {
   tabId: string;
   openNote: (objectId: string, focusBlockId?: string) => void | Promise<void>;
   refresh: () => Promise<void>;
+  changedProjects?: () => void;
   /** The reader knows more about what it shows than the tab was opened with. */
   onFacts?: (facts: { workId: string | null; heading: string }) => void;
 };
@@ -139,7 +140,13 @@ export function useComic(deps: ComicDeps) {
     setNext(following ? { resourceId: following.id, title: resourceLabel(following) } : null);
     setStatus("ready");
     deps.onFacts?.({ workId: workId.current, heading: loaded.title });
-    void autoAddMaterial(contextId, "resource", loaded.resourceId);
+    void autoAddMaterial(contextId, "resource", loaded.resourceId, loaded.title, {
+      t: i18n.t,
+      setNotice,
+      setError,
+      onUndone: deps.changedProjects,
+      isActive: () => request === viewRequest.current,
+    });
   }
 
   /** A note's source on a page: open that book at that page, with the region it framed. */

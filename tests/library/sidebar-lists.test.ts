@@ -212,14 +212,34 @@ describe("a view of one kind", () => {
     const manualItem = videoSection.items.find((item) => item.key === `resource:${manualEp.resourceId}`)!;
     expect(manualItem.title).toBe("相反的你和我 · 第 3 集");
     expect(manualItem.detail).toBe(manualFile);
-    // The ungrouped solo file has no ordinal label and keeps its title verbatim with no dangling separator.
+    expect(manualItem.autoAdded).toBeUndefined();
+    // The ungrouped solo file has no ordinal label, keeps its title verbatim, and carries `autoAdded: true` (A-155).
     const soloItem = videoSection.items.find((item) => item.key === `resource:${solo.resourceId}`)!;
     expect(soloItem.title).toBe("孤立单集素材");
     expect(soloItem.detail).toBeNull();
+    expect(soloItem.autoAdded).toBe(true);
+    expect(videoSection.items.find((item) => item.key === `work:${workA.workId}`)!.autoAdded).toBeUndefined();
     // Home mixed view agrees on the exact collapsed count and items.
     const homeSection = group(await sidebar(ctx, "home"), p).sections[0]!;
     expect(homeSection.total).toBe(3);
     expect(homeSection.items.some((item) => item.key === `resource:${workA.resourceId}` || item.key === `resource:${workB.resourceId}`)).toBe(false);
+    expect(homeSection.items.find((item) => item.key === `resource:${solo.resourceId}`)!.autoAdded).toBe(true);
+    expect(homeSection.items.find((item) => item.key === `work:${workA.workId}`)!.autoAdded).toBeUndefined();
+
+    // Auto-added whole work carries `autoAdded: true` in both home and media views; recent rows never do (A-155).
+    const autoComic = seedComic(ctx.app, { title: "自动加入的漫画", pageCount: 2 });
+    const manualComic = seedComic(ctx.app, { title: "手动加入的漫画", pageCount: 2 });
+    ok(await run(ctx, "project.addMaterial", { projectId: p, kind: "work", targetId: autoComic.workId, origin: "auto" }));
+    await material(ctx, p, "work", manualComic.workId);
+    ok(await run(ctx, "progress.setPage", { contextId: null, resourceId: autoComic.resourceId, resourceRevisionId: autoComic.revisionId, pageId: autoComic.pageIds[0]! }));
+    const comicView = await sidebar(ctx, "comic");
+    const projectComics = group(comicView, p).sections[0]!.items;
+    expect(projectComics.find((item) => item.key === `work:${autoComic.workId}`)!.autoAdded).toBe(true);
+    expect(projectComics.find((item) => item.key === `work:${manualComic.workId}`)!.autoAdded).toBeUndefined();
+    expect(group(comicView, null).sections[0]!.items.find((item) => item.key === `work:${autoComic.workId}`)!.autoAdded).toBeUndefined();
+    const homeWithComics = group(await sidebar(ctx, "home"), p).sections[0]!.items;
+    expect(homeWithComics.find((item) => item.key === `work:${autoComic.workId}`)!.autoAdded).toBe(true);
+    expect(homeWithComics.find((item) => item.key === `work:${manualComic.workId}`)!.autoAdded).toBeUndefined();
 
     // Resource-bound conversations and workspace.find also format episode titles with raw filename in `detail`.
     const epSession = await openResourceSession(ctx, workA.resourceId, p, { ran: true });
