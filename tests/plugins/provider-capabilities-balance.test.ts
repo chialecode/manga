@@ -104,6 +104,83 @@ describe("providers.capabilities, providers.balance, and fetch/ocr services", ()
     expect((restoredCaps.value as ProviderCapabilities).ocrAvailable).toBe(true);
   });
 
+  it("resolves providers.capabilities webSearchAvailable from the project's configured model over global chat model and first text connection (#92)", async () => {
+    const rig = await deepseekApp({
+      add: {
+        models: ["deepseek-flash", "deepseek-v4-pro"],
+        services: [],
+      },
+    });
+    closers.push(rig.close);
+
+    const flashConn = rig.added.connections.find((c) => c.purpose === "text" && c.modelId === "deepseek-flash")!;
+    const proConn = rig.added.connections.find((c) => c.purpose === "text" && c.modelId === "deepseek-v4-pro")!;
+    // Add a plain non-DeepSeek connection too so plugin disable falls back cleanly instead of reporting DeepSeek search.
+    const plainRes = await call(rig.ctx, "connections.upsert", {
+      label: "Plain OpenAI",
+      protocol: "openai-chat-completions",
+      baseUrl: rig.server.url,
+      modelId: "gpt-plain",
+      purpose: "text",
+      credentialHandle: rig.ctx.app.stashSecret("plain-key"),
+    });
+    expect(plainRes.status, JSON.stringify(plainRes)).toBe("ok");
+
+    const prjFlash = (await call(rig.ctx, "project.create", { name: "使用 Flash 的项目" })).value as { id: string };
+    const prjPro = (await call(rig.ctx, "project.create", { name: "使用 V4 Pro 的项目" })).value as { id: string };
+    const prjDefault = (await call(rig.ctx, "project.create", { name: "继承默认模型的项目" })).value as { id: string };
+    expect((await call(rig.ctx, "project.update", { projectId: prjFlash.id, modelConnectionId: flashConn.id })).status).toBe("ok");
+    expect((await call(rig.ctx, "project.update", { projectId: prjPro.id, modelConnectionId: proConn.id })).status).toBe("ok");
+
+    // 1. Global chat model is deepseek-v4-pro (no native search, no standalone search):
+    //    default scope has webSearchAvailable=false, while prjFlash uses its project model (deepseek-flash -> true).
+    expect((await call(rig.ctx, "settings.setAgent", { chat: { connectionId: proConn.id } })).status).toBe("ok");
+    expect((await call(rig.ctx, "providers.capabilities", {})).value as ProviderCapabilities).toMatchObject({
+      hasAvailableTextModel: true,
+      webSearchAvailable: false,
+      nativeWebSearchAvailable: false,
+      standaloneWebSearchAvailable: false,
+      activeTextModelId: "deepseek-v4-pro",
+    });
+    expect((await call(rig.ctx, "providers.capabilities", { projectId: prjFlash.id })).value as ProviderCapabilities).toMatchObject({
+      hasAvailableTextModel: true,
+      webSearchAvailable: true,
+      nativeWebSearchAvailable: true,
+      standaloneWebSearchAvailable: false,
+      activeTextModelId: "deepseek-flash",
+    });
+
+    // 2. Global chat model is deepseek-flash (native search available):
+    //    prjPro overrides it with deepseek-v4-pro -> webSearchAvailable=false, while prjDefault inherits flash -> true.
+    expect((await call(rig.ctx, "settings.setAgent", { chat: { connectionId: flashConn.id } })).status).toBe("ok");
+    expect((await call(rig.ctx, "providers.capabilities", { projectId: prjPro.id })).value as ProviderCapabilities).toMatchObject({
+      hasAvailableTextModel: true,
+      webSearchAvailable: false,
+      nativeWebSearchAvailable: false,
+      activeTextModelId: "deepseek-v4-pro",
+    });
+    expect((await call(rig.ctx, "providers.capabilities", { projectId: prjDefault.id })).value as ProviderCapabilities).toMatchObject({
+      hasAvailableTextModel: true,
+      webSearchAvailable: true,
+      nativeWebSearchAvailable: true,
+      activeTextModelId: "deepseek-flash",
+    });
+
+    // 3. Explicit connectionId overrides projectId; disabling the provider plugin falls back to the non-plugin text connection.
+    expect((await call(rig.ctx, "providers.capabilities", { projectId: prjPro.id, connectionId: flashConn.id })).value as ProviderCapabilities).toMatchObject({
+      webSearchAvailable: true,
+      nativeWebSearchAvailable: true,
+      activeTextModelId: "deepseek-flash",
+    });
+    expect((await call(rig.ctx, "plugin.disable", { pluginId: "demo.provider" })).status).toBe("ok");
+    expect((await call(rig.ctx, "providers.capabilities", { projectId: prjFlash.id })).value as ProviderCapabilities).toMatchObject({
+      hasAvailableTextModel: true,
+      webSearchAvailable: false,
+      nativeWebSearchAvailable: false,
+      activeTextModelId: "gpt-plain",
+    });
+  });
+
   it("queries providers.balance through the provider gate and makes zero requests when plugin is disabled", async () => {
     const rig = await deepseekApp({
       mock: {
