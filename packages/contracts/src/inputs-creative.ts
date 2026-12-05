@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DictionaryAliasInputSchema, DictionaryCategorySchema } from "./dictation.ts";
+import { AgentChatSettingsSchema } from "./inputs-models.ts";
 import { ConversationScopeSchema, SessionRefInputSchema } from "./scope.ts";
 import { ContextIdSchema, MATERIAL_ORIGINS } from "./workspace-state.ts";
 
@@ -63,7 +64,7 @@ export const CreativeCommandInputs = {
   /** The current conversation of a scope or context: a project, an implicit work/resource topic, or "最近" (global). */
   "conversation.current": z.object({ contextId: ContextIdSchema.optional(), scope: ConversationScopeSchema.optional() }).strict()
     .refine((value) => value.contextId !== undefined || value.scope !== undefined, { message: "provide either scope or contextId" }),
-  "conversation.new": z.object({ contextId: ContextIdSchema.optional(), scope: ConversationScopeSchema.optional() }).strict()
+  "conversation.new": z.object({ contextId: ContextIdSchema.optional(), scope: ConversationScopeSchema.optional(), choice: AgentChatSettingsSchema.partial().optional() }).strict()
     .refine((value) => value.contextId !== undefined || value.scope !== undefined, { message: "provide either scope or contextId" }),
   "conversation.history": z.object({ contextId: ContextIdSchema.optional(), scope: ConversationScopeSchema.optional(), limit: z.number().int().positive().max(100).optional() }).strict()
     .refine((value) => value.contextId !== undefined || value.scope !== undefined, { message: "provide either scope or contextId" }),
@@ -75,6 +76,10 @@ export const CreativeCommandInputs = {
     .refine((value) => value.contextId !== undefined || value.scope !== undefined, { message: "provide either scope or contextId" }),
   /** Sets the explicit `@` reference chips persisted for a conversation session. Owner only. */
   "conversation.setRefs": z.object({ sessionId: id, refs: z.array(SessionRefInputSchema).max(50) }).strict(),
+  /** Reads the model/thinking/window choice saved on one conversation (null when inheriting defaults). Owner only. */
+  "conversation.getChoice": z.object({ sessionId: id }).strict(),
+  /** Sets the model/thinking/window choice for one conversation only (A-151). Owner only. */
+  "conversation.setChoice": z.object({ sessionId: id, choice: AgentChatSettingsSchema.partial() }).strict(),
   /** Every conversation of every kind, for the records tab ("对话管理", A-89). Owner only. */
   "conversation.list": z.object({ ...conversationFilter, limit: z.number().int().positive().max(100).optional(), offset: z.number().int().nonnegative().optional() }).strict(),
   /** Deletes the conversations named, with what belongs to them. A conversation with a task in progress is not deleted. */

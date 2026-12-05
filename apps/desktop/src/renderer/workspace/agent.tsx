@@ -18,8 +18,9 @@ import type { AttachedImage, ComposerFileAttachment } from "../lib/types.ts";
 import { formatClock } from "../readers/video-model.ts";
 import { DockContextStrip, DockTopicBar, type ActiveConversationInfo } from "../dock/dock-chat-tab.tsx";
 import { candidateToRefInput } from "../dock/mention-picker.tsx";
+import type { AgentChatSettings } from "@manga/contracts/models";
 import { useDraftMeta } from "./drafts.ts";
-import { useModelChoice } from "./model-choice.tsx";
+import { clearDraftChoice, hydrateSessionChoice, peekDraftChoice, useModelChoice } from "./model-choice.tsx";
 import { useServices } from "./services.tsx";
 
 const ACTIVE = ["queued", "running", "waiting_input"];
@@ -88,11 +89,13 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     subject: string;
     sessionId: string | undefined;
     activeConv: ActiveConversationInfo | null;
+    resolved: boolean;
   };
   const [sessionState, setSessionState] = useState<BoundSessionState>(() => ({
     subject,
     sessionId: active ? shown.sessionId : undefined,
     activeConv: active && shown.sessionId ? { sessionId: shown.sessionId, title: shown.label || "" } : null,
+    resolved: !active || Boolean(shown.sessionId),
   }));
   // Synchronously bind sessionId/activeConv to the current `subject` so scope switches NEVER leak the prior
   // scope's sessionId into `adoptIfEmpty`, `ensureSession`, or `addRef` on the transition frame or async window.
@@ -100,6 +103,7 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
   const sessionId = !active
     ? undefined
     : shown.sessionId ?? (sessionMatchesSubject ? sessionState.sessionId : undefined);
+  const sessionResolved = !active || Boolean(shown.sessionId) || (sessionMatchesSubject && sessionState.resolved);
   const activeConv: ActiveConversationInfo | null = !active
     ? null
     : sessionMatchesSubject
@@ -124,7 +128,7 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
   const setBoundSession = useCallback((forSubject: string, nextSid: string | undefined, nextConv: ActiveConversationInfo | null) => {
     if (subjectRef.current !== forSubject) return;
     sessionIdRef.current = nextSid;
-    setSessionState({ subject: forSubject, sessionId: nextSid, activeConv: nextConv });
+    setSessionState({ subject: forSubject, sessionId: nextSid, activeConv: nextConv, resolved: true });
   }, []);
 
   // Per-session in-memory draft preservation: once a sessionId resolves for the SAME subject, adopt any early draft from the surface key.
@@ -151,7 +155,7 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
   useEffect(() => {
     if (!active) {
       sessionIdRef.current = undefined;
-      setSessionState({ subject, sessionId: undefined, activeConv: null });
+      setSessionState({ subject, sessionId: undefined, activeConv: null, resolved: true });
       return;
     }
     const current = surfaceRef.current;
@@ -253,11 +257,15 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
   const ensureSession = useCallback(async (origin = surfaceRef.current, originSubject = subjectRef.current): Promise<string | undefined> => {
     if (origin.sessionId) return origin.sessionId;
     if (sessionIdRef.current && subjectRef.current === originSubject) return sessionIdRef.current;
-    const created = await attempt<{ sessionId: string; title?: string }>("conversation.new", {
+    const pendingChoice = peekDraftChoice(origin.draftKey);
+    const created = await attempt<{ sessionId: string; title?: string; choice?: AgentChatSettings }>("conversation.new", {
       scope: origin.scope,
       contextId: origin.contextId,
+      ...(pendingChoice ? { choice: pendingChoice } : {}),
     });
     if (!created.ok) { sRef.current.setError(created.error.message); return undefined; }
+    if (pendingChoice) clearDraftChoice(origin.draftKey);
+    if (created.value.choice) hydrateSessionChoice(created.value.sessionId, created.value.choice);
     setBoundSession(originSubject, created.value.sessionId, {
       sessionId: created.value.sessionId,
       title: created.value.title ?? "",
@@ -273,12 +281,16 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     const origin = surfaceRef.current;
     const originSubject = subjectRef.current;
     const queuedPending = !sessionIdRef.current ? (draftsRef.current.get(origin.draftKey).pendingRefs ?? []) : [];
-    const created = await attempt<{ sessionId: string; title?: string; reused?: boolean }>("conversation.new", {
+    const pendingChoice = !sessionIdRef.current ? peekDraftChoice(origin.draftKey) : undefined;
+    const created = await attempt<{ sessionId: string; title?: string; reused?: boolean; choice?: AgentChatSettings }>("conversation.new", {
       scope: origin.scope,
       contextId: origin.contextId,
+      ...(pendingChoice ? { choice: pendingChoice } : {}),
     });
     if (!created.ok) { sRef.current.setError(created.error.message); return; }
     const newSid = created.value.sessionId;
+    if (pendingChoice) clearDraftChoice(origin.draftKey);
+    if (created.value.choice) hydrateSessionChoice(newSid, created.value.choice);
     // Persist any pre-session `@` refs BEFORE switching active sessionId so the initial `session.stream` reads them cleanly.
     if (queuedPending.length > 0) {
       const savedRefs = await attempt<{ refs: SessionRefView[] }>("conversation.setRefs", {
@@ -437,18 +449,24 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     }
   }
 
-  const { picker: modelPicker, activeConnection, thinking, ready: modelReady } = useModelChoice(shown.contextId);
+  const { picker: modelPicker, activeConnection, thinking, ready: modelReady } = useModelChoice({
+    contextId: shown.contextId,
+    sessionId,
+    sessionResolved,
+    draftKey: shown.draftKey,
+  });
   const activeConnectionRef = useRef(activeConnection);
   activeConnectionRef.current = activeConnection;
 
-  // Avoid passing a global/stale connectionId while the project's model override is still loading (#92),
-  // so main-process `providers.capabilities` resolves `projectId`'s configured model immediately.
+  // Avoid passing a global/stale connectionId while the session/project choice is still loading (#92, A-151),
+  // so main-process `providers.capabilities` resolves `sessionId` / `projectId` immediately without override.
   const activeConnId = modelReady ? (activeConnection?.id ?? null) : null;
   useEffect(() => {
     if (!active) return;
     let live = true;
     void attempt<ProviderCapabilities>("providers.capabilities", {
       projectId: shown.contextId,
+      sessionId: sessionId ?? null,
       connectionId: activeConnId,
     }).then((res) => {
       if (!live) return;
@@ -458,7 +476,7 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
       setCapabilities(valid ? res.value : null);
     });
     return () => { live = false; };
-  }, [active, shown.contextId, activeConnId, s.settings, s.shelfKey, s.projectsVersion]);
+  }, [active, shown.contextId, sessionId, activeConnId, s.settings, s.shelfKey, s.projectsVersion]);
 
   // Keep what is turned off in 设置 › 智能体 (#157) in step, so the 联网 switch and semantic search in "+" show it.
   useEffect(() => {

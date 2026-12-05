@@ -24,9 +24,9 @@ import { inLibrarySql, resourcesListed } from "../library-locations.ts";
 import type { ScreenshotView } from "../screenshots.ts";
 import { readNote, readShell, selectionQuote } from "../reading-service.ts";
 import { listWorks } from "../works-service.ts";
-import { DEFAULT_MODEL_PROFILE } from "@manga/contracts/models";
+import { DEFAULT_MODEL_PROFILE, type AgentChatSettings } from "@manga/contracts/models";
 import { budgetOf, budgetOfConnection, estimateTokens, withChoice, type ChatChoice } from "../agent-context.ts";
-import { readAgentSettings } from "../agent-settings.ts";
+import { readAgentSettings, readConversationChoice } from "../agent-settings.ts";
 import { toolDisabledError } from "../agent-tools.ts";
 import { scopeMentionCandidates, scopeRecords } from "../ops/scope-records.ts";
 import { sessionStream } from "../ops/stream.ts";
@@ -137,7 +137,8 @@ export function agentModule(app: AgentHost): MangaModule {
       app.runtime.registerCommand("manga.agent", "conversation.new", (envelope) => {
         const grant = ownerOnly(envelope);
         app.assertWritable();
-        return app.conversations.start(scopeFromInput(envelope.input as { scope?: ConversationScope; contextId?: ContextId }), grant.handle);
+        const input = envelope.input as { scope?: ConversationScope; contextId?: ContextId; choice?: Partial<AgentChatSettings> };
+        return app.conversations.start(scopeFromInput(input), grant.handle, input.choice);
       });
       app.runtime.registerCommand("manga.agent", "conversation.history", (envelope) => {
         ownerOnly(envelope);
@@ -167,6 +168,19 @@ export function agentModule(app: AgentHost): MangaModule {
         app.assertWritable();
         const input = envelope.input as { sessionId: string; refs: SessionRefInput[] };
         return { refs: app.conversations.setRefs(input.sessionId, input.refs) };
+      });
+      app.runtime.registerCommand("manga.agent", "conversation.getChoice", (envelope) => {
+        ownerOnly(envelope);
+        const input = envelope.input as { sessionId: string };
+        return { sessionId: input.sessionId, choice: app.conversations.getChoice(input.sessionId) };
+      });
+      app.runtime.registerCommand("manga.agent", "conversation.setChoice", (envelope) => {
+        ownerOnly(envelope);
+        app.assertWritable();
+        const input = envelope.input as { sessionId: string; choice: Partial<AgentChatSettings> };
+        const choice = app.conversations.setChoice(input.sessionId, input.choice);
+        app.notify("conversation.choiceChanged", { sessionId: input.sessionId, choice });
+        return { sessionId: input.sessionId, choice };
       });
       app.runtime.registerCommand("manga.agent", "scope.records", (envelope) => {
         ownerOnly(envelope);
@@ -574,8 +588,7 @@ export async function sendAgent(app: AgentHost, envelope: CommandEnvelope, signa
   if (allowCommands?.includes("metadata.search")) app.requireModule("metadata.search", "online metadata search");
   if (allowCommands?.includes("semantic.search")) app.requireModule("semantic.search", "semantic search");
   if (allowCommands?.includes("webpage.fetch")) app.requireModule("webpage.fetch", "web page fetch");
-  const connection = chatConnection(app, projectId ? app.projects.modelConnectionOf(projectId) : null, agentSettings.chat.connectionId);
-  const choice: ChatChoice = { reasoningEffort: agentSettings.chat.reasoningEffort, contextWindow: agentSettings.chat.contextWindow };
+  const { connection, choice } = resolveSessionChat(app, session.id, projectId);
   const connectionRow = connection ? app.store.sqlite.prepare("SELECT * FROM provider_connections WHERE id = ?").get(connection.id) as ConnectionRow | undefined : undefined;
   const route = visionRoute(app, connectionRow);
 
@@ -998,8 +1011,24 @@ export function loadRunMessages(app: AgentHost, runId: string): ChatMessage[] {
   return messages;
 }
 
-/** The text connection a run talks to (A-137): the project's own, else the one chosen on the conversation page, else the first; one that is gone is passed over. */
-export function chatConnection(app: AgentHost, projectConnection: string | null, chosen: string | null): { id: string } | undefined {
+/** The text connection a run talks to (A-151): the conversation's own choice, else the project's model, else the default (`settings.agent.chat`), else the first; one that is gone is passed over. */
+function chatConnection(app: Pick<AgentHost, "store">, sessionConnection: string | null, projectConnection: string | null, defaultConnection: string | null): { id: string } | undefined {
   const text = (id: string | null) => (id ? app.store.sqlite.prepare("SELECT id FROM provider_connections WHERE id = ? AND purpose = 'text'").get(id) as { id: string } | undefined : undefined);
-  return text(projectConnection) ?? text(chosen) ?? app.store.sqlite.prepare("SELECT id FROM provider_connections WHERE purpose = 'text' ORDER BY rowid LIMIT 1").get() as { id: string } | undefined;
+  return text(sessionConnection) ?? text(projectConnection) ?? text(defaultConnection) ?? app.store.sqlite.prepare("SELECT id FROM provider_connections WHERE purpose = 'text' ORDER BY rowid LIMIT 1").get() as { id: string } | undefined;
+}
+
+/** Resolves the effective text connection and thinking/window choice for a conversation (A-151): saved session choice -> project/default fallback. */
+export function resolveSessionChat(
+  app: Pick<AgentHost, "store" | "projects">,
+  sessionId: string | null | undefined,
+  projectId: string | null | undefined,
+): { connection: { id: string } | undefined; choice: ChatChoice } {
+  const agentSettings = readAgentSettings(app.store);
+  const sessionChoice = sessionId ? readConversationChoice(app.store, sessionId) : null;
+  const projectConn = projectId && app.projects.exists(projectId) ? app.projects.modelConnectionOf(projectId) : null;
+  const connection = chatConnection(app, sessionChoice?.connectionId ?? null, projectConn, agentSettings.chat.connectionId);
+  const choice: ChatChoice = sessionChoice
+    ? { reasoningEffort: sessionChoice.reasoningEffort, contextWindow: sessionChoice.contextWindow }
+    : { reasoningEffort: agentSettings.chat.reasoningEffort, contextWindow: agentSettings.chat.contextWindow };
+  return { connection, choice };
 }

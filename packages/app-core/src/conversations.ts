@@ -9,7 +9,9 @@ import {
   type SessionRefKind,
   type SessionRefView,
 } from "@manga/contracts";
+import type { AgentChatSettings } from "@manga/contracts/models";
 import type { DrizzleStore } from "@manga/storage-drizzle";
+import { conversationChoiceKey, initialConversationChoice, mergeChatChoice, readConversationChoice, writeConversationChoice } from "./agent-settings.ts";
 import { describeObject, isObjectKind } from "./creative/objects.ts";
 import { formatResourceDisplayName } from "./domain/resource-label.ts";
 import { logicalUnitOfResource, resolveVirtualMediaTarget, resolveWorkFamily, workFamilyKey, type LogicalUnit } from "./domain/virtual-entry.ts";
@@ -198,26 +200,60 @@ export class ConversationService {
     return this.view(row);
   }
 
+  private assertTextConnection(connectionId: string | null | undefined): void {
+    if (!connectionId) return;
+    if (!this.store.sqlite.prepare("SELECT 1 FROM provider_connections WHERE id = ? AND purpose = 'text'").get(connectionId)) {
+      throw new MangaError("VALIDATION_ERROR", "the chosen model is not a text connection", { details: { field: "choice.connectionId" } });
+    }
+  }
+
   /**
    * Starts a new current conversation for the scope or context. The one that was current moves into the history as it is.
    * A conversation that has no messages yet is reused instead, so pressing "+ 新对话" twice never leaves empty clutter.
+   * Seeds `conversation.choice.<sessionId>` from the project's model (if any) or `settings.agent.chat` (A-151), merged with any pre-session `choice`.
    */
-  start(target: ContextId | ConversationScope, grantHandle: string): ConversationView & { reused: boolean } {
+  start(target: ContextId | ConversationScope, grantHandle: string, choicePatch?: Partial<AgentChatSettings>): ConversationView & { reused: boolean; choice: AgentChatSettings } {
     const scope = asScope(target);
     this.assertScopeExists(scope);
+    this.assertTextConnection(choicePatch?.connectionId);
+    const hasPatch = Boolean(choicePatch && (choicePatch.connectionId !== undefined || choicePatch.reasoningEffort !== undefined || choicePatch.contextWindow !== undefined));
     const current = this.current(scope);
-    if (current && current.runCount === 0) return { ...current, reused: true };
+    if (current && current.runCount === 0) {
+      const choice = hasPatch
+        ? this.setChoice(current.sessionId, choicePatch!)
+        : (readConversationChoice(this.store, current.sessionId) ?? initialConversationChoice(this.store, current.contextId));
+      return { ...current, choice, reused: true };
+    }
     const id = createId("ses");
     const now = new Date().toISOString();
     const title = autoName(now);
     const { kind, targetId, projectId } = columnsOfScope(scope);
     const key = scopeCurrentKey(this.store, scope);
+    let savedChoice!: AgentChatSettings;
     this.store.sqlite.transaction(() => {
       this.store.sqlite.prepare("INSERT INTO agent_sessions(id, title, grant_handle, kind, target_id, project_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)")
         .run(id, title, grantHandle, kind, targetId, projectId, now, now);
       this.store.setMeta(key, id);
+      savedChoice = writeConversationChoice(this.store, id, mergeChatChoice(initialConversationChoice(this.store, projectId), choicePatch));
     })();
-    return { sessionId: id, title, contextId: contextFromKey(projectId), scope, kind, createdAt: now, updatedAt: now, runCount: 0, reused: false };
+    return { sessionId: id, title, contextId: contextFromKey(projectId), scope, kind, createdAt: now, updatedAt: now, runCount: 0, choice: savedChoice, reused: false };
+  }
+
+  /** Reads the saved model/thinking/window choice for a conversation, or null when inheriting defaults. */
+  getChoice(sessionId: string): AgentChatSettings | null {
+    if (!this.store.sqlite.prepare("SELECT 1 FROM agent_sessions WHERE id = ?").get(sessionId)) {
+      throw new MangaError("NOT_FOUND", "the conversation does not exist");
+    }
+    return readConversationChoice(this.store, sessionId);
+  }
+
+  /** Saves a model/thinking/window choice onto this conversation only (A-151), never mutating defaults or project settings. */
+  setChoice(sessionId: string, patch: Partial<AgentChatSettings>): AgentChatSettings {
+    const row = this.store.sqlite.prepare("SELECT id, project_id FROM agent_sessions WHERE id = ?").get(sessionId) as { id: string; project_id: string | null } | undefined;
+    if (!row) throw new MangaError("NOT_FOUND", "the conversation does not exist");
+    this.assertTextConnection(patch.connectionId);
+    const base = readConversationChoice(this.store, sessionId) ?? initialConversationChoice(this.store, row.project_id);
+    return writeConversationChoice(this.store, sessionId, mergeChatChoice(base, patch));
   }
 
   /** The other conversations of the scope or context, newest first, each with the start of what was said first. */
@@ -596,6 +632,7 @@ export class ConversationService {
         }
         sqlite.prepare("DELETE FROM agent_session_refs WHERE session_id = ?").run(item.id);
         sqlite.prepare("DELETE FROM agent_proposals WHERE session_id = ?").run(item.id);
+        sqlite.prepare("DELETE FROM schema_meta WHERE key = ?").run(conversationChoiceKey(item.id));
         counts.runs += sqlite.prepare("DELETE FROM agent_runs WHERE session_id = ?").run(item.id).changes;
         counts.sessions += sqlite.prepare("DELETE FROM agent_sessions WHERE id = ?").run(item.id).changes;
       }

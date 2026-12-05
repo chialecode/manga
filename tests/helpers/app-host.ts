@@ -68,6 +68,8 @@ export function contextHandlers(options: Pick<HostOptions, "facets" | "projects"
     currentByScope: new Map<string, string>(),
     /** Persisted `@` references per sessionId. */
     sessionRefs: new Map<string, unknown[]>(),
+    /** Persisted model/thinking/window choice per sessionId (A-151). */
+    sessionChoices: new Map<string, { connectionId: string | null; reasoningEffort: string | null; contextWindow: number | null }>(),
   };
   const sessions: SessionRow[] = options.sessions ?? [
     { sessionId: "ses_shared", title: "会话 1", kind: "shared", targetId: null, contextId: null, runCount: 0, activeRunId: null, activeRunStatus: null },
@@ -199,16 +201,33 @@ export function contextHandlers(options: Pick<HostOptions, "facets" | "projects"
       const baseId = kind === "shared"
         ? `ses_shared_${sessions.length + 1}`
         : `ses_${contextId ?? "recent"}_${kind}_${String(targetId)}`;
+      const incomingChoice = input.choice as { connectionId?: string | null; reasoningEffort?: string | null; contextWindow?: number | null } | undefined;
       const existing = sessions.find((row) => row.sessionId === baseId && Number(row.runCount ?? 0) === 0);
       if (existing) {
-        state.currentByScope.set(key, String(existing.sessionId));
-        return { sessionId: String(existing.sessionId), title: String(existing.title), kind, targetId, contextId, reused: true };
+        const sid = String(existing.sessionId);
+        state.currentByScope.set(key, sid);
+        if (incomingChoice) {
+          const prev = state.sessionChoices.get(sid) ?? { connectionId: null, reasoningEffort: null, contextWindow: null };
+          state.sessionChoices.set(sid, {
+            connectionId: incomingChoice.connectionId !== undefined ? incomingChoice.connectionId : prev.connectionId,
+            reasoningEffort: incomingChoice.reasoningEffort !== undefined ? incomingChoice.reasoningEffort : prev.reasoningEffort,
+            contextWindow: incomingChoice.contextWindow !== undefined ? incomingChoice.contextWindow : prev.contextWindow,
+          });
+        }
+        return { sessionId: sid, title: String(existing.title), kind, targetId, contextId, ...(state.sessionChoices.has(sid) ? { choice: state.sessionChoices.get(sid) } : {}), reused: true };
       }
       const id = sessions.some((row) => row.sessionId === baseId) ? `${baseId}_${sessions.length + 1}` : baseId;
       const title = kind === "shared" ? `对话 ${sessions.length + 1}` : `${String(targetId)} 对话 ${sessions.length + 1}`;
       sessions.push({ sessionId: id, title, kind, targetId, contextId, runCount: 0, activeRunId: null, activeRunStatus: null });
       state.currentByScope.set(key, id);
-      return { sessionId: id, title, kind, targetId, contextId, reused: false };
+      if (incomingChoice) {
+        state.sessionChoices.set(id, {
+          connectionId: incomingChoice.connectionId ?? null,
+          reasoningEffort: incomingChoice.reasoningEffort ?? null,
+          contextWindow: incomingChoice.contextWindow ?? null,
+        });
+      }
+      return { sessionId: id, title, kind, targetId, contextId, ...(state.sessionChoices.has(id) ? { choice: state.sessionChoices.get(id) } : {}), reused: false };
     },
     "conversation.history": (input) => {
       const scope = input.scope as { kind: "global" | "project" | "work" | "resource"; id?: string } | undefined;
@@ -256,6 +275,7 @@ export function contextHandlers(options: Pick<HostOptions, "facets" | "projects"
       for (const [k, v] of state.currentByScope.entries()) {
         if (ids.has(v)) state.currentByScope.delete(k);
       }
+      for (const id of ids) state.sessionChoices.delete(id);
       return { removed: [...ids], skipped: [], counts: {}, replaced: {} };
     },
     "conversation.setRefs": (input) => {
@@ -273,6 +293,22 @@ export function contextHandlers(options: Pick<HostOptions, "facets" | "projects"
       }));
       state.sessionRefs.set(sessionId, refs);
       return { sessionId, refs };
+    },
+    "conversation.getChoice": (input) => {
+      const sessionId = String(input.sessionId);
+      return { sessionId, choice: state.sessionChoices.get(sessionId) ?? null };
+    },
+    "conversation.setChoice": (input) => {
+      const sessionId = String(input.sessionId);
+      const patch = (input.choice ?? {}) as { connectionId?: string | null; reasoningEffort?: string | null; contextWindow?: number | null };
+      const prev = state.sessionChoices.get(sessionId) ?? { connectionId: null, reasoningEffort: null, contextWindow: null };
+      const next = {
+        connectionId: patch.connectionId !== undefined ? patch.connectionId : prev.connectionId,
+        reasoningEffort: patch.reasoningEffort !== undefined ? patch.reasoningEffort : prev.reasoningEffort,
+        contextWindow: patch.contextWindow !== undefined ? patch.contextWindow : prev.contextWindow,
+      };
+      state.sessionChoices.set(sessionId, next);
+      return { sessionId, choice: next };
     },
     "scope.mentionCandidates": (input) => ({ scope: input.scope, items: [] }),
     "settings.setShell": (input) => {

@@ -195,9 +195,10 @@ export type AgentMediaSettings = z.infer<typeof AgentMediaSettingsSchema>;
 export const DEFAULT_AGENT_MEDIA_SETTINGS: AgentMediaSettings = { retentionDays: 30 };
 
 /**
- * What the conversations talk with, chosen on the conversation page (A-137): the text connection (null: the first one; a project with its own model uses
- * that), how hard it thinks (`off`, one of the model's levels, or null for what its settings say) and the window a task may fill (null: the model's whole
- * window; less than it also keeps the answer to a quarter of it). A choice the model cannot take is ignored for it.
+ * Default chat model choice for new conversations (`settings.agent.chat`, A-151; per-conversation choices live under `conversation.choice.<sessionId>`):
+ * the text connection (null: the first one; a project with its own model seeds new conversations in that project), how hard it thinks (`off`, one of
+ * the model's levels, or null for what its settings say) and the window a task may fill (null: the model's whole window; less than it also keeps the
+ * answer to a quarter of it). A choice the model cannot take is ignored for it.
  */
 export const AgentChatSettingsSchema = z.object({
   connectionId: z.string().min(1).max(256).nullable(),
@@ -271,6 +272,7 @@ export const ModelInputs = {
   /** Main-process single source of truth for active chat and provider capabilities. */
   "providers.capabilities": z.object({
     projectId: id.nullable().optional(),
+    sessionId: id.nullable().optional(),
     connectionId: id.nullable().optional(),
   }).strict(),
   /** Recognizes text or layout from an image or PDF using a configured OCR service (e.g. `deepseek-ocr@1`). */

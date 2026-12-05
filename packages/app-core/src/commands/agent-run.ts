@@ -86,7 +86,7 @@ import { visionRoute } from "./connections.ts";
 import { latestRevision, runMedia, sourceStamp } from "../agent-media.ts";
 import { DELIVERY_REASONS, readFrozenFile, type FrozenFile } from "../agent-native-input.ts";
 import { titleFrom } from "../conversations.ts";
-import { chatConnection, loadRunMessages, materialContextMessage, startRunLoop } from "./agent.ts";
+import { loadRunMessages, materialContextMessage, resolveSessionChat, startRunLoop } from "./agent.ts";
 import { currentRuntime } from "./settings.ts";
 import type { AgentCommandHost } from "./shared.ts";
 
@@ -1443,9 +1443,8 @@ function relaunchTurn(
   const newRunId = createId("run");
   const now = new Date().toISOString();
   const runtime = currentRuntime(app);
-  const chosenConn = chatConnection(app, projectId ? app.projects.modelConnectionOf(projectId) : null, agentSettings.chat.connectionId);
+  const { connection: chosenConn, choice } = resolveSessionChat(app, orig.session_id, projectId);
   const connectionRow = chosenConn ? app.store.sqlite.prepare("SELECT * FROM provider_connections WHERE id = ?").get(chosenConn.id) as ConnectionRow | undefined : undefined;
-  const choice: ChatChoice = { reasoningEffort: agentSettings.chat.reasoningEffort, contextWindow: agentSettings.chat.contextWindow };
   const chosenProfile = connectionRow ? withChoice(budgetOfConnection(connectionRow).profile, choice) : null;
   const model = budgetOf(chosenProfile ?? DEFAULT_MODEL_PROFILE);
   const budget: AgentLoopBudget = {

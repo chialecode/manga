@@ -246,6 +246,8 @@ export const zhCNWorkspace = {
   "chat.model.window": "上下文窗口",
   "chat.model.windowAll": "{size}（全部）",
   "chat.model.added": "已添加 {name}",
+  "chat.model.setDefault": "设为默认",
+  "chat.model.defaultSaved": "已将“{summary}”设为新对话默认",
   "chat.plus.semantic": "本次允许语义检索（会调用 Embedding 服务）",
   "chat.plus.semanticDisabled": "语义检索（已在设置 › 智能体中停用）",
   "chat.network.allows": "本次可以联网：{what}",
