@@ -1,6 +1,6 @@
 import { ipcMain, type BrowserWindow } from "electron";
 import { createId } from "@manga/contracts";
-import { DRAWN, clickTestId, closeTabs, ensureSidebar, openLibrary, pressChord, pressKey, railTo, sleep, switchWorkspace, waitDrawn, waitFrames, waitUntil, type RailName } from "./driver.ts";
+import { DRAWN, clickTestId, closeTabs, ensureSidebar, openLibrary, pressChord, pressKey, railTo, sleep, waitDrawn, waitFrames, waitUntil, type RailName } from "./driver.ts";
 import { js, leaveSettings, toRail, type caller } from "./common.ts";
 import { mouse, pixelsOf, near3, hex, parseRgb, type Box } from "./input.ts";
 import type { Observe } from "./reader-controls-walk.ts";
@@ -62,7 +62,10 @@ async function showView(view: BrowserWindow, name: RailName): Promise<boolean> {
 }
 
 async function openGroup(view: BrowserWindow, key: string): Promise<void> {
-  await switchWorkspace(view, key === "recent" ? null : key, 6000);
+  const expanded = await js<string | null>(view, `document.querySelector('[data-testid="context-toggle-${key}"]')?.getAttribute("aria-expanded") ?? null`);
+  const disabled = await js<boolean>(view, `Boolean(document.querySelector('[data-testid="context-toggle-${key}"]')?.disabled)`);
+  if (expanded !== "true" && !disabled) await clickTestId(view, `context-toggle-${key}`);
+  await waitUntil(view, `document.querySelector('[data-testid="context-toggle-${key}"]')?.getAttribute("aria-expanded") === "true" && !document.querySelector('[data-testid="sidebar-loading"]')`, 3000);
 }
 
 // ------------------------------------------------------------------------------------------------------------------------ view-main-linkage
@@ -81,7 +84,7 @@ async function walkLinkage(env: ViewEnv): Promise<void> {
   await call("project.addMaterial", { projectId, kind: "resource", targetId: videoId }).catch(() => null);
   // In the project, with nothing open.
   await showView(view, "home");
-  await switchWorkspace(view, projectId, 6000);
+  await clickTestId(view, `context-open-${projectId}`);
   await waitContextKey(view, projectId);
   await closeTabs(view, "all");
   // The board in the whiteboard view.
@@ -200,7 +203,7 @@ async function walkHiddenLayers(env: ViewEnv): Promise<void> {
   const problems: string[] = [];
   const detail: Record<string, unknown> = {};
   await showView(view, "home");
-  await switchWorkspace(view, projectId, 6000);
+  await clickTestId(view, `context-open-${projectId}`);
   await waitContextKey(view, projectId);
   await closeTabs(view, "all");
   // A mind map with a node of its own.
@@ -274,7 +277,7 @@ async function walkHiddenLayers(env: ViewEnv): Promise<void> {
 async function openRecentRows(view: BrowserWindow, count: number): Promise<number> {
   await showView(view, "home");
   await openGroup(view, "recent");
-  const ids = await js<string[]>(view, `[...document.querySelectorAll('[data-testid="sidebar"][data-view="home"] [data-testid="workspace-body-recent"] [data-testid^="sidebar-item-note-"]')].map((el) => el.getAttribute("data-testid"))`);
+  const ids = await js<string[]>(view, `[...document.querySelectorAll('[data-testid="sidebar"][data-view="home"] [data-testid="context-recent"] [data-testid^="sidebar-item-note-"]')].map((el) => el.getAttribute("data-testid"))`);
   let opened = 0;
   for (const id of ids.slice(0, count)) {
     const before = await js<number>(view, `${HOST}?.querySelectorAll('[data-testid="view-dock"] [data-testid="tab"]').length ?? 0`);
@@ -293,7 +296,7 @@ async function walkReopen(env: ViewEnv): Promise<void> {
   const problems: string[] = [];
   const detail: Record<string, unknown> = {};
   await showView(view, "home");
-  await switchWorkspace(view, null, 6000);
+  await clickTestId(view, "context-open-recent");
   await waitContextKey(view, "");
   await closeTabs(view, "all");
   await openLibrary(view);
@@ -359,7 +362,7 @@ async function walkQuitSave(env: ViewEnv): Promise<void> {
   type State = { preset?: string; state?: { preset?: string } };
   const preset = async () => { const value = (await call("workspace.loadContext", { contextId: null })).value as State | undefined; return value?.state?.preset ?? value?.preset ?? null; };
   await showView(view, "home");
-  await switchWorkspace(view, null, 6000);
+  await clickTestId(view, "context-open-recent");
   await waitContextKey(view, "");
   await chooseMenu(view, "layout-menu", "layout-two");
   // The two columns are saved by the usual pause.

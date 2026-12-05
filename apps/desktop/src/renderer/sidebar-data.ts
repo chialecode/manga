@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   SIDEBAR_PAGE_MAX, contextFromKey, contextKey,
   type ContextId, type RailPatch, type RailPreference, type RailView, type SidebarItem, type SidebarSection, type SidebarView,
@@ -7,19 +7,25 @@ import { attempt } from "./lib/api.ts";
 import { useServices } from "./workspace/services.tsx";
 
 /**
- * What the sidebar and its cards read (A-99, A-153, 交互设计 2.10): the answer of `workspace.sidebar` for the active workspace and view,
- * cached by `<view>|<context>` so switching icons or workspaces draws immediately while refreshing in the background.
+ * What the sidebar and its cards read (A-99, 交互设计 2.10): the answer of `workspace.sidebar` for a view, kept for the views already seen so that a
+ * click on an icon draws the list at once and the answer then replaces it, and the pages "更多" asks for.
  */
 export type SidebarCache = Map<string, SidebarView>;
 export const createSidebarCache = (): SidebarCache => new Map();
 
-/** The rail's own state, which the views read and change: hidden icons, icon order, display mode and active view. */
+/** The rail's own state, which the views read and change: which groups are open in each, and (for the rail itself) which icons are out and which view is on. */
 export const RailContext = createContext<{ rail: RailPreference; change: (patch: RailPatch) => void; cache: SidebarCache } | null>(null);
 
 export function useRail() {
   const value = useContext(RailContext);
   if (!value) throw new Error("no rail around this component");
   return value;
+}
+
+/** The groups that are open in a view: the ones the person opened, else "最近"; the context on screen is always open. */
+export function openKeysOf(rail: RailPreference, view: RailView, current: ContextId): string[] {
+  const kept = rail.open[view] ?? [""];
+  return [...new Set([...kept, contextKey(current)])];
 }
 
 export type More = { items: SidebarItem[]; next: string | null };
@@ -34,28 +40,31 @@ export type SidebarData = {
   reload: () => void;
 };
 
-const cacheKeyOf = (view: RailView, contextId: ContextId) => (view === "downloads" ? "downloads" : `${view}|${contextKey(contextId)}`);
 const sectionKey = (view: string, contextId: ContextId, type: string) => `${view}|${contextKey(contextId)}|${type}`;
-const sectionParam = (type: string): { section?: "workspace" | "works" } => (type === "workspace" || type === "works" ? { section: type } : {});
+/** The kind a page of the home is asked for: none for its one list of every kind (A-103). */
+const kindOf = (view: RailView, type: string) => (view === "home" && type !== "all" ? { type } : {});
 export { sectionKey };
 
 /**
- * The answer for one view of the active workspace (A-153). It reloads when the view, active workspace or underlying data change;
- * an answer that arrives after a newer request is dropped, and expanded "更多" pages are re-fetched to their current length.
+ * The answer for one view. It is asked again when the view, the groups that are open or the context on screen change, and when something the lists show
+ * has changed (a conversation, a project, the shelf, or a command of `lib/lists-changed.ts`); an answer that comes after a newer question is dropped.
+ * The sections that were opened with "更多" are asked for again, to the length they had, so a refresh does not close them.
  */
 export function useSidebarData(view: RailView): SidebarData {
   const s = useServices();
-  const { cache } = useRail();
-  const activeContext = view === "downloads" ? null : s.currentContext;
-  const cacheKey = cacheKeyOf(view, activeContext);
-  const [data, setData] = useState<SidebarView | null>(() => cache.get(cacheKey) ?? null);
-  const [status, setStatus] = useState<SidebarData["status"]>(() => (cache.has(cacheKey) ? "ready" : "loading"));
+  const { rail, cache } = useRail();
+  const [data, setData] = useState<SidebarView | null>(() => cache.get(view) ?? null);
+  const [status, setStatus] = useState<SidebarData["status"]>(() => (cache.has(view) ? "ready" : "loading"));
   const [more, setMore] = useState<Record<string, More>>({});
   const moreRef = useRef(more);
   moreRef.current = more;
   const latest = useRef(0);
   const loadingSections = useRef(new Set<string>());
   const [again, setAgain] = useState(0);
+  const open = useMemo(() => openKeysOf(rail, view, s.currentContext), [rail, view, s.currentContext]);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const wanted = open.join("\n");
   const versionKey = `${s.conversationVersion}|${s.projectsVersion}|${s.shelfKey}|${s.listsVersion}`;
   const seenVersion = useRef(versionKey);
   const setErrorRef = useRef(s.setError);
@@ -65,28 +74,28 @@ export function useSidebarData(view: RailView): SidebarData {
     if (seenVersion.current === versionKey) return;
     seenVersion.current = versionKey;
     for (const key of cache.keys()) {
-      if (key !== cacheKey) cache.delete(key);
+      if (key !== view) cache.delete(key);
     }
-  }, [versionKey, cacheKey, cache]);
+  }, [versionKey, view, cache]);
 
   useEffect(() => {
-    const kept = cache.get(cacheKey) ?? null;
+    const kept = cache.get(view) ?? null;
     setData(kept);
     setStatus(kept ? "ready" : "loading");
     setMore({});
-  }, [cacheKey, cache]);
+  }, [view, cache]);
 
   useEffect(() => {
     const mine = ++latest.current;
     void (async () => {
-      const result = await attempt<SidebarView>("workspace.sidebar", { view, contextId: activeContext });
+      const result = await attempt<SidebarView>("workspace.sidebar", { view, open: openRef.current.map((key) => contextFromKey(key)) });
       if (mine !== latest.current) return;
       if (!result.ok || !Array.isArray(result.value?.groups)) { setStatus("error"); return; }
-      cache.set(cacheKey, result.value);
+      cache.set(view, result.value);
       setData(result.value);
       setStatus("ready");
-      const prefix = `${view}|${contextKey(activeContext)}|`;
-      const kept = Object.entries(moreRef.current).filter(([key]) => key.startsWith(prefix));
+      // The sections that were opened with "更多" are read again, to the length they had.
+      const kept = Object.entries(moreRef.current).filter(([key]) => key.startsWith(`${view}|`));
       if (kept.length === 0) return;
       const refreshed: Record<string, More> = {};
       await Promise.all(kept.map(async ([key, before]) => {
@@ -97,13 +106,13 @@ export function useSidebarData(view: RailView): SidebarData {
         if (!section || section.nextCursor === null) return;
         const size = Math.min(SIDEBAR_PAGE_MAX, Math.max(20, before.items.length));
         const page = await attempt<{ items: SidebarItem[]; nextCursor: string | null }>("workspace.items", {
-          view, contextId: contextFromKey(ctx), ...sectionParam(type), limit: size, cursor: section.nextCursor,
+          view, contextId: contextFromKey(ctx), ...kindOf(view, type), limit: size, cursor: section.nextCursor,
         });
         if (page.ok) refreshed[key] = { items: page.value.items, next: page.value.nextCursor };
       }));
-      if (mine === latest.current) setMore((current) => ({ ...Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith(prefix))), ...refreshed }));
+      if (mine === latest.current) setMore((current) => ({ ...Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith(`${view}|`))), ...refreshed }));
     })();
-  }, [view, activeContext, cacheKey, cache, s.conversationVersion, s.projectsVersion, s.shelfKey, s.listsVersion, again]);
+  }, [view, wanted, cache, s.conversationVersion, s.projectsVersion, s.shelfKey, s.listsVersion, again]);
 
   const loadMore = useCallback(async (contextId: ContextId, type: string, cursor: string | null) => {
     if (cursor === null) return;
@@ -113,7 +122,7 @@ export function useSidebarData(view: RailView): SidebarData {
     const mine = latest.current;
     try {
       const page = await attempt<{ items: SidebarItem[]; nextCursor: string | null }>("workspace.items", {
-        view, contextId, ...sectionParam(type), limit: 20, cursor,
+        view, contextId, ...kindOf(view, type), limit: 20, cursor,
       });
       if (mine !== latest.current) return;
       if (!page.ok) { setErrorRef.current(page.error.message); return; }

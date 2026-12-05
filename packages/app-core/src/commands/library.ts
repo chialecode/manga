@@ -93,9 +93,7 @@ export function libraryModule(app: LibraryHost): MangaModule {
         app.assertWritable();
         const { contextId } = envelope.input as { contextId: ContextId };
         // A project that no longer exists is not somewhere to come back to.
-        const resolved = contextId && app.projects.exists(contextId) ? contextId : null;
-        app.workspaces.touch(resolved);
-        return writeShell(app.store, readShell(app.store), { lastContext: resolved }, envelope);
+        return writeShell(app.store, readShell(app.store), { lastContext: contextId && app.projects.exists(contextId) ? contextId : null }, envelope);
       });
       app.runtime.registerCommand("manga.library", "library.importText", (envelope, signal) => {
         app.assertWritable();

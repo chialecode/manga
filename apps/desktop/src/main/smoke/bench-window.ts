@@ -217,7 +217,7 @@ export async function measureScaleWindowBench(appService: MangaProductApp, grant
     if (!side || side.getAttribute("data-view") !== ${JSON.stringify(name)} || !${DRAWN}(side)) return false;
     if (side.querySelector('[data-testid="sidebar-loading"], p.sidebar-empty:not([data-testid])')) return false;
     // What the view holds is drawn: a place with its name, the downloads, or the sentence that says there is nothing (no project to hold whiteboards, a list with no rows).
-    return Boolean(side.querySelector('[data-testid^="workspace-body-"], [data-testid="sidebar-downloads"], [data-testid="sidebar-no-projects"], [data-testid^="sidebar-empty-"]'));
+    return Boolean(side.querySelector('[data-testid^="context-open-"], [data-testid="sidebar-downloads"], [data-testid="sidebar-no-projects"], [data-testid^="sidebar-empty-"]'));
   })()`;
   await railTo(view, "home");
   await ensureSidebar(view);

@@ -6,7 +6,7 @@ import type { BrowserWindow } from "electron";
 import { DrizzleStore, PRODUCT_SCHEMA_VERSION } from "@manga/storage-drizzle";
 import { MangaProductApp, TestVault } from "@manga/app-core";
 import { testHooks } from "../test-hooks.ts";
-import { DRAWN, clickTestId, closeTabs, pressChord, railTo, setField, sleep, switchWorkspace, waitFrames, waitUntil } from "./driver.ts";
+import { DRAWN, clickTestId, closeTabs, pressChord, railTo, setField, sleep, waitFrames, waitUntil } from "./driver.ts";
 import { callOk as ok, capturePage, caller, ensureDock, js, readSamplePath as sampleDir, toRail, type SmokeCall as Call } from "./common.ts";
 import { waitRun } from "./loop-media.ts";
 
@@ -223,7 +223,8 @@ export async function runProposalObservations(input: {
     await view.webContents.reload();
     await toRail(view);
     await railTo(view, "home");
-    await switchWorkspace(view, projectId, 6000);
+    await clickTestId(view, `context-open-${projectId}`, 6000);
+    await waitUntil(view, `${HOST}?.getAttribute("data-context") === ${JSON.stringify(projectId)}`, 6000);
     await ensureDock(view);
     await clickTestId(view, "dock-tab-chat", 3000);
 
@@ -665,7 +666,7 @@ export async function runProposalObservations(input: {
           await view.webContents.reload();
           await toRail(view);
           await railTo(view, "home");
-          await switchWorkspace(view, projectId, 6000);
+          await clickTestId(view, `context-open-${projectId}`, 6000);
           await ensureDock(view);
           await scrollDockBottom();
 
@@ -797,7 +798,8 @@ export async function runProposalObservations(input: {
 
         // Switch to "最近" conversation: the 联网 switch does not offer reading web pages there.
         await railTo(view, "home");
-        await switchWorkspace(view, null, 6000);
+        await clickTestId(view, "context-open-recent", 6000);
+        await waitUntil(view, `${HOST}?.getAttribute("data-context") === ""`, 6000);
         await ensureDock(view);
         await waitUntil(view, `document.querySelector('[data-testid="chat-pill-search"]')`, 4000);
         const webpageInRecent = await js<boolean>(view, `(document.querySelector('[data-testid="chat-pill-search"]')?.getAttribute("title") ?? "").includes("读取网页")`);
