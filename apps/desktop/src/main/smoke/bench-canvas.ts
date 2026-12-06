@@ -240,7 +240,8 @@ export async function measureCanvasBench(appService: MangaProductApp, grant: str
     y += 30;
     mouse("mousemove", window, { x, y });
     await frame();
-    mouse("mouseup", window, { x, y });
+    // Dispatch mouseup on a DOM Node (matching real pointer release) so @xyflow/system v13's domNode.contains(event.target) receives a Node.
+    mouse("mouseup", document.elementFromPoint(x, y) ?? target, { x, y });
     return { samples, id };
   })()`);
 
