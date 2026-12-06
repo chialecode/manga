@@ -177,15 +177,13 @@ export function DockPanel(props: {
     onSelectTab(view);
   };
   const toggleSelectedTag = useCallback((tag: string | null) => {
-    setSelectedTag((prev) => {
-      const next = tag === null || prev === tag ? null : tag;
-      if (next && shownKind === "conversation") {
-        setCardFocus(null);
-        onSelectTab("all");
-      }
-      return next;
-    });
-  }, [shownKind, onSelectTab]);
+    const next = tag === null || selectedTag === tag ? null : tag;
+    setSelectedTag(next);
+    if (next && shownKind === "conversation") {
+      setCardFocus(null);
+      onSelectTab("all");
+    }
+  }, [selectedTag, shownKind, onSelectTab]);
 
   const onTabListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "ArrowRight" || event.key === "ArrowLeft" || event.key === "Home" || event.key === "End") {

@@ -83,6 +83,7 @@ export function useScreenshots(deps: {
           <p className="detail-muted" data-testid="shot-popout-saved">{t("screenshot.saved", { title: shot.title })}</p>
           {shown.image ? <img className="shot-popout-image" data-testid="shot-popout-image" src={shown.image} alt={t("screenshot.thumb")} /> : null}
           <TagStrip
+            key={shot.id}
             t={t}
             tags={shown.tags}
             testIdPrefix="shot-popout-tag"

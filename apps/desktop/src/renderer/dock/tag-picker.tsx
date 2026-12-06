@@ -4,6 +4,7 @@ import { NOTE_TAG_MAX } from "@manga/contracts";
 import type { Translator } from "@manga/i18n";
 import { asArray, attempt } from "../lib/api.ts";
 import { isImeEvent } from "../lib/ime.ts";
+import { isNodeLike } from "../lib/popout.tsx";
 
 type T = Translator["t"];
 
@@ -33,13 +34,6 @@ export function TagStrip(props: {
   const { t, testIdPrefix, disabled, onOpenChange } = props;
   const tags = useMemo(() => (Array.isArray(props.tags) ? props.tags : []), [props.tags]);
   const [open, setOpen] = useState(false);
-  const setPopoverOpen = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
-    setOpen((prev) => {
-      const value = typeof next === "function" ? next(prev) : next;
-      if (value !== prev) onOpenChange?.(value);
-      return value;
-    });
-  }, [onOpenChange]);
   const [recent, setRecent] = useState<string[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -47,11 +41,20 @@ export function TagStrip(props: {
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const mounted = useRef(true);
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
 
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
+    return () => {
+      mounted.current = false;
+      onOpenChangeRef.current?.(false);
+    };
   }, []);
+
+  useEffect(() => {
+    onOpenChangeRef.current?.(open);
+  }, [open]);
 
   const loadRecent = useCallback(async () => {
     const res = await attempt<{ tags?: string[] }>("tags.recent", { limit: 24 });
@@ -63,17 +66,17 @@ export function TagStrip(props: {
     if (!open) return;
     void loadRecent();
     inputRef.current?.focus();
-    // Use the element's ownerDocument so outside-click works both in the main window and inside PopoutWindow portals.
+    // Use `ownerDocument` + cross-realm `isNodeLike` so outside-click works both in the main window and detached PopoutWindows.
     const doc = rootRef.current?.ownerDocument ?? document;
     const onDown = (event: MouseEvent) => {
-      if (rootRef.current && event.target instanceof Node && !rootRef.current.contains(event.target)) {
-        setPopoverOpen(false);
+      if (rootRef.current && isNodeLike(event.target) && !rootRef.current.contains(event.target)) {
+        setOpen(false);
         setDraft("");
       }
     };
     doc.addEventListener("mousedown", onDown);
     return () => { doc.removeEventListener("mousedown", onDown); };
-  }, [open, loadRecent, setPopoverOpen]);
+  }, [open, loadRecent]);
 
   const commit = useCallback(async (nextTags: string[]) => {
     if (busy || disabled) return;
@@ -153,7 +156,7 @@ export function TagStrip(props: {
           aria-label={t("notes.tagAdd")}
           disabled={disabled}
           onClick={() => {
-            setPopoverOpen((prev) => {
+            setOpen((prev) => {
               if (prev) setDraft("");
               return !prev;
             });
@@ -172,7 +175,7 @@ export function TagStrip(props: {
               if (event.key === "Escape" && !isImeEvent(event, composing)) {
                 event.preventDefault();
                 event.stopPropagation();
-                setPopoverOpen(false);
+                setOpen(false);
                 setDraft("");
               }
             }}

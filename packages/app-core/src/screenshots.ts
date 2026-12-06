@@ -260,6 +260,14 @@ export class ScreenshotService {
     return { items: rows.map((row) => viewOf(row, Boolean(this.files.pathOf(row.file_id)))), total };
   }
 
+  /** Lists all screenshots of a resource without tag pre-filtering or limit truncation (for spoiler-first Agent filtering). */
+  listForResource(resourceId: string, workId?: string): ScreenshotView[] {
+    const where = workId ? "resource_id = ? AND work_id = ?" : "resource_id = ?";
+    const params = workId ? [resourceId, workId] : [resourceId];
+    const rows = this.store.sqlite.prepare(`SELECT * FROM screenshots WHERE ${where} ORDER BY captured_at DESC, id DESC`).all(...params) as Row[];
+    return rows.map((row) => viewOf(row, Boolean(this.files.pathOf(row.file_id))));
+  }
+
   /** The file on disk, for the picture handle and for opening the folder. */
   pathOf(id: string): string {
     const row = this.store.sqlite.prepare("SELECT file_id AS fileId FROM screenshots WHERE id = ?").get(id) as { fileId: string } | undefined;

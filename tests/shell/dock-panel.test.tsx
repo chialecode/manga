@@ -9,6 +9,7 @@ import { Composer } from "../../apps/desktop/src/renderer/components/chat/compos
 import { DockContextStrip, DockTopicBar } from "../../apps/desktop/src/renderer/dock/dock-chat-tab.tsx";
 import { QuickNoteModal } from "../../apps/desktop/src/renderer/components/capture/quick-note-modal.tsx";
 import { useScreenshots } from "../../apps/desktop/src/renderer/hooks/use-screenshots.tsx";
+import { setPopoutOpener } from "../../apps/desktop/src/renderer/lib/popout.tsx";
 import { captureEditableTarget } from "../../apps/desktop/src/renderer/voice/editable-target.ts";
 import { resetCovers } from "../../apps/desktop/src/renderer/lib/covers.ts";
 import { quoteTags } from "../../apps/desktop/src/renderer/lib/quote-tags.ts";
@@ -1096,13 +1097,18 @@ describe("Right Dock Chat and All Tabs", () => {
     fireEvent.click(screen.getByTestId("quick-note-send"));
     await waitFor(() => expect(savedModal).toEqual([{ text: "带标签的速记", tags: ["作画"] }]));
 
-    // One-click tagging inside shot-popout immediately after taking a screenshot + IME safety on tag creation.
+    // One-click tagging inside shot-popout immediately after taking a screenshot, IME safety, cross-realm outside-click,
+    // and clean state reset when a second screenshot replaces the popout.
     cleanup();
     const shotPopoutCalls: Array<Record<string, unknown>> = [];
+    let shotSeq = 0;
     installHost({
       overrides: {
-        "screenshot.save": () => ({ screenshot: { id: "shot_pop_1", title: "第 1 话 · 00:10", tags: [] } }),
-        "screenshot.image": () => ({ url: "manga-media://h/shot/pop1" }),
+        "screenshot.save": () => {
+          shotSeq += 1;
+          return { screenshot: { id: `shot_pop_${shotSeq}`, title: `第 ${shotSeq} 话 · 00:10`, tags: [] } };
+        },
+        "screenshot.image": (input) => ({ url: `manga-media://h/shot/${String(input.screenshotId)}` }),
         "tags.recent": () => ({ tags: ["作画", "伏笔"] }),
         "screenshot.tags": (input) => {
           shotPopoutCalls.push(input);
@@ -1110,37 +1116,61 @@ describe("Right Dock Chat and All Tabs", () => {
         },
       },
     });
-    function ShotPopoutHarness() {
-      const shots = useScreenshots({ i18n, setError: vi.fn(), setNotice: vi.fn(), contextId: null });
-      return (
-        <div>
-          <button
-            type="button"
-            data-testid="trigger-shot"
-            onClick={() => { void shots.port.save({ resourceId: "res_v1", data: "AA==", video: { positionMs: 10_000 } }); }}
-          >
-            take
-          </button>
-          {shots.dialog}
-        </div>
-      );
+    const iframe = document.createElement("iframe");
+    document.body.appendChild(iframe);
+    const foreignWin = iframe.contentWindow!;
+    const foreignDoc = iframe.contentDocument!;
+    setPopoutOpener(() => foreignWin);
+    try {
+      function ShotPopoutHarness() {
+        const shots = useScreenshots({ i18n, setError: vi.fn(), setNotice: vi.fn(), contextId: null });
+        return (
+          <div>
+            <button
+              type="button"
+              data-testid="trigger-shot"
+              onClick={() => { void shots.port.save({ resourceId: "res_v1", data: "AA==", video: { positionMs: 10_000 } }); }}
+            >
+              take
+            </button>
+            {shots.dialog}
+          </div>
+        );
+      }
+      render(<ShotPopoutHarness />);
+      fireEvent.click(screen.getByTestId("trigger-shot"));
+      const shotPopout = await within(foreignDoc.body).findByTestId("shot-popout");
+      fireEvent.click(within(shotPopout).getByTestId("shot-popout-tag-add"));
+      const shotPop = await within(shotPopout).findByTestId("shot-popout-tag-popover");
+      fireEvent.click(await within(shotPop).findByTestId("shot-popout-tag-pick-作画"));
+      await waitFor(() => expect(shotPopoutCalls).toContainEqual({ screenshotId: "shot_pop_1", tags: ["作画"] }));
+      // IME composition Enter must not commit prematurely; regular Enter creates the new tag.
+      const tagInput = within(shotPop).getByTestId("shot-popout-tag-input");
+      fireEvent.compositionStart(tagInput);
+      fireEvent.change(tagInput, { target: { value: "名场面" } });
+      fireEvent.keyDown(tagInput, { key: "Enter", isComposing: true });
+      expect(shotPopoutCalls).toHaveLength(1);
+      fireEvent.compositionEnd(tagInput);
+      fireEvent.keyDown(tagInput, { key: "Enter" });
+      await waitFor(() => expect(shotPopoutCalls).toContainEqual({ screenshotId: "shot_pop_1", tags: ["作画", "名场面"] }));
+      // Cross-realm outside-click inside detached popout closes the tag popover cleanly.
+      const savedBanner = within(shotPopout).getByTestId("shot-popout-saved");
+      expect(savedBanner instanceof window.Node).toBe(false);
+      fireEvent.mouseDown(savedBanner);
+      await waitFor(() => expect(within(shotPopout).queryByTestId("shot-popout-tag-popover")).toBeNull());
+      // Open popover on shot 1, then take shot 2 -> TagStrip remounts via key={shot.id}, resetting open state & holdEscape.
+      fireEvent.click(within(shotPopout).getByTestId("shot-popout-tag-add"));
+      await within(shotPopout).findByTestId("shot-popout-tag-popover");
+      fireEvent.click(screen.getByTestId("trigger-shot"));
+      await waitFor(() => expect(within(foreignDoc.body).getByTestId("shot-popout-saved").textContent).toContain("第 2 话"));
+      expect(within(foreignDoc.body).queryByTestId("shot-popout-tag-popover")).toBeNull();
+      // Escape now closes the popout directly (holdEscape was cleanly reset by unmount).
+      fireEvent.keyDown(foreignWin, { key: "Escape" });
+      await waitFor(() => expect(within(foreignDoc.body).queryByTestId("shot-popout")).toBeNull());
+      expect(host.calls.length).toBeGreaterThan(0);
+    } finally {
+      setPopoutOpener(null);
+      iframe.remove();
     }
-    render(<ShotPopoutHarness />);
-    fireEvent.click(screen.getByTestId("trigger-shot"));
-    const shotPopout = await screen.findByTestId("shot-popout");
-    fireEvent.click(within(shotPopout).getByTestId("shot-popout-tag-add"));
-    const shotPop = await within(shotPopout).findByTestId("shot-popout-tag-popover");
-    fireEvent.click(await within(shotPop).findByTestId("shot-popout-tag-pick-作画"));
-    await waitFor(() => expect(shotPopoutCalls).toContainEqual({ screenshotId: "shot_pop_1", tags: ["作画"] }));
-    // IME composition Enter must not commit prematurely; regular Enter creates the new tag.
-    const tagInput = within(shotPop).getByTestId("shot-popout-tag-input");
-    fireEvent.compositionStart(tagInput);
-    fireEvent.change(tagInput, { target: { value: "名场面" } });
-    fireEvent.keyDown(tagInput, { key: "Enter", isComposing: true });
-    expect(shotPopoutCalls).toHaveLength(1);
-    fireEvent.compositionEnd(tagInput);
-    fireEvent.keyDown(tagInput, { key: "Enter" });
-    await waitFor(() => expect(shotPopoutCalls).toContainEqual({ screenshotId: "shot_pop_1", tags: ["作画", "名场面"] }));
-    expect(host.calls.length).toBeGreaterThan(0);
   });
 });

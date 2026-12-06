@@ -229,6 +229,41 @@ describe("media tags, MRU recent tags, and cross-work scope.records filtering (A
       expect(ok<{ screenshot: { tags: string[] } }>(await run(ctx, "screenshot.get", { screenshotId: early.id }, as)).screenshot.tags).toEqual(["已看标签"]);
       expect((await run(ctx, "screenshot.get", { screenshotId: late.id }, as)).error?.code).toBe("SCOPE_DENIED");
 
+      // Spoiler-guard oracle defense: probing a spoiler-only tag returns the exact same shape as a non-existent tag
+      // (`items: [], total: 0, withheld: 0`), and a newer unseen shot sharing a visible tag never crowds out `limit`.
+      const spoilerProbe = ok<{ items: unknown[]; total: number; withheld: number }>(
+        await run(ctx, "screenshot.list", { resourceId: video.resourceId, tag: "剧透标签" }, as),
+      );
+      const missingProbe = ok<{ items: unknown[]; total: number; withheld: number }>(
+        await run(ctx, "screenshot.list", { resourceId: video.resourceId, tag: "完全不存在" }, as),
+      );
+      expect(spoilerProbe).toEqual({ items: [], total: 0, withheld: 0 });
+      expect(spoilerProbe).toEqual(missingProbe);
+
+      // Add a newer unseen screenshot sharing "已看标签"; Agent query with `limit: 1` must still return `early`.
+      ok(await run(ctx, "screenshot.save", {
+        resourceId: video.resourceId,
+        data: await png(),
+        video: { positionMs: 40_000 },
+        tags: ["已看标签"],
+      }));
+      const visibleTagged = ok<{ items: Array<{ id: string }>; total: number; withheld: number }>(
+        await run(ctx, "screenshot.list", { resourceId: video.resourceId, tag: "已看标签", limit: 1 }, as),
+      );
+      expect(visibleTagged).toMatchObject({ total: 1, withheld: 0, items: [{ id: early.id }] });
+
+      // Operation log records `screenshot.tags` with objectKind = "screenshot" and title.
+      ok(await run(ctx, "screenshot.tags", { screenshotId: early.id, tags: ["已看标签", "日志检查"] }));
+      const logs = ok<{ entries: Array<{ action: string; objectKind: string | null; objectId: string | null; objectLabel: string | null }> }>(
+        await run(ctx, "log.query", { limit: 20 }),
+      );
+      expect(logs.entries).toContainEqual(expect.objectContaining({
+        action: "screenshot.tags",
+        objectKind: "screenshot",
+        objectId: early.id,
+        objectLabel: expect.stringContaining("权限测试 01"),
+      }));
+
       // Turning off voice module disables capture.tags cleanly with CAPABILITY_UNAVAILABLE.
       ok(await run(ctx, "settings.setModule", { featureId: "voice", enabled: false }));
       const offRes = await run(ctx, "capture.tags", { sessionId: cap.sessionId, tags: ["测试"] });

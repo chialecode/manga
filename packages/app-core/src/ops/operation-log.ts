@@ -228,6 +228,8 @@ export function describeObject(store: DrizzleStore, input: unknown, value: unkno
   if (resourceId) return { kind: "resource", id: resourceId, label: label("SELECT title AS label FROM resources WHERE id = ?", resourceId) };
   const objectId = pick("objectId");
   if (objectId) return { kind: "note", id: objectId, label: label("SELECT title AS label FROM content_objects WHERE id = ?", objectId) };
+  const screenshotId = pick("screenshotId") ?? nested("screenshot");
+  if (screenshotId) return { kind: "screenshot", id: screenshotId, label: label("SELECT title AS label FROM screenshots WHERE id = ?", screenshotId) };
   const pathId = pick("pathId");
   // Only the folder's own name is kept: the log says which path was meant without writing where it is on this machine.
   if (pathId) return { kind: "libraryPath", id: pathId, label: label("SELECT path AS label FROM library_paths WHERE id = ?", pathId)?.split(/[\\/]/).filter(Boolean).pop() ?? null };
