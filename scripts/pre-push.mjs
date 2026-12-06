@@ -66,9 +66,28 @@ export function planPrePushTests(changedFiles, { forceFull = false } = {}) {
   return { mode: 'related', files: codeFiles, skipGateCases };
 }
 
+const GIT_HOOK_ENV_VARS = [
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_COMMON_DIR',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_PREFIX',
+  'GIT_SUPER_PREFIX',
+];
+
+/** Return a copy of `baseEnv` without Git hook repo-context vars so child tests in temp dirs never touch the parent repo. */
+export function cleanGitEnv(baseEnv = process.env) {
+  const env = { ...baseEnv };
+  for (const key of GIT_HOOK_ENV_VARS) delete env[key];
+  return env;
+}
+
 /** Files changed between `origin/main` (or `HEAD~1`) and `HEAD`, plus working-tree edits, split into existing vs deleted, or `null` if git diff fails. */
 function collectChangedFiles(cwd = root) {
-  const git = (args) => spawnSync('git', args, { cwd, encoding: 'utf8' });
+  const env = cleanGitEnv();
+  const git = (args) => spawnSync('git', args, { cwd, env, encoding: 'utf8' });
   const base = git(['merge-base', 'HEAD', 'origin/main']);
   const ref = base.status === 0 && base.stdout.trim() ? base.stdout.trim() : 'HEAD~1';
   const committed = git(['diff', '--name-only', `${ref}...HEAD`]);
@@ -93,7 +112,7 @@ export function runLogged(command, args, { cwd = root, logFile, mirror = true, a
   const log = fs.createWriteStream(logFile, { flags: append ? 'a' : 'w' });
   log.write(`$ ${path.basename(command)} ${args.join(' ')}\nstarted ${new Date().toISOString()}\n\n`);
   return new Promise((resolve) => {
-    const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(command, args, { cwd, env: cleanGitEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
     const forward = (chunk, stream) => { log.write(chunk); if (mirror) stream.write(chunk); };
     child.stdout.on('data', (chunk) => forward(chunk, process.stdout));
     child.stderr.on('data', (chunk) => forward(chunk, process.stderr));

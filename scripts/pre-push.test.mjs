@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { planPrePushTests, pruneLogs, runLogged } from './pre-push.mjs';
+import { cleanGitEnv, planPrePushTests, pruneLogs, runLogged } from './pre-push.mjs';
 
 const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'manga-hook-'));
 
@@ -92,4 +92,37 @@ test('planPrePushTests chooses skip, related, or full and skipGateCases based on
   assert.equal(planPrePushTests(['apps/desktop/tsconfig.json']).mode, 'full');
   assert.deepEqual(planPrePushTests(['apps/desktop/src/main/index.ts'], { forceFull: true }), { mode: 'full', files: [], skipGateCases: false });
   assert.deepEqual(planPrePushTests(null), { mode: 'full', files: [], skipGateCases: false });
+});
+
+test('cleanGitEnv and runLogged scrub Git hook repo-context variables for child processes', async () => {
+  const cleaned = cleanGitEnv({
+    PATH: '/usr/bin',
+    GIT_DIR: '/repo/.git/worktrees/wt',
+    GIT_WORK_TREE: '/repo',
+    GIT_INDEX_FILE: '/repo/.git/index',
+    GIT_COMMON_DIR: '/repo/.git',
+    GIT_PREFIX: 'sub/',
+  });
+  assert.equal(cleaned.PATH, '/usr/bin');
+  for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX']) {
+    assert.equal(key in cleaned, false, `expected ${key} to be scrubbed`);
+  }
+
+  const tmp = dir();
+  const prevGitDir = process.env.GIT_DIR;
+  try {
+    process.env.GIT_DIR = '/should/not/leak';
+    const logFile = path.join(tmp, 'pre-push-env.log');
+    const code = await runLogged(
+      process.execPath,
+      ['-e', 'console.log("GIT_DIR=" + String(process.env.GIT_DIR ?? ""))'],
+      { cwd: tmp, logFile, mirror: false },
+    );
+    assert.equal(code, 0);
+    assert.ok(fs.readFileSync(logFile, 'utf8').includes('GIT_DIR=\n'));
+  } finally {
+    if (prevGitDir === undefined) delete process.env.GIT_DIR;
+    else process.env.GIT_DIR = prevGitDir;
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

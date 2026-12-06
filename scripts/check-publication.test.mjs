@@ -6,6 +6,14 @@ import { execFileSync } from 'node:child_process';
 import test from 'node:test';
 import { checkPublication, inspectPublication } from './check-publication.mjs';
 
+function cleanGitEnv() {
+  const env = { ...process.env };
+  for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_PREFIX', 'GIT_SUPER_PREFIX']) {
+    delete env[key];
+  }
+  return env;
+}
+
 test('rejects private values without echoing them in diagnostics', () => {
   const secret = 'sk-' + 'x'.repeat(32);
   const localPath = ['Z:', 'Users', 'synthetic-user', 'work'].join('\\');
@@ -27,7 +35,7 @@ test('allows portable configuration and official API examples', () => {
 
 test('checks untracked files and the index even after worktree cleanup', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'manga-publication-test-'));
-  const git = args => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
+  const git = args => execFileSync('git', args, { cwd: root, env: cleanGitEnv(), stdio: 'pipe' });
   try {
     git(['init', '-q']);
     fs.writeFileSync(path.join(root, 'report.txt'), 'ghp_' + 'x'.repeat(32));
@@ -51,7 +59,7 @@ test('checks untracked files and the index even after worktree cleanup', () => {
 
 test('batch index reading handles binary blobs, duplicate content, and deleted worktree files', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'manga-publication-batch-'));
-  const git = args => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
+  const git = args => execFileSync('git', args, { cwd: root, env: cleanGitEnv(), stdio: 'pipe' });
   try {
     git(['init', '-q']);
     const bin = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x0a, 0x0d, 0x0a, 0x1a, 0x00]);

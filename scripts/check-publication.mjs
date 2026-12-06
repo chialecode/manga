@@ -30,13 +30,31 @@ export function inspectPublication(file, bytes) {
   return { findings, binary };
 }
 
+const GIT_HOOK_ENV_VARS = [
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_COMMON_DIR',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_PREFIX',
+  'GIT_SUPER_PREFIX',
+];
+
+function cleanGitEnv() {
+  const env = { ...process.env };
+  for (const key of GIT_HOOK_ENV_VARS) delete env[key];
+  return env;
+}
+
 /**
  * Read every staged index entry's raw blob bytes in a single `git cat-file --batch` invocation
  * instead of spawning `git show :<file>` once per tracked file (avoids ~1,300 process spawns on Windows).
  */
-function readIndexSnapshots(root) {
+function readIndexSnapshots(root, env) {
   const lsOut = execFileSync('git', ['ls-files', '--stage', '-z'], {
     cwd: root,
+    env,
     maxBuffer: 64 * 1024 * 1024,
   }).toString('utf8');
   const entries = [];
@@ -53,6 +71,7 @@ function readIndexSnapshots(root) {
   const uniqueOids = [...new Set(entries.map(entry => entry.oid))];
   const batch = spawnSync('git', ['cat-file', '--batch'], {
     cwd: root,
+    env,
     input: `${uniqueOids.join('\n')}\n`,
     maxBuffer: 256 * 1024 * 1024,
   });
@@ -84,11 +103,12 @@ function readIndexSnapshots(root) {
 }
 
 export function checkPublication(root) {
-  const git = args => execFileSync('git', args, { cwd: root, maxBuffer: 64 * 1024 * 1024 });
+  const env = cleanGitEnv();
+  const git = args => execFileSync('git', args, { cwd: root, env, maxBuffer: 64 * 1024 * 1024 });
   const names = git(['ls-files', '--cached', '--others', '--exclude-standard', '-z'])
     .toString('utf8').split('\0').filter(Boolean);
   const indexByFile = new Map();
-  for (const { file, bytes } of readIndexSnapshots(root)) {
+  for (const { file, bytes } of readIndexSnapshots(root, env)) {
     const list = indexByFile.get(file);
     if (list) list.push(bytes);
     else indexByFile.set(file, [bytes]);
