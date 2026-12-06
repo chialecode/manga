@@ -32,9 +32,9 @@
 
 1. **开工**：`git status --short --branch`；从最新 `main` 切分支 `<type>/<issue号>-<简短描述>`（`feat`、`fix`、`docs`、`refactor`、`test`、`build`、`ci`、`chore`、`perf`）。新增模块、跨模块流程或公共契约（`@manga/contracts`、IPC、数据库 schema、插件协议）变化，先在 issue 里写清方案，必要时用[变更提案](../templates/change-proposal.md)与[模块规格](../templates/module-spec.md)。
 2. **实现**：找到同类操作的应用服务、数据所有者和可复用能力，避免旁路；完整实现正常流程与关键失败恢复路径；公共 API、schema、UI/Agent 调用方与文档一起更新；修改需求或行为时同步设计、交互与验收映射。
-3. **验证**：跑[快速门禁](quality-gates.md#gate-tiers) `node scripts/quick-gate.mjs`（改到打包相关时用 `--phases` 点名烟测阶段）；发布前以及改到打包、安装、更新、签名或发布链路时跑整套 `node scripts/stage.mjs gate`。失败先定位，不删断言、不放宽需求。
+3. **验证**：跑[快速门禁](quality-gates.md#gate-tiers) `node scripts/quick-gate.mjs`（改到打包相关时用 `--phases` 点名烟测阶段；本地快速全套单测另可用 `pnpm test:fast`）；发布前以及改到打包、安装、更新、签名或发布链路时跑整套 `node scripts/stage.mjs gate`。失败先定位，不删断言、不放宽需求。
 4. **提交**：Conventional Commits（`feat: …`、`fix(capture): …`），每个提交带 DCO 签名；按路径暂存并核对 `git diff --cached`。一个 PR 只做一件事；PR 合并时 squash 成一个提交，分支里提交几次都可以。
-5. **PR**：push 后建 PR，按模板写关联 issue、做了什么、验证（命令 / 结果 / 未运行项）、风险。碰了高风险清单就加 `risk:high` 标签。
+5. **PR**：push 后建 PR，按模板写关联 issue、做了什么、验证（全部使用普通列表 `- `，不写 `- [ ]` 任务复选框；若既有 PR 存在显式任务项，完成或合并前须由有权限的 Agent 通过 `gh pr edit` 勾选或清理）、风险。碰了高风险清单就加 `risk:high` 标签。
 6. **审查与审核前实机安装**：CI 通过后，由干净上下文的审查者（新开的子代理，或交给另一个 Agent）按 [REVIEW](../../REVIEW.md) 审查完整改动；作者不能自己审自己。阻塞项修完再审。凡是需要用户审核/实机测试的 PR（尤其是 `risk:high` 或界面/交互/安装行为改动），在请用户审核之前先在 PR 分支执行[开发版自动安装](#dev-install-at-handoff)更新本机 `MANGA Dev`，并把 `install-dev.json` 回执摘要写入 PR 正文或 `Agent：` 评论，让用户先测再审（A-140）。
 7. **合并**：低风险 PR 审查通过后由 Agent `gh pr merge <号> --squash --match-head-commit <头提交>` 合并；`risk:high` 的 PR 留给用户实机测试并审核后合并。不轮询长挂命令（如 `gh pr checks --watch`）。
 8. **合并后**：本地 `git switch main && git pull --ff-only`，运行[开发版自动安装](#dev-install-at-handoff)同步 `main`；在 issue 或对话里报告结果与一个首选下一步。

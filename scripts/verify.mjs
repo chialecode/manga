@@ -13,6 +13,8 @@ let failed = false;
 const skipTests = process.argv.includes('--skip-tests');
 // --skip-gate-cases: optional flag for local pre-push when neither tests/ nor gate.json changed (CI always runs check-gate-cases).
 const skipGateCases = process.argv.includes('--skip-gate-cases');
+// --docs-only: lightweight pure-Node check set for documentation-only PRs inside ci.yml's repository-quality job (no node_modules needed).
+const docsOnly = process.argv.includes('--docs-only');
 
 function runSync(command, args) {
   const result = spawnSync(command, args, { cwd: root, stdio: 'inherit' });
@@ -94,12 +96,20 @@ if (uncommentedSleeps.length > 0) {
 }
 
 const mjsFiles = collectScriptMjs(path.join(root, 'scripts'));
-const scriptTests = [
-  'scripts/check-publication.test.mjs',
-  'scripts/check-docs.test.mjs',
-  'scripts/stage-report.test.mjs',
-  'scripts/pre-push.test.mjs',
-];
+const scriptTests = docsOnly
+  ? [
+      'scripts/check-publication.test.mjs',
+      'scripts/check-docs.test.mjs',
+      'scripts/ci-scope.test.mjs',
+      'scripts/pre-push.test.mjs',
+    ]
+  : [
+      'scripts/check-publication.test.mjs',
+      'scripts/check-docs.test.mjs',
+      'scripts/ci-scope.test.mjs',
+      'scripts/stage-report.test.mjs',
+      'scripts/pre-push.test.mjs',
+    ];
 
 const hasWorkspace = fs.existsSync(path.join(root, 'pnpm-workspace.yaml'));
 const tscJs = path.join(root, 'node_modules/typescript/bin/tsc');
@@ -118,7 +128,7 @@ const staticChecks = [
   { command: 'git', args: ['diff', '--cached', '--check'] },
 ];
 
-if (hasWorkspace) {
+if (hasWorkspace && !docsOnly) {
   staticChecks.push({ command: process.execPath, args: ['scripts/check-deps.mjs'] });
   if (!fs.existsSync(path.join(root, 'node_modules'))) {
     console.error('FAILED application typecheck: node_modules missing; run pnpm install');
@@ -148,8 +158,11 @@ if (hasWorkspace) {
 
 // Run independent static checks, batched script unit tests, and syntax checks concurrently.
 const syntaxConcurrency = Math.min(8, Math.max(2, Math.floor(os.cpus().length / 2)));
+const syntaxChecks = docsOnly
+  ? Promise.resolve([])
+  : runPool(mjsFiles, syntaxConcurrency, (rel) => runAsync(process.execPath, ['--check', rel]));
 const [syntaxResults, scriptTestResult, staticResults] = await Promise.all([
-  runPool(mjsFiles, syntaxConcurrency, (rel) => runAsync(process.execPath, ['--check', rel])),
+  syntaxChecks,
   runAsync(process.execPath, ['--test', ...scriptTests]),
   Promise.all(staticChecks.map((check) => runAsync(check.command, check.args))),
 ]);
@@ -163,7 +176,7 @@ for (const result of [...syntaxResults, scriptTestResult, ...staticResults]) {
   }
 }
 
-if (hasWorkspace && workspaceToolsReady) {
+if (hasWorkspace && !docsOnly && workspaceToolsReady) {
   if (skipTests) {
     console.log('tests skipped (--skip-tests): node scripts/stage.mjs test runs them');
   } else if (!fs.existsSync(vitestJs)) {
@@ -174,5 +187,10 @@ if (hasWorkspace && workspaceToolsReady) {
   }
 }
 
-console.log(JSON.stringify({ status: failed ? 'failed' : 'passed', check: 'repository-quality', node: process.versions.node }));
+console.log(JSON.stringify({
+  status: failed ? 'failed' : 'passed',
+  check: 'repository-quality',
+  ...(docsOnly ? { mode: 'docs-only' } : {}),
+  node: process.versions.node,
+}));
 process.exitCode = failed ? 1 : 0;

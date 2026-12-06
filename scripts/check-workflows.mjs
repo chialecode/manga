@@ -97,6 +97,29 @@ function extractStepsFromJobBlock(jobBlock) {
   return steps;
 }
 
+function extractJobPermissions(jobBlock) {
+  const lines = jobBlock.replace(/\r\n/g, "\n").split("\n");
+  const permIdx = lines.findIndex((line) => /^    permissions:\s*$/.test(line));
+  if (permIdx < 0) return null;
+  const perms = {};
+  for (let i = permIdx + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (!line.trim() || /^\s*#/.test(line)) continue;
+    if (!/^      /.test(line)) break;
+    const match = /^      ([A-Za-z0-9_-]+):\s*([A-Za-z0-9_-]+)\s*$/.exec(line);
+    if (match) perms[match[1]] = match[2];
+  }
+  return perms;
+}
+
+function hasExactPermissions(perms, expected) {
+  if (!perms) return false;
+  const keys = Object.keys(perms).sort();
+  const expectedKeys = Object.keys(expected).sort();
+  if (keys.length !== expectedKeys.length) return false;
+  return keys.every((k, idx) => k === expectedKeys[idx] && perms[k] === expected[k]);
+}
+
 /**
  * Validate `.github/workflows/ci.yml` and `.github/workflows/release.yml` against `.github/actions-policy.json`
  * and the weekly Release Build Check workflow's security boundaries (A-126, A-142, AT-163).
@@ -119,6 +142,7 @@ export function validateWorkflows({
   for (const requiredPattern of [
     "actions/checkout@*",
     "actions/setup-node@*",
+    "actions/cache@*",
     "actions/upload-artifact@*",
     "actions/download-artifact@*",
   ]) {
@@ -145,11 +169,22 @@ export function validateWorkflows({
   }
 
   // Validate ci.yml invariants
+  const normalizedCi = ciText.replace(/\r\n/g, "\n");
+  const ciOnBlock = extractOnBlock(normalizedCi);
   if (/\bsecrets\./.test(ciText)) {
     errors.push("ci.yml: must not reference secrets");
   }
   if (/^\s*schedule:/m.test(ciText)) {
     errors.push("ci.yml: must not use schedule trigger");
+  }
+  if (/^\s*paths(?:-ignore)?:/m.test(ciOnBlock)) {
+    errors.push("ci.yml: must not use on.pull_request paths/paths-ignore filters (required check repository-quality must always run)");
+  }
+  const ciJobs = extractJobsBlocks(normalizedCi);
+  if (!ciJobs["repository-quality"]) {
+    errors.push("ci.yml: missing required job 'repository-quality'");
+  } else if (!/\bELECTRON_SKIP_BINARY_DOWNLOAD:\s*["']?1["']?/.test(ciJobs["repository-quality"])) {
+    errors.push("ci.yml: repository-quality must set ELECTRON_SKIP_BINARY_DOWNLOAD: \"1\"");
   }
 
   // Validate release.yml unified Release Build Check contract (A-142, AT-163)
@@ -185,8 +220,8 @@ export function validateWorkflows({
   }
 
   // Global no-publish / read-only security boundaries
-  if (/\bcontents:\s*write\b/.test(releaseActiveText)) {
-    errors.push("release.yml: contents: write is forbidden (build-check workflow must stay read-only)");
+  if (/\b(?:contents|actions):\s*write\b/.test(releaseActiveText)) {
+    errors.push("release.yml: write permissions (contents: write / actions: write) are forbidden (build-check workflow must stay read-only)");
   }
   if (/actions\/download-artifact\b/.test(releaseActiveText)) {
     errors.push("release.yml: actions/download-artifact is forbidden");
@@ -233,6 +268,7 @@ export function validateWorkflows({
   }
 
   const mainRefGuardRe = /^\s{4}if:\s*github\.ref\s*==\s*'refs\/heads\/main'\s*$/m;
+  const heavyMainGuardRe = /^\s{4}if:\s*github\.ref\s*==\s*'refs\/heads\/main'\s*&&\s*needs\.decide\.outputs\.run_heavy\s*==\s*'true'\s*$/m;
 
   // Job `decide` checks
   if (jobs.decide) {
@@ -242,8 +278,8 @@ export function validateWorkflows({
     if (!mainRefGuardRe.test(jobs.decide)) {
       errors.push("release.yml: job decide must enforce if: github.ref == 'refs/heads/main'");
     }
-    if (!/^\s{4}permissions:\s*\n\s{6}contents:\s*read\s*$/m.test(jobs.decide)) {
-      errors.push("release.yml: job decide must have permissions: { contents: read }");
+    if (!hasExactPermissions(extractJobPermissions(jobs.decide), { contents: "read", actions: "read" })) {
+      errors.push("release.yml: job decide must have permissions: { contents: read, actions: read }");
     }
     if (/^\s{4}environment:/m.test(jobs.decide)) {
       errors.push("release.yml: job decide must not use an environment");
@@ -254,9 +290,14 @@ export function validateWorkflows({
     if (/\b(?:pnpm|npm|yarn)\s+install\b/.test(jobs.decide)) {
       errors.push("release.yml: job decide must not install dependencies");
     }
+    if (!/^\s{6}run_heavy:\s*\$\{\{\s*steps\.heavy-gate\.outputs\.run_heavy\s*\}\}\s*$/m.test(jobs.decide)) {
+      errors.push("release.yml: job decide must export output run_heavy from steps.heavy-gate.outputs.run_heavy");
+    }
     const decideSteps = extractStepsFromJobBlock(jobs.decide);
     const decideStepIdx = decideSteps.findIndex((s) => /^\s+id:\s*decide\s*$/m.test(s));
     const toolLinksStepIdx = decideSteps.findIndex((s) => /^\s+id:\s*tool-links\s*$/m.test(s));
+    const depsAuditStepIdx = decideSteps.findIndex((s) => /^\s+id:\s*deps-audit\s*$/m.test(s));
+    const heavyGateStepIdx = decideSteps.findIndex((s) => /^\s+id:\s*heavy-gate\s*$/m.test(s));
     if (decideStepIdx < 0 || !/^\s+run:\s*node scripts\/stage\/release-decide\.mjs --build-check\s*$/m.test(decideSteps[decideStepIdx])) {
       errors.push("release.yml: job decide step id 'decide' must run 'node scripts/stage/release-decide.mjs --build-check'");
     }
@@ -271,6 +312,17 @@ export function validateWorkflows({
         errors.push("release.yml: job decide must check the tool links after the decide step");
       }
     }
+    // Dependency audit also runs unconditionally on Linux (including idle weeks when Windows jobs are skipped).
+    if (depsAuditStepIdx < 0 || !/\bnode scripts\/deps\.mjs --audit\b/.test(decideSteps[depsAuditStepIdx])) {
+      errors.push("release.yml: job decide must run node scripts/deps.mjs --audit (step id deps-audit)");
+    } else if (/^\s+if:/m.test(decideSteps[depsAuditStepIdx])) {
+      errors.push("release.yml: job decide step deps-audit must run unconditionally (no if: gate)");
+    }
+    if (heavyGateStepIdx < 0 || !/^\s+run:\s*node scripts\/stage\/release-decide\.mjs --heavy-gate\s*$/m.test(decideSteps[heavyGateStepIdx])) {
+      errors.push("release.yml: job decide must run node scripts/stage/release-decide.mjs --heavy-gate (step id heavy-gate)");
+    } else if (/^\s+if:/m.test(decideSteps[heavyGateStepIdx])) {
+      errors.push("release.yml: job decide step heavy-gate must run unconditionally (no if: gate)");
+    }
   }
 
   // Job `check` checks
@@ -281,13 +333,13 @@ export function validateWorkflows({
     if (!/^\s{4}needs:\s*\[decide\]\s*$/m.test(jobs.check)) {
       errors.push("release.yml: job check must depend on [decide]");
     }
-    if (!mainRefGuardRe.test(jobs.check)) {
-      errors.push("release.yml: job check must enforce if: github.ref == 'refs/heads/main'");
+    if (!heavyMainGuardRe.test(jobs.check)) {
+      errors.push("release.yml: job check must enforce if: github.ref == 'refs/heads/main' && needs.decide.outputs.run_heavy == 'true'");
     }
     if (/\bshould_release\b/.test(jobs.check)) {
-      errors.push("release.yml: job check must run unconditionally on main (no should_release skip gate)");
+      errors.push("release.yml: job check must not use should_release skip gate");
     }
-    if (!/^\s{4}permissions:\s*\n\s{6}contents:\s*read\s*$/m.test(jobs.check)) {
+    if (!hasExactPermissions(extractJobPermissions(jobs.check), { contents: "read" })) {
       errors.push("release.yml: job check must have permissions: { contents: read }");
     }
     if (/^\s{4}environment:/m.test(jobs.check)) {
@@ -303,16 +355,16 @@ export function validateWorkflows({
     if (!/^\s{4}runs-on:\s*windows-2025\s*$/m.test(jobs.build)) {
       errors.push("release.yml: job build must run on windows-2025");
     }
-    if (!mainRefGuardRe.test(jobs.build)) {
-      errors.push("release.yml: job build must enforce if: github.ref == 'refs/heads/main'");
+    if (!heavyMainGuardRe.test(jobs.build)) {
+      errors.push("release.yml: job build must enforce if: github.ref == 'refs/heads/main' && needs.decide.outputs.run_heavy == 'true'");
     }
     if (/\bshould_release\b/.test(jobs.build)) {
-      errors.push("release.yml: job build must run unconditionally on main (no should_release skip gate)");
+      errors.push("release.yml: job build must not use should_release skip gate");
     }
     if (!/^\s{4}environment:\s*release\s*$/m.test(jobs.build)) {
       errors.push("release.yml: job build must declare environment: release");
     }
-    if (!/^\s{4}permissions:\s*\n\s{6}contents:\s*read\s*$/m.test(jobs.build)) {
+    if (!hasExactPermissions(extractJobPermissions(jobs.build), { contents: "read" })) {
       errors.push("release.yml: job build must have permissions: { contents: read } (no write permission)");
     }
     if (!/needs:\s*\[decide,\s*check\]/.test(jobs.build)) {

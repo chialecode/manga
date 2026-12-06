@@ -44,24 +44,52 @@ test('only the newest logs are kept, and other files are left alone', () => {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
-test('planPrePushTests chooses skip, related, or full based on changed paths', () => {
-  assert.deepEqual(planPrePushTests(['docs/dev-rules/quality-gates.md', 'README.md']), { mode: 'skip', files: [] });
-  assert.deepEqual(planPrePushTests({ existing: [], deleted: ['docs/old-note.md'] }), { mode: 'skip', files: [] });
+test('planPrePushTests chooses skip, related, or full and skipGateCases based on changed paths', () => {
+  assert.deepEqual(planPrePushTests(['docs/dev-rules/quality-gates.md', 'README.md']), { mode: 'skip', files: [], skipGateCases: true });
+  assert.deepEqual(planPrePushTests({ existing: [], deleted: ['docs/old-note.md'] }), { mode: 'skip', files: [], skipGateCases: true });
   assert.deepEqual(planPrePushTests(['apps/desktop/src/main/smoke/danmaku-walk.ts', 'README.md']), {
     mode: 'related',
     files: ['apps/desktop/src/main/smoke/danmaku-walk.ts'],
+    skipGateCases: true,
   });
   assert.deepEqual(planPrePushTests({ existing: ['apps/desktop/src/main/index.ts'], deleted: ['docs/old-note.md'] }), {
     mode: 'related',
     files: ['apps/desktop/src/main/index.ts'],
+    skipGateCases: true,
   });
+  // Test/gate edits keep check-gate-cases active while still using `vitest related` for non-core helpers.
+  assert.deepEqual(planPrePushTests(['tests/helpers/legacy-v11.ts']), {
+    mode: 'related',
+    files: ['tests/helpers/legacy-v11.ts'],
+    skipGateCases: false,
+  });
+  assert.deepEqual(planPrePushTests(['scripts/stage/gate.json']), {
+    mode: 'skip',
+    files: [],
+    skipGateCases: false,
+  });
+  assert.deepEqual(planPrePushTests(['scripts/pre-push.test.mjs']), {
+    mode: 'related',
+    files: ['scripts/pre-push.test.mjs'],
+    skipGateCases: false,
+  });
+  // Workspace package.json alone does not force a full run (root package.json and pnpm-lock.yaml still do).
+  assert.deepEqual(planPrePushTests(['packages/app-core/package.json']), {
+    mode: 'skip',
+    files: [],
+    skipGateCases: true,
+  });
+  assert.equal(planPrePushTests(['package.json']).mode, 'full');
+  assert.equal(planPrePushTests(['pnpm-lock.yaml']).mode, 'full');
   assert.equal(planPrePushTests({ existing: [], deleted: ['packages/app-core/src/removed.ts'] }).mode, 'full');
   assert.equal(planPrePushTests({ existing: [], deleted: ['tests/helpers/old-helper.ts'] }).mode, 'full');
   assert.equal(planPrePushTests(['vitest.config.ts', 'packages/app-core/src/index.ts']).mode, 'full');
   assert.equal(planPrePushTests(['tests/helpers/app.ts']).mode, 'full');
+  assert.equal(planPrePushTests(['tests/helpers/setup-dom.ts']).mode, 'full');
+  assert.equal(planPrePushTests(['tests/helpers/global-temp.ts']).mode, 'full');
+  assert.equal(planPrePushTests(['tests/helpers/app-host.ts']).mode, 'full');
   assert.equal(planPrePushTests(['tests/fixtures/voice-correction.json']).mode, 'full');
   assert.equal(planPrePushTests(['apps/desktop/tsconfig.json']).mode, 'full');
-  assert.equal(planPrePushTests(['packages/app-core/package.json']).mode, 'full');
-  assert.equal(planPrePushTests(['apps/desktop/src/main/index.ts'], { forceFull: true }).mode, 'full');
-  assert.equal(planPrePushTests(null).mode, 'full');
+  assert.deepEqual(planPrePushTests(['apps/desktop/src/main/index.ts'], { forceFull: true }), { mode: 'full', files: [], skipGateCases: false });
+  assert.deepEqual(planPrePushTests(null), { mode: 'full', files: [], skipGateCases: false });
 });

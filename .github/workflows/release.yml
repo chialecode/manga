@@ -2,6 +2,9 @@ name: Release Build Check
 
 # Weekly official-channel release build, signing, and upgrade-rehearsal check (A-126, A-142, AT-163).
 # Runs every Monday at 00:00 UTC (08:00 CST) or on manual workflow_dispatch (main branch only).
+# On idle weeks where main HEAD has not changed since the last successful scheduled/manual run,
+# Linux `decide` still runs tool-link HEAD checks and dependency vulnerability audit unconditionally,
+# while skipping the heavy Windows `check` and `build` jobs (`workflow_dispatch` always runs full).
 # Uploads signed artifacts for 7-day inspection; never creates tags or publishes GitHub Releases.
 # Never runs on push, pull_request, or any fork event.
 on:
@@ -23,12 +26,15 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      actions: read
     outputs:
       should_release: ${{ steps.decide.outputs.should_release }}
       version: ${{ steps.decide.outputs.version }}
       tag: ${{ steps.decide.outputs.tag }}
       previous_tag: ${{ steps.decide.outputs.previous_tag }}
       reason: ${{ steps.decide.outputs.reason }}
+      run_heavy: ${{ steps.heavy-gate.outputs.run_heavy }}
+      heavy_reason: ${{ steps.heavy-gate.outputs.heavy_reason }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,11 +51,33 @@ jobs:
       - name: Check that the pinned tool downloads still exist
         id: tool-links
         run: node scripts/tools/check-tool-links.mjs
+      - name: Enable pnpm via Corepack
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.24.0 --activate
+      - name: Run dependency vulnerability audit
+        id: deps-audit
+        shell: bash
+        run: |
+          set +e
+          node scripts/deps.mjs --audit
+          status=$?
+          set -e
+          if [ "$status" -eq 2 ]; then
+            echo "::warning::Dependency audit could not run (network or registry error, exit 2); continuing."
+          elif [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
+      - name: Decide whether heavy Windows check and build are needed
+        id: heavy-gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/stage/release-decide.mjs --heavy-gate
 
   check:
     name: check
     needs: [decide]
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && needs.decide.outputs.run_heavy == 'true'
     runs-on: windows-2025
     timeout-minutes: 90
     permissions:
@@ -70,8 +98,31 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           corepack prepare pnpm@11.24.0 --activate
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Get pnpm store directory
+        id: pnpm-store
+        run: |
+          $store = (pnpm store path --silent).Trim()
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "path=$store"
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-
       - name: Install locked workspace dependencies
         run: pnpm install --frozen-lockfile
+      - name: Cache pinned media tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dist/tools
+          key: ${{ runner.os }}-tools-${{ hashFiles('scripts/tools/*.lock.json') }}
+      - name: Cache generated synthetic samples
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dist/samples
+          key: ${{ runner.os }}-samples-${{ hashFiles('scripts/samples/**', 'scripts/tools/ffmpeg.lock.json') }}
       - name: Fetch pinned media tools and generate synthetic samples
         run: |
           node scripts/tools/fetch-ffmpeg.mjs
@@ -102,7 +153,7 @@ jobs:
   build:
     name: build
     needs: [decide, check]
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && needs.decide.outputs.run_heavy == 'true'
     runs-on: windows-2025
     timeout-minutes: 60
     environment: release
@@ -124,8 +175,26 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           corepack prepare pnpm@11.24.0 --activate
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Get pnpm store directory
+        id: pnpm-store
+        run: |
+          $store = (pnpm store path --silent).Trim()
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "path=$store"
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-
       - name: Install locked workspace dependencies
         run: pnpm install --frozen-lockfile
+      - name: Cache pinned media tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dist/tools
+          key: ${{ runner.os }}-tools-${{ hashFiles('scripts/tools/*.lock.json') }}
       - name: Fetch pinned media tools
         run: |
           node scripts/tools/fetch-ffmpeg.mjs

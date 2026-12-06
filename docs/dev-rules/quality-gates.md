@@ -11,7 +11,7 @@ pnpm install
 node scripts/verify.mjs
 ```
 
-`verify.mjs` 是本地与 CI 共用的统一入口，依次检查：`scripts/` 顶层 MJS 语法；文档登记表与 GitHub 配置 JSON；文档结构（`check-docs.mjs`）；随包工具与门禁模型锁文件引用形态（`check-tool-links.mjs --pins`：离线核对 FFmpeg 锁定月末保留标签而非会被清理的每日标签，Silero VAD、字幕字体与 GTCRN 许可锁定 40 位完整提交 SHA，GTCRN 模型与门禁离线 ASR 模型锁定明确 GitHub Release 标签、同名资产、64 位十六进制 SHA-256 与字节数，含反例自测）；GitHub Actions 工作流静态安全检查（`check-workflows.mjs`）；公开内容检查及其反例；文档检查与阶段报告门禁的反例自测；包依赖方向、主进程与轻量入口闭包边界（`check-deps.mjs`，含 `checkLightClosure`、`sherpa-onnx-node` / `asr-host.ts` 仅限推理子进程加载、安装包配置禁止 `fileAssociations` 及内置反例）；根与 `apps/desktop` 两个 `tsc --noEmit`；未使用代码与依赖（`knip`）；`gate.json` 必需用例与 `optionalSampleTests` 正则匹配检查（`check-gate-cases.mjs` 及其反例自测 `check-gate-cases.test.mjs`，收集 Vitest 测试全名含被跳过用例以及阶段自测文件，在 `--skip-tests` 下照常运行）；烟测无未注释 `sleep(` 检查（`findUncommentedSmokeSleeps()`）；全部 Vitest；`git diff --check` 与 `git diff --cached --check`。它不安装依赖；缺少 `node_modules` 或 vitest 时非零退出，不使用 `--if-present`。10 MiB TXT 与 30 MiB EPUB 等大文件用例只在 `MANGA_LARGE_FILES=1` 时运行，阶段入口会设置它。需要合成样本、固定 FFmpeg 或语音模型的用例在这些前置缺失时失败；只有声明了 `MANGA_MEDIA_PREREQUISITES=absent` 的环境（CI）才把它们记为跳过，阶段入口会清除这个变量。
+`verify.mjs` 是本地与 CI 共用的统一入口，并行执行独立的静态检查与批量脚本自测：`scripts/` 下全部 MJS 语法；文档登记表与 GitHub 配置 JSON；文档结构（`check-docs.mjs`）；随包工具与门禁模型锁文件引用形态（`check-tool-links.mjs --pins`：离线核对 FFmpeg 锁定月末保留标签而非会被清理的每日标签，Silero VAD、字幕字体与 GTCRN 许可锁定 40 位完整提交 SHA，GTCRN 模型与门禁离线 ASR 模型锁定明确 GitHub Release 标签、同名资产、64 位十六进制 SHA-256 与字节数，含反例自测）；GitHub Actions 工作流静态安全检查（`check-workflows.mjs`）；公开内容检查（通过单次 `git cat-file --batch` 批量读暂存区）及其反例；文档检查、CI 范围判定、pre-push 与阶段报告门禁的反例自测；包依赖方向、主进程与轻量入口闭包边界（`check-deps.mjs`，含 `checkLightClosure`、`sherpa-onnx-node` / `asr-host.ts` 仅限推理子进程加载、安装包配置禁止 `fileAssociations` 及内置反例）；根与 `apps/desktop` 两个 `tsc --noEmit`；未使用代码与依赖（`knip`）；`gate.json` 必需用例与 `optionalSampleTests` 正则匹配检查（`check-gate-cases.mjs` 及其反例自测 `check-gate-cases.test.mjs`，收集 Vitest 测试全名含被跳过用例以及阶段自测文件，在 `--skip-tests` 与 CI 下照常运行，仅本地 `pre-push` 在未改测试/`gate.json` 时传 `--skip-gate-cases`）；烟测无未注释 `sleep(` 检查（`findUncommentedSmokeSleeps()`）；全部 Vitest（`--docs-only` 仅用于纯文档 PR 的 CI 轻量路径，跳过 `node_modules`/类型/Vitest）；`git diff --check` 与 `git diff --cached --check`。它不安装依赖；缺少 `node_modules` 或 vitest 时非零退出（`--docs-only` 除外），不使用 `--if-present`。10 MiB TXT 与 30 MiB EPUB 等大文件用例只在 `MANGA_LARGE_FILES=1` 时运行，阶段入口会设置它。需要合成样本、固定 FFmpeg 或语音模型的用例在这些前置缺失时失败；只有声明了 `MANGA_MEDIA_PREREQUISITES=absent` 的环境（CI）才把它们记为跳过，阶段入口会清除这个变量。
 
 开发启动用 `pnpm dev`，自动检查 Electron SQLite ABI 并隔离开发 Profile；目录约定见 [仓库地图](repo-map.md#生成物约定)。人工检查的启动、样本、操作和预期写在[`needs-user` issue](https://github.com/chialecode/manga/issues?q=is%3Aissue+is%3Aopen+label%3Aneeds-user)，写到用户能直接照做，不只引用本页。
 
@@ -43,7 +43,8 @@ node scripts/verify.mjs
 阶段门禁的配置是 `scripts/stage/gate.json`（指纹覆盖范围、必需用例、基准目标与规模、包烟测阶段与窗口场景），当前阶段取自登记表的 `currentStage`，所以命令不带阶段名；改动涉及门禁范围（用例、基准、烟测阶段）时在同一个 PR 里更新这份配置，统一入口为：
 
 ```powershell
-node scripts/quick-gate.mjs [--phases a,b] # 日常的快速门禁（约 5 分钟内，见下方“两级门禁”）：verify、与改动相关的测试、点名的打包烟测阶段；不写证据
+node scripts/quick-gate.mjs [--phases a,b] # 日常的快速门禁（约 5 分钟内，见下方“两级门禁”）：verify、与分支/工作区改动相关的测试、点名的打包烟测阶段；不写证据
+pnpm test:fast                     # 本机快速 Vitest（跳过约 42 s 的 30 分钟合成 WAV `voice-long` 项目；`pnpm test`、`stage test` 与 CI 仍跑全量）
 node scripts/stage.mjs gate        # 整套门禁（发布前，以及改到打包、安装、更新、签名或发布链路时跑），按最早暴露失败的顺序跑，结果仍然有效的步骤不重跑；不更新本机开发版；第一步是依赖漏洞检查
 node scripts/deps.mjs [--json]     # 依赖盘点：满 7 天的新版本（同主版本／主版本），只出报告；每周维护与整套门禁前各跑一次（开发流程第 6 节）
 node scripts/deps.mjs --audit      # 已知漏洞：未登记在 scripts/deps-exceptions.json 或例外过了复查日期则失败（退出码 1），跑不起来退出码 2（未执行）
@@ -58,10 +59,10 @@ node scripts/stage.mjs report      # 核对上述结果并写 report.json
 
 - 输出默认写到 Git 忽略的 `dist/evidence-runs/<跑次>/`（跑次默认 `current`，`STAGE_RUN` 指定其他）；路径计算正本为 `scripts/desktop-paths.ts`。只把审查需要引用的最终结果复制进 `docs/evidence/gate/`，入库证据不超过 5 MiB，下一次整套门禁覆盖它。
 - <a id="gate-tiers"></a>**两级门禁（2026-11-14 用户决定）。** 整套 `stage gate` 一次要 35—40 分钟，所以不再在每次修改后跑：
-  - **整套门禁**：发布前，以及改到打包、安装、更新、签名或发布链路的 PR 合并前跑一次。每周的正式版构建检查按 `release.yml`（`Release Build Check`）无条件核对。
+  - **整套门禁**：发布前，以及改到打包、安装、更新、签名或发布链路的 PR 合并前跑一次。每周的正式版构建检查按 `release.yml`（`Release Build Check`）执行：工具链接与依赖漏洞每周无条件核对，`main` 有新提交或手动触发时跑完整 Windows 检查、构建与演练。
   - **快速门禁 `node scripts/quick-gate.mjs`**：其余时候都用它，包括日常的 PR、审查修复与按用户反馈的修复。目标 5 分钟内，依次跑：
     - `verify --skip-tests`；
-    - 与自上次提交以来改动的文件相关的 Vitest（`vitest related`；`--all-tests` 跑全部）；
+    - 与自 `origin/main`（回退 `HEAD~1`）以来分支提交及工作区改动文件相关的 Vitest（`vitest related`；`--all-tests` 跑全部；日常本机全套快速回归另可用 `pnpm test:fast` 排除 `voice-long`）；
     - `--phases` 点名的打包烟测阶段（同 `MANGA_PACKAGE_PHASES`，只点改动涉及的，默认不跑）。
   - 快速门禁超过 300 秒时会提示，下次少点几个阶段；它不写证据，不能代替整套门禁。
   - 交付报告写清楚：整套门禁证据对应哪一份源码，之后的修改用快速门禁验证了什么。
@@ -112,7 +113,7 @@ node scripts/stage.mjs report      # 核对上述结果并写 report.json
 
 ## 3. 应用与工程门禁
 
-正式工程的测试工具按 [ADR-0007](../decisions/0007-technology-stack.md) 采用 Vitest、Testing Library/jsdom 和对应浏览器烟测的 playwright-core。jsdom 测试用文件头 `/** @vitest-environment jsdom */`，共享设置在 `tests/helpers/`；jsdom 和浏览器烟测不替代 Electron 原生输入法与设备实测。Vitest 按文件并行，工作进程数是逻辑处理器的一半（开发机上全部用例约 70 s，逐个文件跑时约 480 s）；等渲染的界面用例要用 `findBy*` / `waitFor` 等到元素出现，不能在首次渲染后同步取。性能与超时类用例在机器忙时会偶发失败（[#33](https://github.com/chialecode/manga/issues/33)、[#95](https://github.com/chialecode/manga/issues/95)，由 LESSONS 出现 3 次后提升为规则）：门禁与 `pre-push` 不和其他重负载任务（另一个仓库的构建、打包或整套门禁）同时跑；超时失败先在空闲时单独重跑确认，再按需建 `bug` issue，改用显式就绪信号，不靠删除或放宽断言通过。Vitest 的测试进程带 `--no-wasm-code-gc`：Node 24 所带的 V8 在工作线程结束、回收 WebAssembly 代码时偶发致命错误（[LOOP-08](../delivery/status.md#loop-08)），这个参数只作用于测试进程，不影响应用（应用跑在 Electron 自带的 V8 上）；Node 24.x 发行带上修复后去掉。
+正式工程的测试工具按 [ADR-0007](../decisions/0007-technology-stack.md) 采用 Vitest、Testing Library/jsdom 和对应浏览器烟测的 playwright-core。jsdom 测试用文件头 `/** @vitest-environment jsdom */`，共享设置在 `tests/helpers/`；jsdom 和浏览器烟测不替代 Electron 原生输入法与设备实测。`vitest.config.ts` 按隔离与并发需求拆成 6 个项目：`voice-long`（2 个 30 分钟合成 WAV Silero VAD 用例，供 `pnpm test:fast` 本机跳过）、`unit-node`（无 jsdom/mock/`process.env` 改动的纯 Node 用例，`isolate: false` 复用模块图）、`unit-isolated`（全部 `*.test.tsx` 与含 jsdom/mock/环境改动的 `.test.ts`，`isolate: true`）、`media-parallel`（14 个 FFmpeg 用例，`maxWorkers: 4` 有界并发）、`media-serial`（仅 AT-80 `import-light.test.ts` 串行）与 `update`（Windows 更新恢复用例串行），非子进程项目工作进程数为逻辑处理器的一半；等渲染的界面用例要用 `findBy*` / `waitFor` 等到元素出现，不能在首次渲染后同步取。性能与超时类用例在机器忙时会偶发失败（[#33](https://github.com/chialecode/manga/issues/33)、[#95](https://github.com/chialecode/manga/issues/95)，由 LESSONS 出现 3 次后提升为规则）：门禁与 `pre-push` 不和其他重负载任务（另一个仓库的构建、打包或整套门禁）同时跑；超时失败先在空闲时单独重跑确认，再按需建 `bug` issue，改用显式就绪信号，不靠删除或放宽断言通过。Vitest 的测试进程带 `--no-wasm-code-gc`：Node 24 所带的 V8 在工作线程结束、回收 WebAssembly 代码时偶发致命错误（[LOOP-08](../delivery/status.md#loop-08)），这个参数只作用于测试进程，不影响应用（应用跑在 Electron 自带的 V8 上）；Node 24.x 发行带上修复后去掉。
 
 产品 AT 仍按阶段执行，不能用 POC 子集标为 passed。
 
@@ -141,6 +142,6 @@ node scripts/stage.mjs report      # 核对上述结果并写 report.json
 
 `.github/workflows/ci.yml` 在面向 main 的 PR 更新及手动触发时运行统一入口，必需状态名称为 `repository-quality`。不设置路径过滤、main push 重复检查或定时全量扫描；触发、权限、Ruleset 与失败处理见 [Git 与 GitHub](git-and-github.md)，实际远端结果以对应 PR 为准。
 
-当前 CI 安装锁定依赖并运行 `verify.mjs`。Windows 包、完整阶段测试与性能走阶段入口，不纳入无 Windows 桌面的 CI；CI 以 `MANGA_MEDIA_PREREQUISITES=absent` 运行，需要合成样本、固定 FFmpeg 或语音模型的用例（约 140 个）在 CI 记为跳过，由本地 `verify.mjs` 与 `stage test` 覆盖（`tests/helpers/prerequisites.ts`）；真实服务与设备项不进 CI。人工评审仍负责语义和证据质量。不把 CI 成功当作阶段退出或产品发布验证。新增 Actions 需同时更新远端 allowlist，新增必需 job 需先验证真实产出再切换 Ruleset。
+当前 CI 在 `repository-quality` 内对纯文档 PR 走 `verify.mjs --docs-only` 快速路径（不装 `node_modules`）；对其余 PR 与手动触发使用 `actions/cache` 复用 pnpm store、`ELECTRON_SKIP_BINARY_DOWNLOAD=1` 安装锁定依赖并运行完整 `verify.mjs`。Windows 包、完整阶段测试与性能走阶段入口，不纳入无 Windows 桌面的 CI；CI 以 `MANGA_MEDIA_PREREQUISITES=absent` 运行，需要合成样本、固定 FFmpeg 或语音模型的用例（约 140 个）在 CI 记为跳过，由本地 `verify.mjs` 与 `stage test` 覆盖（`tests/helpers/prerequisites.ts`）；真实服务与设备项不进 CI。人工评审仍负责语义和证据质量。不把 CI 成功当作阶段退出或产品发布验证。新增 Actions 需同时更新远端 allowlist，新增必需 job 需先验证真实产出再切换 Ruleset。
 
 门禁反例：`scripts/check-deps.mjs` 内置错误导入自测（含越出包目录的相对导入必须报错、包内相对导入必须通过）；`scripts/stage-report.test.mjs` 检查报告对缺项、陈旧指纹、失败包和性能的拒绝；`scripts/check-docs.test.mjs` 检查过期文档与登记缺口会被拒绝；`scripts/check-gate-cases.test.mjs` 检查未匹配正则、未知/未匹配 `optionalSampleTests` 键、非法正则与测试改名会被拒绝。失败必须非零。
