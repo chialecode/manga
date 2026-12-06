@@ -20,6 +20,7 @@ export const PROJECT_TABS = [
   { id: "settings", facet: null },
 ] as const;
 export type ProjectTab = (typeof PROJECT_TABS)[number]["id"];
+export type CreativeObjectKind = "whiteboard" | "mindmap" | "draft" | "roughcut";
 
 /** What a tab provided by another module gets to draw with: the project, the shared version counter and the ways back into the app. */
 export type ProjectTabContext = {
@@ -36,6 +37,24 @@ export type ProjectTabContext = {
   /** The tab of this module for another module to switch to. */
   onTab: (tab: ProjectTab) => void;
   onOpenMaterial: (material: Pick<Material, "kind" | "targetId" | "label" | "opens">) => void;
+  /** Opens a whiteboard, mindmap, draft or rough cut in its own standalone tab. */
+  onOpenObject?: (kind: CreativeObjectKind, objectId: string, title?: string) => void;
+  /** Context A (standalone object tab): true when rendered via `ProjectPage` `only` mode. */
+  standalone?: boolean;
+  /** Context A (standalone object tab): the concrete object id shown in this tab, if known. */
+  objectId?: string | null;
+  /** Context A (standalone object tab): updates the tab's title when the object loads or is renamed. */
+  onTitle?: (title: string) => void;
+  /** Context A (standalone object tab): binds a legacy tab with missing objectId to a concrete object. */
+  onRetarget?: (objectId: string, title?: string) => void;
+  /** Context A (standalone object tab): opens the parent project's home tab. */
+  onOpenProject?: () => void;
+  /** Context A (standalone object tab): closes this tab. */
+  onCloseTab?: () => void;
+  /** Changes when object lists may have changed elsewhere, so ProjectHome object lists refresh. */
+  listsVersion?: number;
+  /** Changes when the project or its objects may have changed elsewhere, so ProjectHome object lists refresh immediately. */
+  projectVersion?: number;
   /** The modules that are on, for a tab to offer what depends on another one (searching by meaning needs the semantic index). */
   facets: ReadonlySet<string>;
   /** A passage the semantic search found, opened at its place: the book at the locator, the note at its block, the recording at its review. */
@@ -66,8 +85,17 @@ export function ProjectPage(props: {
   onBack?: () => void;
   /** The page shows this one tab of the project and nothing else — no name, no strip of tabs: a board, a map, a draft or a cut that stands as a tab of its own. */
   only?: ProjectTab;
+  /** The concrete object shown when `only` is set. */
+  objectId?: string | null;
+  /** Changes when object lists may have changed elsewhere. */
+  listsVersion?: number;
   onChanged: () => void;
   onOpenMaterial: (material: Pick<Material, "kind" | "targetId" | "label" | "opens">) => void;
+  onOpenObject?: (kind: CreativeObjectKind, objectId: string, title?: string) => void;
+  onTitle?: (title: string) => void;
+  onRetarget?: (objectId: string, title?: string) => void;
+  onOpenProject?: () => void;
+  onCloseTab?: () => void;
   onOpenHit?: (hit: SemanticHitView) => void;
   onOpenSettings?: (page: "semantic" | "models") => void;
   /** Told once the project is read, so the title bar and the conversation can name it. */
@@ -116,6 +144,9 @@ export function ProjectPage(props: {
   const context: ProjectTabContext = {
     t, formatDate: props.formatDate, detail, reload, onError: props.onError, onNotice: props.onNotice,
     focus: props.focus, onFocus: props.onFocus, onTab: props.onTab, onOpenMaterial: props.onOpenMaterial,
+    onOpenObject: props.onOpenObject, standalone: Boolean(props.only), objectId: props.objectId ?? null,
+    onTitle: props.onTitle, onRetarget: props.onRetarget, onOpenProject: props.onOpenProject, onCloseTab: props.onCloseTab,
+    listsVersion: props.listsVersion, projectVersion: props.version,
     facets: props.facets, onOpenHit: props.onOpenHit, onOpenSettings: props.onOpenSettings,
     webSearch: props.connections.some((connection) => connection.purpose === "search" && connection.account?.available !== false),
   };
@@ -126,7 +157,7 @@ export function ProjectPage(props: {
       : tab === "settings"
         ? <ProjectSettingsTab t={t} detail={detail} connections={props.connections} onChanged={reload} onError={props.onError} onNotice={props.onNotice} />
         : props.renderTab?.(tab, context) ?? null;
-  const wide = tab === "whiteboard" || tab === "mindmap";
+  const wide = Boolean(props.only);
 
   if (props.only) {
     return (

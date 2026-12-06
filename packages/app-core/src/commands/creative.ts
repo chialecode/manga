@@ -166,6 +166,9 @@ export function creativeModule(app: CreativeHost, spec: { moduleId: string; feat
   });
 }
 
+const projectIdOf = (app: CreativeHost, table: "whiteboards" | "mindmaps" | "drafts" | "rough_cuts", id: string): string | null =>
+  (app.store.sqlite.prepare(`SELECT project_id FROM ${table} WHERE id = ?`).get(id) as { project_id: string | null } | undefined)?.project_id ?? null;
+
 export function canvasModules(app: CreativeHost): MangaModule[] {
   return [
     creativeModule(app, {
@@ -185,8 +188,19 @@ export function canvasModules(app: CreativeHost): MangaModule[] {
         reg("whiteboard.list", (envelope) => app.whiteboards.list(input<{ projectId?: string }>(envelope).projectId), { write: false });
         reg("whiteboard.create", (envelope) => ({ board: app.whiteboards.create(input(envelope)) }));
         reg("whiteboard.get", (envelope) => app.whiteboards.get(input<{ boardId: string }>(envelope).boardId), { write: false });
-        reg("whiteboard.rename", (envelope) => { const value = input<{ boardId: string; title: string }>(envelope); return { board: app.whiteboards.rename(value.boardId, value.title) }; });
-        reg("whiteboard.delete", (envelope) => app.whiteboards.delete(input<{ boardId: string }>(envelope).boardId));
+        reg("whiteboard.rename", (envelope) => {
+          const value = input<{ boardId: string; title: string }>(envelope);
+          const board = app.whiteboards.rename(value.boardId, value.title);
+          app.notify("object.changed", { kind: "whiteboard", id: board.id, projectId: board.projectId, action: "renamed", title: board.title });
+          return { board };
+        });
+        reg("whiteboard.delete", (envelope) => {
+          const boardId = input<{ boardId: string }>(envelope).boardId;
+          const projectId = projectIdOf(app, "whiteboards", boardId);
+          const result = app.whiteboards.delete(boardId);
+          app.notify("object.changed", { kind: "whiteboard", id: boardId, projectId, action: "deleted" });
+          return result;
+        });
         reg("whiteboard.edit", (envelope) => app.whiteboards.edit(input(envelope)));
         reg("whiteboard.setViewport", (envelope) => { const value = input<{ boardId: string; viewport: { x: number; y: number; zoom: number } }>(envelope); return app.whiteboards.setViewport(value.boardId, value.viewport); });
         reg("whiteboard.undo", (envelope) => app.whiteboards.undo(input<{ boardId: string }>(envelope).boardId));
@@ -199,8 +213,19 @@ export function canvasModules(app: CreativeHost): MangaModule[] {
         reg("draft.list", (envelope) => app.drafts.list(input<{ projectId?: string }>(envelope).projectId), { write: false });
         reg("draft.create", (envelope) => ({ draft: app.drafts.create(input(envelope)) }));
         reg("draft.get", (envelope) => app.drafts.get(input<{ draftId: string }>(envelope).draftId), { write: false });
-        reg("draft.rename", (envelope) => { const value = input<{ draftId: string; title: string }>(envelope); return { draft: app.drafts.rename(value.draftId, value.title) }; });
-        reg("draft.delete", (envelope) => app.drafts.delete(input<{ draftId: string }>(envelope).draftId));
+        reg("draft.rename", (envelope) => {
+          const value = input<{ draftId: string; title: string }>(envelope);
+          const draft = app.drafts.rename(value.draftId, value.title);
+          app.notify("object.changed", { kind: "draft", id: draft.id, projectId: draft.projectId, action: "renamed", title: draft.title });
+          return { draft };
+        });
+        reg("draft.delete", (envelope) => {
+          const draftId = input<{ draftId: string }>(envelope).draftId;
+          const projectId = projectIdOf(app, "drafts", draftId);
+          const result = app.drafts.delete(draftId);
+          app.notify("object.changed", { kind: "draft", id: draftId, projectId, action: "deleted" });
+          return result;
+        });
         reg("draft.save", (envelope) => { const value = input<{ draftId: string; expectedVersion: number; text: string }>(envelope); return { draft: app.drafts.save(value.draftId, value.expectedVersion, value.text) }; });
         reg("draft.checkpoint", (envelope) => { const value = input<{ draftId: string; label?: string }>(envelope); return app.drafts.checkpoint(value.draftId, value.label); });
         reg("draft.version", (envelope) => { const value = input<{ draftId: string; version: number }>(envelope); return app.drafts.version(value.draftId, value.version); }, { write: false });
@@ -229,12 +254,15 @@ export function canvasModules(app: CreativeHost): MangaModule[] {
           const value = input<{ mapId: string; title: string }>(envelope);
           const map = app.mindmaps.rename(value.mapId, value.title);
           app.notify("mindmap.changed", { mapId: map.id, projectId: map.projectId });
+          app.notify("object.changed", { kind: "mindmap", id: map.id, projectId: map.projectId, action: "renamed", title: map.title });
           return { map };
         });
         reg("mindmap.delete", (envelope) => {
           const mapId = input<{ mapId: string }>(envelope).mapId;
+          const projectId = projectIdOf(app, "mindmaps", mapId);
           const result = app.mindmaps.delete(mapId);
-          app.notify("mindmap.changed", { mapId });
+          app.notify("mindmap.changed", { mapId, ...(projectId ? { projectId } : {}) });
+          app.notify("object.changed", { kind: "mindmap", id: mapId, projectId, action: "deleted" });
           return result;
         });
         reg("mindmap.setTheme", (envelope) => {
@@ -375,8 +403,19 @@ export function roughcutModule(app: CreativeHost): MangaModule {
       reg("roughcut.list", (envelope) => app.roughcuts.list(input<{ projectId?: string }>(envelope).projectId), { write: false });
       reg("roughcut.create", (envelope) => ({ cut: app.roughcuts.create(input(envelope)) }));
       reg("roughcut.get", (envelope) => app.roughcuts.get(input<{ cutId: string }>(envelope).cutId), { write: false });
-      reg("roughcut.rename", (envelope) => { const value = input<{ cutId: string; title: string }>(envelope); return { cut: app.roughcuts.rename(value.cutId, value.title) }; });
-      reg("roughcut.delete", (envelope) => app.roughcuts.delete(input<{ cutId: string }>(envelope).cutId));
+      reg("roughcut.rename", (envelope) => {
+        const value = input<{ cutId: string; title: string }>(envelope);
+        const cut = app.roughcuts.rename(value.cutId, value.title);
+        app.notify("object.changed", { kind: "roughcut", id: cut.id, projectId: cut.projectId, action: "renamed", title: cut.title });
+        return { cut };
+      });
+      reg("roughcut.delete", (envelope) => {
+        const cutId = input<{ cutId: string }>(envelope).cutId;
+        const projectId = projectIdOf(app, "rough_cuts", cutId);
+        const result = app.roughcuts.delete(cutId);
+        app.notify("object.changed", { kind: "roughcut", id: cutId, projectId, action: "deleted" });
+        return result;
+      });
       reg("roughcut.edit", (envelope) => app.roughcuts.edit(input(envelope)));
       reg("roughcut.undo", (envelope) => app.roughcuts.undo(input<{ cutId: string }>(envelope).cutId));
       reg("roughcut.redo", (envelope) => app.roughcuts.redo(input<{ cutId: string }>(envelope).cutId));

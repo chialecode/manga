@@ -1,9 +1,9 @@
 /** @vitest-environment jsdom */
 import { readFileSync } from "node:fs";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createTranslator } from "@manga/i18n";
-import { WhiteboardTab } from "../../apps/desktop/src/renderer/pages/projects/canvas/whiteboard-tab.tsx";
+import { WhiteboardTab, WhiteboardView } from "../../apps/desktop/src/renderer/pages/projects/canvas/whiteboard-tab.tsx";
 import { mergeEdges, mergeNodes, flowNodesOf, groupAt, type WbDelta, type WbNode } from "../../apps/desktop/src/renderer/pages/projects/canvas/whiteboard-model.ts";
 import { DEFAULT_TAB, TabProvider, type TabInfo } from "../../apps/desktop/src/renderer/workspace/tab-context.tsx";
 import type { ProjectTabContext } from "../../apps/desktop/src/renderer/pages/projects/project-page.tsx";
@@ -25,8 +25,11 @@ beforeAll(() => {
 
 type Call = { commandId: string; input: Record<string, any> };
 type Handler = (input: Record<string, any>) => unknown;
+type NoticeListener = (notice: { topic: string; payload: Record<string, unknown> }) => void;
+
 function installHost(handlers: Record<string, Handler>) {
   const calls: Call[] = [];
+  const listeners = new Set<NoticeListener>();
   (window as unknown as { manga: unknown }).manga = {
     async command(payload: { commandId: string; input?: Record<string, any> }) {
       const input = payload.input ?? {};
@@ -38,8 +41,18 @@ function installHost(handlers: Record<string, Handler>) {
         return { status: "error", error: { code: failure.code ?? "INTERNAL", message: failure.message ?? "failed" } };
       }
     },
+    onNotice(listener: NoticeListener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
   };
-  return { calls, of: (id: string) => calls.filter((call) => call.commandId === id) };
+  return {
+    calls,
+    of: (id: string) => calls.filter((call) => call.commandId === id),
+    emitNotice: (topic: string, payload: Record<string, unknown>) => {
+      for (const listener of [...listeners]) listener({ topic, payload });
+    },
+  };
 }
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -50,6 +63,7 @@ const board = { id: "wbd_1", title: "第一块白板", nodes: 3, edges: 1, updat
 function context(overrides: Partial<ProjectTabContext> = {}): ProjectTabContext {
   return {
     t, formatDate: i18n.formatDate, reload: () => undefined, onError: () => undefined, onNotice: () => undefined, focus: null, onFocus: () => undefined, onTab: () => undefined, onOpenMaterial: () => undefined,
+    facets: new Set(["whiteboard"]),
     detail: { project: { id: "prj_1", name: "项目", goal: "", status: "active", modelConnectionId: null, counts: {} }, materials: [], terms: [], sessions: [] },
     ...overrides,
   };
@@ -67,14 +81,15 @@ const doc = (overrides: Record<string, unknown> = {}) => ({
 const delta = (overrides: Partial<WbDelta> = {}): WbDelta & { created: string[] } => ({ nodes: [], removedNodes: [], edges: [], removedEdges: [], refs: {}, ops: noOps, created: [], ...overrides });
 
 describe("the whiteboard tab (AT-26)", () => {
-  it("lists the project's boards, opens the first one and shows its cards, text, references and the state of what a reference points at", async () => {
-    installHost({
-      "whiteboard.list": () => ({ boards: [board] }),
+  it("renders full-bleed with no embedded object-list sidebar, reports dynamic title, and shows cards, text, references and missing-ref state", async () => {
+    const onTitle = vi.fn();
+    const host = installHost({
       "whiteboard.get": () => doc({ refs: { n3: { state: "missing", label: "引用的作品", summary: "", mode: "live" } } }),
     });
-    render(<WhiteboardTab ctx={context()} />);
+    render(<WhiteboardView ctx={context({ onTitle })} boardId="wbd_1" />);
     await waitFor(() => expect(screen.getByTestId("wb-node-n1")).toBeTruthy());
-    expect(screen.getByTestId("whiteboard-board-wbd_1").textContent).toContain("第一块白板");
+    expect(document.querySelector(".wb-boards")).toBeNull();
+    expect(onTitle).toHaveBeenCalledWith("第一块白板");
     expect(screen.getByTestId("wb-node-n1").textContent).toContain("第一张卡片");
     expect(screen.getByTestId("wb-node-n2").textContent).toContain("一段自由文字");
     // A reference whose target is gone says so and offers no way to open it; the saved name is still readable.
@@ -82,12 +97,17 @@ describe("the whiteboard tab (AT-26)", () => {
     expect(screen.getByTestId("wb-node-n3").textContent).toContain("引用的作品");
     expect(screen.queryByTestId("wb-open-n3")).toBeNull();
     expect(screen.getByTestId("whiteboard-status").textContent).toBe("3 个对象 · 1 条连线");
+
+    // Live rename notice updates title without reloading the board or losing nodes.
+    act(() => { host.emitNotice("object.changed", { kind: "whiteboard", id: "wbd_1", projectId: "prj_1", action: "renamed", title: "改名后的白板" }); });
+    expect(onTitle).toHaveBeenLastCalledWith("改名后的白板");
+    expect(host.of("whiteboard.get")).toHaveLength(1);
   });
 
   it("opens the original of a live reference, and keeps the selection tools off until something is selected", async () => {
-    installHost({ "whiteboard.list": () => ({ boards: [board] }), "whiteboard.get": () => doc() });
+    installHost({ "whiteboard.get": () => doc() });
     const open = vi.fn();
-    render(<WhiteboardTab ctx={context({ onOpenMaterial: open })} />);
+    render(<WhiteboardView ctx={context({ onOpenMaterial: open })} boardId="wbd_1" />);
     await waitFor(() => expect(screen.getByTestId("wb-open-n3")).toBeTruthy());
     // The selection tools wait for a selection.
     expect((screen.getByTestId("whiteboard-group") as HTMLButtonElement).disabled).toBe(true);
@@ -100,13 +120,12 @@ describe("the whiteboard tab (AT-26)", () => {
   it("adds a card through one edit, shows it and starts editing it; the text is saved as one more edit when the editor is left", async () => {
     const created = node("n9", "card", 100, 100, {});
     const host = installHost({
-      "whiteboard.list": () => ({ boards: [board] }),
       "whiteboard.get": () => doc(),
       "whiteboard.edit": (input) => (input.actions[0].type === "addNode"
         ? delta({ nodes: [created], created: ["n9"], ops: { canUndo: true, canRedo: false, undoLabel: "addNode", redoLabel: null } })
         : delta({ nodes: [{ ...created, data: input.actions[0].data }], ops: { canUndo: true, canRedo: false, undoLabel: "updateNode", redoLabel: null } })),
     });
-    render(<WhiteboardTab ctx={context()} />);
+    render(<WhiteboardView ctx={context()} boardId="wbd_1" />);
     await waitFor(() => expect(screen.getByTestId("wb-node-n1")).toBeTruthy());
     fireEvent.click(screen.getByTestId("whiteboard-add-card"));
     await waitFor(() => expect(screen.getByTestId("wb-title-n9")).toBeTruthy());
@@ -127,12 +146,11 @@ describe("the whiteboard tab (AT-26)", () => {
     const onError = vi.fn();
     let state: "done" | "undone" = "done";
     const host = installHost({
-      "whiteboard.list": () => ({ boards: [board] }),
       "whiteboard.get": () => doc({ ops: { canUndo: true, canRedo: false, undoLabel: "moveNodes", redoLabel: null } }),
       "whiteboard.undo": () => { state = "undone"; return delta({ nodes: [{ ...nodes[0]!, x: 0 }], ops: { canUndo: false, canRedo: true, undoLabel: null, redoLabel: "moveNodes" } }); },
       "whiteboard.redo": () => { state = "done"; return delta({ nodes: [{ ...nodes[0]!, x: 10 }], ops: { canUndo: true, canRedo: false, undoLabel: "moveNodes", redoLabel: null } }); },
     });
-    render(<WhiteboardTab ctx={context({ onError })} />);
+    render(<WhiteboardView ctx={context({ onError })} boardId="wbd_1" />);
     await waitFor(() => expect(screen.getByTestId("wb-node-n1")).toBeTruthy());
     const undo = screen.getByTestId("whiteboard-undo") as HTMLButtonElement;
     expect(undo.title).toBe("撤销：移动");
@@ -149,38 +167,20 @@ describe("the whiteboard tab (AT-26)", () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
-  it("creates the first board of an empty project, and deletes a board only after a confirmation that says what goes", async () => {
-    let boards: typeof board[] = [];
-    const host = installHost({
-      "whiteboard.list": () => ({ boards }),
-      "whiteboard.create": (input) => { boards = [{ ...board, nodes: 0, edges: 0, title: input.title }]; return { board: boards[0] }; },
-      "whiteboard.get": () => doc({ nodes: [], edges: [], refs: {} }),
-      "whiteboard.delete": () => { boards = []; return { boardId: "wbd_1", removedNodes: 0 }; },
+  it("shows a clean missing fallback on NOT_FOUND with project and close actions instead of hanging busy", async () => {
+    const onError = vi.fn();
+    const onOpenProject = vi.fn();
+    const onCloseTab = vi.fn();
+    installHost({
+      "whiteboard.get": () => { throw Object.assign(new Error("gone"), { code: "NOT_FOUND" }); },
     });
-    render(<WhiteboardTab ctx={context()} />);
-    await waitFor(() => expect(screen.getByTestId("whiteboard-empty")).toBeTruthy());
-    fireEvent.click(screen.getByTestId("whiteboard-new"));
-    await waitFor(() => expect(screen.getByTestId("whiteboard-board")).toBeTruthy());
-    expect(host.of("whiteboard.create")[0]!.input).toEqual({ projectId: "prj_1", title: "白板 1" });
-    expect(screen.getByTestId("whiteboard-hint")).toBeTruthy();
-
-    fireEvent.click(screen.getByTestId("whiteboard-delete"));
-    const dialog = screen.getByTestId("whiteboard-delete-dialog");
-    expect(within(dialog).getByText(/它引用的原资料不受影响/)).toBeTruthy();
-    expect(host.of("whiteboard.delete")).toHaveLength(0);
-    fireEvent.click(screen.getByTestId("whiteboard-delete-confirm"));
-    await waitFor(() => expect(screen.getByTestId("whiteboard-empty")).toBeTruthy());
-    expect(host.of("whiteboard.delete")[0]!.input).toEqual({ boardId: "wbd_1" });
-  });
-
-  it("opens the board that was asked for through the project's focus", async () => {
-    const second = { ...board, id: "wbd_2", title: "第二块" };
-    const host = installHost({ "whiteboard.list": () => ({ boards: [board, second] }), "whiteboard.get": (input) => doc({ board: { id: input.boardId, projectId: "prj_1", title: "x", viewport: { x: 0, y: 0, zoom: 1 } } }) });
-    const onFocus = vi.fn();
-    render(<WhiteboardTab ctx={context({ focus: { kind: "whiteboard", id: "wbd_2" }, onFocus })} />);
-    await waitFor(() => expect(host.of("whiteboard.get").some((call) => call.input.boardId === "wbd_2")).toBe(true));
-    expect(screen.getByTestId("whiteboard-board-wbd_2").getAttribute("aria-current")).toBe("true");
-    await waitFor(() => expect(onFocus).toHaveBeenCalledWith(null));
+    render(<WhiteboardView ctx={context({ onError, onOpenProject, onCloseTab })} boardId="wbd_gone" />);
+    await waitFor(() => expect(screen.getByTestId("whiteboard-missing")).toBeTruthy());
+    expect(onError).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("whiteboard-open-project"));
+    expect(onOpenProject).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId("whiteboard-close-tab"));
+    expect(onCloseTab).toHaveBeenCalledTimes(1);
   });
 
   it("keeps @xyflow/react v13 fitView padding in percentage units and binds canvas color-scheme to MANGA data-theme", async () => {
@@ -195,8 +195,8 @@ describe("the whiteboard tab (AT-26)", () => {
     const canvasCss = readFileSync("apps/desktop/src/renderer/styles-canvas.css", "utf8");
     expect(canvasCss).toMatch(/\.wb-canvas \.react-flow,\s*\.mm-canvas \.react-flow\s*\{[^}]*color-scheme:\s*inherit;/);
 
-    installHost({ "whiteboard.list": () => ({ boards: [board] }), "whiteboard.get": () => doc() });
-    render(<WhiteboardTab ctx={context()} />);
+    installHost({ "whiteboard.get": () => doc() });
+    render(<WhiteboardView ctx={context()} boardId="wbd_1" />);
     await waitFor(() => expect(screen.getByTestId("wb-node-n1")).toBeTruthy());
     const fitViewButton = screen.getByTestId("whiteboard-canvas").querySelector<HTMLButtonElement>(".react-flow__controls-fitview");
     expect(fitViewButton).toBeTruthy();
@@ -208,7 +208,6 @@ describe("the whiteboard tab (AT-26)", () => {
   it("handles window-level Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y after leaving card edit, clicking the pane, or focus falling to body/tab-panel", async () => {
     const created = node("n9", "card", 100, 100, {});
     const host = installHost({
-      "whiteboard.list": () => ({ boards: [board] }),
       "whiteboard.get": () => doc(),
       "whiteboard.edit": (input) => (input.actions[0].type === "addNode"
         ? delta({ nodes: [created], created: ["n9"], ops: { canUndo: true, canRedo: false, undoLabel: "addNode", redoLabel: null } })
@@ -219,7 +218,7 @@ describe("the whiteboard tab (AT-26)", () => {
 
     render(
       <div className="tab-panel" tabIndex={-1} data-testid="outer-tab-panel">
-        <WhiteboardTab ctx={context()} />
+        <WhiteboardView ctx={context()} boardId="wbd_1" />
       </div>,
     );
     await waitFor(() => expect(screen.getByTestId("wb-node-n1")).toBeTruthy());
@@ -274,7 +273,6 @@ describe("the whiteboard tab (AT-26)", () => {
   it("blocks window undo/redo shortcuts while editing text, inside dialogs or side panes, with Alt/IME, or when the tab is unfocused/hidden", async () => {
     const created = node("n9", "card", 100, 100, {});
     const host = installHost({
-      "whiteboard.list": () => ({ boards: [board] }),
       "whiteboard.get": () => doc({ ops: { canUndo: true, canRedo: true, undoLabel: "moveNodes", redoLabel: "moveNodes" } }),
       "whiteboard.edit": () => delta({ nodes: [created], created: ["n9"], ops: { canUndo: true, canRedo: false, undoLabel: "addNode", redoLabel: null } }),
       "whiteboard.undo": () => delta({ ops: { canUndo: false, canRedo: true, undoLabel: null, redoLabel: "moveNodes" } }),
@@ -287,10 +285,13 @@ describe("the whiteboard tab (AT-26)", () => {
           <button type="button" data-testid="dock-btn">dock</button>
           <textarea data-testid="dock-input" defaultValue="" />
         </div>
-        <div className="shell-sidebar"><button type="button" data-testid="sidebar-btn">side</button></div>
+        <div className="shell-sidebar">
+          <button type="button" data-testid="sidebar-btn">side</button>
+          <input data-testid="sidebar-rename-input" defaultValue="" />
+        </div>
         <div className="shell-rail"><button type="button" data-testid="rail-btn">rail</button></div>
         <TabProvider value={tab}>
-          <WhiteboardTab ctx={context()} />
+          <WhiteboardView ctx={context()} boardId="wbd_1" />
         </TabProvider>
         {extra?.dialog ? <div role="dialog" data-testid="external-dialog"><button type="button">ok</button></div> : null}
       </div>
@@ -317,13 +318,11 @@ describe("the whiteboard tab (AT-26)", () => {
     await waitFor(() => expect(screen.queryByTestId("wb-title-n9")).toBeNull());
     expect(document.activeElement).toBe(dockInput);
 
-    // 2. Inside board rename input: blocked.
-    fireEvent.click(screen.getByTestId("whiteboard-rename"));
-    const renameInput = screen.getByTestId("whiteboard-rename-input");
+    // 2. Inside sidebar rename input: blocked.
+    const renameInput = screen.getByTestId("sidebar-rename-input");
     const inRename = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
     renameInput.dispatchEvent(inRename);
     expect(inRename.defaultPrevented).toBe(false);
-    fireEvent.keyDown(renameInput, { key: "Escape" });
 
     // 3. Inside .shell-dock, .shell-sidebar, .shell-rail: blocked.
     for (const testId of ["dock-btn", "sidebar-btn", "rail-btn"]) {
@@ -365,6 +364,62 @@ describe("the whiteboard tab (AT-26)", () => {
     view.rerender(renderWithTab({ ...DEFAULT_TAB, focused: true, visible: true }));
     fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
     await waitFor(() => expect(host.of("whiteboard.undo")).toHaveLength(1));
+  });
+});
+
+describe("the ProjectHome whiteboard list tab (A-158)", () => {
+  it("lists boards without embedding a canvas, creates and opens a standalone tab, renames inline, and confirms before deleting", async () => {
+    let boards: typeof board[] = [];
+    const onOpenObject = vi.fn();
+    const host = installHost({
+      "whiteboard.list": () => ({ boards }),
+      "whiteboard.create": (input) => { boards = [{ ...board, nodes: 0, edges: 0, title: input.title }]; return { board: boards[0] }; },
+      "whiteboard.rename": (input) => { boards = boards.map((b) => (b.id === input.boardId ? { ...b, title: input.title } : b)); return { board: boards[0] }; },
+      "whiteboard.delete": () => { boards = []; return { boardId: "wbd_1", removedNodes: 0 }; },
+    });
+    render(<WhiteboardTab ctx={context({ onOpenObject })} />);
+    await waitFor(() => expect(screen.getByTestId("whiteboard-empty")).toBeTruthy());
+    expect(document.querySelector(".wb-boards")).toBeNull();
+    expect(screen.queryByTestId("whiteboard-board")).toBeNull();
+
+    // Create creates and opens standalone tab.
+    fireEvent.click(screen.getByTestId("whiteboard-new"));
+    await waitFor(() => expect(screen.getByTestId("whiteboard-board-wbd_1")).toBeTruthy());
+    expect(host.of("whiteboard.create")[0]!.input).toEqual({ projectId: "prj_1", title: "白板 1" });
+    expect(onOpenObject).toHaveBeenCalledWith("whiteboard", "wbd_1", "白板 1");
+    expect(screen.queryByTestId("whiteboard-board")).toBeNull();
+
+    // Clicking the row opens the standalone tab.
+    onOpenObject.mockClear();
+    fireEvent.click(screen.getByTestId("whiteboard-board-wbd_1"));
+    expect(onOpenObject).toHaveBeenCalledWith("whiteboard", "wbd_1", "白板 1");
+
+    // Inline rename uses InlineRename (Enter commits).
+    fireEvent.click(screen.getByTestId("whiteboard-rename-wbd_1"));
+    const input = screen.getByTestId("whiteboard-rename-input") as HTMLInputElement;
+    expect(input.getAttribute("aria-label")).toBe("白板名称");
+    fireEvent.change(input, { target: { value: "整理白板" } });
+    fireEvent.submit(input.closest("form")!);
+    await waitFor(() => expect(screen.getByTestId("whiteboard-board-wbd_1").textContent).toContain("整理白板"));
+    expect(host.of("whiteboard.rename")[0]!.input).toEqual({ boardId: "wbd_1", title: "整理白板" });
+
+    // Delete asks confirmation and removes from list.
+    fireEvent.click(screen.getByTestId("whiteboard-delete-wbd_1"));
+    const dialog = screen.getByTestId("whiteboard-delete-dialog");
+    expect(within(dialog).getByText(/它引用的原资料不受影响/)).toBeTruthy();
+    expect(host.of("whiteboard.delete")).toHaveLength(0);
+    fireEvent.click(screen.getByTestId("whiteboard-delete-confirm"));
+    await waitFor(() => expect(screen.getByTestId("whiteboard-empty")).toBeTruthy());
+    expect(host.of("whiteboard.delete")[0]!.input).toEqual({ boardId: "wbd_1" });
+  });
+
+  it("defensively redirects legacy project focus to open the standalone whiteboard tab", async () => {
+    installHost({ "whiteboard.list": () => ({ boards: [board] }) });
+    const onFocus = vi.fn();
+    const onOpenObject = vi.fn();
+    render(<WhiteboardTab ctx={context({ focus: { kind: "whiteboard", id: "wbd_2" }, onFocus, onOpenObject })} />);
+    await waitFor(() => expect(onOpenObject).toHaveBeenCalledWith("whiteboard", "wbd_2"));
+    expect(onFocus).toHaveBeenCalledWith(null);
   });
 });
 

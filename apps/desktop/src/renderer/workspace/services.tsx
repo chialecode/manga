@@ -37,7 +37,7 @@ export type Openers = {
   semanticHit(hit: SemanticHitView): void;
   /** A project: its context becomes the one on screen and its home opens there. `null` is the overview of the projects. */
   project(projectId: string | null, tab?: ProjectTab, focus?: { kind: string; id: string } | null): Promise<void>;
-  projectMaterial(material: { kind: string; targetId: string; opens?: { resourceId: string; mediaKind: string; workId: string | null; position?: { kind: "temporal"; startMs: number } | { kind: "image"; pageId: string } } }): void;
+  projectMaterial(material: { kind: string; targetId: string; label?: string; opens?: { resourceId: string; mediaKind: string; workId: string | null; position?: { kind: "temporal"; startMs: number } | { kind: "image"; pageId: string } } }): void;
   embed(item: { targetKind: string; targetId: string; locator: { blockId?: string; nodeId?: string } }): Promise<void>;
   /** A conversation as a tab; one of another context makes that context the one on screen first. */
   conversation(sessionId: string, options?: { contextId?: string | null; title?: string; background?: boolean }): Promise<void>;

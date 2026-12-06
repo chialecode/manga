@@ -134,11 +134,12 @@ export async function runCreativeSmoke(input: { appService: MangaProductApp; gra
       await sleep(50); // real time: poll whiteboard.get until debounced drag position persists
     }
     const kept = Boolean(was && now) && (Math.abs(now!.x - was!.x) > 4 || Math.abs(now!.y - was!.y) > 4);
-    // The window is reloaded and the board opened again: the same two cards, the dropped one where it was put.
+    // The window is reloaded and the standalone board tab comes back (or is opened from the project's list): same two cards, dropped position kept, no embedded object-list sidebar.
     await view.webContents.reload();
     await toRail(view);
-    const back = await openTab("whiteboard");
+    const back = await showTab(view, { kind: "whiteboard" }) || (await openTab("whiteboard") && await clickTestId(view, `whiteboard-board-${boardId}`));
     const again = back && await waitUntil(view, `document.querySelector('[data-testid="whiteboard-board"]')?.getAttribute("data-nodes") === "2"`, 10_000);
+    const noBoards = again && await js<boolean>(view, `!document.querySelector(".wb-boards")`);
     const undone = again && await clickTestId(view, "whiteboard-undo") && await waitUntil(view, `(() => { const b = document.querySelector('[data-testid="whiteboard-board"]'); return b && b.getAttribute("data-nodes") === "2"; })()`, 4000);
     let undoneNode: { id: string; x: number; y: number } | undefined;
     for (let i = 0; i < 40; i += 1) {
@@ -162,7 +163,8 @@ export async function runCreativeSmoke(input: { appService: MangaProductApp; gra
       pane.dispatchEvent(new MouseEvent("click", mouse));
       return document.activeElement?.getAttribute("data-testid") === "whiteboard-canvas";
     })()`);
-    const sentKeyRedo = paneFocused && await js<boolean>(view, `(() => {
+    const redoReady = paneFocused && await waitUntil(view, `(() => { const b = document.querySelector('[data-testid="whiteboard-redo"]'); return Boolean(b) && !b.disabled; })()`, 4000);
+    const sentKeyRedo = redoReady && await js<boolean>(view, `(() => {
       const panel = document.querySelector('[data-testid="tab-panel"][data-focused="true"]');
       if (panel instanceof HTMLElement) panel.focus({ preventScroll: true });
       const target = document.activeElement ?? document.body;
@@ -178,7 +180,8 @@ export async function runCreativeSmoke(input: { appService: MangaProductApp; gra
       }
     }
     const keyRedone = Boolean(sentKeyRedo && redoneNode && was) && (Math.abs(redoneNode!.x - was!.x) > 4 || Math.abs(redoneNode!.y - was!.y) > 4);
-    const sentKeyUndo = keyRedone && await js<boolean>(view, `(() => {
+    const undoReady = keyRedone && await waitUntil(view, `(() => { const b = document.querySelector('[data-testid="whiteboard-undo"]'); return Boolean(b) && !b.disabled; })()`, 4000);
+    const sentKeyUndo = undoReady && await js<boolean>(view, `(() => {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       return !document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
     })()`);
@@ -192,8 +195,8 @@ export async function runCreativeSmoke(input: { appService: MangaProductApp; gra
       }
     }
     const keyUndone = Boolean(sentKeyUndo && keyUndoneNode && was) && Math.abs(keyUndoneNode!.x - was!.x) <= 4 && Math.abs(keyUndoneNode!.y - was!.y) <= 4;
-    wbDetail = { boardShown, two, moved: Boolean(moved.id), kept, again, undone, backWhereItWas, paneFocused, keyRedone, keyUndone };
-    whiteboard = boardShown && two && Boolean(moved.id) && kept && Boolean(again) && Boolean(undone) && backWhereItWas && paneFocused && keyRedone && keyUndone;
+    wbDetail = { boardShown, two, moved: Boolean(moved.id), kept, again, noBoards, undone, backWhereItWas, paneFocused, keyRedone, keyUndone };
+    whiteboard = boardShown && two && Boolean(moved.id) && kept && Boolean(again) && Boolean(noBoards) && Boolean(undone) && backWhereItWas && paneFocused && keyRedone && keyUndone;
     await shot("whiteboard-wide");
   }
   observe("creative-whiteboard", whiteboard, wbDetail);
@@ -413,7 +416,36 @@ export async function runCreativeSmoke(input: { appService: MangaProductApp; gra
   }
   observe("creative-semantic-extension", extension, extDetail);
 
-  // ---- 11. every tab at the three window sizes: nothing wider than the window, no empty canvas, the tab bar reachable ----
+  // ---- 11. every ProjectHome sub-tab and all 4 standalone creative tabs at three window sizes: no overflow, no .wb-boards, full canvas height ----
+  const STANDALONE = ["whiteboard", "mindmap", "draft", "roughcut"] as const;
+  const measureFocused = () => js<{ overflowX: boolean; tabbar: boolean; canvas: number | null; body: boolean; noBoards: boolean }>(view, `(() => {
+    const handle = document.querySelector('[data-testid="edge-handle-zone"]');
+    const handleDisplay = handle ? handle.style.display : "";
+    if (handle) handle.style.display = "none";
+    try {
+      const main = document.querySelector('[data-testid="shell-main"]') ?? document.body;
+      const scope = document.querySelector('[data-testid="tab-panel"][data-focused="true"]') ?? main;
+      const bar = scope.querySelector('[data-testid="project-tabs"]');
+      const barBox = bar ? bar.getBoundingClientRect() : null;
+      const body = scope.querySelector('[data-testid="project-body"]');
+      const canvas = scope.querySelector('.wb-canvas');
+      const box = canvas ? canvas.getBoundingClientRect() : null;
+      return {
+        overflowX: document.documentElement.scrollWidth > window.innerWidth + 1 || main.scrollWidth > main.clientWidth + 1,
+        tabbar: Boolean(barBox) && barBox.left >= -1 && barBox.right <= window.innerWidth + 1,
+        canvas: box ? Math.round(box.height) : null,
+        body: Boolean(body) && body.getBoundingClientRect().height > 40,
+        noBoards: document.querySelector(".wb-boards") === null,
+        // What reaches past the main area, when something does: the widest few, seen or not.
+        wide: main.scrollWidth > main.clientWidth + 1 ? [...main.querySelectorAll("*")].map((el) => ({ el, right: el.getBoundingClientRect().right })).filter((row) => row.right > main.getBoundingClientRect().right + 1).sort((x, y) => y.right - x.right).slice(0, 4).map(({ el, right }) => ({ tag: el.tagName, test: el.getAttribute("data-testid"), cls: String(el.className).slice(0, 60), right: Math.round(right), shown: el.checkVisibility({ visibilityProperty: true }) })) : [],
+        sizes: { doc: document.documentElement.scrollWidth, inner: window.innerWidth, mainScroll: main.scrollWidth, mainClient: main.clientWidth, overflow: getComputedStyle(main).overflowX },
+        handle: Boolean(handle),
+      };
+    } finally {
+      if (handle) handle.style.display = handleDisplay;
+    }
+  })()`);
+
   for (const size of Object.keys(WINDOW_SIZES) as Array<keyof typeof WINDOW_SIZES>) {
     const [width, height] = WINDOW_SIZES[size];
     view.setContentSize(width, height);
@@ -423,34 +455,17 @@ export async function runCreativeSmoke(input: { appService: MangaProductApp; gra
       const shown = await openTab(tab);
       await waitFrames(view, 2);
       // The right-edge handle (shown while the dock is folded) waits beyond the main area's edge to slide in, clipped by it; it is not content wider than the area.
-      const measured = shown ? await js<{ overflowX: boolean; tabbar: boolean; canvas: number | null; body: boolean }>(view, `(() => {
-        const handle = document.querySelector('[data-testid="edge-handle-zone"]');
-        const handleDisplay = handle ? handle.style.display : "";
-        if (handle) handle.style.display = "none";
-        try {
-          const main = document.querySelector('[data-testid="shell-main"]') ?? document.body;
-          const bar = document.querySelector('[data-testid="project-tabs"]');
-          const barBox = bar ? bar.getBoundingClientRect() : null;
-          const body = document.querySelector('[data-testid="project-body"]');
-          const canvas = document.querySelector('.wb-canvas');
-          const box = canvas ? canvas.getBoundingClientRect() : null;
-          return {
-            overflowX: document.documentElement.scrollWidth > window.innerWidth + 1 || main.scrollWidth > main.clientWidth + 1,
-            tabbar: Boolean(barBox) && barBox.left >= -1 && barBox.right <= window.innerWidth + 1,
-            canvas: box ? Math.round(box.height) : null,
-            body: Boolean(body) && body.getBoundingClientRect().height > 40,
-            // What reaches past the main area, when something does: the widest few, seen or not.
-            wide: main.scrollWidth > main.clientWidth + 1 ? [...main.querySelectorAll("*")].map((el) => ({ el, right: el.getBoundingClientRect().right })).filter((row) => row.right > main.getBoundingClientRect().right + 1).sort((x, y) => y.right - x.right).slice(0, 4).map(({ el, right }) => ({ tag: el.tagName, test: el.getAttribute("data-testid"), cls: String(el.className).slice(0, 60), right: Math.round(right), shown: el.checkVisibility({ visibilityProperty: true }) })) : [],
-            sizes: { doc: document.documentElement.scrollWidth, inner: window.innerWidth, mainScroll: main.scrollWidth, mainClient: main.clientWidth, overflow: getComputedStyle(main).overflowX },
-            handle: Boolean(handle),
-          };
-        } finally {
-          if (handle) handle.style.display = handleDisplay;
-        }
-      })()`) : { overflowX: true, tabbar: false, canvas: null, body: false };
-      const needsCanvas = tab === "whiteboard" || tab === "mindmap";
-      rows.push({ tab, shown, ...measured, ok: shown && !measured.overflowX && measured.body && (!needsCanvas || (measured.canvas ?? 0) >= 120) });
+      const measured = shown ? await measureFocused() : { overflowX: true, tabbar: false, canvas: null, body: false, noBoards: false };
+      rows.push({ tab, shown, ...measured, ok: shown && !measured.overflowX && measured.body && measured.noBoards });
       await shot(`${tab}-${size}`);
+    }
+    for (const kind of STANDALONE) {
+      const shown = await showTab(view, { kind });
+      await waitFrames(view, 2);
+      const measured = shown ? await measureFocused() : { overflowX: true, tabbar: false, canvas: null, body: false, noBoards: false };
+      const needsCanvas = kind === "whiteboard" || kind === "mindmap";
+      rows.push({ tab: `standalone:${kind}`, shown, ...measured, ok: shown && !measured.overflowX && measured.body && measured.noBoards && (!needsCanvas || (measured.canvas ?? 0) >= 120) });
+      await shot(`${kind}-standalone-${size}`);
     }
     // The tab bar may scroll sideways on its own when the window is narrow, but never push the page: the page itself does not overflow.
     observe(`creative-fit-${size}`, rows.every((row) => row.ok === true), rows);

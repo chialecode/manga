@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Background, BackgroundVariant, ConnectionMode, Controls, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState, useReactFlow, type Connection, type FitViewOptions, type OnSelectionChangeParams } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowDownToLine, ArrowUpToLine, BoxSelect, Group, Hand, Grid3x3, Link2, Plus, Redo2, StickyNote, Trash2, Type, Undo2, Ungroup } from "lucide-react";
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowDownToLine, ArrowUpToLine, BoxSelect, Group, Hand, Grid3x3, Link2, Redo2, StickyNote, Trash2, Type, Undo2, Ungroup } from "lucide-react";
 import type { WhiteboardActionInput } from "@manga/contracts/canvas";
 import { attempt } from "../../../lib/api.ts";
 import { isImeEvent } from "../../../lib/ime.ts";
 import { useAsyncGuard } from "../../../hooks/use-async-guard.ts";
-import { DocWorkspace, type DocKind } from "./doc-workspace.tsx";
+import { CreativeObjectMissing, CreativeObjectShell, ProjectObjectList, type DocKind } from "./doc-list.tsx";
 import { useCanvasOpQueue } from "./use-canvas-op-queue.ts";
 import { useCanvasFocusRestore, useCanvasShortcuts } from "./use-canvas-shortcuts.ts";
 import type { ProjectTabContext } from "../project-page.tsx";
@@ -22,7 +22,7 @@ type Action = WhiteboardActionInput;
 type EditResult = WbDelta & { created: string[] };
 
 const BOARD_KIND: DocKind<BoardSummary> = {
-  prefix: "whiteboard", item: "board", focusKind: "whiteboard",
+  prefix: "whiteboard", item: "board",
   commands: { list: "whiteboard.list", create: "whiteboard.create", rename: "whiteboard.rename", delete: "whiteboard.delete" },
   idField: "boardId", listField: "boards", createdField: "board",
   meta: (board, ctx) => ctx.t("whiteboard.counts", { nodes: board.nodes, edges: board.edges }),
@@ -32,21 +32,32 @@ const BOARD_KIND: DocKind<BoardSummary> = {
 // @xyflow/react v13 treats numeric fitView padding as pixels (flooring 0.2 to 0); use percentage strings.
 const WHITEBOARD_FIT_VIEW: FitViewOptions = { padding: "10%" };
 
-/** The whiteboards of one project: the list on the left and the board on show filling the rest. */
+/** Context B (`ProjectHome`): the project's list of whiteboards; clicking or creating opens a standalone whiteboard tab (A-158). */
 export function WhiteboardTab({ ctx }: { ctx: ProjectTabContext }) {
+  return <ProjectObjectList ctx={ctx} kind={BOARD_KIND} />;
+}
+
+/** Context A (standalone tab): a single whiteboard rendered full-bleed with no embedded object-list sidebar (A-158). */
+export function WhiteboardView({ ctx, boardId }: { ctx: ProjectTabContext; boardId?: string | null }) {
   return (
-    <DocWorkspace ctx={ctx} kind={BOARD_KIND} render={(boardId, refresh) => (
-      <ReactFlowProvider key={boardId}>
-        <BoardView ctx={ctx} boardId={boardId} onChanged={refresh} />
-      </ReactFlowProvider>
-    )} />
+    <CreativeObjectShell
+      ctx={ctx}
+      kind={BOARD_KIND}
+      objectId={boardId ?? ctx.objectId ?? null}
+      render={(id) => (
+        <ReactFlowProvider key={id}>
+          <BoardView ctx={ctx} boardId={id} />
+        </ReactFlowProvider>
+      )}
+    />
   );
 }
 
-function BoardView({ ctx, boardId, onChanged }: { ctx: ProjectTabContext; boardId: string; onChanged: () => void }) {
+function BoardView({ ctx, boardId }: { ctx: ProjectTabContext; boardId: string }) {
   const { t } = ctx;
   const flow = useReactFlow<FlowNode, FlowEdge>();
   const [doc, setDoc] = useState<WbDoc | null>(null);
+  const [missing, setMissing] = useState(false);
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<FlowEdge>([]);
   const [ops, setOps] = useState<WbOps>(NO_OPS);
@@ -66,6 +77,8 @@ function BoardView({ ctx, boardId, onChanged }: { ctx: ProjectTabContext; boardI
   const cascade = useRef(0);
   const onError = useRef(ctx.onError);
   onError.current = ctx.onError;
+  const onTitle = useRef(ctx.onTitle);
+  onTitle.current = ctx.onTitle;
   nodesRef.current = nodes;
 
   const applyDelta = useCallback((delta: WbDelta) => {
@@ -81,14 +94,32 @@ function BoardView({ ctx, boardId, onChanged }: { ctx: ProjectTabContext; boardI
     const token = guard.next();
     const result = await attempt<WbDoc>("whiteboard.get", { boardId });
     if (!guard.isCurrent(token)) return;
-    if (!result.ok) { onError.current(result.error.message); return; }
+    if (!result.ok) {
+      if (result.error.code === "NOT_FOUND") { setMissing(true); return; }
+      onError.current(result.error.message);
+      return;
+    }
+    setMissing(false);
     setDoc(result.value);
     setNodes(flowNodesOf(result.value));
     setEdges(result.value.edges.map(toFlowEdge));
     setOps(result.value.ops);
+    onTitle.current?.(result.value.board.title);
   }, [boardId, setNodes, setEdges, guard]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => () => clearTimeout(viewportTimer.current), []);
+  useEffect(() => {
+    const off = window.manga?.onNotice?.((notice) => {
+      if (notice.topic !== "object.changed") return;
+      if (notice.payload.kind !== "whiteboard" || notice.payload.id !== boardId) return;
+      if (notice.payload.action === "renamed" && typeof notice.payload.title === "string") {
+        const title = notice.payload.title;
+        setDoc((current) => (current ? { ...current, board: { ...current.board, title } } : current));
+        onTitle.current?.(title);
+      }
+    });
+    return () => { off?.(); };
+  }, [boardId]);
   useEffect(() => {
     if (prevEditId.current !== null && editId === null) scheduleRefocus();
     prevEditId.current = editId;
@@ -101,10 +132,9 @@ function BoardView({ ctx, boardId, onChanged }: { ctx: ProjectTabContext; boardI
       if (!guard.isAlive()) return null;
       if (!result.ok) { onError.current(result.error.message); await load(); return null; }
       applyDelta(result.value);
-      onChanged();
       return result.value;
     })
-  ), [boardId, applyDelta, load, onChanged, enqueue, guard]);
+  ), [boardId, applyDelta, load, enqueue, guard]);
 
   const step = useCallback(async (direction: "undo" | "redo") => {
     await enqueue(async () => {
@@ -112,10 +142,9 @@ function BoardView({ ctx, boardId, onChanged }: { ctx: ProjectTabContext; boardI
       if (!guard.isAlive()) return;
       if (!result.ok) { if (result.error.code !== "NOT_FOUND") onError.current(result.error.message); await load(); return; }
       applyDelta(result.value);
-      onChanged();
     });
     if (guard.isAlive()) scheduleRefocus();
-  }, [boardId, applyDelta, load, onChanged, enqueue, guard, scheduleRefocus]);
+  }, [boardId, applyDelta, load, enqueue, guard, scheduleRefocus]);
 
   const centerPoint = useCallback(() => {
     const rect = wrapper.current?.getBoundingClientRect();
@@ -238,6 +267,7 @@ function BoardView({ ctx, boardId, onChanged }: { ctx: ProjectTabContext; boardI
   const ids = selection.nodes;
   const opLabel = (label: string | null) => (label ? t(opLabelKey(label) as never) : "");
 
+  if (missing) return <CreativeObjectMissing ctx={ctx} prefix="whiteboard" />;
   if (!doc) return <div className="wb-canvas" aria-busy="true" />;
   const many = nodes.length > 150;
   const selectMode = mode === "select";

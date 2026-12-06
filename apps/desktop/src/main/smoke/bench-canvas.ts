@@ -1,6 +1,6 @@
 import type { BrowserWindow } from "electron";
 import type { MangaProductApp } from "@manga/app-core";
-import { clickTestId, DRAWN, openProjectsPage, PICK, waitFrames, waitUntil } from "./driver.ts";
+import { clickTestId, closeTabs, DRAWN, openProjectsPage, PICK, showTab, waitFrames, waitUntil } from "./driver.ts";
 import { caller, js, toRail } from "./common.ts";
 
 /**
@@ -107,28 +107,33 @@ export async function measureCanvasBench(appService: MangaProductApp, grant: str
   const reachedProjects = await openProjectsPage(view, 10_000) && await waitUntil(view, `${DRAWN}(${PICK}("project-open-${projectId}"))`, 10_000);
   if (!reachedProjects) failures.push("the projects page was not reachable");
 
-  // The project's page is in front once it is the context's tab in focus; it is reached from the list only when it is not.
-  const openProject = async (tab: string): Promise<boolean> => {
-    if (!await js<boolean>(view, `${DRAWN}(${PICK}("page-project"))`)) {
+  // Navigate ProjectHome to the given creative sub-tab and wait until the target row is ready to open its standalone tab.
+  const openProjectList = async (tab: "whiteboard" | "mindmap", rowTestId: string): Promise<boolean> => {
+    await showTab(view, { kind: "project", title: "画布规模" });
+    if (!await js<boolean>(view, `${DRAWN}(${PICK}("project-tab-${tab}"))`)) {
       if (!await openProjectsPage(view, 8000)) return false;
       if (!await clickTestId(view, `project-open-${projectId}`, 8000)) return false;
+      if (!await waitUntil(view, `${DRAWN}(${PICK}("project-tab-${tab}"))`, 8000)) return false;
     }
-    return waitUntil(view, `${DRAWN}(${PICK}("project-tab-${tab}"))`, 8000);
+    if (!await clickTestId(view, `project-tab-${tab}`, 8000)) return false;
+    return waitUntil(view, `${DRAWN}(${PICK}(${JSON.stringify(rowTestId)}))`, 8000);
   };
-  // Leaving the board or the map is a click on another tab of the project, so that the next open of it is a real open and not the page still in place.
+  // Leaving the board or the map closes its standalone tab so that the next timed open mounts it fresh from ProjectHome's list.
   const back = async (): Promise<void> => {
-    await clickTestId(view, "project-tab-materials");
-    await waitUntil(view, `!document.querySelector('[data-testid="whiteboard-board"]') && !document.querySelector('[data-testid="mindmap-tab"]')`, 8000);
+    await closeTabs(view, ["whiteboard", "mindmap"]);
+    await waitUntil(view, `!document.querySelector('[data-testid="whiteboard-board"]') && !document.querySelector('[data-testid="mindmap-board"]')`, 8000);
   };
   const timedClick = (testId: string, until: string, timeoutMs = 20_000) => js<Sample>(view, `window.__bc.timed(() => window.__bc.press(window.__bc.q(${JSON.stringify(testId)})), () => ${until}, ${timeoutMs})`);
 
   // ---- the whiteboard: open, then zoom and drag ----
   // How many cards the board shows once it has settled (the cards in view, laid out) is learned from one open that is not timed; the timed opens
   // are over only when that many are on screen, so "open" is the board with its cards, not the first card.
+  const boardRowId = `whiteboard-board-${board.id}`;
+  const mapRowId = `mindmap-map-${map.id}`;
   const shownCards = `[...document.querySelectorAll('[data-testid="whiteboard-board"] .react-flow__node')].filter((node) => node.style.visibility !== "hidden").length`;
   const boardHas = (count: number) => `(() => { const board = document.querySelector('[data-testid="whiteboard-board"]'); return Boolean(board) && board.getAttribute("data-nodes") === "${spec.cards}" && ${shownCards} >= ${count}; })()`;
   let settledCards = 0;
-  if (await openProject("whiteboard") && await clickTestId(view, "project-tab-whiteboard")) {
+  if (await openProjectList("whiteboard", boardRowId) && await clickTestId(view, boardRowId)) {
     settledCards = await js<number>(view, `new Promise((resolve) => {
       let last = -1;
       let since = performance.now();
@@ -147,8 +152,8 @@ export async function measureCanvasBench(appService: MangaProductApp, grant: str
   const openMs: number[] = [];
   const shownByRun: number[] = [];
   for (let run = 0; run < spec.openRuns; run += 1) {
-    if (!await openProject("whiteboard")) { failures.push("whiteboard: the project did not open"); break; }
-    keep(`whiteboard open ${run}`, await timedClick("project-tab-whiteboard", boardHas(settledCards)), openMs, failures);
+    if (!await openProjectList("whiteboard", boardRowId)) { failures.push("whiteboard: the project list did not open"); break; }
+    keep(`whiteboard open ${run}`, await timedClick(boardRowId, boardHas(settledCards)), openMs, failures);
     await waitFrames(view, 2);
     shownByRun.push(await js<number>(view, shownCards));
     if (run < spec.openRuns - 1) await back();
@@ -288,11 +293,11 @@ export async function measureCanvasBench(appService: MangaProductApp, grant: str
     return Boolean(board) && board.getAttribute("data-nodes") === "${nodeCount}" && Boolean(document.querySelector('[data-testid="mm-node-b0"]'));
   })()`;
   let mapOpenMs = -1;
-  if (await openProject("mindmap")) {
-    const opened = await timedClick("project-tab-mindmap", mapReady);
+  if (await openProjectList("mindmap", mapRowId)) {
+    const opened = await timedClick(mapRowId, mapReady);
     if (opened.ok) mapOpenMs = opened.ms;
     else failures.push(`mind map open: ${opened.reason ?? "failed"}`);
-  } else failures.push("mind map: the project did not open");
+  } else failures.push("mind map: the project list did not open");
   await waitUntil(view, `document.querySelectorAll('[data-testid="mindmap-board"] .react-flow__node').length > 0`, 4000);
   const renderedTopics = await js<number>(view, `document.querySelectorAll('[data-testid="mindmap-board"] .react-flow__node').length`);
 
@@ -356,7 +361,7 @@ export async function measureCanvasBench(appService: MangaProductApp, grant: str
     mindmapUnfoldOnlyMs: unfoldMs,
     mindmapFoldByLevelMs: byLevel,
     waits: {
-      whiteboardOpen: "click on the project's whiteboard tab → DOM commit where the board lists every card and all the cards the first draw shows are laid out (hidden window: no paint)",
+      whiteboardOpen: "click a board in the project's whiteboard list to open its standalone tab → DOM commit where the board lists every card and all the cards the first draw shows are laid out (hidden window: no paint)",
       whiteboardZoom: "a wheel event over the canvas → DOM commit of the new viewport transform → forced layout read; one series at the board's own zoom with the cards in view drawn, one zoomed out to the smallest scale with as many cards in view as the pane takes",
       whiteboardDrag: "one mouse move of a held card → DOM commit of the card's new position → forced layout read, in the same two views; each drop is checked as saved afterwards",
       mindmapFold: "click on a topic's fold button → DOM commit where the topics below are gone (or back, all of them) and the topic's state has changed → forced layout read; branches (110 below), topics (10 below) and the root (999 below) are folded and unfolded",
