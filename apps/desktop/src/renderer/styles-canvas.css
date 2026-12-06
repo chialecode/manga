@@ -27,7 +27,7 @@
 .wb-swatch.wb-color-blue { background: #e4eefb; }
 .wb-swatch.wb-color-green { background: #e3f4e8; }
 .wb-swatch.wb-color-yellow { background: #fbf3d6; }
-.wb-canvas { position: relative; flex: 1; min-height: 360px; border: 1px solid var(--color-border); border-radius: 12px; overflow: hidden; background: var(--color-surface); }
+.wb-canvas { position: relative; flex: 1; min-height: 360px; border: 1px solid var(--color-border); border-radius: 12px; overflow: hidden; background: var(--color-surface); outline: none; }
 .wb-canvas[data-mode="pan"] .react-flow__pane { cursor: grab; }
 .wb-hint { position: absolute; left: 16px; top: 12px; margin: 0; pointer-events: none; font-size: 13px; max-width: 360px; z-index: 5; }
 /* Inherit root color-scheme so @xyflow/react v13's `color-scheme: light dark` follows MANGA's data-theme instead of OS theme. */

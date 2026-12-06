@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { createTranslator } from "@manga/i18n";
 import { WhiteboardTab } from "../../apps/desktop/src/renderer/pages/projects/canvas/whiteboard-tab.tsx";
 import { mergeEdges, mergeNodes, flowNodesOf, groupAt, type WbDelta, type WbNode } from "../../apps/desktop/src/renderer/pages/projects/canvas/whiteboard-model.ts";
+import { DEFAULT_TAB, TabProvider, type TabInfo } from "../../apps/desktop/src/renderer/workspace/tab-context.tsx";
 import type { ProjectTabContext } from "../../apps/desktop/src/renderer/pages/projects/project-page.tsx";
 
 const i18n = createTranslator("zh-CN");
@@ -202,6 +203,168 @@ describe("the whiteboard tab (AT-26)", () => {
     fireEvent.click(fitViewButton!);
     const viewport = screen.getByTestId("whiteboard-canvas").querySelector<HTMLElement>(".react-flow__viewport");
     expect(viewport).toBeTruthy();
+  });
+
+  it("handles window-level Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y after leaving card edit, clicking the pane, or focus falling to body/tab-panel", async () => {
+    const created = node("n9", "card", 100, 100, {});
+    const host = installHost({
+      "whiteboard.list": () => ({ boards: [board] }),
+      "whiteboard.get": () => doc(),
+      "whiteboard.edit": (input) => (input.actions[0].type === "addNode"
+        ? delta({ nodes: [created], created: ["n9"], ops: { canUndo: true, canRedo: false, undoLabel: "addNode", redoLabel: null } })
+        : delta({ nodes: [{ ...created, data: input.actions[0].data }], ops: { canUndo: true, canRedo: false, undoLabel: "updateNode", redoLabel: null } })),
+      "whiteboard.undo": () => delta({ removedNodes: ["n9"], ops: { canUndo: false, canRedo: true, undoLabel: null, redoLabel: "addNode" } }),
+      "whiteboard.redo": () => delta({ nodes: [created], ops: { canUndo: true, canRedo: false, undoLabel: "addNode", redoLabel: null } }),
+    });
+
+    render(
+      <div className="tab-panel" tabIndex={-1} data-testid="outer-tab-panel">
+        <WhiteboardTab ctx={context()} />
+      </div>,
+    );
+    await waitFor(() => expect(screen.getByTestId("wb-node-n1")).toBeTruthy());
+    const canvas = screen.getByTestId("whiteboard-canvas");
+    expect(canvas.tabIndex).toBe(-1);
+
+    // Add a card, exit inline edit via Escape: focus recovers to the canvas rather than dropping to body.
+    fireEvent.click(screen.getByTestId("whiteboard-add-card"));
+    await waitFor(() => expect(screen.getByTestId("wb-title-n9")).toBeTruthy());
+    fireEvent.keyDown(screen.getByTestId("wb-title-n9"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("wb-title-n9")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(canvas));
+
+    // Re-enter inline edit and exit via blur (relatedTarget: null): focus also recovers to the canvas and Ctrl+Z works from body.
+    fireEvent.doubleClick(screen.getByTestId("wb-node-n9"));
+    await waitFor(() => expect(screen.getByTestId("wb-body-n9")).toBeTruthy());
+    fireEvent.blur(screen.getByTestId("wb-body-n9"), { relatedTarget: null });
+    await waitFor(() => expect(screen.queryByTestId("wb-body-n9")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(canvas));
+
+    // Clicking the pane (Select mode uses pointerdown+pointerup in @xyflow/react) focuses the canvas.
+    const pane = canvas.querySelector<HTMLElement>(".react-flow__pane")!;
+    expect(pane).toBeTruthy();
+    screen.getByTestId("outer-tab-panel").focus();
+    expect(document.activeElement).toBe(screen.getByTestId("outer-tab-panel"));
+    fireEvent.pointerDown(pane, { button: 0, isPrimary: true, pointerId: 1 });
+    fireEvent.pointerUp(pane, { button: 0, isPrimary: true, pointerId: 1 });
+    expect(document.activeElement).toBe(canvas);
+
+    // Even if focus sits outside .wb-board on tab-panel or document.body, Ctrl+Z still undoes.
+    screen.getByTestId("outer-tab-panel").focus();
+    fireEvent.keyDown(screen.getByTestId("outer-tab-panel"), { key: "z", ctrlKey: true });
+    await waitFor(() => expect(host.of("whiteboard.undo")).toHaveLength(1));
+
+    // At stack bottom (canUndo === false), Ctrl+Z still prevents browser native undo without sending another IPC.
+    const emptyUndo = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(emptyUndo);
+    expect(emptyUndo.defaultPrevented).toBe(true);
+    expect(host.of("whiteboard.undo")).toHaveLength(1);
+
+    // Ctrl+Shift+Z and Ctrl+Y from document.body / window both redo.
+    fireEvent.keyDown(document.body, { key: "Z", ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(host.of("whiteboard.redo")).toHaveLength(1));
+
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    await waitFor(() => expect(host.of("whiteboard.undo")).toHaveLength(2));
+
+    fireEvent.keyDown(document.body, { key: "y", ctrlKey: true });
+    await waitFor(() => expect(host.of("whiteboard.redo")).toHaveLength(2));
+  });
+
+  it("blocks window undo/redo shortcuts while editing text, inside dialogs or side panes, with Alt/IME, or when the tab is unfocused/hidden", async () => {
+    const created = node("n9", "card", 100, 100, {});
+    const host = installHost({
+      "whiteboard.list": () => ({ boards: [board] }),
+      "whiteboard.get": () => doc({ ops: { canUndo: true, canRedo: true, undoLabel: "moveNodes", redoLabel: "moveNodes" } }),
+      "whiteboard.edit": () => delta({ nodes: [created], created: ["n9"], ops: { canUndo: true, canRedo: false, undoLabel: "addNode", redoLabel: null } }),
+      "whiteboard.undo": () => delta({ ops: { canUndo: false, canRedo: true, undoLabel: null, redoLabel: "moveNodes" } }),
+      "whiteboard.redo": () => delta({ ops: { canUndo: true, canRedo: false, undoLabel: "moveNodes", redoLabel: null } }),
+    });
+
+    const renderWithTab = (tab: TabInfo, extra?: { dialog?: boolean }) => (
+      <div className="shell-root">
+        <div className="shell-dock">
+          <button type="button" data-testid="dock-btn">dock</button>
+          <textarea data-testid="dock-input" defaultValue="" />
+        </div>
+        <div className="shell-sidebar"><button type="button" data-testid="sidebar-btn">side</button></div>
+        <div className="shell-rail"><button type="button" data-testid="rail-btn">rail</button></div>
+        <TabProvider value={tab}>
+          <WhiteboardTab ctx={context()} />
+        </TabProvider>
+        {extra?.dialog ? <div role="dialog" data-testid="external-dialog"><button type="button">ok</button></div> : null}
+      </div>
+    );
+
+    const view = render(renderWithTab({ ...DEFAULT_TAB, focused: true, visible: true }));
+    await waitFor(() => expect(screen.getByTestId("wb-node-n1")).toBeTruthy());
+
+    // 1. Inside inline card editor (<input> / <textarea>): blocked and not preventDefaulted.
+    fireEvent.click(screen.getByTestId("whiteboard-add-card"));
+    await waitFor(() => expect(screen.getByTestId("wb-title-n9")).toBeTruthy());
+    const inCardTitle = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+    screen.getByTestId("wb-title-n9").dispatchEvent(inCardTitle);
+    expect(inCardTitle.defaultPrevented).toBe(false);
+    const inCardBody = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+    screen.getByTestId("wb-body-n9").dispatchEvent(inCardBody);
+    expect(inCardBody.defaultPrevented).toBe(false);
+    expect(host.of("whiteboard.undo")).toHaveLength(0);
+
+    // Leaving inline edit by moving focus to a dock input must NOT steal focus back to the canvas.
+    const dockInput = screen.getByTestId("dock-input");
+    dockInput.focus();
+    fireEvent.blur(screen.getByTestId("wb-title-n9"), { relatedTarget: dockInput });
+    await waitFor(() => expect(screen.queryByTestId("wb-title-n9")).toBeNull());
+    expect(document.activeElement).toBe(dockInput);
+
+    // 2. Inside board rename input: blocked.
+    fireEvent.click(screen.getByTestId("whiteboard-rename"));
+    const renameInput = screen.getByTestId("whiteboard-rename-input");
+    const inRename = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+    renameInput.dispatchEvent(inRename);
+    expect(inRename.defaultPrevented).toBe(false);
+    fireEvent.keyDown(renameInput, { key: "Escape" });
+
+    // 3. Inside .shell-dock, .shell-sidebar, .shell-rail: blocked.
+    for (const testId of ["dock-btn", "sidebar-btn", "rail-btn"]) {
+      const ev = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+      screen.getByTestId(testId).dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(false);
+    }
+
+    // 4. AltGr (altKey: true), IME composition, and already-prevented events: blocked.
+    const withAlt = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, altKey: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(withAlt);
+    expect(withAlt.defaultPrevented).toBe(false);
+
+    const withIme = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, isComposing: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(withIme);
+    expect(withIme.defaultPrevented).toBe(false);
+
+    const prevented = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+    prevented.preventDefault();
+    document.body.dispatchEvent(prevented);
+
+    // 5. Open [role="dialog"]: blocked.
+    view.rerender(renderWithTab({ ...DEFAULT_TAB, focused: true, visible: true }, { dialog: true }));
+    const withDialog = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(withDialog);
+    expect(withDialog.defaultPrevented).toBe(false);
+
+    // 6. Tab unfocused or hidden (e.g. Settings suspended): blocked.
+    view.rerender(renderWithTab({ ...DEFAULT_TAB, focused: false, visible: true }));
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+
+    view.rerender(renderWithTab({ ...DEFAULT_TAB, focused: true, visible: false }));
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+
+    expect(host.of("whiteboard.undo")).toHaveLength(0);
+    expect(host.of("whiteboard.redo")).toHaveLength(0);
+
+    // 7. Once focused + visible again without dialogs, Ctrl+Z succeeds from document.body.
+    view.rerender(renderWithTab({ ...DEFAULT_TAB, focused: true, visible: true }));
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    await waitFor(() => expect(host.of("whiteboard.undo")).toHaveLength(1));
   });
 });
 
