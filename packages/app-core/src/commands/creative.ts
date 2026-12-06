@@ -11,7 +11,7 @@ import { webSearch } from "../providers/web-search.ts";
 import { classifyCloudFetchUrl, fetchWithDeepSeek, hasAvailableFetchService } from "../providers/web-fetch.ts";
 
 /** What these commands use of the application. */
-export type CreativeHost = Pick<MangaProductApp, "acquisition" | "agentAccess" | "assertWritable" | "closed" | "drafts" | "embeds" | "grantOf" | "grants" | "mindmaps" | "pluginRuntime" | "plugins" | "projects" | "proposals" | "providers" | "requireModule" | "research" | "resolvePath" | "resolvePathFor" | "roughcuts" | "runtime" | "semantic" | "store" | "uiFacets" | "vault" | "whiteboards">;
+export type CreativeHost = Pick<MangaProductApp, "acquisition" | "agentAccess" | "assertWritable" | "closed" | "drafts" | "embeds" | "grantOf" | "grants" | "mindmaps" | "notify" | "pluginRuntime" | "plugins" | "projects" | "proposals" | "providers" | "requireModule" | "research" | "resolvePath" | "resolvePathFor" | "roughcuts" | "runtime" | "semantic" | "store" | "uiFacets" | "vault" | "whiteboards">;
 
 export function projectsModule(app: CreativeHost): MangaModule {
   const moduleId = "manga.projects";
@@ -219,14 +219,45 @@ export function canvasModules(app: CreativeHost): MangaModule[] {
       moduleId: "manga.mindmap", featureId: "mindmap", displayName: "思维导图", needs: ["manga.projects"],
       register: (reg, input) => {
         reg("mindmap.list", (envelope) => app.mindmaps.list(input<{ projectId?: string }>(envelope).projectId), { write: false });
-        reg("mindmap.create", (envelope) => ({ map: app.mindmaps.create(input(envelope)) }));
+        reg("mindmap.create", (envelope) => {
+          const map = app.mindmaps.create(input(envelope));
+          app.notify("mindmap.changed", { mapId: map.id, projectId: map.projectId });
+          return { map };
+        });
         reg("mindmap.get", (envelope) => app.mindmaps.get(input<{ mapId: string }>(envelope).mapId), { write: false });
-        reg("mindmap.rename", (envelope) => { const value = input<{ mapId: string; title: string }>(envelope); return { map: app.mindmaps.rename(value.mapId, value.title) }; });
-        reg("mindmap.delete", (envelope) => app.mindmaps.delete(input<{ mapId: string }>(envelope).mapId));
-        reg("mindmap.setTheme", (envelope) => { const value = input<{ mapId: string; theme: string }>(envelope); return { map: app.mindmaps.setTheme(value.mapId, value.theme) }; });
-        reg("mindmap.edit", (envelope) => app.mindmaps.edit(input(envelope)));
-        reg("mindmap.undo", (envelope) => app.mindmaps.undo(input<{ mapId: string }>(envelope).mapId));
-        reg("mindmap.redo", (envelope) => app.mindmaps.redo(input<{ mapId: string }>(envelope).mapId));
+        reg("mindmap.rename", (envelope) => {
+          const value = input<{ mapId: string; title: string }>(envelope);
+          const map = app.mindmaps.rename(value.mapId, value.title);
+          app.notify("mindmap.changed", { mapId: map.id, projectId: map.projectId });
+          return { map };
+        });
+        reg("mindmap.delete", (envelope) => {
+          const mapId = input<{ mapId: string }>(envelope).mapId;
+          const result = app.mindmaps.delete(mapId);
+          app.notify("mindmap.changed", { mapId });
+          return result;
+        });
+        reg("mindmap.setTheme", (envelope) => {
+          const value = input<{ mapId: string; theme: string }>(envelope);
+          const map = app.mindmaps.setTheme(value.mapId, value.theme);
+          app.notify("mindmap.changed", { mapId: map.id, projectId: map.projectId });
+          return { map };
+        });
+        reg("mindmap.edit", (envelope) => {
+          const result = app.mindmaps.edit(input(envelope));
+          app.notify("mindmap.changed", { mapId: result.doc.map.id, projectId: result.doc.map.projectId });
+          return result;
+        });
+        reg("mindmap.undo", (envelope) => {
+          const result = app.mindmaps.undo(input<{ mapId: string }>(envelope).mapId);
+          app.notify("mindmap.changed", { mapId: result.doc.map.id, projectId: result.doc.map.projectId });
+          return result;
+        });
+        reg("mindmap.redo", (envelope) => {
+          const result = app.mindmaps.redo(input<{ mapId: string }>(envelope).mapId);
+          app.notify("mindmap.changed", { mapId: result.doc.map.id, projectId: result.doc.map.projectId });
+          return result;
+        });
         // The file goes to a folder the user picked through the host dialog; only its name comes back.
         reg("mindmap.export", (envelope) => exportMindmap(app, input(envelope)), { write: false });
       },

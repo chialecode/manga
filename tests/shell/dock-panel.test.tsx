@@ -1173,4 +1173,311 @@ describe("Right Dock Chat and All Tabs", () => {
       iframe.remove();
     }
   });
+
+  it("supports dock multi-select batch tag/untag, mindmap node insertion (batch, single card, inline create, dedup, shot-popout), and hides mindmap actions when module is disabled (A-154, #194)", async () => {
+    const projectNote = {
+      ...SAMPLE_NOTE,
+      id: "note_b",
+      title: "作品 B 分镜笔记",
+      workId: "wc",
+      workTitle: "合成漫画",
+      tags: ["旧标签"],
+    };
+    const projectShot = {
+      ...SAMPLE_SHOT,
+      id: "shot_a",
+      title: "作品 A 第 1 话 01:24",
+      workId: "wv",
+      workTitle: "合成动画",
+      tags: ["旧标签"],
+    };
+    const projectVoice = {
+      ...SAMPLE_VOICE,
+      id: "cap_a",
+      title: "作品 A 录音",
+      workId: "wv",
+      workTitle: "合成动画",
+      tags: [],
+    };
+    let allItems = [projectShot, projectNote, projectVoice];
+    let recentTags = ["作画", "配乐"];
+    const batchCalls: Array<Record<string, unknown>> = [];
+    const mindmapEdits: Array<Record<string, unknown>> = [];
+    const mapsByProject: Record<string, Array<{ id: string; title: string; nodes: number }>> = {
+      prj_1: [],
+    };
+    const mapDocs: Record<string, {
+      map: { id: string; projectId: string; title: string; theme: string; createdAt: string; updatedAt: string };
+      nodes: Array<{ id: string; parentId: string | null; sortKey: string; text: string; collapsed: boolean; refs: Array<{ id: string; kind: string; targetId: string; label: string; state: "ok"; summary: string }> }>;
+      ops: { canUndo: boolean; canRedo: boolean; undoLabel: null; redoLabel: null };
+    }> = {};
+
+    const buildHost = (facets: string[]) => setupDockHost({
+      facets,
+      projects: [{ id: "prj_1", name: "演出分析项目", goal: "排视频结构", status: "active" }],
+      overrides: {
+        "tags.recent": () => ({ tags: recentTags }),
+        "scope.records": (input) => {
+          const filter = (input.filter ?? {}) as { type?: string; tag?: string };
+          const tagCounts = new Map<string, number>();
+          for (const item of allItems) {
+            for (const tag of item.tags) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
+          }
+          const availableTags = [...tagCounts.entries()].map(([tag, count]) => ({ tag, count }));
+          const byTag = filter.tag ? allItems.filter((item) => item.tags.includes(filter.tag!)) : allItems;
+          const counts = {
+            all: byTag.length,
+            note: byTag.filter((i) => i.kind === "note").length,
+            recording: byTag.filter((i) => i.kind === "recording").length,
+            screenshot: byTag.filter((i) => i.kind === "screenshot").length,
+          };
+          const items = filter.type && filter.type !== "all" ? byTag.filter((i) => i.kind === filter.type) : byTag;
+          return { scope: input.scope, items, total: items.length, counts, availableTags };
+        },
+        "conversation.current": () => ({
+          conversation: { sessionId: "ses_proj_1", title: "项目总对话", contextId: "prj_1", scope: { kind: "project", id: "prj_1" }, kind: "project", runCount: 1, updatedAt: "2026-12-06T09:00:00.000Z" },
+        }),
+        "conversation.history": () => ({
+          current: "ses_proj_1",
+          scopeLabel: "演出分析项目",
+          items: [{ sessionId: "ses_proj_1", title: "项目总对话", excerpt: "", runCount: 1, updatedAt: "2026-12-06T09:00:00.000Z" }],
+        }),
+        "records.batchTags": (input) => {
+          batchCalls.push(input);
+          const targets = input.items as Array<{ kind: string; id: string }>;
+          const add = (input.add as string[] | undefined) ?? [];
+          const remove = new Set((input.remove as string[] | undefined) ?? []);
+          const keySet = new Set(targets.map((t) => `${t.kind}:${t.id}`));
+          const updatedItems: Array<{ kind: string; id: string; tags: string[] }> = [];
+          allItems = allItems.map((item) => {
+            if (!keySet.has(`${item.kind}:${item.id}`)) return item;
+            const kept = item.tags.filter((tag) => !remove.has(tag));
+            const next = [...new Set([...kept, ...add])];
+            updatedItems.push({ kind: item.kind, id: item.id, tags: next });
+            return { ...item, tags: next };
+          });
+          if (add.length) recentTags = [...new Set([...add, ...recentTags])];
+          return { updated: updatedItems.length, unchanged: 0, items: updatedItems };
+        },
+        "mindmap.list": (input) => ({ maps: mapsByProject[String(input.projectId)] ?? [] }),
+        "mindmap.create": (input) => {
+          const mapId = "mmp_new_1";
+          const summary = { id: mapId, projectId: String(input.projectId), title: String(input.title), theme: "pink", nodes: 2, createdAt: "2026-12-06T10:00:00.000Z", updatedAt: "2026-12-06T10:00:00.000Z" };
+          mapsByProject[String(input.projectId)] = [summary, ...(mapsByProject[String(input.projectId)] ?? [])];
+          mapDocs[mapId] = {
+            map: summary,
+            nodes: [
+              { id: "mmn_root", parentId: null, sortKey: "a", text: summary.title, collapsed: false, refs: [] },
+              { id: "mmn_child", parentId: "mmn_root", sortKey: "a", text: "第一段槽点", collapsed: false, refs: [] },
+            ],
+            ops: { canUndo: false, canRedo: false, undoLabel: null, redoLabel: null },
+          };
+          return { map: summary };
+        },
+        "mindmap.get": (input) => mapDocs[String(input.mapId)]!,
+        "mindmap.edit": (input) => {
+          mindmapEdits.push(input);
+          const doc = mapDocs[String(input.mapId)]!;
+          const actions = input.actions as Array<{ type: string; nodeId: string; kind: string; targetId: string; label?: string }>;
+          for (const action of actions) {
+            if (action.type !== "addRef") continue;
+            const node = doc.nodes.find((n) => n.id === action.nodeId);
+            node?.refs.push({ id: `mmr_${node.refs.length + 1}`, kind: action.kind, targetId: action.targetId, label: action.label ?? "", state: "ok", summary: "" });
+          }
+          return { doc, created: [] };
+        },
+      },
+    });
+
+    buildHost(["agent", "library", "notes", "voice", "projects", "mindmap", "whiteboard", "settings"]);
+    render(<App />);
+
+    // 1. Open ProjectHome dock -> 全部 -> toggle 多选.
+    fireEvent.click(await screen.findByTestId("context-open-prj_1"));
+    await waitFor(() => expect(dock().getByTestId("dock-scope-header").textContent).toContain("演出分析项目"));
+    openDockKind("all");
+    await dock().findByTestId("dock-all-open-screenshot-shot_a");
+
+    // Direct 1-click mindmap button is visible on non-conversation rows before entering batch mode.
+    expect(dock().getByTestId("dock-all-mindmap-screenshot-shot_a")).toBeTruthy();
+
+    fireEvent.click(dock().getByTestId("dock-batch-toggle"));
+    await dock().findByTestId("dock-batch-bar");
+    // Conversations are untaggable (no checkbox); note, screenshot, and recording each have a checkbox.
+    expect(dock().queryByTestId("dock-batch-check-conversation-ses_proj_1")).toBeNull();
+    fireEvent.click(dock().getByTestId("dock-batch-check-screenshot-shot_a"));
+    fireEvent.click(dock().getByTestId("dock-batch-check-note-note_b"));
+    fireEvent.click(dock().getByTestId("dock-batch-check-recording-cap_a"));
+    expect(dock().getByTestId("dock-batch-count").textContent).toContain("3");
+
+    // 2. Batch add tag "高光" with IME guard, then verify cross-work tag filter shows all 3 records!
+    fireEvent.click(dock().getByTestId("dock-batch-add-tag"));
+    const addInput = await dock().findByTestId("dock-batch-add-input");
+    fireEvent.compositionStart(addInput);
+    fireEvent.change(addInput, { target: { value: "高光" } });
+    fireEvent.keyDown(addInput, { key: "Enter", isComposing: true });
+    expect(batchCalls).toHaveLength(0);
+    fireEvent.compositionEnd(addInput);
+    fireEvent.keyDown(addInput, { key: "Enter" });
+    await waitFor(() => expect(batchCalls).toHaveLength(1));
+    expect(batchCalls[0]).toEqual({
+      items: [
+        { kind: "screenshot", id: "shot_a" },
+        { kind: "note", id: "note_b" },
+        { kind: "recording", id: "cap_a" },
+      ],
+      add: ["高光"],
+    });
+
+    const filterBar = await dock().findByTestId("dock-tag-filter-bar");
+    const highlightChip = await within(filterBar).findByTestId("dock-tag-filter-高光");
+    expect(highlightChip.textContent).toContain("3");
+
+    // 3. Pruning regression: narrowing the tag filter to "旧标签" hides cap_a and prunes it from selectedMap
+    // so hidden items are never mutated; removing the active filter tag then empties the list and prunes to 0.
+    fireEvent.click(within(filterBar).getByTestId("dock-tag-filter-旧标签"));
+    await waitFor(() => expect(dock().getByTestId("dock-batch-count").textContent).toContain("2"));
+    fireEvent.click(dock().getByTestId("dock-batch-remove-tag"));
+    const removePop = await dock().findByTestId("dock-batch-remove-popover");
+    fireEvent.click(within(removePop).getByTestId("dock-batch-remove-pick-旧标签"));
+    await waitFor(() => expect(batchCalls).toHaveLength(2));
+    expect(batchCalls[1]).toEqual({
+      items: [
+        { kind: "screenshot", id: "shot_a" },
+        { kind: "note", id: "note_b" },
+      ],
+      remove: ["旧标签"],
+    });
+    await waitFor(() => expect(dock().getByTestId("dock-batch-count").textContent).toContain("0"));
+
+    // Clear filter and use "全选" to re-select all 3 visible items for mindmap insertion.
+    fireEvent.click(within(filterBar).getByTestId("dock-tag-filter-all"));
+    await waitFor(() => expect(dock().getByTestId("dock-all-open-recording-cap_a")).toBeTruthy());
+    fireEvent.click(await dock().findByTestId("dock-batch-select-all"));
+    await waitFor(() => expect(dock().getByTestId("dock-batch-count").textContent).toContain("3"));
+
+    // 4. Batch "放进导图节点": project has no mindmaps yet -> create one inline -> pick child node -> confirm!
+    fireEvent.click(dock().getByTestId("dock-batch-mindmap"));
+    const dialog = await screen.findByTestId("mindmap-insert-dialog");
+    await within(dialog).findByTestId("mindmap-insert-no-maps");
+    fireEvent.click(within(dialog).getByTestId("mindmap-insert-new-toggle"));
+    const newTitle = within(dialog).getByTestId("mindmap-insert-new-title");
+    fireEvent.compositionStart(newTitle);
+    fireEvent.change(newTitle, { target: { value: "吐槽视频结构" } });
+    fireEvent.keyDown(newTitle, { key: "Enter", isComposing: true });
+    expect(mapsByProject.prj_1).toHaveLength(0);
+    fireEvent.compositionEnd(newTitle);
+    fireEvent.keyDown(newTitle, { key: "Enter" });
+
+    const childNodeBtn = await within(dialog).findByTestId("mindmap-insert-node-mmn_child");
+    fireEvent.click(childNodeBtn);
+    fireEvent.click(within(dialog).getByTestId("mindmap-insert-confirm"));
+    await waitFor(() => expect(mindmapEdits).toHaveLength(1));
+    expect(mindmapEdits[0]).toMatchObject({
+      mapId: "mmp_new_1",
+      label: "addRef",
+      actions: [
+        { type: "addRef", nodeId: "mmn_child", kind: "screenshot", targetId: "shot_a" },
+        { type: "addRef", nodeId: "mmn_child", kind: "recording", targetId: "cap_a" },
+        { type: "addRef", nodeId: "mmn_child", kind: "note", targetId: "note_b" },
+      ],
+    });
+    // Batch mode closes automatically after inserting into mindmap.
+    await waitFor(() => expect(screen.queryByTestId("mindmap-insert-dialog")).toBeNull());
+    expect(dock().queryByTestId("dock-batch-bar")).toBeNull();
+
+    // 5. Single-card "放进导图" on screenshot card targeting the SAME child node deduplicates cleanly (0 extra edits).
+    openDockKind("screenshot");
+    fireEvent.click(await dock().findByTestId("dock-screenshot-mindmap-shot_a"));
+    const dedupDialog = await screen.findByTestId("mindmap-insert-dialog");
+    fireEvent.click(await within(dedupDialog).findByTestId("mindmap-insert-node-mmn_child"));
+    fireEvent.click(within(dedupDialog).getByTestId("mindmap-insert-confirm"));
+    await waitFor(() => expect(screen.queryByTestId("mindmap-insert-dialog")).toBeNull());
+    expect(mindmapEdits).toHaveLength(1);
+
+    // 6. Disabled mindmap module hides ALL mindmap insertion buttons across dock & batch bar.
+    cleanup();
+    buildHost(["agent", "library", "notes", "voice", "projects", "settings"]);
+    render(<App />);
+    fireEvent.click(await screen.findByTestId("context-open-prj_1"));
+    await waitFor(() => expect(dock().getByTestId("dock-scope-header").textContent).toContain("演出分析项目"));
+    openDockKind("all");
+    await dock().findByTestId("dock-all-open-screenshot-shot_a");
+    expect(dock().queryByTestId("dock-all-mindmap-screenshot-shot_a")).toBeNull();
+    fireEvent.click(dock().getByTestId("dock-batch-toggle"));
+    await dock().findByTestId("dock-batch-bar");
+    expect(dock().queryByTestId("dock-batch-mindmap")).toBeNull();
+    fireEvent.click(dock().getByTestId("dock-batch-cancel"));
+    openDockKind("screenshot");
+    await dock().findByTestId("dock-screenshot-card-shot_a");
+    expect(dock().queryByTestId("dock-screenshot-mindmap-shot_a")).toBeNull();
+    openDockKind("note");
+    await dock().findByTestId("dock-note-card-note_b");
+    expect(dock().queryByTestId("dock-note-mindmap-note_b")).toBeNull();
+    openDockKind("voice");
+    await dock().findByTestId("dock-voice-card-cap_a");
+    expect(dock().queryByTestId("dock-voice-mindmap-cap_a")).toBeNull();
+
+    // 7. Inline AddToMindmapDialog inside detached shot-popout window (`frame="inline"`).
+    cleanup();
+    const popoutEdits: Array<Record<string, unknown>> = [];
+    installHost({
+      overrides: {
+        "screenshot.save": () => ({ screenshot: { id: "shot_pop_mm", title: "第 3 话 · 00:42", tags: [] } }),
+        "screenshot.image": () => ({ url: "manga-media://h/shot/shot_pop_mm" }),
+        "project.list": () => ({ projects: [{ id: "prj_1", name: "演出分析项目" }] }),
+        "mindmap.list": () => ({ maps: [{ id: "mmp_new_1", title: "吐槽视频结构", nodes: 2 }] }),
+        "mindmap.get": () => mapDocs.mmp_new_1!,
+        "mindmap.edit": (input) => {
+          popoutEdits.push(input);
+          return { doc: mapDocs.mmp_new_1!, created: [] };
+        },
+      },
+    });
+    const iframe = document.createElement("iframe");
+    document.body.appendChild(iframe);
+    const foreignWin = iframe.contentWindow!;
+    const foreignDoc = iframe.contentDocument!;
+    setPopoutOpener(() => foreignWin);
+    try {
+      function ShotPopoutMindmapHarness() {
+        const shots = useScreenshots({ i18n, setError: vi.fn(), setNotice: vi.fn(), contextId: "prj_1", canMindmap: true });
+        return (
+          <div>
+            <button
+              type="button"
+              data-testid="trigger-shot-mm"
+              onClick={() => { void shots.port.save({ resourceId: "res_v1", data: "AA==", video: { positionMs: 42_000 } }); }}
+            >
+              take
+            </button>
+            {shots.dialog}
+          </div>
+        );
+      }
+      render(<ShotPopoutMindmapHarness />);
+      fireEvent.click(screen.getByTestId("trigger-shot-mm"));
+      const shotPopout = await within(foreignDoc.body).findByTestId("shot-popout");
+      fireEvent.click(within(shotPopout).getByTestId("shot-popout-mindmap"));
+      const inlineDialog = await within(shotPopout).findByTestId("mindmap-insert-dialog");
+      // Opening inline new-map input holds Escape inside shot-popout so Escape closes the input instead of the whole popout.
+      fireEvent.click(within(inlineDialog).getByTestId("mindmap-insert-new-toggle"));
+      const inlineNewTitle = await within(inlineDialog).findByTestId("mindmap-insert-new-title");
+      fireEvent.keyDown(foreignWin, { key: "Escape" });
+      expect(within(foreignDoc.body).getByTestId("shot-popout")).toBeTruthy();
+      fireEvent.keyDown(inlineNewTitle, { key: "Escape" });
+      await waitFor(() => expect(within(inlineDialog).queryByTestId("mindmap-insert-new-title")).toBeNull());
+      expect(within(foreignDoc.body).getByTestId("shot-popout")).toBeTruthy();
+      fireEvent.click(await within(inlineDialog).findByTestId("mindmap-insert-node-mmn_root"));
+      fireEvent.click(within(inlineDialog).getByTestId("mindmap-insert-confirm"));
+      await waitFor(() => expect(popoutEdits).toHaveLength(1));
+      expect(popoutEdits[0]).toMatchObject({
+        mapId: "mmp_new_1",
+        actions: [{ type: "addRef", nodeId: "mmn_root", kind: "screenshot", targetId: "shot_pop_mm" }],
+      });
+    } finally {
+      setPopoutOpener(null);
+      iframe.remove();
+    }
+  });
 });

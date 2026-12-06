@@ -1,6 +1,7 @@
 import { EMBED_KINDS, MangaError, REF_KINDS, createId, type CanvasLocator, type EmbedKind, type MindmapActionInput } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import { EmbedService, referenceInfo } from "./embeds.ts";
+import type { ObjectOpens } from "./objects.ts";
 import { applyOps, diffRows, OpLog, type OpState, type RowOp } from "./ops.ts";
 import { KEY_LIMIT, evenKeys, isValidSortKey, keyBetween } from "./sort-key.ts";
 
@@ -8,7 +9,7 @@ type NodeRow = { id: string; map_id: string; parent_id: string | null; sort_key:
 type MapRow = { id: string; project_id: string | null; title: string; theme: string; created_at: string; updated_at: string };
 
 export type MapRef = { id: string; kind: string; targetId: string; locator?: CanvasLocator; label: string; mode?: "live" | "snapshot" };
-export type MapRefView = MapRef & { state: "ok" | "missing" | "disabled" | "denied" | "cycle"; summary: string; opens?: { resourceId: string; mediaKind: string; workId: string | null } };
+export type MapRefView = MapRef & { state: "ok" | "missing" | "disabled" | "denied" | "cycle"; summary: string; opens?: ObjectOpens };
 export type MapNode = { id: string; parentId: string | null; sortKey: string; text: string; collapsed: boolean; refs: MapRefView[] };
 export type MapSummary = { id: string; projectId: string | null; title: string; theme: string; nodes: number; createdAt: string; updatedAt: string };
 export type MapDoc = { map: { id: string; projectId: string | null; title: string; theme: string; createdAt: string; updatedAt: string }; nodes: MapNode[]; ops: OpState };

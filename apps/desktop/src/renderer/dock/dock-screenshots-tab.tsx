@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AtSign, Camera, Check, FileText, FolderOpen, LayoutGrid, Layers, List, Trash2 } from "lucide-react";
+import { AtSign, Camera, Check, FileText, FolderOpen, LayoutGrid, Layers, List, Network, Trash2 } from "lucide-react";
 import type { SessionRefInput } from "@manga/contracts";
 import { chordLabel } from "@manga/contracts/keys";
 import type { DockScope } from "../agent-surface.ts";
+import type { MindmapInsertItem } from "../components/add-to-mindmap.tsx";
 import { ScreenshotTargetDialog, type ShotRef } from "../components/screenshot-targets.tsx";
 import type { QuickCaptureHandle } from "../hooks/use-quick-capture.ts";
 import { attempt } from "../lib/api.ts";
@@ -10,6 +11,7 @@ import { useFocusedScreenshot } from "../lib/capture-bridge.ts";
 import { useKeyTable } from "../lib/key-table.tsx";
 import { formatClock } from "../readers/video-model.ts";
 import { useServices } from "../workspace/services.tsx";
+import type { BatchRecordRef, DockBatchSelection } from "./dock-batch-bar.tsx";
 import { recordsFilter, useCardFocus, type DockCardFocus } from "./dock-shared.tsx";
 import { TagStrip } from "./tag-picker.tsx";
 import { useScopeRecords, type DockRecordFilterMode, type ScopeRecordItemView } from "./use-scope-records.ts";
@@ -91,6 +93,8 @@ export function DockScreenshotsTab(props: {
   onSelectTag?: (tag: string) => void;
   focus?: DockCardFocus | null;
   onFocusConsumed?: (nonce: number) => void;
+  batch?: DockBatchSelection;
+  onAddToMindmap?: (items: readonly MindmapInsertItem[]) => void;
 }) {
   const s = useServices();
   const { t, i18n } = s;
@@ -112,6 +116,18 @@ export function DockScreenshotsTab(props: {
     conversationVersion: s.conversationVersion,
   });
   const flashId = useCardFocus(listRef, "dock-screenshot-card-", props.focus, items, props.onFocusConsumed);
+  const batchActive = Boolean(props.batch?.active);
+  const onVisibleChange = props.batch?.onVisibleChange;
+  const selectableItems = useMemo<BatchRecordRef[]>(() => items.map((item) => ({
+    kind: "screenshot",
+    id: item.id,
+    title: item.title || t("dock.tab.screenshot"),
+    tags: Array.isArray(item.tags) ? item.tags : [],
+  })), [items, t]);
+  useEffect(() => {
+    if (!batchActive || !onVisibleChange || status !== "ready") return;
+    onVisibleChange(selectableItems);
+  }, [batchActive, onVisibleChange, status, selectableItems]);
 
   const activeShot = focusedShot && dockScope.resourceId === focusedShot.resourceId ? focusedShot : null;
   const shotKey = activeShot
@@ -167,20 +183,40 @@ export function DockScreenshotsTab(props: {
             const cited = props.citedKeys.has(`screenshot:${item.id}`);
             const badge = badgeOf(item);
             const origin = [item.workTitle, item.resourceLabel].filter(Boolean).join(" · ");
+            const selected = batchActive && Boolean(props.batch?.selectedKeys.has(`screenshot:${item.id}`));
+            const toggleSelect = () => props.batch?.onToggle({
+              kind: "screenshot",
+              id: item.id,
+              title: item.title || t("dock.tab.screenshot"),
+              tags: Array.isArray(item.tags) ? item.tags : [],
+            });
             return (
-              <article key={item.id} className="dock-card dock-shot-card" data-testid={`dock-screenshot-card-${item.id}`} data-focused={flashId === item.id ? "true" : undefined}>
+              <article key={item.id} className={`dock-card dock-shot-card${selected ? " is-selected" : ""}`} data-testid={`dock-screenshot-card-${item.id}`} data-focused={flashId === item.id ? "true" : undefined}>
                 <button
                   type="button"
                   className="dock-shot-thumb-btn"
                   data-testid={`dock-screenshot-jump-${item.id}`}
                   title={t("chat.source.jump")}
-                  onClick={() => { void s.open.screenshot(item.id); }}
+                  onClick={() => {
+                    if (batchActive) { toggleSelect(); return; }
+                    void s.open.screenshot(item.id);
+                  }}
                 >
                   <ScreenshotThumb screenshotId={item.id} alt={item.title || t("screenshot.thumb")} />
                   {badge ? <span className="dock-shot-badge">{badge}</span> : null}
                 </button>
                 <div className="dock-shot-info">
                   <div className="dock-card-head">
+                    {batchActive ? (
+                      <input
+                        type="checkbox"
+                        className="dock-batch-check"
+                        data-testid={`dock-batch-check-screenshot-${item.id}`}
+                        checked={selected}
+                        aria-label={t("dock.batch.selectItem", { title: item.title || t("dock.tab.screenshot") })}
+                        onChange={toggleSelect}
+                      />
+                    ) : null}
                     <strong className="dock-card-title truncate" title={item.title}>{item.title}</strong>
                     <time className="dock-card-time" dateTime={item.at}>{i18n.formatDate(item.at)}</time>
                   </div>
@@ -254,6 +290,18 @@ export function DockScreenshotsTab(props: {
                       >
                         <Layers size={13} aria-hidden="true" />
                       </button>
+                      {props.onAddToMindmap ? (
+                        <button
+                          type="button"
+                          className="icon-button dock-card-icon"
+                          data-testid={`dock-screenshot-mindmap-${item.id}`}
+                          aria-label={t("mindmap.insert.action")}
+                          title={t("mindmap.insert.action")}
+                          onClick={() => props.onAddToMindmap!([{ kind: "screenshot", id: item.id, title: item.title || t("dock.tab.screenshot") }])}
+                        >
+                          <Network size={13} aria-hidden="true" />
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         className="icon-button dock-card-icon"
@@ -287,27 +335,29 @@ export function DockScreenshotsTab(props: {
         )}
       </div>
 
-      <div className="dock-bottom-bar dock-screenshot-bar" data-testid="dock-screenshot-bar">
-        <button
-          type="button"
-          className="primary-button dock-screenshot-take-btn"
-          data-testid="dock-screenshot-take"
-          disabled={!activeShot || activeShot.disabled}
-          onClick={() => { if (activeShot) void activeShot.take(); }}
-        >
-          <Camera size={15} aria-hidden="true" />
-          <span>
+      {!batchActive ? (
+        <div className="dock-bottom-bar dock-screenshot-bar" data-testid="dock-screenshot-bar">
+          <button
+            type="button"
+            className="primary-button dock-screenshot-take-btn"
+            data-testid="dock-screenshot-take"
+            disabled={!activeShot || activeShot.disabled}
+            onClick={() => { if (activeShot) void activeShot.take(); }}
+          >
+            <Camera size={15} aria-hidden="true" />
+            <span>
+              {activeShot
+                ? (shotKey ? t("edge.screenshotKey", { label: activeShot.label, key: shotKey }) : activeShot.label)
+                : (shotKey ? t("dock.screenshot.takeKey", { key: shotKey }) : t("dock.screenshot.take"))}
+            </span>
+          </button>
+          <p className="dock-screenshot-hint detail-muted">
             {activeShot
-              ? (shotKey ? t("edge.screenshotKey", { label: activeShot.label, key: shotKey }) : activeShot.label)
-              : (shotKey ? t("dock.screenshot.takeKey", { key: shotKey }) : t("dock.screenshot.take"))}
-          </span>
-        </button>
-        <p className="dock-screenshot-hint detail-muted">
-          {activeShot
-            ? (activeShot.kind === "video" ? t("dock.screenshot.subtitleHint") : t("dock.screenshot.comicHint"))
-            : t("dock.screenshot.noReader")}
-        </p>
-      </div>
+              ? (activeShot.kind === "video" ? t("dock.screenshot.subtitleHint") : t("dock.screenshot.comicHint"))
+              : t("dock.screenshot.noReader")}
+          </p>
+        </div>
+      ) : null}
 
       {targetDialog ? (
         <ScreenshotTargetDialog

@@ -53,6 +53,14 @@ export const WorkFileCommandInputs = {
   "screenshot.tags": z.object({ screenshotId: id, tags: tagList }).strict(),
   "screenshot.delete": z.object({ screenshotId: id, deleteFile: z.boolean().optional() }).strict(),
   "tags.recent": z.object({ limit: z.number().int().min(1).max(100).optional() }).strict(),
+  "records.batchTags": z.object({
+    items: z.array(z.object({ kind: z.enum(["note", "recording", "screenshot"]), id }).strict()).min(1).max(200),
+    add: z.array(z.string().trim().min(1).max(64)).max(NOTE_TAG_MAX).optional(),
+    remove: z.array(z.string().trim().min(1).max(64)).max(NOTE_TAG_MAX).optional(),
+  }).strict().refine(
+    (value) => Boolean((value.add && value.add.length > 0) || (value.remove && value.remove.length > 0)),
+    { message: "at least one tag to add or remove is required" },
+  ),
   "workFolders.list": z.object({}).strict(),
   /** The folders that hold what was made for a work or for one resource, and what is in them. Nothing is made until something is written. */
   "workFolders.forWork": z.object({ workId: id.optional(), resourceId: id.optional() }).strict().refine((value) => Boolean(value.workId) !== Boolean(value.resourceId), { message: "name a work or a resource" }),

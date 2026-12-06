@@ -821,6 +821,171 @@ button.dock-tag-pill-label:hover { color: var(--color-accent); }
 }
 .dock-tag-empty { margin: 0; font-size: 11.5px; line-height: 1.45; }
 
+/* ---- dock multi-select & batch action bar (A-154, #194) ---- */
+.dock-batch-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+.dock-batch-check {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+.dock-all-item.is-selected {
+  background: var(--color-accent-soft);
+  border-radius: 8px;
+}
+.dock-all-item.is-unselectable { opacity: 0.55; }
+.dock-card.is-selected {
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent-soft) 55%, var(--color-surface));
+}
+.dock-batch-bar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+}
+.dock-batch-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+}
+.dock-batch-count { font-weight: 600; color: var(--color-text); }
+.dock-batch-link { font-size: 11.5px; padding: 0 2px; }
+.dock-batch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dock-batch-popover-anchor { display: inline-flex; }
+.dock-batch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  font-size: 12px;
+  min-height: 26px;
+}
+.dock-batch-popover {
+  left: 8px;
+  right: 8px;
+  width: auto;
+  max-width: none;
+}
+
+/* ---- AddToMindmapDialog (A-154, #194) ---- */
+.mindmap-insert-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mindmap-insert-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mindmap-insert-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mindmap-insert-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-subtle);
+}
+.mindmap-insert-new-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+}
+.mindmap-insert-select,
+.mindmap-insert-input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 12.5px;
+}
+.mindmap-insert-select:focus,
+.mindmap-insert-input:focus { border-color: var(--color-focus); outline: 0; }
+.mindmap-insert-create-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mindmap-insert-nodes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+.mindmap-insert-node {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.mindmap-insert-node:hover { background: var(--color-bg); }
+.mindmap-insert-node.is-selected {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-weight: 500;
+}
+.mindmap-insert-node-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  flex-shrink: 0;
+  color: var(--color-accent);
+}
+.mindmap-insert-node-text { flex: 1; min-width: 0; }
+.mindmap-insert-node-refs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--color-subtle);
+  flex-shrink: 0;
+}
+.mindmap-insert-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dock-live-dot { animation: none; }
   .dock-card { transition: none; }
