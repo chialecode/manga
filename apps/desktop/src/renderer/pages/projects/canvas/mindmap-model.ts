@@ -2,7 +2,17 @@ import { hierarchy, tree as treeLayout } from "d3-hierarchy";
 import type { Edge, Node } from "@xyflow/react";
 import type { WbOps } from "./whiteboard-model.ts";
 
-export type MmRef = { id: string; kind: string; targetId: string; locator?: { blockId?: string; nodeId?: string }; label: string; mode?: "live" | "snapshot"; state: "ok" | "missing" | "disabled" | "denied" | "cycle"; summary: string; opens?: { resourceId: string; mediaKind: string; workId: string | null } };
+export type MmRef = {
+  id: string;
+  kind: string;
+  targetId: string;
+  locator?: { blockId?: string; nodeId?: string };
+  label: string;
+  mode?: "live" | "snapshot";
+  state: "ok" | "missing" | "disabled" | "denied" | "cycle";
+  summary: string;
+  opens?: { resourceId: string; mediaKind: string; workId: string | null; position?: { kind: "temporal"; startMs: number } | { kind: "image"; pageId: string } };
+};
 export type MmNode = { id: string; parentId: string | null; sortKey: string; text: string; collapsed: boolean; refs: MmRef[] };
 export type MmDoc = { map: { id: string; projectId: string | null; title: string; theme: string; createdAt: string; updatedAt: string }; nodes: MmNode[]; ops: WbOps };
 

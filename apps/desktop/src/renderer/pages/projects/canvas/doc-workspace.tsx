@@ -66,6 +66,8 @@ export function DocWorkspace<S extends DocSummary>(props: { ctx: ProjectTabConte
       if (notice.topic === "proposal.changed" && notice.payload.status === "applied" && (!notice.payload.projectId || notice.payload.projectId === projectId)) {
         void reload();
         ctxRef.current.reload();
+      } else if (kindRef.current.prefix === "mindmap" && notice.topic === "mindmap.changed" && (!notice.payload.projectId || notice.payload.projectId === projectId)) {
+        void reload();
       }
     });
     return () => { off?.(); };

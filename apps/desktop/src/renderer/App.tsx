@@ -290,7 +290,7 @@ export function App() {
   // ---- the things the tabs share ----------------------------------------------------------------------------------------------
   const scan = useScan(Boolean(host?.writable));
   const pkg = usePackage({ i18n, setError, setNotice, refresh });
-  const shots = useScreenshots({ i18n, setError, setNotice, contextId: context });
+  const shots = useScreenshots({ i18n, setError, setNotice, contextId: context, canMindmap: facets.has("mindmap") && facets.has("projects") });
   const recorder = useRecorder({ i18n, setError, setNotice, enabled: voiceOn, contextId: context });
   const keyBindings = useKeyBindings();
   const keyTable = keyBindings.table;

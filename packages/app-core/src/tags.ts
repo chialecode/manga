@@ -1,4 +1,4 @@
-import { NOTE_TAG_MAX } from "@manga/contracts";
+import { MangaError, NOTE_TAG_MAX } from "@manga/contracts";
 import type { DrizzleStore, Mutation } from "@manga/storage-drizzle";
 
 const RECENT_TAGS_META_KEY = "tags.recent";
@@ -140,4 +140,105 @@ export function listRecentTags(store: DrizzleStore, limit = 30): string[] {
     if (result.length >= cap) break;
   }
   return result;
+}
+
+type BatchTagItemKind = "note" | "recording" | "screenshot";
+type BatchTagItemInput = { kind: BatchTagItemKind; id: string };
+
+export type BatchTagsInput = {
+  items: readonly BatchTagItemInput[];
+  add?: readonly string[];
+  remove?: readonly string[];
+};
+
+type BatchTagsResult = {
+  updated: number;
+  unchanged: number;
+  items: Array<{ kind: BatchTagItemKind; id: string; tags: string[] }>;
+};
+
+/**
+ * Atomically adds and/or removes tags across mixed notes, screenshots, and recordings in a single SQLite transaction (A-154, #194).
+ * Fails fast before mutating if any target does not exist, bumps note revisions when changed, enforces `NOTE_TAG_MAX`,
+ * and promotes only tags genuinely added to at least one record in MRU (`schema_meta['tags.recent']`).
+ */
+export function batchUpdateTags(store: DrizzleStore, input: BatchTagsInput): BatchTagsResult {
+  const addTags = normalizeTags(input.add);
+  const removeSet = new Set(normalizeTags(input.remove));
+  if (addTags.length === 0 && removeSet.size === 0) {
+    throw new MangaError("VALIDATION_ERROR", "at least one tag to add or remove is required");
+  }
+
+  const deduped: BatchTagItemInput[] = [];
+  const seenKeys = new Set<string>();
+  for (const item of input.items) {
+    const key = `${item.kind}:${item.id}`;
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    deduped.push(item);
+  }
+
+  const sqlite = store.sqlite;
+  return sqlite.transaction(() => {
+    const loaded: Array<{ item: BatchTagItemInput; prev: string[]; revision?: number }> = [];
+    for (const item of deduped) {
+      if (item.kind === "note") {
+        const row = sqlite.prepare("SELECT revision, tags_json FROM content_objects WHERE id = ? AND type = 'notes.document' AND deleted_at IS NULL").get(item.id) as
+          { revision: number; tags_json?: string | null } | undefined;
+        if (!row) throw new MangaError("NOT_FOUND", "note missing");
+        loaded.push({ item, prev: parseTagsJson(row.tags_json), revision: row.revision });
+      } else if (item.kind === "screenshot") {
+        const row = sqlite.prepare("SELECT tags_json FROM screenshots WHERE id = ?").get(item.id) as
+          { tags_json?: string | null } | undefined;
+        if (!row) throw new MangaError("NOT_FOUND", "screenshot missing");
+        loaded.push({ item, prev: parseTagsJson(row.tags_json) });
+      } else {
+        const row = sqlite.prepare("SELECT tags_json FROM capture_sessions WHERE id = ?").get(item.id) as
+          { tags_json?: string | null } | undefined;
+        if (!row) throw new MangaError("NOT_FOUND", "recording missing");
+        loaded.push({ item, prev: parseTagsJson(row.tags_json) });
+      }
+    }
+
+    const now = new Date().toISOString();
+    let updated = 0;
+    let unchanged = 0;
+    const newlyAddedOrder: string[] = [];
+    const newlyAddedSet = new Set<string>();
+    const results: Array<{ kind: BatchTagItemKind; id: string; tags: string[] }> = [];
+
+    for (const entry of loaded) {
+      const { item, prev } = entry;
+      const kept = prev.filter((tag) => !removeSet.has(tag));
+      const next = normalizeTags([...kept, ...addTags]);
+      const changed = next.length !== prev.length || next.some((tag, index) => tag !== prev[index]);
+      const prevSet = new Set(prev);
+      for (const tag of next) {
+        if (!prevSet.has(tag) && !newlyAddedSet.has(tag)) {
+          newlyAddedSet.add(tag);
+          newlyAddedOrder.push(tag);
+        }
+      }
+      if (changed) {
+        updated += 1;
+        const json = JSON.stringify(next);
+        if (item.kind === "note") {
+          sqlite.prepare("UPDATE content_objects SET revision = ?, tags_json = ?, updated_at = ? WHERE id = ?").run((entry.revision ?? 0) + 1, json, now, item.id);
+        } else if (item.kind === "screenshot") {
+          sqlite.prepare("UPDATE screenshots SET tags_json = ? WHERE id = ?").run(json, item.id);
+        } else {
+          sqlite.prepare("UPDATE capture_sessions SET tags_json = ?, updated_at = ? WHERE id = ?").run(json, now, item.id);
+        }
+      } else {
+        unchanged += 1;
+      }
+      results.push({ kind: item.kind, id: item.id, tags: next });
+    }
+
+    if (newlyAddedOrder.length > 0) {
+      recordRecentTags(store, [...newlyAddedOrder].reverse(), now);
+    }
+
+    return { updated, unchanged, items: results };
+  })();
 }

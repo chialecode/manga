@@ -104,6 +104,7 @@ function MapView({ ctx, mapId, onChanged }: { ctx: ProjectTabContext; mapId: str
   const guard = useAsyncGuard();
   const docRef = useRef<MmDoc | null>(null);
   const selectedRef = useRef<string | null>(null);
+  const localEditUntil = useRef(0);
   const onError = useRef(ctx.onError);
   onError.current = ctx.onError;
   docRef.current = doc;
@@ -140,10 +141,25 @@ function MapView({ ctx, mapId, onChanged }: { ctx: ProjectTabContext; mapId: str
     setSelectedId((current) => (current && result.value.nodes.some((node) => node.id === current) ? current : result.value.nodes.find((node) => node.parentId === null)?.id ?? null));
   }, [mapId, guard]);
   useEffect(() => { void load(); }, [load]);
+  // Refresh live when another surface (e.g. the right dock or shot-popout) attaches references to this map.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = window.manga?.onNotice?.((notice) => {
+      if (notice.topic !== "mindmap.changed" || notice.payload.mapId !== mapId) return;
+      if (Date.now() < localEditUntil.current || hasMore()) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => { void load(); }, 80);
+    });
+    return () => {
+      clearTimeout(timer);
+      off?.();
+    };
+  }, [mapId, load, hasMore]);
 
   /** One edit at a time, in order. While more are waiting, an answer is not drawn: the last one carries the final state, so a quick run of edits does not flicker. */
   const commit = useCallback((actions: Action[], label?: string): Promise<EditResult | null> => (
     enqueue(async () => {
+      localEditUntil.current = Date.now() + 300;
       const result = await attempt<EditResult>("mindmap.edit", { mapId, actions, ...(label ? { label } : {}) });
       if (!guard.isAlive()) return null;
       if (!result.ok) { onError.current(result.error.code === "VALIDATION_ERROR" && (result.error.details as { reason?: string } | undefined)?.reason === "descendant" ? t("mindmap.cannotMove") : result.error.message); await load(); return null; }
@@ -155,6 +171,7 @@ function MapView({ ctx, mapId, onChanged }: { ctx: ProjectTabContext; mapId: str
 
   const step = useCallback(async (direction: "undo" | "redo") => {
     await enqueue(async () => {
+      localEditUntil.current = Date.now() + 300;
       const result = await attempt<{ doc: MmDoc }>(`mindmap.${direction}`, { mapId });
       if (!guard.isAlive()) return;
       if (!result.ok) { if (result.error.code !== "NOT_FOUND") onError.current(result.error.message); await load(); return; }
