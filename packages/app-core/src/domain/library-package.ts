@@ -889,11 +889,11 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
         const stagingGone = gone(row.staging_name);
         const opusGone = gone(row.opus_name);
         const audioGone = stagingGone || opusGone || gone(row.attachment_id);
-        run(`${action === "replace" ? "INSERT OR REPLACE" : "INSERT"} INTO capture_sessions(id, clock_json, status, attachment_id, created_at, mode, retention, audio_state, stage, duration_ms, stopped_at, staging_name, opus_name, device_label, work_id, vad_json, error_json, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        run(`${action === "replace" ? "INSERT OR REPLACE" : "INSERT"} INTO capture_sessions(id, clock_json, status, attachment_id, created_at, mode, retention, audio_state, stage, duration_ms, stopped_at, staging_name, opus_name, device_label, work_id, vad_json, error_json, updated_at, tags_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
           target, row.clock_json, row.status, gone(row.attachment_id) ? null : row.attachment_id, row.created_at, row.mode ?? null, row.retention ?? "discard",
           audioGone && (row.audio_state ?? "staged") !== "none" ? "cleaned" : (row.audio_state ?? "staged"), row.stage ?? "done", row.duration_ms ?? 0, row.stopped_at ?? null,
           stagingGone ? null : row.staging_name ?? null, opusGone ? null : row.opus_name ?? null, row.device_label ?? null,
-          row.work_id ? (workIds.get(row.work_id) ?? row.work_id) : null, row.vad_json ?? null, row.error_json ?? null, row.updated_at ?? row.created_at);
+          row.work_id ? (workIds.get(row.work_id) ?? row.work_id) : null, row.vad_json ?? null, row.error_json ?? null, row.updated_at ?? row.created_at, row.tags_json ?? "[]");
       }
       const targetSession = (id: string) => captureIds.get(id) ?? id;
       for (const row of manifest.captureEvents ?? []) {

@@ -54,11 +54,18 @@ export type ScopeRecordCounts = {
   screenshot: number;
 };
 
+export type ScopeRecordTagCount = {
+  tag: string;
+  count: number;
+};
+
 export type DockRecordFilterMode = "all" | "work" | "unit";
 
 const RECORD_NOTICE_TOPICS = new Set([
   "screenshot.saved",
+  "screenshot.tagged",
   "screenshot.deleted",
+  "note.tagged",
   "capture.changed",
   "capture.progress",
   "capture.draft",
@@ -85,6 +92,7 @@ export function useScopeRecords(
   const enabled = options.enabled !== false && Boolean(scope);
   const [items, setItems] = useState<ScopeRecordItemView[]>([]);
   const [counts, setCounts] = useState<ScopeRecordCounts>(EMPTY_COUNTS);
+  const [availableTags, setAvailableTags] = useState<ScopeRecordTagCount[]>([]);
   const [total, setTotal] = useState(0);
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">(enabled ? "loading" : "idle");
   const [error, setError] = useState<string | undefined>();
@@ -104,6 +112,7 @@ export function useScopeRecords(
       items?: ScopeRecordItemView[];
       total?: number;
       counts?: ScopeRecordCounts;
+      availableTags?: ScopeRecordTagCount[];
     }>("scope.records", {
       scope: activeScope,
       filter: filterRef.current,
@@ -123,6 +132,7 @@ export function useScopeRecords(
       recording: list.filter((i) => i.kind === "recording").length,
       screenshot: list.filter((i) => i.kind === "screenshot").length,
     });
+    setAvailableTags(asArray<ScopeRecordTagCount>(result.value.availableTags));
     setError(undefined);
     setStatus("ready");
   }, [enabled, scopeSig, filterKey]);
@@ -131,6 +141,7 @@ export function useScopeRecords(
     if (!enabled) {
       setItems([]);
       setCounts(EMPTY_COUNTS);
+      setAvailableTags([]);
       setTotal(0);
       setStatus("idle");
       return;
@@ -155,16 +166,16 @@ export function useScopeRecords(
     };
   }, [enabled, reload]);
 
-  return { items, counts, total, status, error, reload };
+  return { items, counts, availableTags, total, status, error, reload };
 }
 
-/** Record counts for the right dock's kind chips under the shared scope filter (only the counts are used, so one row is asked for). */
+/** Record counts and available tags for the right dock's kind & tag bars under the shared scope filter (only metadata is needed, so one row is asked for). */
 export function useScopeRecordCounts(
   scope: ConversationScope | null | undefined,
   filter: ScopeRecordsFilter,
   options: { version?: number; conversationVersion?: number; enabled?: boolean } = {},
-): ScopeRecordCounts {
+): { counts: ScopeRecordCounts; availableTags: ScopeRecordTagCount[] } {
   const countsFilter = useMemo(() => ({ ...filter, type: "all" as const, limit: 1 }), [filter]);
-  const { counts } = useScopeRecords(scope, countsFilter, options);
-  return counts;
+  const { counts, availableTags } = useScopeRecords(scope, countsFilter, options);
+  return { counts, availableTags };
 }

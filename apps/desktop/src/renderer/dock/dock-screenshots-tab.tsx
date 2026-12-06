@@ -11,6 +11,7 @@ import { useKeyTable } from "../lib/key-table.tsx";
 import { formatClock } from "../readers/video-model.ts";
 import { useServices } from "../workspace/services.tsx";
 import { recordsFilter, useCardFocus, type DockCardFocus } from "./dock-shared.tsx";
+import { TagStrip } from "./tag-picker.tsx";
 import { useScopeRecords, type DockRecordFilterMode, type ScopeRecordItemView } from "./use-scope-records.ts";
 
 /** Bounded LRU thumbnail URL cache for screenshots so re-renders never flicker and expired handles self-heal. */
@@ -86,6 +87,8 @@ export function DockScreenshotsTab(props: {
   onCiteToChat: (input: SessionRefInput, label: string) => void;
   recordsVersion: number;
   filterMode: DockRecordFilterMode;
+  selectedTag?: string | null;
+  onSelectTag?: (tag: string) => void;
   focus?: DockCardFocus | null;
   onFocusConsumed?: (nonce: number) => void;
 }) {
@@ -100,8 +103,8 @@ export function DockScreenshotsTab(props: {
   const keyTable = useKeyTable();
 
   const filter = useMemo(
-    () => recordsFilter(props.filterMode, dockScope, "screenshot"),
-    [props.filterMode, dockScope.workId, dockScope.resourceId],
+    () => recordsFilter(props.filterMode, dockScope, "screenshot", { tag: props.selectedTag ?? undefined }),
+    [props.filterMode, dockScope.workId, dockScope.resourceId, props.selectedTag],
   );
 
   const { items, status, reload } = useScopeRecords(dockScope.scope, filter, {
@@ -156,7 +159,9 @@ export function DockScreenshotsTab(props: {
         {status === "loading" && items.length === 0 ? (
           <p className="dock-empty detail-muted">{t("status.loading")}</p>
         ) : items.length === 0 ? (
-          <p className="dock-empty detail-muted" data-testid="dock-screenshots-empty">{t("dock.screenshot.empty")}</p>
+          <p className="dock-empty detail-muted" data-testid="dock-screenshots-empty">
+            {props.selectedTag ? t("dock.tags.filteredEmpty") : t("dock.screenshot.empty")}
+          </p>
         ) : (
           items.map((item) => {
             const cited = props.citedKeys.has(`screenshot:${item.id}`);
@@ -181,6 +186,17 @@ export function DockScreenshotsTab(props: {
                   </div>
                   {origin ? <span className="dock-card-origin truncate" title={origin}>{origin}</span> : null}
                   {item.subtitleText ? <p className="dock-shot-subtitle" title={item.subtitleText}>{item.subtitleText}</p> : null}
+                  <TagStrip
+                    t={t}
+                    tags={item.tags}
+                    testIdPrefix={`dock-screenshot-tag-${item.id}`}
+                    onSelectTag={props.onSelectTag}
+                    onChange={async (next) => {
+                      const ok = await quickCapture.tagScreenshot(item.id, next);
+                      if (ok) void reload();
+                      return ok;
+                    }}
+                  />
                   {confirmDeleteId === item.id ? (
                     <div className="dock-shot-confirm" role="alertdialog" aria-label={t("dock.screenshot.deleteAsk")}>
                       <span>{t("dock.screenshot.deleteAsk")}</span>

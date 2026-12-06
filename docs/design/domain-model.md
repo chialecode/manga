@@ -546,6 +546,16 @@ interface CapturePositionEvent {
 
 迁移与归属用例（`tests/library/schema-v19-migration.test.ts`、`tests/agent/ownership-and-promote.test.ts`）：验证 `premigrate-v18` 备份与敏感表脱敏、项目内 `work`/`note`/`resource` 会话无损并入项目并保留消息与提议、项目外残留 `note` 与已删项目会话规范化、中断重试幂等、失败回滚、与新建 v19 库结构一致、v20 拒绝打开、旧版 v18 项目包与资料包导入及 v20 包拒读，以及 `notes.setWork` 权限边界、`conversation.promoteToProject` 单会话隔离、`conversation.move` 自动加材料与 `conversation` 只读摘录边界。
 
+**库结构增量（版本 19 → 20，A-154）。** 一次迁移完成，迁移前按同样规则生成已剔除 `agent_requests` 与 `dictation_history` 并执行 `VACUUM` 的备份 `manga.sqlite.premigrate-v19`，单事务执行、中断可重做、失败回滚，拒绝打开 v21 及以上的资料：
+
+| 分组 | 新增或改动 | 说明 |
+| --- | --- | --- |
+| 截图与录音标签列 | `packages/storage-drizzle/src/migrate-v20.ts`：`screenshots` 与 `capture_sessions` 各自幂等新增 `tags_json TEXT NOT NULL DEFAULT '[]'` | 既有截图与录音行自动默认空标签数组 `'[]'`；截图保存（`screenshot.save`）可选写入初始标签并同时写入 PNG `iTXt` 元数据；`records.list`、`screenshot.list`、`capture.list` 与 `scope.records` 统一返回解析后的标签数组并支持按标签筛选与关键字搜索 |
+| 最近使用标签与跨作品标签汇总 | `schema_meta['tags.recent']`（上限 100 条 MRU 列表）；所有者命令 `screenshot.tags`、`capture.tags`（随 `manga.voice` 门控）、`tags.recent`；`scope.records` 扩展 `filter.tag` 与响应 `availableTags` | 仅在新增标签时把新标签顶至 MRU 队列最前（移除标签不误提未改动标签），升级后首次读取合并既有笔记/截图/录音上的现存标签；`scope.records` 先在范围+关键词过滤结果上统计 `availableTags`（按 MRU 优先、其次频次排序），再应用 `filter.tag` 计算 `counts` 与条目，支撑项目主页右侧栏跨作品按标签汇总 |
+| 资料包与项目包兼容 | `PROJECT_PACKAGE_DATA_VERSION = 20`；`LibraryPackageManifestSchema.captures` 新增可选 `tags_json` | 兼容导入缺失 `tags_json` 的旧版（v19 及以前）资料包并默认写 `'[]'`，v20 整库资料包完整保留录音标签；兼容导入旧版（如 v19）项目包并拒绝 v21+ 更高版本包 |
+
+迁移与标签用例（`tests/library/schema-v20-migration.test.ts`、`tests/library/media-tags-and-filter.test.ts`、`tests/shell/dock-panel.test.tsx`）：验证 `premigrate-v19` 备份与敏感表脱敏、旧截图/录音默认 `'[]'` 与旧笔记标签自动出现在 `tags.recent`、中断重试幂等、失败回滚、与新建 v20 库结构一致、v21 拒绝打开、旧版 v19 资料包/项目包兼容导入与 v20 往返保真、MRU 排序与删标签不误提、项目主页跨作品标签筛选、所有者命令防 Agent 越权、Agent 截图标签读取防剧透与停用语音模块门控。
+
 创作对象的规范载荷初期可以保存在 content_object 的版本化 JSON 中，附件另存文件；文本块和检索关系建立派生投影。以后迁移为规范化子表时，保持公共对象和导出格式兼容。
 
 reference 是权威关系表，载荷仅保存关联 ID。对象修订和关系变化在统一事务内提交。列表查询只读取摘要，不加载所有大载荷。

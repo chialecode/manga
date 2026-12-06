@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Send, TextQuote, X } from "lucide-react";
 import type { Translator } from "@manga/i18n";
 import type { NoteAnchor } from "../../lib/chat-model.ts";
+import { TagStrip } from "../../dock/tag-picker.tsx";
 import { isImeEvent } from "../../lib/ime.ts";
 import { PopoutWindow } from "../../lib/popout.tsx";
 import type { QuoteTag } from "../../lib/quote-tags.ts";
@@ -26,7 +27,7 @@ export type QuickNoteModalProps = {
   initialItems: readonly FrozenQuickNoteItem[];
   initialDraft: string;
   onDraftChange: (targetKey: string, text: string) => void;
-  onSave: (text: string, items: readonly FrozenQuickNoteItem[]) => Promise<boolean>;
+  onSave: (text: string, items: readonly FrozenQuickNoteItem[], tags?: readonly string[]) => Promise<boolean>;
   onClose: () => void;
 };
 
@@ -40,10 +41,12 @@ export function QuickNoteModal(props: QuickNoteModalProps) {
   const { t, open, openNonce, targetKey } = props;
   const [text, setText] = useState(props.initialDraft);
   const [items, setItems] = useState<FrozenQuickNoteItem[]>(() => [...props.initialItems]);
+  const [tags, setTags] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [composing, setComposing] = useState(false);
   const composingRef = useRef(false);
   composingRef.current = composing;
+  const tagPopoverOpen = useRef(false);
   const areaRef = useRef<HTMLTextAreaElement>(null);
 
   // What was there and the draft come back each time it opens, or when the target changes while it is open.
@@ -53,6 +56,8 @@ export function QuickNoteModal(props: QuickNoteModalProps) {
     if (!open) return;
     setText(initRef.current.initialDraft);
     setItems([...initRef.current.initialItems]);
+    setTags([]);
+    tagPopoverOpen.current = false;
     setBusy(false);
   }, [open, openNonce, targetKey]);
 
@@ -94,9 +99,11 @@ export function QuickNoteModal(props: QuickNoteModalProps) {
     if (!canSend) return;
     setBusy(true);
     try {
-      const saved = await props.onSave(text, items);
+      const saved = await props.onSave(text, items, tags);
       if (saved) {
         setText("");
+        setTags([]);
+        tagPopoverOpen.current = false;
         props.onDraftChange(targetKey, "");
         props.onClose();
       }
@@ -114,7 +121,7 @@ export function QuickNoteModal(props: QuickNoteModalProps) {
       testId="quick-note-modal"
       closeTestId="quick-note-close"
       escape="anywhere"
-      holdEscape={() => composingRef.current}
+      holdEscape={() => composingRef.current || tagPopoverOpen.current}
     >
       <div
         className="quick-note-modal"
@@ -161,6 +168,15 @@ export function QuickNoteModal(props: QuickNoteModalProps) {
               void save();
             }
           }}
+        />
+
+        <TagStrip
+          t={t}
+          tags={tags}
+          testIdPrefix="quick-note-tag"
+          disabled={busy}
+          onOpenChange={(isOpen) => { tagPopoverOpen.current = isOpen; }}
+          onChange={(next) => { setTags(next); }}
         />
 
         <div className="quick-note-foot">

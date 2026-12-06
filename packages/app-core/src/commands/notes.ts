@@ -1,15 +1,16 @@
 /** The notes module and the note operations other modules share. */
-import { MangaError, NOTE_TAG_MAX, type NoteDocument, createId, type CommandEnvelope, type SourceLocator } from "@manga/contracts";
+import { MangaError, type NoteDocument, createId, type CommandEnvelope, type SourceLocator } from "@manga/contracts";
 import type { Mutation } from "@manga/storage-drizzle";
 import { defineModule, type MangaModule } from "@manga/plugin-sdk";
 import { commitNoteOp, listNotes, noteHistory, noteRefMutations, noteResourceId, openNoteSourceDetail, readAsset, readNote, restoreNoteRevision, setNoteTags } from "../reading-service.ts";
 import { coerceNoteDocument } from "../domain/note-document.ts";
 import { assertLocatorFits, describeMediaLocator } from "../domain/media-anchors.ts";
 import { virtualCoordsForResource } from "../domain/virtual-entry.ts";
+import { normalizeTags, recentTagsMutation } from "../tags.ts";
 import type { MangaProductApp } from "../product-app.ts";
 
 /** What these commands use of the application. */
-export type NotesHost = Pick<MangaProductApp, "assertWritable" | "grantOf" | "grants" | "runtime" | "store" | "uiFacets">;
+export type NotesHost = Pick<MangaProductApp, "assertWritable" | "grantOf" | "grants" | "notify" | "runtime" | "store" | "uiFacets">;
 
 /** A note from an accepted draft: the user's text, and one quote block per place the recording was at. The draft is marked in the same commit, so a repeat never makes a second note. */
 export function createDraftNote(app: NotesHost, envelope: CommandEnvelope, draftId: string, prepared: { title: string; text: string; anchors: Array<{ resourceId?: string; resourceRevisionId?: string; locator?: SourceLocator }>; resourceId: string | null }) {
@@ -151,7 +152,9 @@ export function notesModule(app: NotesHost): MangaModule {
         app.assertWritable();
         const input = envelope.input as { objectId: string };
         assertNoteAccess(app, envelope, input.objectId, true);
-        return setNoteTags(app.store, { ...(envelope.input as Parameters<typeof setNoteTags>[1]), objectId: input.objectId, idempotencyKey: envelope.idempotencyKey, commandId: envelope.commandId });
+        const result = setNoteTags(app.store, { ...(envelope.input as Parameters<typeof setNoteTags>[1]), objectId: input.objectId, idempotencyKey: envelope.idempotencyKey, commandId: envelope.commandId });
+        app.notify("note.tagged", { objectId: input.objectId, tags: result.tags });
+        return result;
       });
     },
     deactivate: () => undefined,
@@ -191,16 +194,18 @@ export function createNote(app: NotesHost, envelope: CommandEnvelope) {
   const quoteText = input.locator ? (input.locator.kind === "text" ? input.locator.quote?.exact ?? "" : input.quoteText ?? describeMediaLocator(input.locator)) : "";
   const objectId = createId("obj");
   const anchorId = input.locator && input.resourceId && input.resourceRevisionId ? createId("anc") : undefined;
-  const tags = [...new Set((input.tags ?? []).map((tag) => tag.trim()).filter(Boolean))].slice(0, NOTE_TAG_MAX);
+  const tags = normalizeTags(input.tags);
   // The excerpt is a distinct block from the user's own comment, so the two read as different sources.
   const blocks = anchorId
     ? [{ id: "quote", type: "quote", text: quoteText, anchorId }, { id: "b1", type: "paragraph", text: input.text }]
     : [{ id: "b1", type: "paragraph", text: input.text }];
   const now = new Date().toISOString();
+  const recentMut = tags.length ? recentTagsMutation(app.store, [...tags].reverse(), now) : null;
   const mutations: Mutation[] = [
       { sql: "INSERT INTO content_objects(id, type, owner_module_id, scope_json, schema_version, revision, title, payload_json, tags_json, attachment_ids_json, preview_json, created_at, updated_at, work_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", params: [objectId, "notes.document", "manga.notes", JSON.stringify({ kind: "library", resourceId: input.resourceId ?? null }), anchorId ? 2 : 1, 1, input.title, JSON.stringify(anchorId ? { schemaVersion: 2, blocks } : { blocks }), JSON.stringify(tags), "[]", JSON.stringify({ text: input.text.slice(0, 80) }), now, now, noteWorkId] },
       { sql: "INSERT INTO object_revisions(object_id, revision, payload_json, created_at) VALUES (?,?,?,?)", params: [objectId, 1, JSON.stringify(anchorId ? { schemaVersion: 2, blocks } : { blocks }), now] },
       ...app.store.indexFragment({ id: createId("frag"), objectId, resourceId: input.resourceId, kind: "note", text: `${quoteText}\n${input.text}`.trim() }),
+      ...(recentMut ? [recentMut] : []),
   ];
   if (anchorId && input.resourceId && input.resourceRevisionId && input.locator) {
     const coords = virtualCoordsForResource(app.store, { resourceId: input.resourceId, resourceRevisionId: input.resourceRevisionId, locator: input.locator });
@@ -319,7 +324,7 @@ export function noteOp(app: NotesHost, envelope: CommandEnvelope, kind: "split" 
                 : kind === "rename"
                   ? { type: "replace" as const, blocks: (readNote(app.store, input.objectId).document as NoteDocument).blocks }
                   : { type: "copy" as const, blockId: input.blockId ?? "" };
-  return commitNoteOp(app.store, {
+  const done = commitNoteOp(app.store, {
     objectId: input.objectId,
     expectedRevision: input.expectedRevision,
     op,
@@ -329,6 +334,10 @@ export function noteOp(app: NotesHost, envelope: CommandEnvelope, kind: "split" 
     commandId: envelope.commandId,
     candidate: input,
   });
+  if (kind === "rename" && input.tags) {
+    app.notify("note.tagged", { objectId: input.objectId, tags: input.tags });
+  }
+  return done;
 }
 
 /** Delete hides a note and takes it out of search; nothing is lost, and undelete brings it back as it was. */

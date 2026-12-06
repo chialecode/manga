@@ -23,7 +23,8 @@ export function effectiveFilterMode(mode: DockRecordFilterMode, dockScope: DockS
  * episode, and a project's conversations to no single work: a file scope keeps them under every filter, a work scope under
  * `当前作品`, and anything narrower than the scope leaves them out.
  */
-export function conversationsInFilter(mode: DockRecordFilterMode, dockScope: DockScope): boolean {
+export function conversationsInFilter(mode: DockRecordFilterMode, dockScope: DockScope, selectedTag?: string | null): boolean {
+  if (selectedTag) return false;
   const effective = effectiveFilterMode(mode, dockScope);
   if (effective === "all") return true;
   if (dockScope.scope.kind === "resource") return true;
@@ -35,7 +36,7 @@ export function recordsFilter(
   mode: DockRecordFilterMode,
   dockScope: DockScope,
   type: NonNullable<ScopeRecordsFilter["type"]>,
-  extra: Partial<Pick<ScopeRecordsFilter, "q" | "state">> = {},
+  extra: Partial<Pick<ScopeRecordsFilter, "q" | "state" | "tag">> = {},
 ): ScopeRecordsFilter {
   return {
     mode,
@@ -47,6 +48,7 @@ export function recordsFilter(
     type,
     ...(extra.q ? { q: extra.q } : {}),
     ...(extra.state ? { state: extra.state } : {}),
+    ...(extra.tag ? { tag: extra.tag } : {}),
     limit: 100,
   };
 }

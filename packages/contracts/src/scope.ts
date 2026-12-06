@@ -67,6 +67,7 @@ export const ScopeRecordsFilterSchema = z.object({
   ordinalNumber: z.number().finite().optional(),
   ordinalLabel: z.string().max(128).optional(),
   type: z.enum(["all", "note", "recording", "screenshot"]).optional(),
+  tag: z.string().trim().min(1).max(64).optional(),
   q: z.string().max(200).optional(),
   state: z.string().min(1).max(32).optional(),
   limit: z.number().int().positive().max(200).optional(),

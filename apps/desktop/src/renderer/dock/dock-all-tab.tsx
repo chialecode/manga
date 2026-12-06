@@ -100,6 +100,7 @@ export function DockAllList(props: {
   dockScope: DockScope;
   kind: Extract<DockKind, "all" | "conversation">;
   filterMode: DockRecordFilterMode;
+  selectedTag?: string | null;
   quickCapture: QuickCaptureHandle;
   citedKeys: ReadonlySet<string>;
   onCiteToChat: (input: SessionRefInput, label: string) => void;
@@ -113,13 +114,13 @@ export function DockAllList(props: {
 }) {
   const s = useServices();
   const { t, i18n } = s;
-  const { dockScope, kind } = props;
+  const { dockScope, kind, selectedTag } = props;
   const keyTable = useKeyTable();
   const focusedShot = useFocusedScreenshot();
 
   const filter = useMemo(
-    () => recordsFilter(props.filterMode, dockScope, "all"),
-    [props.filterMode, dockScope.workId, dockScope.resourceId],
+    () => recordsFilter(props.filterMode, dockScope, "all", { tag: selectedTag ?? undefined }),
+    [props.filterMode, dockScope.workId, dockScope.resourceId, selectedTag],
   );
   const records = useScopeRecords(dockScope.scope, filter, {
     version: s.shelfKey + props.recordsVersion + s.listsVersion,
@@ -127,7 +128,7 @@ export function DockAllList(props: {
     enabled: kind === "all",
   });
 
-  const showConversations = conversationsInFilter(props.filterMode, dockScope);
+  const showConversations = conversationsInFilter(props.filterMode, dockScope, selectedTag);
   const rows = useMemo<AllRow[]>(() => {
     const list: AllRow[] = [];
     if (showConversations) {
@@ -184,11 +185,18 @@ export function DockAllList(props: {
           <li className="dock-empty detail-muted">{t("status.loading")}</li>
         ) : rows.length === 0 ? (
           <li className="dock-empty detail-muted" data-testid="dock-all-empty">
-            {kind === "all" ? t("dock.all.empty") : showConversations ? t("dock.conversations.empty") : t("dock.conversations.filtered")}
+            {selectedTag
+              ? t("dock.tags.filteredEmpty")
+              : kind === "all"
+                ? t("dock.all.empty")
+                : showConversations
+                  ? t("dock.conversations.empty")
+                  : t("dock.conversations.filtered")}
           </li>
         ) : rows.map((row) => {
           const cited = row.kind !== "conversation" && props.citedKeys.has(`${row.kind}:${row.id}`);
           const time = i18n.formatDate(row.at);
+          const rowTags = row.kind !== "conversation" && Array.isArray(row.item.tags) ? row.item.tags : [];
           return (
             <li key={`${row.kind}:${row.id}`} className="dock-all-item" data-kind={row.kind}>
               <button
@@ -208,6 +216,13 @@ export function DockAllList(props: {
                   <span className="dock-all-meta truncate">
                     {row.detail ? `${row.detail} · ${time}` : time}
                   </span>
+                  {rowTags.length > 0 ? (
+                    <span className="dock-all-tags" data-testid={`dock-all-tags-${row.id}`}>
+                      {rowTags.slice(0, 4).map((tag) => (
+                        <span key={tag} className="dock-all-tag">#{tag}</span>
+                      ))}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="sidebar-pill" data-testid="dock-all-pill">{rowKindLabel(t, row.kind)}</span>
               </button>

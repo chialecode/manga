@@ -40,6 +40,7 @@ const rows = {
     mode: id.nullable().optional(), retention: id.optional(), audio_state: id.optional(), stage: id.optional(), duration_ms: z.number().int().nonnegative().optional(),
     stopped_at: z.string().nullable().optional(), staging_name: PackageAttachmentNameSchema.nullable().optional(), opus_name: PackageAttachmentNameSchema.nullable().optional(),
     device_label: z.string().nullable().optional(), work_id: id.nullable().optional(), audio_file_id: id.nullable().optional(), vad_json: json.nullable().optional(), error_json: json.nullable().optional(), updated_at: z.string().nullable().optional(),
+    /** Recording tags (schema v20, A-154). Optional so earlier packages still import. */ tags_json: json.optional(),
   }),
   metadataSnapshots: z.object({
     work_id:id, provider_id:id, external_id:id, snapshot_json:json,

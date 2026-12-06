@@ -36,12 +36,16 @@ export type QuickCaptureHandle = {
       frozenAnchor?: NoteAnchor | null;
       frozenTags?: readonly QuoteTag[];
       allowStandalone?: boolean;
+      tags?: readonly string[];
     },
   ) => Promise<boolean>;
   editNote: (noteId: string, text: string) => Promise<boolean>;
+  tagNote: (noteId: string, tags: readonly string[]) => Promise<boolean>;
   deleteNote: (noteId: string) => Promise<boolean>;
+  tagVoice: (sessionId: string, tags: readonly string[]) => Promise<boolean>;
   cleanVoice: (sessionId: string) => Promise<boolean>;
   deleteVoice: (sessionId: string) => Promise<boolean>;
+  tagScreenshot: (screenshotId: string, tags: readonly string[]) => Promise<boolean>;
   deleteScreenshot: (screenshotId: string) => Promise<boolean>;
 };
 
@@ -66,6 +70,7 @@ export function useQuickCapture(deps: QuickCaptureDeps): QuickCaptureHandle {
       frozenAnchor?: NoteAnchor | null;
       frozenTags?: readonly QuoteTag[];
       allowStandalone?: boolean;
+      tags?: readonly string[];
     },
   ): Promise<boolean> => {
     const cur = depsRef.current;
@@ -97,6 +102,7 @@ export function useQuickCapture(deps: QuickCaptureDeps): QuickCaptureHandle {
           ? { resourceId: anchor.resourceId, resourceRevisionId: anchor.resourceRevisionId, locator: anchor.locator, ...(anchor.quoteText ? { quoteText: anchor.quoteText } : {}) }
           : (tgt.resourceId ? { resourceId: tgt.resourceId } : {})),
         ...(tgt.workId ? { workId: tgt.workId } : {}),
+        ...(options?.tags?.length ? { tags: [...options.tags] } : {}),
       });
       if (created.objectId) await autoAddMaterial(tgt.contextId, "note", created.objectId);
       if (tag) quoteTags.remove(tag.id);
@@ -131,6 +137,21 @@ export function useQuickCapture(deps: QuickCaptureDeps): QuickCaptureHandle {
     }
   }, []);
 
+  const tagNote = useCallback(async (noteId: string, tags: readonly string[]): Promise<boolean> => {
+    const cur = depsRef.current;
+    try {
+      const doc = await call<{ revision: number }>("notes.get", { objectId: noteId });
+      await call("notes.tags", { objectId: noteId, expectedRevision: doc.revision, tags: [...tags] });
+      cur.setError(undefined);
+      cur.bump();
+      cur.onRecordsChanged?.();
+      return true;
+    } catch (error) {
+      cur.setError(messageOf(error));
+      return false;
+    }
+  }, []);
+
   const deleteNote = useCallback(async (noteId: string): Promise<boolean> => {
     const cur = depsRef.current;
     const result = await attempt("notes.delete", { objectId: noteId });
@@ -149,6 +170,16 @@ export function useQuickCapture(deps: QuickCaptureDeps): QuickCaptureHandle {
         });
       },
     });
+    return true;
+  }, []);
+
+  const tagVoice = useCallback(async (sessionId: string, tags: readonly string[]): Promise<boolean> => {
+    const cur = depsRef.current;
+    const result = await attempt("capture.tags", { sessionId, tags: [...tags] });
+    if (!result.ok) { cur.setError(result.error.message); return false; }
+    cur.setError(undefined);
+    cur.bump();
+    cur.onRecordsChanged?.();
     return true;
   }, []);
 
@@ -175,6 +206,16 @@ export function useQuickCapture(deps: QuickCaptureDeps): QuickCaptureHandle {
     return true;
   }, []);
 
+  const tagScreenshot = useCallback(async (screenshotId: string, tags: readonly string[]): Promise<boolean> => {
+    const cur = depsRef.current;
+    const result = await attempt("screenshot.tags", { screenshotId, tags: [...tags] });
+    if (!result.ok) { cur.setError(result.error.message); return false; }
+    cur.setError(undefined);
+    cur.bump();
+    cur.onRecordsChanged?.();
+    return true;
+  }, []);
+
   const deleteScreenshot = useCallback(async (screenshotId: string): Promise<boolean> => {
     const cur = depsRef.current;
     const result = await attempt("screenshot.delete", { screenshotId, deleteFile: true });
@@ -187,5 +228,5 @@ export function useQuickCapture(deps: QuickCaptureDeps): QuickCaptureHandle {
   }, []);
 
   void t;
-  return { noteable, sending, sendNote, editNote, deleteNote, cleanVoice, deleteVoice, deleteScreenshot };
+  return { noteable, sending, sendNote, editNote, tagNote, deleteNote, tagVoice, cleanVoice, deleteVoice, tagScreenshot, deleteScreenshot };
 }

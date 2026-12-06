@@ -342,12 +342,13 @@ export function Workbench(props: {
     focusDockInput("agent-composer");
   }, [agent, setDockTab, focusDockInput, immersive, chatOut, openChatOut]);
 
-  const saveQuickNote = useCallback(async (text: string, items: readonly FrozenQuickNoteItem[]): Promise<boolean> => {
+  const saveQuickNote = useCallback(async (text: string, items: readonly FrozenQuickNoteItem[], tags?: readonly string[]): Promise<boolean> => {
     const frozenTags = items.map((item) => item.tag).filter((tag): tag is QuoteTag => tag !== undefined);
     const frozenPosition = items.find((item) => item.anchor)?.anchor ?? null;
     return quickCapture.sendNote(text, {
       frozenTags,
       frozenAnchor: frozenTags.length > 0 ? undefined : frozenPosition,
+      ...(tags?.length ? { tags } : {}),
     });
   }, [quickCapture]);
 

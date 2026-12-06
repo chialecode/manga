@@ -7,6 +7,7 @@ import { listBookmarks, readShell, removeBookmark, resolveAnchor, setBookmark, s
 import { getProgress, setPageProgress, setProgress, setTimeProgress } from "../progress-service.ts";
 import { deleteEntry, listUnassigned, previewDeleteEntry } from "../works-delete.ts";
 import { ScreenshotService } from "../screenshots.ts";
+import { listRecentTags } from "../tags.ts";
 import { getWork, listWorks, moveResource, openResource, setOrdinal, setOverride, setResourceKind, setShelf } from "../works-service.ts";
 import { counterpart } from "../works-versions.ts";
 import { resolveVirtualMediaTarget, type VirtualMediaTargetInput } from "../domain/virtual-entry.ts";
@@ -445,13 +446,34 @@ export function libraryModule(app: LibraryHost): MangaModule {
       });
       app.runtime.registerCommand("manga.library", "screenshot.list", (envelope) => {
         const grant = app.grantOf(envelope);
-        const input = envelope.input as { resourceId?: string; workId?: string; limit?: number };
+        const input = envelope.input as { resourceId?: string; workId?: string; tag?: string; limit?: number };
         if (grant.access !== "owner" && !input.resourceId) throw new MangaError("VALIDATION_ERROR", "a task names the resource whose screenshots it wants");
         if (input.resourceId && !app.grants.canRead(grant, input.resourceId)) throw new MangaError("SCOPE_DENIED", "resource is outside the authorized set");
-        const found = app.screenshots.list(input);
-        if (grant.access === "owner") return found;
-        const shown = found.items.filter((item) => app.screenshotVisible(item));
-        return { items: shown.map((item) => app.screenshotForTask(item)), total: found.total, withheld: found.items.length - shown.length };
+        if (grant.access === "owner") return app.screenshots.list(input);
+        const tag = input.tag?.trim() || "";
+        if (!tag) {
+          const found = app.screenshots.list(input);
+          const shown = found.items.filter((item) => app.screenshotVisible(item));
+          return { items: shown.map((item) => app.screenshotForTask(item)), total: found.total, withheld: found.items.length - shown.length };
+        }
+        // Spoiler-guard oracle defense: filter `screenshotVisible` BEFORE matching `tag` so unseen future screenshots
+        // cannot be probed via `total`/`withheld` or crowd out `limit`.
+        const visibleMatching = app.screenshots
+          .listForResource(input.resourceId!, input.workId)
+          .filter((item) => app.screenshotVisible(item) && item.tags.includes(tag));
+        const limit = Math.min(input.limit ?? 50, 200);
+        return { items: visibleMatching.slice(0, limit).map((item) => app.screenshotForTask(item)), total: visibleMatching.length, withheld: 0 };
+      });
+      app.runtime.registerCommand("manga.library", "screenshot.tags", (envelope) => {
+        ownerOnly(envelope);
+        app.assertWritable();
+        const input = envelope.input as { screenshotId: string; tags: string[] };
+        return { screenshot: app.screenshots.setTags(input.screenshotId, input.tags) };
+      });
+      app.runtime.registerCommand("manga.library", "tags.recent", (envelope) => {
+        ownerOnly(envelope);
+        const input = envelope.input as { limit?: number };
+        return { tags: listRecentTags(app.store, input.limit) };
       });
       app.runtime.registerCommand("manga.library", "screenshot.get", (envelope) => {
         const grant = app.grantOf(envelope);

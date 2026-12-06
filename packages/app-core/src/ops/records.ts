@@ -39,7 +39,7 @@ export function recordsList(store: DrizzleStore, filter: { type?: "all" | "note"
       FROM content_objects o WHERE o.type = 'notes.document'`);
   }
   if (type !== "note") {
-    parts.push(`SELECT 'recording' AS kind, c.id AS id, '' AS title, '' AS preview, c.created_at AS at, NULL AS deleted_at, c.work_id AS work_id, '[]' AS tags,
+    parts.push(`SELECT 'recording' AS kind, c.id AS id, '' AS title, '' AS preview, c.created_at AS at, NULL AS deleted_at, c.work_id AS work_id, c.tags_json AS tags,
       c.stage AS stage, c.audio_state AS audio_state, c.duration_ms AS duration_ms,
       (SELECT e.resource_id FROM capture_events e WHERE e.session_id = c.id AND e.resource_id IS NOT NULL ORDER BY e.offset_ms, e.id LIMIT 1) AS resource_id, '' AS body
       FROM capture_sessions c`);

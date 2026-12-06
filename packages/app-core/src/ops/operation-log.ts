@@ -59,8 +59,8 @@ export const LOGGED_COMMANDS: Readonly<Record<string, string>> = {
   "library.paths.add": "scan", "library.paths.update": "scan", "library.paths.remove": "scan", "library.scan.start": "scan", "library.scan.cancel": "scan", "library.scan.setSchedule": "scan",
   "works.setOverride": "metadata", "covers.select": "metadata", "covers.lock": "metadata", "covers.fromImage": "metadata",
   "metadata.setProvider": "metadata", "metadata.link": "metadata", "metadata.unlink": "metadata", "metadata.refresh": "metadata", "metadata.findMissing": "metadata",
-  "notes.create": "notes", "notes.setWork": "notes", "notes.delete": "notes", "notes.undelete": "notes", "notes.restore": "notes", "notes.undo": "notes",
-  "capture.start": "recording", "capture.stop": "recording", "capture.retain": "recording", "capture.delete": "recording", "capture.transcribe": "recording", "capture.retry": "recording", "capture.cancel": "recording", "capture.organize": "recording", "capture.acceptDraft": "recording",
+  "notes.create": "notes", "notes.setWork": "notes", "notes.delete": "notes", "notes.undelete": "notes", "notes.restore": "notes", "notes.undo": "notes", "screenshot.tags": "notes",
+  "capture.start": "recording", "capture.stop": "recording", "capture.retain": "recording", "capture.tags": "recording", "capture.delete": "recording", "capture.transcribe": "recording", "capture.retry": "recording", "capture.cancel": "recording", "capture.organize": "recording", "capture.acceptDraft": "recording",
   "agent.send": "agent", "agent.cancel": "agent", "agent.retry": "agent",
   "settings.setModule": "settings", "settings.setRuntime": "settings", "settings.setRecording": "settings", "settings.setMedia": "settings", "settings.skipAi": "settings",
   "quickTasks.save": "settings", "quickTasks.delete": "settings", "quickTasks.reorder": "settings", "quickTasks.restore": "settings",
@@ -228,6 +228,8 @@ export function describeObject(store: DrizzleStore, input: unknown, value: unkno
   if (resourceId) return { kind: "resource", id: resourceId, label: label("SELECT title AS label FROM resources WHERE id = ?", resourceId) };
   const objectId = pick("objectId");
   if (objectId) return { kind: "note", id: objectId, label: label("SELECT title AS label FROM content_objects WHERE id = ?", objectId) };
+  const screenshotId = pick("screenshotId") ?? nested("screenshot");
+  if (screenshotId) return { kind: "screenshot", id: screenshotId, label: label("SELECT title AS label FROM screenshots WHERE id = ?", screenshotId) };
   const pathId = pick("pathId");
   // Only the folder's own name is kept: the log says which path was meant without writing where it is on this machine.
   if (pathId) return { kind: "libraryPath", id: pathId, label: label("SELECT path AS label FROM library_paths WHERE id = ?", pathId)?.split(/[\\/]/).filter(Boolean).pop() ?? null };

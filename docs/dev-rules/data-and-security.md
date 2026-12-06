@@ -17,6 +17,7 @@
 - 提供者账户与服务用量在 schema v17 建立（A-133、A-134，迁移前备份 `manga.sqlite.premigrate-v16`，单事务、失败回滚、中断可续、幂等、旧版拒绝 v17 数据库）：`provider_accounts` 只存凭据引用，账户下的连接共用这一把密钥；`service_usage` 记录识别秒数、合成字数与搜索次数，不记文字与搜索词，不进资料包与项目包。迁移不改动已有连接与它们的密钥。
 - 虚拟条目逻辑坐标与显式 `@` 会话引用在 schema v18 建立（A-143，迁移前备份 `manga.sqlite.premigrate-v17` 并剔除本机敏感表，单事务、失败回滚、中断可续、幂等、旧版拒绝 v19+ 数据库）；跨项目 `@` 引用仅作只读上下文冻结，不扩大项目写/提议权限。
 - 对话三态归属统一在 schema v19 建立（A-152、A-157，迁移前备份 `manga.sqlite.premigrate-v18` 并剔除 `agent_requests` 与 `dictation_history` 后 `VACUUM`，单事务、失败回滚、中断可续、幂等、拒绝打开 v20+ 数据库）：项目内历史 `work`/`note`/`resource` 会话无损并入对应项目对话（保留消息、运行、提议与每对话模型选择并幂等写入 `agent_session_refs`）；`agent_session_refs.kind = 'conversation'` 仅提供只读对话摘录，绝不扩大项目写/提议权限；`notes.setWork` 与 `conversation.promoteToProject` 严格限定为所有者命令（不进 `AGENT_COMMANDS`）；项目内无作品笔记保留引用并由用户显式关联作品或转为文稿，绝不静默自动转换。
+- 截图与录音标签在 schema v20 建立（A-154，迁移前备份 `manga.sqlite.premigrate-v19` 并剔除 `agent_requests` 与 `dictation_history` 后 `VACUUM`，单事务、失败回滚、中断可续、幂等、拒绝打开 v21+ 数据库）：为 `screenshots` 与 `capture_sessions` 幂等增加 `tags_json TEXT NOT NULL DEFAULT '[]'`，`schema_meta['tags.recent']` 记录 MRU 最近标签；`screenshot.tags`、`capture.tags` 与 `tags.recent` 严格限定为 `OWNER_COMMANDS`（绝不进 `AGENT_COMMANDS`，`capture.tags` 另受 `manga.voice` 模块启停门控）；Agent 通过 `screenshot.list`/`screenshot.get` 读取截图标签继续受授权范围与 `screenshotVisible` 防剧透门控；整库资料包兼容导入旧版（无 `tags_json`）录音并在导出时保留标签。
 - 默认移除条目、停用模块、卸载代码与删除源文件/用户数据分别处理。测试仅操作独立临时目录与合成夹具。
 
 对应 POC-01、POC-06、AT-04、AT-15、AT-17、AT-18、AT-48。当前没有真实数据库或已发布 migration，上述要求在建立相应实现时落实，不需要伪造历史迁移文件。

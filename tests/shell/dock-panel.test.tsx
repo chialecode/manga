@@ -7,6 +7,9 @@ import { createTranslator } from "@manga/i18n";
 import { App } from "../../apps/desktop/src/renderer/App.tsx";
 import { Composer } from "../../apps/desktop/src/renderer/components/chat/composer.tsx";
 import { DockContextStrip, DockTopicBar } from "../../apps/desktop/src/renderer/dock/dock-chat-tab.tsx";
+import { QuickNoteModal } from "../../apps/desktop/src/renderer/components/capture/quick-note-modal.tsx";
+import { useScreenshots } from "../../apps/desktop/src/renderer/hooks/use-screenshots.tsx";
+import { setPopoutOpener } from "../../apps/desktop/src/renderer/lib/popout.tsx";
 import { captureEditableTarget } from "../../apps/desktop/src/renderer/voice/editable-target.ts";
 import { resetCovers } from "../../apps/desktop/src/renderer/lib/covers.ts";
 import { quoteTags } from "../../apps/desktop/src/renderer/lib/quote-tags.ts";
@@ -931,5 +934,243 @@ describe("Right Dock Chat and All Tabs", () => {
     expect(within(section).getByTestId("dock-work-topic-ses_solo_1")).toBeTruthy();
     fireEvent.click(within(section).getByTestId("dock-work-topic-cite-ses_solo_1"));
     expect(cited).toEqual([{ sessionId: "ses_solo_1", title: "单文件旧讨论", workId: undefined }]);
+  });
+
+  it("supports one-click tagging (recent tags first), ProjectHome cross-work tag filtering, and QuickNoteModal pre-save tags (A-154, #192)", async () => {
+    const projectNote = {
+      ...SAMPLE_NOTE,
+      id: "note_b",
+      title: "作品 B 分镜笔记",
+      workId: "wc",
+      workTitle: "合成漫画",
+      tags: ["作画"],
+    };
+    const projectShot = {
+      ...SAMPLE_SHOT,
+      id: "shot_a",
+      title: "作品 A 第 1 话 01:24",
+      workId: "wv",
+      workTitle: "合成动画",
+      tags: ["作画"],
+    };
+    const projectVoice = {
+      ...SAMPLE_VOICE,
+      id: "cap_a",
+      title: "作品 A 录音",
+      workId: "wv",
+      workTitle: "合成动画",
+      tags: ["配乐"],
+    };
+    let allItems = [projectShot, projectNote, projectVoice];
+    let recentTags = ["作画", "配乐", "伏笔"];
+    const tagCalls: Array<{ cmd: string; input: Record<string, unknown> }> = [];
+
+    const host = setupDockHost({
+      projects: [{ id: "prj_1", name: "演出分析项目", goal: "跨作品作画整理", status: "active" }],
+      overrides: {
+        "tags.recent": () => ({ tags: recentTags }),
+        "scope.records": (input) => {
+          const filter = (input.filter ?? {}) as { type?: string; tag?: string };
+          const tagCounts = new Map<string, number>();
+          for (const item of allItems) {
+            for (const tag of item.tags) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
+          }
+          const availableTags = [...tagCounts.entries()].map(([tag, count]) => ({ tag, count }));
+          const byTag = filter.tag ? allItems.filter((item) => item.tags.includes(filter.tag!)) : allItems;
+          const counts = {
+            all: byTag.length,
+            note: byTag.filter((i) => i.kind === "note").length,
+            recording: byTag.filter((i) => i.kind === "recording").length,
+            screenshot: byTag.filter((i) => i.kind === "screenshot").length,
+          };
+          const items = filter.type && filter.type !== "all" ? byTag.filter((i) => i.kind === filter.type) : byTag;
+          return { scope: input.scope, items, total: items.length, counts, availableTags };
+        },
+        "conversation.current": () => ({
+          conversation: { sessionId: "ses_proj_1", title: "项目总对话", contextId: "prj_1", scope: { kind: "project", id: "prj_1" }, kind: "project", runCount: 1, updatedAt: "2026-12-06T09:00:00.000Z" },
+        }),
+        "conversation.history": () => ({
+          current: "ses_proj_1",
+          scopeLabel: "演出分析项目",
+          items: [{ sessionId: "ses_proj_1", title: "项目总对话", excerpt: "", runCount: 1, updatedAt: "2026-12-06T09:00:00.000Z" }],
+        }),
+        "screenshot.tags": (input) => {
+          tagCalls.push({ cmd: "screenshot.tags", input });
+          const nextTags = input.tags as string[];
+          allItems = allItems.map((item) => (item.id === input.screenshotId ? { ...item, tags: nextTags } : item));
+          recentTags = [...new Set([...nextTags, ...recentTags])];
+          return { screenshot: { id: input.screenshotId, tags: nextTags } };
+        },
+        "capture.tags": (input) => {
+          tagCalls.push({ cmd: "capture.tags", input });
+          const nextTags = input.tags as string[];
+          allItems = allItems.map((item) => (item.id === input.sessionId ? { ...item, tags: nextTags } : item));
+          recentTags = [...new Set([...nextTags, ...recentTags])];
+          return { session: { id: input.sessionId, tags: nextTags } };
+        },
+        "notes.get": (input) => ({ objectId: input.objectId, revision: 2, document: { blocks: [] } }),
+        "notes.tags": (input) => {
+          tagCalls.push({ cmd: "notes.tags", input });
+          const nextTags = input.tags as string[];
+          allItems = allItems.map((item) => (item.id === input.objectId ? { ...item, tags: nextTags } : item));
+          recentTags = [...new Set([...nextTags, ...recentTags])];
+          return { objectId: input.objectId, revision: 3, tags: nextTags };
+        },
+      },
+    });
+    render(<App />);
+
+    // Open ProjectHome and switch right dock to 全部 tab.
+    fireEvent.click(await screen.findByTestId("context-open-prj_1"));
+    await waitFor(() => expect(dock().getByTestId("dock-scope-header").textContent).toContain("演出分析项目"));
+    openDockKind("all");
+
+    // Tag filter bar shows available tags across the project; clicking "作画" filters across Work A screenshot + Work B note
+    // and hides untagged conversations so counts remain honest.
+    const filterBar = await dock().findByTestId("dock-tag-filter-bar");
+    expect(within(filterBar).getByTestId("dock-tag-filter-作画")).toBeTruthy();
+    expect(within(filterBar).getByTestId("dock-tag-filter-配乐")).toBeTruthy();
+    expect(dock().getByTestId("dock-tab-conversation-count").textContent).toBe("1");
+
+    fireEvent.click(within(filterBar).getByTestId("dock-tag-filter-作画"));
+    await waitFor(() => {
+      expect(dock().getByTestId("dock-all-open-screenshot-shot_a")).toBeTruthy();
+      expect(dock().getByTestId("dock-all-open-note-note_b")).toBeTruthy();
+      expect(dock().queryByTestId("dock-all-open-recording-cap_a")).toBeNull();
+      expect(dock().queryByTestId("dock-all-open-conversation-ses_proj_1")).toBeNull();
+    });
+    expect(dock().queryByTestId("dock-tab-conversation-count")).toBeNull();
+    expect(dock().getByTestId("dock-tab-all-count").textContent).toBe("2");
+
+    // Clear tag filter -> all records and conversation return.
+    fireEvent.click(within(filterBar).getByTestId("dock-tag-filter-all"));
+    await waitFor(() => expect(dock().getByTestId("dock-all-open-recording-cap_a")).toBeTruthy());
+
+    // One-click tagging on a screenshot card (recent tags shown first, click "伏笔" adds it via screenshot.tags).
+    openDockKind("screenshot");
+    fireEvent.click(await dock().findByTestId("dock-screenshot-tag-shot_a-add"));
+    const popover = await dock().findByTestId("dock-screenshot-tag-shot_a-popover");
+    fireEvent.click(await within(popover).findByTestId("dock-screenshot-tag-shot_a-pick-伏笔"));
+    await waitFor(() => expect(tagCalls).toContainEqual({
+      cmd: "screenshot.tags",
+      input: { screenshotId: "shot_a", tags: ["作画", "伏笔"] },
+    }));
+
+    // One-click tagging on a voice card via capture.tags.
+    openDockKind("voice");
+    fireEvent.click(await dock().findByTestId("dock-voice-tag-cap_a-add"));
+    const voicePop = await dock().findByTestId("dock-voice-tag-cap_a-popover");
+    fireEvent.click(await within(voicePop).findByTestId("dock-voice-tag-cap_a-pick-作画"));
+    await waitFor(() => expect(tagCalls).toContainEqual({
+      cmd: "capture.tags",
+      input: { sessionId: "cap_a", tags: ["配乐", "作画"] },
+    }));
+
+    // One-click tagging on a note card via notes.tags (fetches revision then saves).
+    openDockKind("note");
+    fireEvent.click(await dock().findByTestId("dock-note-tag-note_b-remove-作画"));
+    await waitFor(() => expect(tagCalls).toContainEqual({
+      cmd: "notes.tags",
+      input: { objectId: "note_b", expectedRevision: 2, tags: [] },
+    }));
+
+    // Pre-save tagging in QuickNoteModal passes selected tags through onSave.
+    cleanup();
+    const savedModal: Array<{ text: string; tags?: readonly string[] }> = [];
+    render(
+      <QuickNoteModal
+        t={t}
+        open
+        openNonce={1}
+        targetKey="work:wv"
+        initialItems={[]}
+        initialDraft=""
+        onDraftChange={vi.fn()}
+        onSave={async (text, _items, tags) => { savedModal.push({ text, tags }); return true; }}
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("quick-note-tag-add"));
+    const modalPop = await screen.findByTestId("quick-note-tag-popover");
+    fireEvent.click(await within(modalPop).findByTestId("quick-note-tag-pick-作画"));
+    fireEvent.change(screen.getByTestId("quick-note-input"), { target: { value: "带标签的速记" } });
+    fireEvent.click(screen.getByTestId("quick-note-send"));
+    await waitFor(() => expect(savedModal).toEqual([{ text: "带标签的速记", tags: ["作画"] }]));
+
+    // One-click tagging inside shot-popout immediately after taking a screenshot, IME safety, cross-realm outside-click,
+    // and clean state reset when a second screenshot replaces the popout.
+    cleanup();
+    const shotPopoutCalls: Array<Record<string, unknown>> = [];
+    let shotSeq = 0;
+    installHost({
+      overrides: {
+        "screenshot.save": () => {
+          shotSeq += 1;
+          return { screenshot: { id: `shot_pop_${shotSeq}`, title: `第 ${shotSeq} 话 · 00:10`, tags: [] } };
+        },
+        "screenshot.image": (input) => ({ url: `manga-media://h/shot/${String(input.screenshotId)}` }),
+        "tags.recent": () => ({ tags: ["作画", "伏笔"] }),
+        "screenshot.tags": (input) => {
+          shotPopoutCalls.push(input);
+          return { screenshot: { id: input.screenshotId, tags: input.tags } };
+        },
+      },
+    });
+    const iframe = document.createElement("iframe");
+    document.body.appendChild(iframe);
+    const foreignWin = iframe.contentWindow!;
+    const foreignDoc = iframe.contentDocument!;
+    setPopoutOpener(() => foreignWin);
+    try {
+      function ShotPopoutHarness() {
+        const shots = useScreenshots({ i18n, setError: vi.fn(), setNotice: vi.fn(), contextId: null });
+        return (
+          <div>
+            <button
+              type="button"
+              data-testid="trigger-shot"
+              onClick={() => { void shots.port.save({ resourceId: "res_v1", data: "AA==", video: { positionMs: 10_000 } }); }}
+            >
+              take
+            </button>
+            {shots.dialog}
+          </div>
+        );
+      }
+      render(<ShotPopoutHarness />);
+      fireEvent.click(screen.getByTestId("trigger-shot"));
+      const shotPopout = await within(foreignDoc.body).findByTestId("shot-popout");
+      fireEvent.click(within(shotPopout).getByTestId("shot-popout-tag-add"));
+      const shotPop = await within(shotPopout).findByTestId("shot-popout-tag-popover");
+      fireEvent.click(await within(shotPop).findByTestId("shot-popout-tag-pick-作画"));
+      await waitFor(() => expect(shotPopoutCalls).toContainEqual({ screenshotId: "shot_pop_1", tags: ["作画"] }));
+      // IME composition Enter must not commit prematurely; regular Enter creates the new tag.
+      const tagInput = within(shotPop).getByTestId("shot-popout-tag-input");
+      fireEvent.compositionStart(tagInput);
+      fireEvent.change(tagInput, { target: { value: "名场面" } });
+      fireEvent.keyDown(tagInput, { key: "Enter", isComposing: true });
+      expect(shotPopoutCalls).toHaveLength(1);
+      fireEvent.compositionEnd(tagInput);
+      fireEvent.keyDown(tagInput, { key: "Enter" });
+      await waitFor(() => expect(shotPopoutCalls).toContainEqual({ screenshotId: "shot_pop_1", tags: ["作画", "名场面"] }));
+      // Cross-realm outside-click inside detached popout closes the tag popover cleanly.
+      const savedBanner = within(shotPopout).getByTestId("shot-popout-saved");
+      expect(savedBanner instanceof window.Node).toBe(false);
+      fireEvent.mouseDown(savedBanner);
+      await waitFor(() => expect(within(shotPopout).queryByTestId("shot-popout-tag-popover")).toBeNull());
+      // Open popover on shot 1, then take shot 2 -> TagStrip remounts via key={shot.id}, resetting open state & holdEscape.
+      fireEvent.click(within(shotPopout).getByTestId("shot-popout-tag-add"));
+      await within(shotPopout).findByTestId("shot-popout-tag-popover");
+      fireEvent.click(screen.getByTestId("trigger-shot"));
+      await waitFor(() => expect(within(foreignDoc.body).getByTestId("shot-popout-saved").textContent).toContain("第 2 话"));
+      expect(within(foreignDoc.body).queryByTestId("shot-popout-tag-popover")).toBeNull();
+      // Escape now closes the popout directly (holdEscape was cleanly reset by unmount).
+      fireEvent.keyDown(foreignWin, { key: "Escape" });
+      await waitFor(() => expect(within(foreignDoc.body).queryByTestId("shot-popout")).toBeNull());
+      expect(host.calls.length).toBeGreaterThan(0);
+    } finally {
+      setPopoutOpener(null);
+      iframe.remove();
+    }
   });
 });

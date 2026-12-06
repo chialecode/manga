@@ -13,6 +13,7 @@ import { useReaderContext } from "../lib/reader-context.ts";
 import { formatClock } from "../readers/video-model.ts";
 import { useServices } from "../workspace/services.tsx";
 import { recordsFilter, useCardFocus, type DockCardFocus } from "./dock-shared.tsx";
+import { TagStrip } from "./tag-picker.tsx";
 import { useScopeRecords, type DockRecordFilterMode, type ScopeRecordItemView } from "./use-scope-records.ts";
 
 type T = Translator["t"];
@@ -26,6 +27,8 @@ function NoteCard(props: {
   onJump: (item: ScopeRecordItemView) => void;
   onOpen: (item: ScopeRecordItemView) => void;
   onEdit: (noteId: string, text: string) => Promise<boolean>;
+  onTag: (noteId: string, tags: string[]) => Promise<boolean>;
+  onSelectTag?: (tag: string) => void;
   onDelete: (noteId: string) => Promise<boolean>;
   onCite: (item: ScopeRecordItemView) => void;
 }) {
@@ -103,6 +106,15 @@ function NoteCard(props: {
         <p className="dock-card-text" data-testid={`dock-note-text-${item.id}`}>{bodyText}</p>
       ) : null}
       {!editing ? (
+        <TagStrip
+          t={t}
+          tags={item.tags}
+          testIdPrefix={`dock-note-tag-${item.id}`}
+          onSelectTag={props.onSelectTag}
+          onChange={(next) => props.onTag(item.id, next)}
+        />
+      ) : null}
+      {!editing ? (
         <div className="dock-card-actions">
           <button
             type="button"
@@ -168,6 +180,7 @@ export function QuickNoteComposer(props: {
   const { t } = s;
   const { dockScope, quickCapture } = props;
   const [draft, setDraft] = useState("");
+  const [draftTags, setDraftTags] = useState<string[]>([]);
   const [composing, setComposing] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const liveReader = useReaderContext();
@@ -187,9 +200,10 @@ export function QuickNoteComposer(props: {
 
   async function submitQuickNote() {
     if (!canSubmit || quickCapture.sending || projectWithoutWork) return;
-    const saved = await quickCapture.sendNote(draft, { allowStandalone: true });
+    const saved = await quickCapture.sendNote(draft, { allowStandalone: true, tags: draftTags });
     if (saved) {
       setDraft("");
+      setDraftTags([]);
       props.onSaved?.();
     }
   }
@@ -270,6 +284,14 @@ export function QuickNoteComposer(props: {
             }
           }}
         />
+        <TagStrip
+          t={t}
+          tags={draftTags}
+          testIdPrefix="dock-note-composer-tag"
+          placement="above"
+          disabled={quickCapture.sending}
+          onChange={(next) => { setDraftTags(next); }}
+        />
         <div className="dock-note-input-actions">
           <span className="dock-note-hint detail-muted truncate">{t("dock.notes.inputHint")}</span>
           <span className="flex-1" />
@@ -318,6 +340,8 @@ export function DockNotesTab(props: {
   onCiteToChat: (input: SessionRefInput, label: string) => void;
   recordsVersion: number;
   filterMode: DockRecordFilterMode;
+  selectedTag?: string | null;
+  onSelectTag?: (tag: string) => void;
   focus?: DockCardFocus | null;
   onFocusConsumed?: (nonce: number) => void;
 }) {
@@ -331,8 +355,8 @@ export function DockNotesTab(props: {
   useEffect(() => { if (focusNonce !== undefined) setQuery(""); }, [focusNonce]);
 
   const filter = useMemo(
-    () => recordsFilter(props.filterMode, dockScope, "note", { q: query.trim() }),
-    [props.filterMode, dockScope.workId, dockScope.resourceId, query],
+    () => recordsFilter(props.filterMode, dockScope, "note", { q: query.trim(), tag: props.selectedTag ?? undefined }),
+    [props.filterMode, dockScope.workId, dockScope.resourceId, query, props.selectedTag],
   );
 
   const { items, status, reload } = useScopeRecords(dockScope.scope, filter, {
@@ -362,7 +386,9 @@ export function DockNotesTab(props: {
         {status === "loading" && items.length === 0 ? (
           <p className="dock-empty detail-muted">{t("status.loading")}</p>
         ) : items.length === 0 ? (
-          <p className="dock-empty detail-muted" data-testid="dock-notes-empty">{t("dock.notes.empty")}</p>
+          <p className="dock-empty detail-muted" data-testid="dock-notes-empty">
+            {props.selectedTag ? t("dock.tags.filteredEmpty") : t("dock.notes.empty")}
+          </p>
         ) : (
           items.map((item) => (
             <NoteCard
@@ -379,6 +405,12 @@ export function DockNotesTab(props: {
                 if (ok) void reload();
                 return ok;
               }}
+              onTag={async (noteId, tags) => {
+                const ok = await quickCapture.tagNote(noteId, tags);
+                if (ok) void reload();
+                return ok;
+              }}
+              onSelectTag={props.onSelectTag}
               onDelete={async (noteId) => {
                 const ok = await quickCapture.deleteNote(noteId);
                 if (ok) void reload();

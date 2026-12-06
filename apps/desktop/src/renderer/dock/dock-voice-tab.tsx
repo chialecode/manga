@@ -9,6 +9,7 @@ import { voiceSourceLabel } from "../lib/chat-model.ts";
 import { formatClock } from "../readers/video-model.ts";
 import { useServices } from "../workspace/services.tsx";
 import { recordsFilter, useCardFocus, type DockCardFocus } from "./dock-shared.tsx";
+import { TagStrip } from "./tag-picker.tsx";
 import { useScopeRecords, type DockRecordFilterMode, type ScopeRecordItemView, type ScopeRecordVoiceSourceView } from "./use-scope-records.ts";
 
 type T = Translator["t"];
@@ -23,6 +24,8 @@ function VoiceCard(props: {
   onJumpSource: (item: ScopeRecordItemView, source: ScopeRecordVoiceSourceView) => void;
   onReview: (item: ScopeRecordItemView) => void;
   onOrganize: (item: ScopeRecordItemView) => Promise<void>;
+  onTag: (sessionId: string, tags: string[]) => Promise<boolean>;
+  onSelectTag?: (tag: string) => void;
   onClean: (sessionId: string) => Promise<boolean>;
   onDelete: (sessionId: string) => Promise<boolean>;
   onCite: (item: ScopeRecordItemView) => void;
@@ -140,6 +143,15 @@ function VoiceCard(props: {
         </ul>
       ) : null}
 
+      <TagStrip
+        t={t}
+        tags={item.tags}
+        testIdPrefix={`dock-voice-tag-${item.id}`}
+        onSelectTag={props.onSelectTag}
+        disabled={busy}
+        onChange={(next) => props.onTag(item.id, next)}
+      />
+
       {confirmMode === "clean" ? (
         <div className="voice-confirm-bar" data-kind="clean" role="alertdialog" aria-label={t("chat.voice.cleanAsk")} data-testid={`dock-voice-clean-confirm-box-${item.id}`}>
           <span>{t("chat.voice.cleanAsk")}</span>
@@ -226,6 +238,8 @@ export function DockVoiceTab(props: {
   onCiteToChat: (input: SessionRefInput, label: string) => void;
   recordsVersion: number;
   filterMode: DockRecordFilterMode;
+  selectedTag?: string | null;
+  onSelectTag?: (tag: string) => void;
   focus?: DockCardFocus | null;
   onFocusConsumed?: (nonce: number) => void;
 }) {
@@ -236,8 +250,8 @@ export function DockVoiceTab(props: {
   const listRef = useRef<HTMLDivElement>(null);
 
   const filter = useMemo(
-    () => recordsFilter(props.filterMode, dockScope, "recording", { state: stateFilter }),
-    [props.filterMode, dockScope.workId, dockScope.resourceId, stateFilter],
+    () => recordsFilter(props.filterMode, dockScope, "recording", { state: stateFilter, tag: props.selectedTag ?? undefined }),
+    [props.filterMode, dockScope.workId, dockScope.resourceId, stateFilter, props.selectedTag],
   );
 
   const { items, status, reload } = useScopeRecords(dockScope.scope, filter, {
@@ -293,7 +307,9 @@ export function DockVoiceTab(props: {
         {status === "loading" && items.length === 0 ? (
           <p className="dock-empty detail-muted">{t("status.loading")}</p>
         ) : items.length === 0 ? (
-          <p className="dock-empty detail-muted" data-testid="dock-voice-empty">{t("dock.voice.empty")}</p>
+          <p className="dock-empty detail-muted" data-testid="dock-voice-empty">
+            {props.selectedTag ? t("dock.tags.filteredEmpty") : t("dock.voice.empty")}
+          </p>
         ) : (
           items.map((item) => (
             <VoiceCard
@@ -314,6 +330,12 @@ export function DockVoiceTab(props: {
                 if (!res.ok) s.setError(res.error.message);
                 else s.reviewRecording({ sessionId: voice.id });
               }}
+              onTag={async (sessionId, tags) => {
+                const ok = await quickCapture.tagVoice(sessionId, tags);
+                if (ok) void reload();
+                return ok;
+              }}
+              onSelectTag={props.onSelectTag}
               onClean={async (sessionId) => {
                 const ok = await quickCapture.cleanVoice(sessionId);
                 if (ok) void reload();

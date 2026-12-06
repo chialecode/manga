@@ -1315,7 +1315,7 @@ export class MangaProductApp {
 
   /** What a task is told about a screenshot: where it is from and what was on screen, never the file or where it is on this machine. */
   screenshotForTask(shot: ScreenshotView) {
-    return { id: shot.id, title: shot.title, resourceId: shot.resourceId, resourceRevisionId: shot.resourceRevisionId, workId: shot.workId, mediaKind: shot.mediaKind, positionMs: shot.positionMs, frame: shot.frame, pageId: shot.pageId, pageLabel: shot.pageLabel, spread: shot.spread, region: shot.region, width: shot.width, height: shot.height, subtitleText: shot.subtitleText, capturedAt: shot.capturedAt };
+    return { id: shot.id, title: shot.title, resourceId: shot.resourceId, resourceRevisionId: shot.resourceRevisionId, workId: shot.workId, mediaKind: shot.mediaKind, positionMs: shot.positionMs, frame: shot.frame, pageId: shot.pageId, pageLabel: shot.pageLabel, spread: shot.spread, region: shot.region, width: shot.width, height: shot.height, subtitleText: shot.subtitleText, tags: shot.tags, capturedAt: shot.capturedAt };
   }
 
   search(envelope: CommandEnvelope) {
