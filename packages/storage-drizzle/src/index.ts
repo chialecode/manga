@@ -6,5 +6,6 @@ export { PRODUCT_SCHEMA_VERSION } from "./sql.ts";
 export { frozenImageHashes, type AgentMediaMigration } from "./migrate-agent-media.ts";
 export { backfillV18VirtualColumns, type VirtualEntryBackfill, type VirtualEntryMigration } from "./migrate-v18.ts";
 export { type OwnershipMigration } from "./migrate-v19.ts";
+export { type MediaTagsMigration } from "./migrate-v20.ts";
 export * as schemaSql from "./sql.ts";
 export * as drizzleSchema from "./schema.ts";

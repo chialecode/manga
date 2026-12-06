@@ -1,9 +1,10 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import type { Translator } from "@manga/i18n";
 import { attempt } from "../lib/api.ts";
 import { autoAddMaterial } from "../lib/materials.ts";
 import { PopoutWindow } from "../lib/popout.tsx";
 import { ScreenshotTargetDialog, type ShotRef } from "../components/screenshot-targets.tsx";
+import { TagStrip } from "../dock/tag-picker.tsx";
 import type { CaptureFailure } from "../readers/screenshot-capture.ts";
 
 export type ShotInput = {
@@ -34,19 +35,21 @@ export function useScreenshots(deps: {
 }): { port: ScreenshotPort; dialog: ReactNode } {
   const { i18n, setError, setNotice, contextId } = deps;
   const { t } = i18n;
-  const [shown, setShown] = useState<{ shot: ShotRef; image: string | null } | null>(null);
+  const [shown, setShown] = useState<{ shot: ShotRef; image: string | null; tags: string[] } | null>(null);
   const [target, setTarget] = useState<"note" | "board" | null>(null);
+  const tagPopoverOpen = useRef(false);
 
   const save = useCallback(async (input: ShotInput): Promise<boolean> => {
-    const saved = await attempt<{ screenshot: { id: string; title: string } }>("screenshot.save", input);
+    const saved = await attempt<{ screenshot: { id: string; title: string; tags?: string[] } }>("screenshot.save", input);
     if (!saved.ok) { setError(t("screenshot.failed", { reason: saved.error.message })); return false; }
     const shot = saved.value.screenshot;
     void autoAddMaterial(contextId, "screenshot", shot.id, shot.title);
     const image = await attempt<{ url: string }>("screenshot.image", { screenshotId: shot.id });
-    setShown({ shot: { id: shot.id, title: shot.title }, image: image.ok ? image.value.url : null });
+    tagPopoverOpen.current = false;
+    setShown({ shot: { id: shot.id, title: shot.title }, image: image.ok ? image.value.url : null, tags: Array.isArray(shot.tags) ? shot.tags : [] });
     setTarget(null);
     return true;
-  }, [setError, contextId]);
+  }, [setError, contextId, t]);
 
   const fail = useCallback((failure: CaptureFailure) => {
     setError(t(failure === "no-frame" ? "screenshot.noFrame" : failure === "tainted" ? "screenshot.tainted" : "screenshot.encode"));
@@ -58,10 +61,11 @@ export function useScreenshots(deps: {
       kind="shot"
       title={t("popout.shot.title", { title: shot.title })}
       closeLabel={t("common.close")}
-      onClose={() => { setShown(null); setTarget(null); }}
+      onClose={() => { tagPopoverOpen.current = false; setShown(null); setTarget(null); }}
       testId="shot-popout"
       focus={false}
       role="region"
+      holdEscape={() => tagPopoverOpen.current}
     >
       {target ? (
         <ScreenshotTargetDialog
@@ -72,12 +76,25 @@ export function useScreenshots(deps: {
           frame="inline"
           onClose={() => setTarget(null)}
           onError={(message) => { setTarget(null); setError(message); }}
-          onDone={(message) => { setShown(null); setTarget(null); setNotice(message); }}
+          onDone={(message) => { tagPopoverOpen.current = false; setShown(null); setTarget(null); setNotice(message); }}
         />
       ) : (
         <div className="shot-popout popout-pad">
           <p className="detail-muted" data-testid="shot-popout-saved">{t("screenshot.saved", { title: shot.title })}</p>
           {shown.image ? <img className="shot-popout-image" data-testid="shot-popout-image" src={shown.image} alt={t("screenshot.thumb")} /> : null}
+          <TagStrip
+            t={t}
+            tags={shown.tags}
+            testIdPrefix="shot-popout-tag"
+            onOpenChange={(open) => { tagPopoverOpen.current = open; }}
+            onChange={async (next) => {
+              const res = await attempt<{ screenshot?: { tags?: string[] } }>("screenshot.tags", { screenshotId: shot.id, tags: next });
+              if (!res.ok) { setError(res.error.message); return false; }
+              const updated = Array.isArray(res.value.screenshot?.tags) ? res.value.screenshot.tags : next;
+              setShown((prev) => (prev && prev.shot.id === shot.id ? { ...prev, tags: updated } : prev));
+              return true;
+            }}
+          />
           <div className="shot-popout-actions">
             <button type="button" className="secondary-button" data-testid="shot-popout-folder" onClick={() => void window.manga.reveal(`screenshot:${shot.id}`).then((result) => { if (result.status === "error") setError(result.error?.message); })}>{t("screenshot.openFolder")}</button>
             <button type="button" className="secondary-button" data-testid="shot-popout-note" onClick={() => setTarget("note")}>{t("screenshot.insertNote")}</button>

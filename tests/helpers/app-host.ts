@@ -477,7 +477,7 @@ export function installHost(options: HostOptions = {}) {
     channel,
     commit: "c79f49a",
     builtAt: "2026-11-08T08:00:00.000Z",
-    schemaVersion: 19,
+    schemaVersion: 20,
   };
   let updateSettings = { autoCheck: true, autoDownload: true };
   const context = contextHandlers(options);
@@ -564,7 +564,10 @@ export function installHost(options: HostOptions = {}) {
         refs: state.sessionRefs.get(sid) ?? [],
       };
     },
-    "scope.records": (input) => ({ scope: input.scope, items: [], total: 0, counts: { all: 0, note: 0, recording: 0, screenshot: 0 } }),
+    "scope.records": (input) => ({ scope: input.scope, items: [], total: 0, counts: { all: 0, note: 0, recording: 0, screenshot: 0 }, availableTags: [] }),
+    "tags.recent": () => ({ tags: [] }),
+    "screenshot.tags": (input) => ({ screenshot: { id: String(input.screenshotId ?? "shot_1"), tags: Array.isArray(input.tags) ? input.tags : [] } }),
+    "capture.tags": (input) => ({ session: { id: String(input.sessionId ?? "cap_1"), tags: Array.isArray(input.tags) ? input.tags : [] } }),
     "screenshot.image": (input) => ({ url: `manga-media://h/shot/${String(input.screenshotId ?? input.id ?? "1")}`, mediaType: "image/png" }),
     "screenshot.delete": () => ({ deleted: true }),
     "works.list": (input) => {

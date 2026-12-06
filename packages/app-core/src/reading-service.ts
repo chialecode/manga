@@ -3,7 +3,6 @@ import fs from "node:fs";
 import {
   DEFAULT_SHELL_PREFERENCE,
   MangaError,
-  NOTE_TAG_MAX,
   ShellPreferenceSchema,
   applyRailPatch,
   createId,
@@ -33,6 +32,7 @@ import { documentLength, slicePart } from "./domain/formats.ts";
 import { elsewhereProgress, frontierConsumed } from "./progress-service.ts";
 import { applyNoteOp, coerceNoteDocument, notePlainText, type NoteOp } from "./domain/note-document.ts";
 import { createTextLocator, sliceCodePoints } from "./domain/text.ts";
+import { addedTagsOf, normalizeTags, parseTagsJson, recentTagsMutation } from "./tags.ts";
 
 const MAX_DOCUMENT_BYTES = 40 * 1024 * 1024;
 
@@ -716,9 +716,12 @@ export function commitNoteOp(store: DrizzleStore, input: {
   const now = new Date().toISOString();
   const fullText = notePlainText(document);
   const existingTags = store.sqlite.prepare("SELECT tags_json FROM content_objects WHERE id = ?").get(input.objectId) as { tags_json?: string } | undefined;
+  const prevTags = parseTagsJson(existingTags?.tags_json);
   const tags = input.tags
-    ? [...new Set(input.tags.map((tag) => tag.trim()).filter(Boolean))].slice(0, NOTE_TAG_MAX)
-    : document.tags ?? (existingTags?.tags_json ? JSON.parse(existingTags.tags_json) as string[] : []);
+    ? normalizeTags(input.tags)
+    : document.tags ?? prevTags;
+  const added = input.tags ? addedTagsOf(prevTags, tags) : [];
+  const recentMut = added.length ? recentTagsMutation(store, added, now) : null;
   const resourceId = noteResourceId(store, input.objectId);
   const mutations: Mutation[] = [
     { sql: "UPDATE content_objects SET revision = ?, schema_version = 2, title = ?, payload_json = ?, tags_json = ?, preview_json = ?, updated_at = ? WHERE id = ?", params: [next, input.title ?? row.title, JSON.stringify(document), JSON.stringify(tags), JSON.stringify({ text: fullText.slice(0, 80) }), now, input.objectId] },
@@ -726,6 +729,7 @@ export function commitNoteOp(store: DrizzleStore, input: {
     { sql: "DELETE FROM search_idx WHERE fragment_id IN (SELECT id FROM text_fragments WHERE object_id = ?)", params: [input.objectId] },
     { sql: "DELETE FROM text_fragments WHERE object_id = ?", params: [input.objectId] },
     ...noteRefMutations(store, input.objectId, document.blocks),
+    ...(recentMut ? [recentMut] : []),
   ];
   for (const block of document.blocks) {
     mutations.push(...store.indexTextChunks({
@@ -933,12 +937,19 @@ export function noteHistory(store: DrizzleStore, objectId: string, limit = 50): 
 export function setNoteTags(store: DrizzleStore, input: { objectId: string; expectedRevision: number; tags: string[]; idempotencyKey: string; commandId: string }): Record<string, unknown> {
   const row = loadNote(store, input.objectId);
   if (row.revision !== input.expectedRevision) throw new MangaError("REVISION_CONFLICT", "note revision changed", { details: { expected: input.expectedRevision, actual: row.revision } });
-  const tags = [...new Set(input.tags.map((tag) => tag.trim()).filter(Boolean))].slice(0, NOTE_TAG_MAX);
+  const existing = store.sqlite.prepare("SELECT tags_json FROM content_objects WHERE id = ?").get(input.objectId) as { tags_json?: string } | undefined;
+  const prevTags = parseTagsJson(existing?.tags_json);
+  const tags = normalizeTags(input.tags);
+  const added = addedTagsOf(prevTags, tags);
   const next = row.revision + 1;
   const now = new Date().toISOString();
+  const recentMut = added.length ? recentTagsMutation(store, added, now) : null;
   const document = coerceNoteDocument(JSON.parse(row.payload));
   store.commit({
-    mutations: [{ sql: "UPDATE content_objects SET revision = ?, tags_json = ?, updated_at = ? WHERE id = ?", params: [next, JSON.stringify(tags), now, input.objectId] }],
+    mutations: [
+      { sql: "UPDATE content_objects SET revision = ?, tags_json = ?, updated_at = ? WHERE id = ?", params: [next, JSON.stringify(tags), now, input.objectId] },
+      ...(recentMut ? [recentMut] : []),
+    ],
     events: [{ type: "note.tagged", payload: { objectId: input.objectId, revision: next, tags } }],
     idempotencyKey: input.idempotencyKey,
     commandId: input.commandId,

@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { PageRegionSchema } from "./media.ts";
+import { NOTE_TAG_MAX } from "./reading.ts";
 
 const id = z.string().min(1).max(256);
 const ms = z.number().int().min(0).max(48 * 60 * 60 * 1000);
+const tagList = z.array(z.string().min(1).max(64)).max(NOTE_TAG_MAX);
 
 /** What the page knew about the moment of a video it captured. */
 export const VideoShotSchema = z.object({
@@ -42,12 +44,15 @@ export const WorkFileCommandInputs = {
     data: z.string().min(1).max(80_000_000),
     video: VideoShotSchema.optional(),
     comic: ComicShotSchema.optional(),
+    tags: tagList.optional(),
   }).strict(),
-  "screenshot.list": z.object({ resourceId: id.optional(), workId: id.optional(), limit: z.number().int().min(1).max(200).optional() }).strict(),
+  "screenshot.list": z.object({ resourceId: id.optional(), workId: id.optional(), tag: z.string().trim().min(1).max(64).optional(), limit: z.number().int().min(1).max(200).optional() }).strict(),
   "screenshot.get": z.object({ screenshotId: id }).strict(),
   /** A picture handle for the screenshot, to show it small. */
   "screenshot.image": z.object({ screenshotId: id }).strict(),
+  "screenshot.tags": z.object({ screenshotId: id, tags: tagList }).strict(),
   "screenshot.delete": z.object({ screenshotId: id, deleteFile: z.boolean().optional() }).strict(),
+  "tags.recent": z.object({ limit: z.number().int().min(1).max(100).optional() }).strict(),
   "workFolders.list": z.object({}).strict(),
   /** The folders that hold what was made for a work or for one resource, and what is in them. Nothing is made until something is written. */
   "workFolders.forWork": z.object({ workId: id.optional(), resourceId: id.optional() }).strict().refine((value) => Boolean(value.workId) !== Boolean(value.resourceId), { message: "name a work or a resource" }),

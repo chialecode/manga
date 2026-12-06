@@ -233,6 +233,10 @@ export function voiceModule(app: VoiceHost): MangaModule {
       });
       reg("capture.status", (envelope) => call(envelope, () => app.voice.status(input<{ sessionId?: string }>(envelope).sessionId), { write: false }));
       reg("capture.list", (envelope) => call(envelope, () => app.voice.list(input(envelope)), { write: false }));
+      reg("capture.tags", (envelope) => call(envelope, () => {
+        const value = input<{ sessionId: string; tags: string[] }>(envelope);
+        return { session: app.voice.setTags(value.sessionId, value.tags) };
+      }));
       reg("capture.review", (envelope) => call(envelope, () => app.voice.review(input<{ sessionId: string }>(envelope).sessionId), { write: false }));
       reg("capture.transcribe", (envelope) => call(envelope, () => {
         const value = input<{ sessionId: string; connectionId?: string }>(envelope);

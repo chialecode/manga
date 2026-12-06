@@ -11,6 +11,7 @@ import { readLayout } from "../domain/revision-layout.ts";
 import { logicalUnitOfResource, resolveWorkFamily } from "../domain/virtual-entry.ts";
 import { inLibrarySql } from "../library-locations.ts";
 import type { ScreenshotService } from "../screenshots.ts";
+import { parseTagsJson, readRecentTagRank } from "../tags.ts";
 import type { VoiceSessionLike } from "./stream-types.ts";
 
 export type ScopeRecordVoiceSource = {
@@ -72,6 +73,7 @@ export type ScopeRecordsResult = {
   items: ScopeRecordItem[];
   total: number;
   counts: { all: number; note: number; recording: number; screenshot: number };
+  availableTags: Array<{ tag: string; count: number }>;
 };
 
 export type MentionCandidate = {
@@ -410,12 +412,11 @@ export function scopeRecords(
 
     let preview = "";
     try { preview = (JSON.parse(row.preview_json) as { text?: string }).text ?? ""; } catch { preview = ""; }
-    let tags: string[] = [];
-    try { tags = JSON.parse(row.tags_json) as string[]; } catch { tags = []; }
+    const tags = parseTagsJson(row.tags_json);
     const workInfo = primaryWorkId ? works.get(primaryWorkId) : undefined;
 
     if (needle) {
-      const hay = `${row.title}\n${preview}\n${row.payload_json}\n${workInfo?.title ?? ""}\n${resMeta?.label ?? ""}`.toLowerCase();
+      const hay = `${row.title}\n${preview}\n${row.payload_json}\n${tags.join(" ")}\n${workInfo?.title ?? ""}\n${resMeta?.label ?? ""}`.toLowerCase();
       if (!hay.includes(needle)) continue;
     }
 
@@ -515,13 +516,14 @@ export function scopeRecords(
     }
 
     for (const row of store.sqlite.prepare(
-      "SELECT id, work_id, stage, audio_state, duration_ms, created_at FROM capture_sessions ORDER BY created_at DESC, rowid DESC",
+      "SELECT id, work_id, stage, audio_state, duration_ms, tags_json, created_at FROM capture_sessions ORDER BY created_at DESC, rowid DESC",
     ).all() as Array<{
       id: string;
       work_id: string | null;
       stage: string;
       audio_state: string;
       duration_ms: number;
+      tags_json?: string;
       created_at: string;
     }>) {
       const evs = eventsBySession.get(row.id) ?? [];
@@ -568,8 +570,9 @@ export function scopeRecords(
         createdAt: row.created_at,
       });
 
+      const tags = parseTagsJson(row.tags_json);
       if (needle) {
-        const hay = `${title}\n${fullTranscript}\n${workInfo?.title ?? ""}\n${resourceLabel ?? ""}`.toLowerCase();
+        const hay = `${title}\n${fullTranscript}\n${tags.join(" ")}\n${workInfo?.title ?? ""}\n${resourceLabel ?? ""}`.toLowerCase();
         if (!hay.includes(needle)) continue;
       }
 
@@ -596,7 +599,7 @@ export function scopeRecords(
         unitType: primaryEv?.unitType ?? resMeta?.unitType ?? null,
         unitNumber: primaryEv?.unitNumber ?? resMeta?.unitNumber ?? null,
         unitLabel: primaryEv?.unitLabel ?? resMeta?.unitLabel ?? null,
-        tags: [],
+        tags,
         stage: row.stage,
         audioState: row.audio_state,
         durationMs: row.duration_ms,
@@ -617,7 +620,7 @@ export function scopeRecords(
 
   // 3. Screenshots
   for (const row of store.sqlite.prepare(
-    `SELECT id, title, resource_id, resource_revision_id, work_id, media_kind, position_ms, page_id, page_label, width, height, subtitle_text, captured_at,
+    `SELECT id, title, resource_id, resource_revision_id, work_id, media_kind, position_ms, page_id, page_label, width, height, subtitle_text, tags_json, captured_at,
             unit_kind, unit_type, unit_number, unit_label
      FROM screenshots
      ORDER BY captured_at DESC, id DESC`,
@@ -634,6 +637,7 @@ export function scopeRecords(
     width: number;
     height: number;
     subtitle_text: string | null;
+    tags_json?: string;
     captured_at: string;
     unit_kind: string | null;
     unit_type: string | null;
@@ -671,9 +675,10 @@ export function scopeRecords(
     const workInfo = primaryWorkId ? works.get(primaryWorkId) : undefined;
     const resourceLabel = resMeta?.label ?? row.unit_label ?? null;
     const preview = (row.subtitle_text ?? "").trim();
+    const tags = parseTagsJson(row.tags_json);
 
     if (needle) {
-      const hay = `${row.title}\n${preview}\n${workInfo?.title ?? ""}\n${resourceLabel ?? ""}`.toLowerCase();
+      const hay = `${row.title}\n${preview}\n${tags.join(" ")}\n${workInfo?.title ?? ""}\n${resourceLabel ?? ""}`.toLowerCase();
       if (!hay.includes(needle)) continue;
     }
 
@@ -693,7 +698,7 @@ export function scopeRecords(
       unitType: row.unit_type ?? resMeta?.unitType ?? null,
       unitNumber: row.unit_number ?? resMeta?.unitNumber ?? null,
       unitLabel: row.unit_label ?? resMeta?.unitLabel ?? null,
-      tags: [],
+      tags,
       stage: null,
       audioState: null,
       durationMs: null,
@@ -709,20 +714,41 @@ export function scopeRecords(
   }
 
   items.sort((a, b) => (a.at > b.at ? -1 : a.at < b.at ? 1 : a.id.localeCompare(b.id)));
+  const tagCounts = new Map<string, number>();
+  for (const item of items) {
+    for (const tag of item.tags) {
+      tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
+    }
+  }
+  const recentRank = readRecentTagRank(store);
+  const availableTags = [...tagCounts.entries()]
+    .sort((a, b) => {
+      const ra = recentRank.get(a[0]);
+      const rb = recentRank.get(b[0]);
+      if (ra !== undefined && rb !== undefined) return ra - rb;
+      if (ra !== undefined) return -1;
+      if (rb !== undefined) return 1;
+      return (b[1] - a[1]) || a[0].localeCompare(b[0], "zh-Hans-CN");
+    })
+    .map(([tag, count]) => ({ tag, count }));
+
+  const selectedTag = filter.tag?.trim() || "";
+  const filtered = selectedTag ? items.filter((item) => item.tags.includes(selectedTag)) : items;
   const counts = {
-    all: items.length,
-    note: items.filter((item) => item.kind === "note").length,
-    recording: items.filter((item) => item.kind === "recording").length,
-    screenshot: items.filter((item) => item.kind === "screenshot").length,
+    all: filtered.length,
+    note: filtered.filter((item) => item.kind === "note").length,
+    recording: filtered.filter((item) => item.kind === "recording").length,
+    screenshot: filtered.filter((item) => item.kind === "screenshot").length,
   };
   const type = filter.type ?? "all";
-  const typed = type === "all" ? items : items.filter((item) => item.kind === type);
+  const typed = type === "all" ? filtered : filtered.filter((item) => item.kind === type);
   const limit = Math.max(1, Math.min(200, filter.limit ?? 100));
   return {
     scope: input.scope,
     items: typed.slice(0, limit),
     total: typed.length,
     counts,
+    availableTags,
   };
 }
 

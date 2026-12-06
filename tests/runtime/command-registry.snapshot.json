@@ -451,6 +451,15 @@
       "noteContent": false
     },
     {
+      "commandId": "capture.tags",
+      "moduleId": "manga.voice",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
       "commandId": "capture.terms",
       "moduleId": "manga.voice",
       "owner": true,
@@ -2791,6 +2800,15 @@
       "noteContent": false
     },
     {
+      "commandId": "screenshot.tags",
+      "moduleId": "manga.library",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
       "commandId": "semantic.cancel",
       "moduleId": "manga.semantic",
       "owner": true,
@@ -3038,6 +3056,15 @@
       "moduleId": "manga.library",
       "owner": true,
       "agent": true,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
+      "commandId": "tags.recent",
+      "moduleId": "manga.library",
+      "owner": true,
+      "agent": false,
       "agentProject": false,
       "agentOptIn": false,
       "noteContent": false
