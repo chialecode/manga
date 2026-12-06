@@ -57,8 +57,14 @@ function licensesOf(inputs: string[], root: string): Licensed[] {
     const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8")) as { version?: string; license?: string | { type?: string }; licenses?: Array<{ type?: string }>; repository?: unknown; homepage?: unknown };
     const license = typeof manifest.license === "string" ? manifest.license : manifest.license?.type ?? manifest.licenses?.map((item) => item.type).join(" OR ") ?? "UNKNOWN";
     const source = normalizeSourceUrl(manifest.repository) || normalizeSourceUrl(manifest.homepage);
-    const file = fs.readdirSync(base).find((entry) => /^(licen[sc]e|copying)(\.[a-z]+)?$/i.test(entry));
-    seen.set(name, { name, version: manifest.version ?? "", license, source, text: file ? fs.readFileSync(path.join(base, file), "utf8").trim() : "" });
+    const entries = fs.readdirSync(base);
+    const licenseFile = entries.find((entry) => /^(licen[sc]e|copying)(\.[a-z]+)?$/i.test(entry));
+    const noticeFile = entries.find((entry) => /^notice(\.[a-z]+)?$/i.test(entry));
+    const parts = [
+      licenseFile ? fs.readFileSync(path.join(base, licenseFile), "utf8").trim() : "",
+      noticeFile ? `NOTICE (${noticeFile}):\n\n${fs.readFileSync(path.join(base, noticeFile), "utf8").trim()}` : "",
+    ].filter(Boolean);
+    seen.set(name, { name, version: manifest.version ?? "", license, source, text: parts.join("\n\n") });
   }
   return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
 }

@@ -9,6 +9,8 @@ import { stageBundledAssets } from "../../scripts/desktop-assets.ts";
 import { VadWorkerClient, locateVadAssets } from "../../packages/app-core/src/voice/vad-client.ts";
 import { locateFfmpeg } from "../../packages/app-core/src/media/ffmpeg.ts";
 import { locateSubtitleFont } from "../../packages/app-core/src/media/subtitle-font.ts";
+import rendererConfig from "../../apps/desktop/vite.renderer.config.ts";
+import lightRendererConfig from "../../apps/desktop/vite.light-renderer.config.ts";
 import { join, quiet, tone } from "../helpers/voice.ts";
 import { mediaPrerequisitesAbsent } from "../helpers/prerequisites.ts";
 
@@ -27,6 +29,9 @@ function fakeRoot(): string {
   fs.mkdirSync(path.join(root, "scripts", "tools"), { recursive: true });
   for (const name of ["ffmpeg.lock.json", "silero-vad.lock.json", "gtcrn.lock.json", "speech-asr.lock.json", "subtitle-font.lock.json"]) {
     fs.copyFileSync(path.join(repo, "scripts", "tools", name), path.join(root, "scripts", "tools", name));
+  }
+  for (const name of ["LICENSE", "THIRD-PARTY-NOTICES.txt"]) {
+    fs.copyFileSync(path.join(repo, name), path.join(root, name));
   }
   const ffmpegLock = JSON.parse(fs.readFileSync(path.join(repo, "scripts", "tools", "ffmpeg.lock.json"), "utf8")) as { version: string };
   const home = path.join(root, "dist", "tools", "ffmpeg", ffmpegLock.version);
@@ -111,12 +116,14 @@ describe.skipIf(mediaPrerequisitesAbsent)("what a package carries", () => {
   });
 
   it("lists third-party notices whose files are in the package", () => {
-    expect(manifest.notices.map((notice) => notice.name)).toEqual(["FFmpeg", "Silero VAD", "GTCRN", "ONNX Runtime Web", "Noto Sans SC", "PDF.js"]);
+    expect(manifest.notices.map((notice) => notice.name)).toEqual(["FFmpeg", "Silero VAD", "GTCRN", "ONNX Runtime Web", "Noto Sans SC", "PDF.js", "Bundled Open-Source Dependencies"]);
     for (const notice of manifest.notices) {
       expect(notice.license.length, notice.name).toBeGreaterThan(0);
       expect(notice.source, notice.name).toMatch(/^https:\/\//);
       for (const file of notice.files) expect(fs.existsSync(path.join(resources, file)), file).toBe(true);
     }
+    expect(fs.readFileSync(path.join(resources, "LICENSE"), "utf8")).toBe(fs.readFileSync(path.join(repo, "LICENSE"), "utf8"));
+    expect(fs.readFileSync(path.join(resources, "THIRD-PARTY-NOTICES.txt"), "utf8")).toBe(fs.readFileSync(path.join(repo, "THIRD-PARTY-NOTICES.txt"), "utf8"));
   });
 
   it("describes the subtitle renderer's files from the app window build", () => {
@@ -248,5 +255,83 @@ describe.skipIf(mediaPrerequisitesAbsent)("packaging stops when a tool is not in
     fs.mkdirSync(noWorker);
     expect(() => stageBundledAssets(path.join(tmp, "out3"), { repoRoot: root, rendererDir: renderer, buildDir: noWorker })).toThrow(/parse-worker\.cjs is missing/);
     expect(() => stageBundledAssets(path.join(tmp, "out4"), { repoRoot: root, rendererDir: path.join(tmp, "nowhere"), buildDir: build })).toThrow(/app window is not built/);
+  });
+});
+
+describe("license and third-party notices compliance", () => {
+  it("ships standard MIT LICENSE and MIT manifests across the workspace", () => {
+    const licenseText = fs.readFileSync(path.join(repo, "LICENSE"), "utf8");
+    expect(licenseText).toContain("MIT License");
+    expect(licenseText).toContain("Copyright (c) 2026 ChialeCode");
+    expect(licenseText).toContain("Permission is hereby granted, free of charge");
+    const manifests = [
+      "package.json",
+      "apps/desktop/package.json",
+      "packages/app-core/package.json",
+      "packages/contracts/package.json",
+      "packages/i18n/package.json",
+      "packages/kernel/package.json",
+      "packages/model-protocol/package.json",
+      "packages/plugin-sdk/package.json",
+      "packages/storage-drizzle/package.json",
+      "plugins/acquisition-bt/package.json",
+    ];
+    for (const rel of manifests) {
+      const pkg = JSON.parse(fs.readFileSync(path.join(repo, rel), "utf8")) as { license?: string };
+      expect(pkg.license, rel).toBe("MIT");
+    }
+  });
+
+  it("keeps THIRD-PARTY-NOTICES.txt aligned with bundled Apache-2.0/third-party dependency versions and full Apache-2.0 text", () => {
+    const notices = fs.readFileSync(path.join(repo, "THIRD-PARTY-NOTICES.txt"), "utf8");
+    expect(notices).toContain("Apache License");
+    expect(notices).toContain("Version 2.0, January 2004");
+    expect(notices).toContain("END OF TERMS AND CONDITIONS");
+    expect(notices).toContain("Copyright (c) 2026 HaujetZhao");
+    expect(notices).toContain("https://github.com/vercel/ai-elements");
+    expect(notices).toContain("Copyright OpenJS Foundation and other contributors");
+    const readDeps = (rel: string): Record<string, string> => {
+      const pkg = JSON.parse(fs.readFileSync(path.join(repo, rel), "utf8")) as { dependencies?: Record<string, string>; optionalDependencies?: Record<string, string> };
+      return { ...pkg.dependencies, ...pkg.optionalDependencies };
+    };
+    const tracked: Array<[string, string]> = [
+      ["drizzle-orm", readDeps("packages/storage-drizzle/package.json")["drizzle-orm"]!],
+      ["@mozilla/readability", readDeps("packages/app-core/package.json")["@mozilla/readability"]!],
+      ["opencc-js", readDeps("packages/app-core/package.json")["opencc-js"]!],
+      ["sharp", readDeps("packages/app-core/package.json").sharp!],
+      ["sqlite-vec", readDeps("packages/app-core/package.json")["sqlite-vec"]!],
+      ["pdfjs-dist", readDeps("apps/desktop/package.json")["pdfjs-dist"]!],
+      ["sherpa-onnx-node", readDeps("apps/desktop/package.json")["sherpa-onnx-node"]!],
+      ["jassub", readDeps("apps/desktop/package.json").jassub!],
+    ];
+    for (const [pkg, ver] of tracked) {
+      expect(notices, `${pkg} ${ver}`).toContain(`${pkg} ${ver}`);
+    }
+  });
+
+  it("aliases GPL-3.0 rvfc-polyfill to an empty stub in both renderer Vite configs and omits it from bundled jassub", async () => {
+    const expectedStub = path.resolve(repo, "apps/desktop/stubs/rvfc-polyfill.mjs");
+    expect(fs.existsSync(expectedStub)).toBe(true);
+    const stubText = fs.readFileSync(expectedStub, "utf8");
+    expect(stubText).not.toContain("_rvfcpolyfillmap");
+    for (const [name, config] of [["main renderer", rendererConfig], ["light renderer", lightRendererConfig]] as const) {
+      const alias = config.resolve?.alias as Record<string, string> | undefined;
+      expect(alias?.["rvfc-polyfill"], name).toBe(expectedStub);
+    }
+    const bundled = await esbuild.build({
+      absWorkingDir: repo,
+      stdin: { contents: "import JASSUB from 'jassub'; export default JASSUB;", resolveDir: path.join(repo, "apps/desktop"), loader: "js" },
+      bundle: true,
+      write: false,
+      format: "esm",
+      platform: "browser",
+      metafile: true,
+      alias: { "rvfc-polyfill": expectedStub },
+      external: ["*.wasm"],
+    });
+    const inputs = Object.keys(bundled.metafile.inputs).map((file) => file.replaceAll("\\", "/"));
+    expect(inputs.some((file) => file.endsWith("apps/desktop/stubs/rvfc-polyfill.mjs"))).toBe(true);
+    expect(inputs.some((file) => file.includes("node_modules/rvfc-polyfill"))).toBe(false);
+    expect(bundled.outputFiles[0]!.text).not.toContain("_rvfcpolyfillmap");
   });
 });
