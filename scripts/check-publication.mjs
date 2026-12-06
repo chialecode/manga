@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 // Diagnostics contain locations and categories only, never matched private values.
@@ -30,29 +30,96 @@ export function inspectPublication(file, bytes) {
   return { findings, binary };
 }
 
+/**
+ * Read every staged index entry's raw blob bytes in a single `git cat-file --batch` invocation
+ * instead of spawning `git show :<file>` once per tracked file (avoids ~1,300 process spawns on Windows).
+ */
+function readIndexSnapshots(root) {
+  const lsOut = execFileSync('git', ['ls-files', '--stage', '-z'], {
+    cwd: root,
+    maxBuffer: 64 * 1024 * 1024,
+  }).toString('utf8');
+  const entries = [];
+  for (const record of lsOut.split('\0')) {
+    if (!record) continue;
+    const tab = record.indexOf('\t');
+    if (tab < 0) continue;
+    const meta = record.slice(0, tab).split(' ');
+    const oid = meta[1];
+    const file = record.slice(tab + 1);
+    if (oid && file) entries.push({ file, oid });
+  }
+  if (entries.length === 0) return [];
+  const uniqueOids = [...new Set(entries.map(entry => entry.oid))];
+  const batch = spawnSync('git', ['cat-file', '--batch'], {
+    cwd: root,
+    input: `${uniqueOids.join('\n')}\n`,
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  if (batch.error || batch.status !== 0 || !Buffer.isBuffer(batch.stdout)) {
+    throw new Error(`git cat-file --batch failed${batch.error ? `: ${batch.error.message}` : ` (exit ${batch.status})`}`);
+  }
+  const buf = batch.stdout;
+  const blobs = new Map();
+  let offset = 0;
+  for (const oid of uniqueOids) {
+    const nl = buf.indexOf(0x0a, offset);
+    if (nl < 0) throw new Error(`unexpected EOF reading cat-file header for ${oid}`);
+    const header = buf.subarray(offset, nl).toString('ascii');
+    const parts = header.split(' ');
+    if (parts.length < 3 || parts[1] !== 'blob') {
+      throw new Error(`unexpected cat-file header for ${oid}: ${header}`);
+    }
+    const size = Number.parseInt(parts[2], 10);
+    if (!Number.isInteger(size) || size < 0) {
+      throw new Error(`invalid blob size for ${oid}: ${header}`);
+    }
+    const bodyStart = nl + 1;
+    const bodyEnd = bodyStart + size;
+    if (bodyEnd > buf.length) throw new Error(`truncated blob body for ${oid}`);
+    blobs.set(oid, buf.subarray(bodyStart, bodyEnd));
+    offset = bodyEnd + (buf[bodyEnd] === 0x0a ? 1 : 0);
+  }
+  return entries.map(({ file, oid }) => ({ file, bytes: blobs.get(oid) }));
+}
+
 export function checkPublication(root) {
   const git = args => execFileSync('git', args, { cwd: root, maxBuffer: 64 * 1024 * 1024 });
   const names = git(['ls-files', '--cached', '--others', '--exclude-standard', '-z'])
     .toString('utf8').split('\0').filter(Boolean);
-  const staged = new Set(git(['ls-files', '--cached', '-z']).toString('utf8').split('\0').filter(Boolean));
+  const indexByFile = new Map();
+  for (const { file, bytes } of readIndexSnapshots(root)) {
+    const list = indexByFile.get(file);
+    if (list) list.push(bytes);
+    else indexByFile.set(file, [bytes]);
+  }
   const findings = [];
   let binarySnapshots = 0;
   let snapshots = 0;
-  for (const file of [...new Set(names)]) {
-    const inspect = (bytes, source) => {
-      const result = inspectPublication(file, bytes);
+  const uniqueNames = [...new Set(names)];
+  for (const file of uniqueNames) {
+    const record = (result, source) => {
       snapshots++;
       binarySnapshots += Number(result.binary);
       findings.push(...result.findings.map(finding => ({ ...finding, source })));
     };
+    let worktreeBytes = null;
+    let worktreeResult = null;
     const absolute = path.join(root, file);
     if (fs.existsSync(absolute) && fs.lstatSync(absolute).isFile()) {
-      inspect(fs.readFileSync(absolute), 'worktree');
+      worktreeBytes = fs.readFileSync(absolute);
+      worktreeResult = inspectPublication(file, worktreeBytes);
+      record(worktreeResult, 'worktree');
     }
     // A cleaned working copy must not hide a private value still staged for commit.
-    if (staged.has(file)) inspect(git(['show', `:${file}`]), 'index');
+    for (const indexBytes of indexByFile.get(file) ?? []) {
+      const indexResult = worktreeBytes && worktreeResult && indexBytes.equals(worktreeBytes)
+        ? worktreeResult
+        : inspectPublication(file, indexBytes);
+      record(indexResult, 'index');
+    }
   }
-  return { files: new Set(names).size, snapshots, binarySnapshots, findings };
+  return { files: uniqueNames.length, snapshots, binarySnapshots, findings };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -48,3 +48,27 @@ test('checks untracked files and the index even after worktree cleanup', () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('batch index reading handles binary blobs, duplicate content, and deleted worktree files', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'manga-publication-batch-'));
+  const git = args => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
+  try {
+    git(['init', '-q']);
+    const bin = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x0a, 0x0d, 0x0a, 0x1a, 0x00]);
+    fs.writeFileSync(path.join(root, 'a.bin'), bin);
+    fs.writeFileSync(path.join(root, 'b.bin'), bin);
+    fs.writeFileSync(path.join(root, 'deleted-secret.txt'), 'sk-' + 'y'.repeat(32));
+    fs.writeFileSync(path.join(root, 'clean.txt'), 'safe content\n');
+    git(['add', 'a.bin', 'b.bin', 'deleted-secret.txt', 'clean.txt']);
+    fs.rmSync(path.join(root, 'deleted-secret.txt'));
+    const result = checkPublication(root);
+    assert.equal(result.files, 4);
+    assert.equal(result.binarySnapshots, 4);
+    assert.ok(result.findings.some(f => f.file === 'deleted-secret.txt' && f.source === 'index' && f.category === 'provider-token'));
+    assert.ok(!result.findings.some(f => f.file === 'a.bin' || f.file === 'b.bin' || f.file === 'clean.txt'));
+  } finally {
+    assert.equal(path.dirname(path.resolve(root)), path.resolve(os.tmpdir()));
+    assert.ok(path.basename(root).startsWith('manga-publication-batch-'));
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
