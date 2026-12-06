@@ -1,6 +1,6 @@
 import { isNodeLike, windowOf } from "../lib/popout.tsx";
 import { useEffect, useRef, useState } from "react";
-import { History, MessageSquarePlus } from "lucide-react";
+import { FolderPlus, History, MessageSquarePlus } from "lucide-react";
 import type { ConversationScope } from "@manga/contracts";
 import type { Translator } from "@manga/i18n";
 import { asArray, attempt } from "../lib/api.ts";
@@ -26,6 +26,7 @@ export function ConversationBar(props: {
   formatDate: (value: string) => string;
   onNew: () => void | Promise<void>;
   onResume: (sessionId: string) => void | Promise<void>;
+  onPromoteToProject?: () => void | Promise<void>;
   onError: (message: string) => void;
   /** Compact icon-led bar for narrow side docks so the title stays readable. */
   compact?: boolean;
@@ -69,6 +70,11 @@ export function ConversationBar(props: {
     <div className={`conversation-bar ${props.compact ? "conversation-bar-compact" : ""}`} ref={root} data-testid="conversation-bar">
       <strong className="conversation-title truncate" data-testid="conversation-title" title={props.title}>{props.title || t("conversation.current")}</strong>
       <span className="flex-1" />
+      {props.onPromoteToProject ? (
+        <button type="button" className="secondary-button conversation-button" data-testid="conversation-promote-project" aria-label={t("dock.chat.promoteProject")} title={t("dock.chat.promoteProject")} onClick={() => { setOpen(false); void props.onPromoteToProject!(); }}>
+          <FolderPlus size={15} aria-hidden="true" /><span className="conversation-button-label">{t("dock.chat.promoteProject")}</span>
+        </button>
+      ) : null}
       <button type="button" className="secondary-button conversation-button" data-testid="conversation-new" aria-label={t("conversation.new")} title={t("conversation.newHint")} onClick={() => { setOpen(false); void props.onNew(); }}>
         <MessageSquarePlus size={15} aria-hidden="true" /><span className="conversation-button-label">{t("conversation.new")}</span>
       </button>

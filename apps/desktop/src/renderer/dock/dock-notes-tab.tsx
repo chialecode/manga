@@ -180,17 +180,27 @@ export function QuickNoteComposer(props: {
     return liveReader.partTitle || null;
   }, [liveReader, dockScope.resourceId, t]);
 
+  const projectWithoutWork = dockScope.scope.kind === "project" && !dockScope.workId && !dockScope.resourceId;
   const canSubmit = draft.trim().length > 0 || activeTags.length > 0;
   // A marked stretch of the video being watched can go to a rough cut from beside its tag (A-147); the player's bar no longer offers it.
   const roughcutVideo = s.facets.has("roughcut") && liveReader?.kind === "video" ? liveReader : null;
 
   async function submitQuickNote() {
-    if (!canSubmit || quickCapture.sending) return;
+    if (!canSubmit || quickCapture.sending || projectWithoutWork) return;
     const saved = await quickCapture.sendNote(draft, { allowStandalone: true });
     if (saved) {
       setDraft("");
       props.onSaved?.();
     }
+  }
+
+  if (projectWithoutWork) {
+    return (
+      <div className="dock-bottom-bar dock-note-composer is-project-hint" data-testid="dock-note-project-hint">
+        <p className="dock-note-project-hint detail-muted">{t("dock.notes.projectHint")}</p>
+        {props.extraActions ? <div className="dock-note-input-actions"><span className="flex-1" />{props.extraActions}</div> : null}
+      </div>
+    );
   }
 
   return (

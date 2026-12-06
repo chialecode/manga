@@ -20,6 +20,7 @@ export const SESSION_REF_KINDS = [
   "note",
   "recording",
   "screenshot",
+  "conversation",
   "whiteboard",
   "mindmap",
   "draft",

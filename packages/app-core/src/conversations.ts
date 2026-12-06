@@ -13,6 +13,7 @@ import type { AgentChatSettings } from "@manga/contracts/models";
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import { conversationChoiceKey, initialConversationChoice, mergeChatChoice, readConversationChoice, writeConversationChoice } from "./agent-settings.ts";
 import { describeObject, isObjectKind } from "./creative/objects.ts";
+import type { ProjectService, ProjectSummary } from "./creative/projects.ts";
 import { formatResourceDisplayName } from "./domain/resource-label.ts";
 import { logicalUnitOfResource, resolveVirtualMediaTarget, resolveWorkFamily, workFamilyKey, type LogicalUnit } from "./domain/virtual-entry.ts";
 
@@ -256,8 +257,25 @@ export class ConversationService {
     return writeConversationChoice(this.store, sessionId, mergeChatChoice(base, patch));
   }
 
+  private scopeLabelOf(scope: ConversationScope): string | null {
+    if (scope.kind === "work") {
+      const row = (this.store.sqlite.prepare("SELECT title FROM works WHERE id = ?").get(scope.id)
+        ?? this.store.sqlite.prepare("SELECT title FROM removed_works WHERE id = ?").get(scope.id)) as { title: string } | undefined;
+      return row?.title ?? null;
+    }
+    if (scope.kind === "resource") {
+      const row = this.store.sqlite.prepare("SELECT title FROM resources WHERE id = ?").get(scope.id) as { title: string } | undefined;
+      return row?.title ?? null;
+    }
+    if (scope.kind === "project") {
+      const row = this.store.sqlite.prepare("SELECT name FROM projects WHERE id = ?").get(scope.id) as { name: string } | undefined;
+      return row?.name ?? null;
+    }
+    return null;
+  }
+
   /** The other conversations of the scope or context, newest first, each with the start of what was said first. */
-  history(target: ContextId | ConversationScope, limit = 50): { current: string | null; items: HistoryItem[] } {
+  history(target: ContextId | ConversationScope, limit = 50): { current: string | null; scopeLabel: string | null; items: HistoryItem[] } {
     const scope = asScope(target);
     const current = this.current(scope);
     const rows = this.sessionsInScope(scope).filter((row) => row.id !== current?.sessionId).slice(0, limit);
@@ -265,6 +283,7 @@ export class ConversationService {
       WHERE r.session_id = ? AND m.role = 'user' ORDER BY r.created_at, m.rowid LIMIT 1`);
     return {
       current: current?.sessionId ?? null,
+      scopeLabel: this.scopeLabelOf(scope),
       items: rows.map((row) => {
         const text = (first.get(row.id) as { text: string } | undefined)?.text ?? "";
         const clean = text.replace(/\s+/g, " ").trim();
@@ -339,9 +358,77 @@ export class ConversationService {
     return this.view({ ...row, title: name });
   }
 
+  /** Seeds an idempotent `agent_session_refs` row for a moved/promoted work or resource session so context stays attached. */
+  private seedMovedOriginRef(sessionId: string, oldKind: string, oldTargetId: string | null, now: string): void {
+    if (!oldTargetId || (oldKind !== "work" && oldKind !== "resource")) return;
+    const sqlite = this.store.sqlite;
+    let refKind: "work" | "unit" | "resource";
+    let workId: string | null = null;
+    let unitKind: "ordinal" | "sole" | null = null;
+    let ordinalType: string | null = null;
+    let ordinalNumber: number | null = null;
+    let ordinalLabel: string | null = null;
+    if (oldKind === "work") {
+      refKind = "work";
+      workId = oldTargetId;
+    } else {
+      const res = sqlite.prepare("SELECT work_id FROM resources WHERE id = ?").get(oldTargetId) as { work_id: string | null } | undefined;
+      if (res?.work_id) {
+        refKind = "unit";
+        workId = res.work_id;
+        const unit = logicalUnitOfResource(this.store, oldTargetId);
+        if (unit) {
+          unitKind = unit.kind;
+          if (unit.kind === "ordinal") {
+            ordinalType = unit.type ?? null;
+            ordinalNumber = unit.number ?? null;
+            ordinalLabel = unit.label ?? null;
+          } else {
+            ordinalLabel = unit.label ?? null;
+          }
+        }
+      } else {
+        refKind = "resource";
+      }
+    }
+    if (sqlite.prepare("SELECT 1 FROM agent_session_refs WHERE session_id = ? AND kind = ? AND target_id = ? LIMIT 1").get(sessionId, refKind, oldTargetId)) return;
+    sqlite.prepare(
+      "INSERT INTO agent_session_refs(id, session_id, kind, target_id, work_id, unit_kind, ordinal_type, ordinal_number, ordinal_label, added_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+    ).run(createId("sref"), sessionId, refKind, oldTargetId, workId, unitKind, ordinalType, ordinalNumber, ordinalLabel, now);
+  }
+
+  /** Ensures a moved work/resource conversation's live target is present in the destination project's materials (manual origin, A-152/A-157). */
+  private ensureProjectMaterialForOrigin(projectId: string, oldKind: string, oldTargetId: string | null, now: string): void {
+    if (!oldTargetId || (oldKind !== "work" && oldKind !== "resource")) return;
+    const sqlite = this.store.sqlite;
+    let matKind: "work" | "resource" | null = null;
+    let matTargetId: string | null = null;
+    let label = "";
+    if (oldKind === "work") {
+      const work = sqlite.prepare("SELECT title FROM works WHERE id = ?").get(oldTargetId) as { title: string } | undefined;
+      if (work) { matKind = "work"; matTargetId = oldTargetId; label = work.title; }
+    } else {
+      const res = sqlite.prepare("SELECT title, work_id FROM resources WHERE id = ?").get(oldTargetId) as { title: string; work_id: string | null } | undefined;
+      if (res?.work_id) {
+        const work = sqlite.prepare("SELECT title FROM works WHERE id = ?").get(res.work_id) as { title: string } | undefined;
+        if (work) { matKind = "work"; matTargetId = res.work_id; label = work.title; }
+      }
+      if (!matKind && res) { matKind = "resource"; matTargetId = oldTargetId; label = res.title; }
+    }
+    if (!matKind || !matTargetId) return;
+    if (sqlite.prepare("SELECT 1 FROM project_materials WHERE project_id = ? AND kind = ? AND target_id = ? LIMIT 1").get(projectId, matKind, matTargetId)) return;
+    const order = (sqlite.prepare("SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM project_materials WHERE project_id = ?").get(projectId) as { n: number }).n;
+    sqlite.prepare("INSERT INTO project_materials(id, project_id, kind, target_id, label, sort_order, added_at, origin) VALUES (?,?,?,?,?,?,?,?)")
+      .run(createId("pmt"), projectId, matKind, matTargetId, label.slice(0, 200), order, now, "manual");
+    sqlite.prepare("DELETE FROM project_material_exclusions WHERE project_id = ? AND kind = ? AND target_id = ?").run(projectId, matKind, matTargetId);
+    sqlite.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(now, projectId);
+  }
+
   /**
    * Moves any topic conversation (`shared`, `project`, `work`, `resource`) to another scope or context.
-   * If the conversation leaves a project, any pending `agent_proposals` belonging to that session are atomically marked `stale`.
+   * - Leaving a project atomically marks pending `agent_proposals` belonging to that session as `stale`.
+   * - Moving an outside-project `work`/`resource` conversation into a project seeds an `agent_session_refs` row and
+   *   adds its live work/resource to `project_materials` (`manual`) so the project's Agent can read it immediately (A-152/A-157).
    */
   move(sessionId: string, target: ContextId | ConversationScope): ConversationView {
     const sqlite = this.store.sqlite;
@@ -360,6 +447,10 @@ export class ConversationService {
     sqlite.transaction(() => {
       sqlite.prepare("UPDATE agent_sessions SET kind = ?, target_id = ?, project_id = ? WHERE id = ?").run(kind, targetId, projectId, sessionId);
       if (this.store.getMeta(fromKey) === sessionId) this.store.setMeta(fromKey, "");
+      if (row.project_id === null && projectId !== null && (row.kind === "work" || row.kind === "resource")) {
+        this.seedMovedOriginRef(sessionId, row.kind, row.target_id, now);
+        this.ensureProjectMaterialForOrigin(projectId, row.kind, row.target_id, now);
+      }
       if (row.project_id !== null && row.project_id !== projectId) {
         sqlite.prepare(
           "UPDATE agent_proposals SET status = 'stale', decided_at = ?, result_json = ? WHERE session_id = ? AND status = 'pending'",
@@ -367,6 +458,77 @@ export class ConversationService {
       }
     })();
     return this.view({ ...row, kind, target_id: targetId, project_id: projectId });
+  }
+
+  /**
+   * Atomically promotes ONE outside-project conversation (typically a work or standalone resource conversation in "最近")
+   * into a brand-new project: creates the project, adds ONLY this conversation's live work/resource as manual material,
+   * moves ONLY this session into the new project (seeding `agent_session_refs` and setting it as the new project's current
+   * conversation), and leaves every other conversation of that work untouched in "最近" (A-152, A-157).
+   */
+  promoteToProject(
+    sessionId: string,
+    input: { name?: string; goal?: string },
+    projects: Pick<ProjectService, "create" | "addMaterial" | "get">,
+  ): { project: ProjectSummary; conversation: ConversationView } {
+    const sqlite = this.store.sqlite;
+    const row = sqlite.prepare("SELECT id, title, kind, target_id, project_id, created_at, updated_at FROM agent_sessions WHERE id = ?").get(sessionId) as Row | undefined;
+    if (!row) throw new MangaError("NOT_FOUND", "the conversation does not exist");
+    if (!TOPIC_KINDS.has(row.kind)) throw new MangaError("VALIDATION_ERROR", "only a topic conversation can be promoted to a project", { details: { reason: "kind" } });
+    if (row.project_id !== null) throw new MangaError("VALIDATION_ERROR", "this conversation already belongs to a project", { details: { reason: "already-in-project" } });
+
+    const fromScope = scopeOfSessionRow(row);
+    const fromKey = scopeCurrentKey(this.store, fromScope);
+
+    let materialKind: "work" | "resource" | null = null;
+    let materialTargetId: string | null = null;
+    let originTitle: string | null = null;
+
+    if (row.kind === "work" && row.target_id) {
+      const liveWork = sqlite.prepare("SELECT title FROM works WHERE id = ?").get(row.target_id) as { title: string } | undefined;
+      if (liveWork) {
+        materialKind = "work";
+        materialTargetId = row.target_id;
+        originTitle = liveWork.title;
+      } else {
+        const removedWork = sqlite.prepare("SELECT title FROM removed_works WHERE id = ?").get(row.target_id) as { title: string } | undefined;
+        originTitle = removedWork?.title ?? null;
+      }
+    } else if (row.kind === "resource" && row.target_id) {
+      const res = sqlite.prepare("SELECT title, work_id FROM resources WHERE id = ?").get(row.target_id) as { title: string; work_id: string | null } | undefined;
+      if (res?.work_id) {
+        const liveWork = sqlite.prepare("SELECT title FROM works WHERE id = ?").get(res.work_id) as { title: string } | undefined;
+        if (liveWork) {
+          materialKind = "work";
+          materialTargetId = res.work_id;
+          originTitle = liveWork.title;
+        }
+      }
+      if (!materialKind && res) {
+        materialKind = "resource";
+        materialTargetId = row.target_id;
+        originTitle = res.title;
+      }
+    }
+
+    const projectName = (input.name?.trim() || originTitle?.trim() || row.title.trim() || "新项目").slice(0, 120);
+    const now = new Date().toISOString();
+
+    return sqlite.transaction(() => {
+      const created = projects.create({ name: projectName, ...(input.goal !== undefined ? { goal: input.goal } : {}) });
+      if (materialKind && materialTargetId) {
+        projects.addMaterial({ projectId: created.id, kind: materialKind, targetId: materialTargetId, origin: "manual" });
+      }
+      sqlite.prepare("UPDATE agent_sessions SET kind = 'project', target_id = ?, project_id = ?, updated_at = ? WHERE id = ?")
+        .run(created.id, created.id, now, sessionId);
+      this.seedMovedOriginRef(sessionId, row.kind, row.target_id, now);
+      this.store.setMeta(currentKey(created.id), sessionId);
+      if (this.store.getMeta(fromKey) === sessionId) this.store.setMeta(fromKey, "");
+      return {
+        project: projects.get(created.id).project,
+        conversation: this.view({ ...row, kind: "project", target_id: created.id, project_id: created.id, updated_at: now }),
+      };
+    })();
   }
 
   // ---------------------------------------------------------------------------------------------------- session refs
@@ -426,6 +588,10 @@ export class ConversationService {
         label = formatResourceDisplayName({ resourceTitle: res.title, workTitle: res.workTitle, ordinalLabel: res.ordinalLabel });
         available = true;
       }
+    } else if (kind === "conversation") {
+      const ses = this.store.sqlite.prepare("SELECT title FROM agent_sessions WHERE id = ?").get(row.target_id) as { title: string } | undefined;
+      label = ses?.title || row.target_id;
+      available = Boolean(ses);
     } else if (isObjectKind(kind)) {
       const described = describeObject(this.store, kind, row.target_id);
       label = described.label || row.target_id;

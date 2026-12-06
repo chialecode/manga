@@ -46,6 +46,14 @@
 .project-actions { display: inline-flex; gap: 2px; }
 .project-head { flex-direction: row; }
 .project-head .project-goal { flex-basis: 100%; }
+.project-pending-notes { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--color-border); background: var(--color-sidebar); }
+.project-pending-notes-head { display: flex; flex-direction: column; gap: 2px; }
+.project-pending-notes-head p { margin: 0; font-size: 12.5px; }
+.project-pending-notes-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.project-pending-note-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-top: 6px; border-top: 1px solid var(--color-border); }
+.project-pending-note-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 200px; }
+.project-pending-note-title { text-align: left; font-weight: 500; }
+.project-pending-note-actions, .project-pending-note-picker { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .project-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--color-border); overflow-x: auto; }
 .project-tabs [role="tab"] { padding: 8px 14px; background: transparent; border: 0; border-bottom: 2px solid transparent; font-size: 13px; white-space: nowrap; color: var(--color-subtle); }
 .project-tabs [role="tab"][aria-selected="true"] { color: var(--color-accent); border-bottom-color: var(--color-accent); }

@@ -202,7 +202,7 @@ describe("one project's page (AT-25)", () => {
       "project.addMaterial": (input) => { materials = [{ id: "mat1", kind: input.kind, targetId: input.targetId, label: "第一条笔记", state: "ok", addedAt: "2026-10-01T00:00:00.000Z" }]; return {}; },
     });
     const notices: string[] = [];
-    render(<Page detail={detail()} notices={notices} />);
+    render(<Page detail={detail()} facets={new Set(["copywriting"])} notices={notices} />);
     await waitFor(() => expect(screen.getByTestId("materials-empty")).toBeTruthy());
     expect((screen.getByTestId("material-add") as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByTestId("material-kind"), { target: { value: "note" } });
@@ -267,6 +267,51 @@ describe("one project's page (AT-25)", () => {
     installHost({ "project.get": () => { throw Object.assign(new Error("the project does not exist"), { code: "NOT_FOUND" }); } });
     render(<Page detail={detail()} />);
     await waitFor(() => expect(screen.getByTestId("project-missing")).toBeTruthy());
+  });
+
+  it("shows pending work-less project notes on ProjectHome and lets the user link to a work or convert to a draft (A-152, #191)", async () => {
+    let pendingNotes = [
+      { materialId: "pm_n1", objectId: "note_1", title: "待关联大纲", preview: "人物结构思路", updatedAt: "2026-12-05T10:00:00.000Z" },
+      { materialId: "pm_n2", objectId: "note_2", title: "解说口播草稿", preview: "开场白第一段", updatedAt: "2026-12-05T09:00:00.000Z" },
+    ];
+    const host = installHost({
+      "project.get": () => ({ ...detail(), pendingNotes }),
+      "works.list": () => ({ items: [{ id: "w1", title: "作品甲", mediaKind: "video" }], total: 1, nextCursor: null }),
+      "notes.setWork": (input) => {
+        pendingNotes = pendingNotes.filter((n) => n.objectId !== input.objectId);
+        return { objectId: input.objectId, workId: input.workId, workTitle: "作品甲" };
+      },
+      "notes.get": (input) => ({
+        objectId: input.objectId,
+        title: "解说口播草稿",
+        document: { blocks: [{ id: "b1", type: "paragraph", text: "开场白第一段" }, { id: "b2", type: "paragraph", text: "转场第二段" }] },
+      }),
+      "draft.create": () => ({ draft: { id: "drf_1", title: "解说口播草稿" } }),
+      "project.removeMaterial": (input) => {
+        pendingNotes = pendingNotes.filter((n) => n.materialId !== input.materialId);
+        return {};
+      },
+    });
+    const notices: string[] = [];
+    render(<Page detail={detail()} facets={new Set(["copywriting"])} notices={notices} />);
+    await waitFor(() => expect(screen.getByTestId("project-pending-notes")).toBeTruthy());
+    expect(screen.getByTestId("project-pending-notes").textContent).toContain("有 2 条笔记待处理");
+
+    // 1. Link note_1 to 作品甲 -> calls notes.setWork and removes note_1 from banner.
+    fireEvent.click(screen.getByTestId("pending-note-link-note_1"));
+    await waitFor(() => expect(within(screen.getByTestId("pending-note-work-note_1-select")).getAllByRole("option").length).toBe(2));
+    fireEvent.change(screen.getByTestId("pending-note-work-note_1-select"), { target: { value: "w1" } });
+    fireEvent.click(screen.getByTestId("pending-note-link-confirm-note_1"));
+    await waitFor(() => expect(screen.queryByTestId("pending-note-note_1")).toBeNull());
+    expect(host.of("notes.setWork")[0]!.input).toEqual({ objectId: "note_1", workId: "w1" });
+    expect(notices.at(-1)).toContain("作品甲");
+
+    // 2. Convert note_2 to a project draft -> calls draft.create + project.removeMaterial (note itself is NOT deleted).
+    fireEvent.click(screen.getByTestId("pending-note-draft-note_2"));
+    await waitFor(() => expect(screen.queryByTestId("project-pending-notes")).toBeNull());
+    expect(host.of("draft.create")[0]!.input).toEqual({ projectId: "prj_1", title: "解说口播草稿", text: "开场白第一段\n\n转场第二段" });
+    expect(host.of("project.removeMaterial")[0]!.input).toEqual({ projectId: "prj_1", materialId: "pm_n2" });
+    expect(host.of("notes.delete")).toHaveLength(0);
   });
 });
 

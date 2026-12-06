@@ -29,6 +29,15 @@ export type ProjectMaterial = {
   snapshot?: { text: string; takenAt: string };
 };
 
+/** A work-less note referenced by a project that awaits user triage (attach to a work or convert to a draft, A-152). */
+export type PendingProjectNote = {
+  materialId: string;
+  objectId: string;
+  title: string;
+  preview: string;
+  updatedAt: string;
+};
+
 const MAX_PROJECTS = 500;
 const MAX_MATERIALS = 2000;
 const MAX_TERMS = 2000;
@@ -148,10 +157,56 @@ export class ProjectService {
     return this.summary(this.row(id));
   }
 
-  get(projectId: string): { project: ProjectSummary; materials: ProjectMaterial[]; terms: Array<{ id: string; term: string; heard: string | null; note: string | null }>; sessions: Array<{ sessionId: string; title: string; updatedAt: string }> } {
+  get(projectId: string): {
+    project: ProjectSummary;
+    materials: ProjectMaterial[];
+    terms: Array<{ id: string; term: string; heard: string | null; note: string | null }>;
+    sessions: Array<{ sessionId: string; title: string; updatedAt: string }>;
+    pendingNotes: PendingProjectNote[];
+  } {
     const row = this.row(projectId);
     const sessions = this.store.sqlite.prepare("SELECT id AS sessionId, title, updated_at AS updatedAt FROM agent_sessions WHERE project_id = ? ORDER BY updated_at DESC").all(projectId) as Array<{ sessionId: string; title: string; updatedAt: string }>;
-    return { project: this.summary(row), materials: this.materials(projectId), terms: this.terms(projectId), sessions };
+    return { project: this.summary(row), materials: this.materials(projectId), terms: this.terms(projectId), sessions, pendingNotes: this.pendingNotes(projectId) };
+  }
+
+  /**
+   * Live work-less notes referenced by this project (`project_materials.kind = 'note'` with no `work_id`, no anchor,
+   * and no standalone `scope_json.resourceId`). Shown on ProjectHome so the user can explicitly link each note to a work
+   * or convert it to a draft without any automatic mutation (A-152).
+   */
+  pendingNotes(projectId: string): PendingProjectNote[] {
+    const rows = this.store.sqlite.prepare(
+      `SELECT pm.id AS materialId, o.id AS objectId, o.title AS title, o.preview_json AS previewJson, o.updated_at AS updatedAt
+       FROM project_materials pm
+       JOIN content_objects o ON o.id = pm.target_id
+       WHERE pm.project_id = ?
+         AND pm.kind = 'note'
+         AND o.type = 'notes.document'
+         AND o.deleted_at IS NULL
+         AND o.work_id IS NULL
+         AND (NOT json_valid(o.scope_json) OR json_extract(o.scope_json, '$.resourceId') IS NULL)
+         AND NOT EXISTS (
+           SELECT 1 FROM refs f JOIN anchors a ON a.id = f.to_id
+           WHERE f.from_object_id = o.id AND f.to_kind = 'anchor'
+         )
+       ORDER BY o.updated_at DESC, o.id`,
+    ).all(projectId) as Array<{ materialId: string; objectId: string; title: string; previewJson: string | null; updatedAt: string }>;
+    return rows.map((row) => {
+      let preview = "";
+      if (row.previewJson) {
+        try {
+          const parsed = JSON.parse(row.previewJson) as { text?: unknown };
+          if (typeof parsed.text === "string") preview = parsed.text;
+        } catch { /* ignore malformed preview json */ }
+      }
+      return {
+        materialId: row.materialId,
+        objectId: row.objectId,
+        title: row.title,
+        preview,
+        updatedAt: row.updatedAt,
+      };
+    });
   }
 
   update(input: { projectId: string; name?: string; goal?: string; status?: "active" | "archived"; modelConnectionId?: string | null }): ProjectSummary {

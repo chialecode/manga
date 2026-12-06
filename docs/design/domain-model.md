@@ -536,6 +536,16 @@ interface CapturePositionEvent {
 
 迁移与虚拟解析用例（`tests/library/schema-v18-migration.test.ts`、`tests/library/virtual-entry-resolver.test.ts`）：验证 `premigrate-v17` 备份与敏感表脱敏、五张表坐标回填、0 轮绑定会话清理、非空旧会话无损转换与 `agent_session_refs` 种子、中断重试幂等、失败回滚、v19 拒绝打开、旧版资料包与项目包导入回填，以及同目录换字幕组、Bangumi 跨目录换版本、已删旧作保留在家族、单文件 `sole` 配对、视频时间偏移（不线性缩放）、漫画页哈希/比例投影、小说引文精确与前后文消歧、粗剪 `exact` 模式拒绝静默替换并返回重连候选。
 
+**库结构增量（版本 18 → 19，A-152、A-157）。** 一次迁移完成，迁移前按同样规则生成已剔除 `agent_requests` 与 `dictation_history` 并执行 `VACUUM` 的备份 `manga.sqlite.premigrate-v18`，单事务执行、中断可重做、失败回滚，拒绝打开 v20 及以上的资料：
+
+| 分组 | 新增或改动 | 说明 |
+| --- | --- | --- |
+| 对话三态归属迁移 | `packages/storage-drizzle/src/migrate-v19.ts`：把项目内旧的 `work`/`note`/`resource` 绑定会话（`project_id IS NOT NULL`）无损转为该项目对话（`kind = 'project'`, `target_id = project_id`）；清理项目外残留的 `kind = 'note'` 或所属项目已删除的会话并校正 `conversation.current.%` 指针 | 完整保留全部 `agent_runs`、`agent_messages`、`agent_tool_events`、`agent_proposals` 与 `conversation.choice.<sessionId>`；原目标标题幂等附注为 `（原：<原目标名>）` 并向 `agent_session_refs` 写入幂等引用（`ref_v19_<sessionId>`），此后 Agent 按项目范围读取；重复执行严格幂等（0 改动） |
+| 只读对话引用与一键立项 | `agent_session_refs.kind` 新增 `conversation`；所有者命令 `conversation.promoteToProject` 与增强的 `conversation.move`；所有者命令 `notes.setWork` | 在项目对话中可通过 `conversation` 类型引用项目外作品对话的只读对话摘录（上限 4000 字符，绝不扩大项目写权限或提议权限）；`conversation.promoteToProject` 在单事务内新建项目、仅添加该作品或资源为 `manual` 材料、仅搬走该单条会话并设为新项目当前对话，同作品其余会话留在“最近”不受影响；`conversation.move` 将作品/资源对话移入项目时自动将其作品/资源加入项目材料并补全引用；`notes.setWork` 允许所有者显式调整无作品笔记的归属作品 |
+| 项目无作品笔记待处理与资料包版本 | `ProjectService.get` 计算并返回 `pendingNotes`；`PROJECT_PACKAGE_DATA_VERSION = 19` | `pendingNotes` 列出项目材料中 `kind = 'note'` 且 `work_id IS NULL`、无资源归属及锚点引用的现存笔记；这些笔记留在“随手记”且保留项目材料引用，绝不自动转换为文稿，由用户在项目主页按条“关联作品…”或“转为文稿”。项目包与整库资料包兼容导入旧版本（如 v18）并拒绝更新数据版本的包 |
+
+迁移与归属用例（`tests/library/schema-v19-migration.test.ts`、`tests/agent/ownership-and-promote.test.ts`）：验证 `premigrate-v18` 备份与敏感表脱敏、项目内 `work`/`note`/`resource` 会话无损并入项目并保留消息与提议、项目外残留 `note` 与已删项目会话规范化、中断重试幂等、失败回滚、与新建 v19 库结构一致、v20 拒绝打开、旧版 v18 项目包与资料包导入及 v20 包拒读，以及 `notes.setWork` 权限边界、`conversation.promoteToProject` 单会话隔离、`conversation.move` 自动加材料与 `conversation` 只读摘录边界。
+
 创作对象的规范载荷初期可以保存在 content_object 的版本化 JSON 中，附件另存文件；文本块和检索关系建立派生投影。以后迁移为规范化子表时，保持公共对象和导出格式兼容。
 
 reference 是权威关系表，载荷仅保存关联 ID。对象修订和关系变化在统一事务内提交。列表查询只读取摘要，不加载所有大载荷。

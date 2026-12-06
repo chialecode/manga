@@ -99,6 +99,10 @@ export function notesModule(app: NotesHost): MangaModule {
       app.runtime.registerCommand("manga.notes", "notes.remove", (envelope) => noteOp(app, envelope, "remove"));
       app.runtime.registerCommand("manga.notes", "notes.setType", (envelope) => noteOp(app, envelope, "setType"));
       app.runtime.registerCommand("manga.notes", "notes.rename", (envelope) => noteOp(app, envelope, "rename"));
+      app.runtime.registerCommand("manga.notes", "notes.setWork", (envelope) => {
+        app.assertWritable();
+        return setNoteWork(app, envelope);
+      });
       app.runtime.registerCommand("manga.notes", "notes.asset", (envelope) => {
         const input = envelope.input as { resourceRevisionId: string; assetId: string };
         const grant = app.grantOf(envelope);
@@ -355,5 +359,30 @@ export function setNoteDeleted(app: NotesHost, envelope: CommandEnvelope, object
     );
   }
   app.store.commit({ mutations, events: [{ type: deleted ? "note.deleted" : "note.undeleted", payload: { objectId } }], idempotencyKey: envelope.idempotencyKey, commandId: envelope.commandId, result });
+  return result;
+}
+
+/** Associates (or clears) a note's work ownership (owner only, A-152). */
+function setNoteWork(app: NotesHost, envelope: CommandEnvelope) {
+  const grant = app.grantOf(envelope);
+  if (grant.access !== "owner") throw new MangaError("FORBIDDEN", "re-assigning a note's work belongs to the owner");
+  const input = envelope.input as { objectId: string; workId: string | null };
+  const row = app.store.sqlite.prepare("SELECT id, work_id FROM content_objects WHERE id = ? AND type = 'notes.document' AND deleted_at IS NULL").get(input.objectId) as { id: string; work_id: string | null } | undefined;
+  if (!row) throw new MangaError("NOT_FOUND", "note missing");
+  let workTitle: string | null = null;
+  if (input.workId !== null) {
+    const work = app.store.sqlite.prepare("SELECT title FROM works WHERE id = ?").get(input.workId) as { title: string } | undefined;
+    if (!work) throw new MangaError("NOT_FOUND", "the work does not exist");
+    workTitle = work.title;
+  }
+  const now = new Date().toISOString();
+  const result = { objectId: input.objectId, workId: input.workId, workTitle };
+  app.store.commit({
+    mutations: [{ sql: "UPDATE content_objects SET work_id = ?, updated_at = ? WHERE id = ?", params: [input.workId, now, input.objectId] }],
+    events: [{ type: "note.workChanged", payload: { objectId: input.objectId, workId: input.workId } }],
+    idempotencyKey: envelope.idempotencyKey,
+    commandId: envelope.commandId,
+    result,
+  });
   return result;
 }
