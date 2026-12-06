@@ -94,6 +94,8 @@ export const CommandInputs = {
     ordered: z.boolean().nullable().optional(),
   }).strict(),
   "notes.rename": z.object({ objectId: id, expectedRevision: z.number().int().positive(), title: z.string().max(512), tags: z.array(z.string().min(1).max(64)).max(NOTE_TAG_MAX).optional() }).strict(),
+  /** Associates (or detaches) a note with a work (`workId = null` returns it to scratchpad; owner only, A-152). */
+  "notes.setWork": z.object({ objectId: id, workId: id.nullable() }).strict(),
   "notes.asset": z.object({ resourceRevisionId: id, assetId: id }).strict(),
   "progress.set": z.object({
     contextId: ContextIdSchema,

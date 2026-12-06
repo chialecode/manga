@@ -40,6 +40,9 @@ const VALID: Record<string, Record<string, unknown>> = {
   "library.read": { resourceId: "r1" },
   "agent.createSession": {},
   "project.addMaterial": { projectId: "prj_a", kind: "work", targetId: "w1", origin: "auto" },
+  "notes.setWork": { objectId: "n1", workId: "w1" },
+  "conversation.promoteToProject": { sessionId: "ses_1", name: "新项目" },
+  "conversation.setRefs": { sessionId: "ses_1", refs: [{ kind: "conversation", targetId: "ses_work", workId: "w1" }] },
 };
 
 describe("commands that work in a context", () => {

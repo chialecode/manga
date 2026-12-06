@@ -636,12 +636,13 @@ describe("AT-199 the home opens a conversation at its place (A-148), while Note 
     fireEvent.click(await dock().findByTestId("dock-tab-note"));
     await waitFor(() => expect(dock().getByTestId("dock-note-card-note_out")).toBeTruthy());
 
-    // Conversation view lists the outside-library work conversation and offers 打开作品主页 in its context menu.
+    // Conversation view lists the outside-library work conversation and offers 打开作品主页 & 转为新项目 in its context menu.
     fireEvent.click(screen.getByTestId("nav-conversation"));
     const outConv = await screen.findByTestId("session-open-ses_out");
     expect(within(outConv).getByTestId("sidebar-owner-tag").textContent).toBe("库外动画");
     fireEvent.contextMenu(outConv, { clientX: 40, clientY: 160 });
     expect(within(screen.getByTestId("sidebar-menu")).getByRole("menuitem", { name: "打开作品主页" })).toBeTruthy();
+    expect(within(screen.getByTestId("sidebar-menu")).getByRole("menuitem", { name: "转为新项目" })).toBeTruthy();
   });
 });
 

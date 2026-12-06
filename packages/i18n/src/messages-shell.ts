@@ -99,6 +99,7 @@ export const zhCNShell = {
   "sidebar.menu.rename": "重命名",
   "sidebar.menu.archive": "归档项目",
   "sidebar.menu.open": "打开对话",
+  "sidebar.menu.promoteProject": "转为新项目",
   "sidebar.menu.moveTo": "移到“{name}”",
   "sidebar.menu.delete": "删除对话…",
   "sidebar.rename.conversation": "对话名称",

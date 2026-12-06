@@ -27,7 +27,7 @@ export type QuickCaptureDeps = {
 };
 
 export type QuickCaptureHandle = {
-  /** True when the focused target has a reader/work/project to anchor a quick note popup (`N` / `EdgeHandle`). */
+  /** True when the focused target has a work or resource to anchor a quick note popup (`N` / `EdgeHandle`); ProjectHome without a work is excluded (A-152). */
   noteable: boolean;
   sending: boolean;
   sendNote: (
@@ -58,7 +58,7 @@ export function useQuickCapture(deps: QuickCaptureDeps): QuickCaptureHandle {
   const depsRef = useRef(deps);
   depsRef.current = deps;
 
-  const noteable = Boolean(target && (target.resourceId || target.workId || target.scope.kind === "project"));
+  const noteable = Boolean(target && (target.resourceId || target.workId));
 
   const sendNote = useCallback(async (
     text: string,
@@ -70,7 +70,8 @@ export function useQuickCapture(deps: QuickCaptureDeps): QuickCaptureHandle {
   ): Promise<boolean> => {
     const cur = depsRef.current;
     const tgt = cur.target;
-    const canSave = Boolean(tgt && (tgt.resourceId || tgt.workId || tgt.scope.kind === "project" || options?.allowStandalone));
+    const projectWithoutWork = Boolean(tgt && tgt.scope.kind === "project" && !tgt.workId && !tgt.resourceId);
+    const canSave = Boolean(tgt && !projectWithoutWork && (tgt.resourceId || tgt.workId || options?.allowStandalone));
     if (sendingRef.current || !canSave || !tgt) return false;
     const body = text.trim();
     const live = readerContext.get();
