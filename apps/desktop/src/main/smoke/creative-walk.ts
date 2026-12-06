@@ -148,8 +148,52 @@ export async function runCreativeSmoke(input: { appService: MangaProductApp; gra
       await sleep(50); // real time: poll whiteboard.get until undo position persists
     }
     const backWhereItWas = Boolean(undoneNode && was) && Math.abs(undoneNode!.x - was!.x) <= 4 && Math.abs(undoneNode!.y - was!.y) <= 4;
-    wbDetail = { boardShown, two, moved: Boolean(moved.id), kept, again, undone, backWhereItWas };
-    whiteboard = boardShown && two && Boolean(moved.id) && kept && Boolean(again) && Boolean(undone) && backWhereItWas;
+    // Clicking the pane focuses the canvas, and Ctrl+Shift+Z / Ctrl+Z still work even when focus sits outside .wb-board (tab-panel / body).
+    const paneFocused = backWhereItWas && await js<boolean>(view, `(() => {
+      const pane = document.querySelector('[data-testid="whiteboard-canvas"] .react-flow__pane');
+      if (!pane) return false;
+      const r = pane.getBoundingClientRect();
+      const ptr = { bubbles: true, cancelable: true, button: 0, isPrimary: true, pointerId: 1, pointerType: "mouse", clientX: r.left + 12, clientY: r.top + 12, view: window };
+      const mouse = { bubbles: true, cancelable: true, button: 0, clientX: r.left + 12, clientY: r.top + 12, view: window };
+      pane.dispatchEvent(new PointerEvent("pointerdown", ptr));
+      pane.dispatchEvent(new MouseEvent("mousedown", mouse));
+      pane.dispatchEvent(new PointerEvent("pointerup", ptr));
+      pane.dispatchEvent(new MouseEvent("mouseup", mouse));
+      pane.dispatchEvent(new MouseEvent("click", mouse));
+      return document.activeElement?.getAttribute("data-testid") === "whiteboard-canvas";
+    })()`);
+    const sentKeyRedo = paneFocused && await js<boolean>(view, `(() => {
+      const panel = document.querySelector('[data-testid="tab-panel"][data-focused="true"]');
+      if (panel instanceof HTMLElement) panel.focus({ preventScroll: true });
+      const target = document.activeElement ?? document.body;
+      return !target.dispatchEvent(new KeyboardEvent("keydown", { key: "Z", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+    })()`);
+    let redoneNode: { id: string; x: number; y: number } | undefined;
+    if (sentKeyRedo) {
+      for (let i = 0; i < 40; i += 1) {
+        const afterRedo = await value<{ nodes: Array<{ id: string; x: number; y: number }> }>("whiteboard.get", { boardId });
+        redoneNode = afterRedo.nodes.find((node) => node.id === moved.id);
+        if (redoneNode && was && (Math.abs(redoneNode.x - was.x) > 4 || Math.abs(redoneNode.y - was.y) > 4)) break;
+        await sleep(50); // real time: poll whiteboard.get until keyboard redo position persists
+      }
+    }
+    const keyRedone = Boolean(sentKeyRedo && redoneNode && was) && (Math.abs(redoneNode!.x - was!.x) > 4 || Math.abs(redoneNode!.y - was!.y) > 4);
+    const sentKeyUndo = keyRedone && await js<boolean>(view, `(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      return !document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+    })()`);
+    let keyUndoneNode: { id: string; x: number; y: number } | undefined;
+    if (sentKeyUndo) {
+      for (let i = 0; i < 40; i += 1) {
+        const afterKeyUndo = await value<{ nodes: Array<{ id: string; x: number; y: number }> }>("whiteboard.get", { boardId });
+        keyUndoneNode = afterKeyUndo.nodes.find((node) => node.id === moved.id);
+        if (keyUndoneNode && was && Math.abs(keyUndoneNode.x - was.x) <= 4 && Math.abs(keyUndoneNode.y - was.y) <= 4) break;
+        await sleep(50); // real time: poll whiteboard.get until keyboard undo position persists
+      }
+    }
+    const keyUndone = Boolean(sentKeyUndo && keyUndoneNode && was) && Math.abs(keyUndoneNode!.x - was!.x) <= 4 && Math.abs(keyUndoneNode!.y - was!.y) <= 4;
+    wbDetail = { boardShown, two, moved: Boolean(moved.id), kept, again, undone, backWhereItWas, paneFocused, keyRedone, keyUndone };
+    whiteboard = boardShown && two && Boolean(moved.id) && kept && Boolean(again) && Boolean(undone) && backWhereItWas && paneFocused && keyRedone && keyUndone;
     await shot("whiteboard-wide");
   }
   observe("creative-whiteboard", whiteboard, wbDetail);
@@ -192,8 +236,16 @@ export async function runCreativeSmoke(input: { appService: MangaProductApp; gra
     } finally { testHooks.pick = undefined; }
     const exported = exportedText.includes("窗口里的子主题");
     const undone = await clickTestId(view, "mindmap-undo") && await waitUntil(view, `![...document.querySelectorAll('.mm-text')].some((el) => el.textContent === "窗口里的子主题")`, 6000);
-    mmDetail = { shown, child: Boolean(child), texted, saved, folded, unfolded, exported, undone };
-    mindmap = shown && Boolean(child) && texted && saved && folded && unfolded && exported && undone;
+    const keyRedone = undone && await js<boolean>(view, `(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      return !document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "y", ctrlKey: true, bubbles: true, cancelable: true }));
+    })()`) && await waitUntil(view, `[...document.querySelectorAll('.mm-text')].some((el) => el.textContent === "窗口里的子主题")`, 6000);
+    const keyUndone = keyRedone && await js<boolean>(view, `(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      return !document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+    })()`) && await waitUntil(view, `![...document.querySelectorAll('.mm-text')].some((el) => el.textContent === "窗口里的子主题")`, 6000);
+    mmDetail = { shown, child: Boolean(child), texted, saved, folded, unfolded, exported, undone, keyRedone, keyUndone };
+    mindmap = shown && Boolean(child) && texted && saved && folded && unfolded && exported && undone && keyRedone && keyUndone;
     await shot("mindmap-wide");
   }
   observe("creative-mindmap", mindmap, mmDetail);
