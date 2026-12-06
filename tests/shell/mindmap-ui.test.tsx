@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { createTranslator } from "@manga/i18n";
 import { MindmapTab } from "../../apps/desktop/src/renderer/pages/projects/canvas/mindmap-tab.tsx";
 import { buildTree, descendantsOf, indexAmong, layoutTree, neighbour, visibleOrder, widthOf, type MmDoc, type MmNode } from "../../apps/desktop/src/renderer/pages/projects/canvas/mindmap-model.ts";
+import { DEFAULT_TAB, TabProvider, type TabInfo } from "../../apps/desktop/src/renderer/workspace/tab-context.tsx";
 import type { ProjectTabContext } from "../../apps/desktop/src/renderer/pages/projects/project-page.tsx";
 
 vi.mock("html-to-image", () => ({
@@ -257,6 +258,140 @@ describe("the mind map tab (AT-27)", () => {
     fireEvent.click(fitViewButton!);
     const viewport = screen.getByTestId("mindmap-canvas").querySelector<HTMLElement>(".react-flow__viewport");
     expect(viewport).toBeTruthy();
+  });
+
+  it("handles window-level Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y from body/tab-panel and restores canvas focus after deleting a topic or disabling undo", async () => {
+    let deleted = false;
+    const currentNodes = () => (deleted ? nodes.filter((item) => item.id !== "b1") : nodes);
+    const host = installHost({
+      "mindmap.list": () => ({ maps: [summary] }),
+      "mindmap.get": () => doc({ nodes: currentNodes(), ops: noOps }),
+      "mindmap.edit": () => {
+        deleted = true;
+        return { doc: doc({ nodes: currentNodes(), ops: { canUndo: true, canRedo: false, undoLabel: "delete", redoLabel: null } }), created: [] };
+      },
+      "mindmap.undo": () => {
+        deleted = false;
+        return { doc: doc({ nodes: currentNodes(), ops: { canUndo: false, canRedo: true, undoLabel: null, redoLabel: "delete" } }), label: "delete" };
+      },
+      "mindmap.redo": () => {
+        deleted = true;
+        return { doc: doc({ nodes: currentNodes(), ops: { canUndo: true, canRedo: false, undoLabel: "delete", redoLabel: null } }), label: "delete" };
+      },
+    });
+
+    render(
+      <div className="tab-panel" tabIndex={-1} data-testid="outer-tab-panel">
+        <MindmapTab ctx={context()} />
+      </div>,
+    );
+    await waitFor(() => expect(screen.getByTestId("mm-node-b1")).toBeTruthy());
+    const canvas = screen.getByTestId("mindmap-canvas");
+
+    // Delete a topic via Delete while focus drops to document.body: canvas recovers focus and Ctrl+Z immediately undoes.
+    fireEvent.click(screen.getByTestId("mm-node-b1"));
+    fireEvent.keyDown(board(), { key: "Delete" });
+    await waitFor(() => expect(screen.queryByTestId("mm-node-b1")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(canvas));
+
+    // Even when focus is explicitly on document.body or an outer tab-panel, Ctrl+Z undoes the deletion.
+    screen.getByTestId("outer-tab-panel").focus();
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    await waitFor(() => expect(host.of("mindmap.undo")).toHaveLength(1));
+    await waitFor(() => expect(screen.getByTestId("mm-node-b1")).toBeTruthy());
+
+    // At stack bottom (canUndo === false), Ctrl+Z still calls preventDefault without issuing another IPC.
+    const emptyUndo = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(emptyUndo);
+    expect(emptyUndo.defaultPrevented).toBe(true);
+    expect(host.of("mindmap.undo")).toHaveLength(1);
+
+    // Ctrl+Y and Ctrl+Shift+Z from document.body / window redo.
+    fireEvent.keyDown(document.body, { key: "y", ctrlKey: true });
+    await waitFor(() => expect(host.of("mindmap.redo")).toHaveLength(1));
+
+    // Clicking mindmap-undo until disabled restores focus to the canvas so local keyboard shortcuts stay alive.
+    const undoBtn = screen.getByTestId("mindmap-undo") as HTMLButtonElement;
+    undoBtn.focus();
+    fireEvent.click(undoBtn);
+    await waitFor(() => expect(undoBtn.disabled).toBe(true));
+    await waitFor(() => expect(document.activeElement).toBe(canvas));
+
+    fireEvent.keyDown(window, { key: "Z", ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(host.of("mindmap.redo")).toHaveLength(2));
+  });
+
+  it("blocks window undo/redo shortcuts while editing a topic, inside dialogs or side panes, with Alt/IME, or when the tab is unfocused/hidden", async () => {
+    const host = installHost({
+      "mindmap.list": () => ({ maps: [summary] }),
+      "mindmap.get": () => doc({ ops: { canUndo: true, canRedo: true, undoLabel: "setText", redoLabel: "setText" } }),
+      "mindmap.undo": () => ({ doc: doc({ ops: { canUndo: false, canRedo: true, undoLabel: null, redoLabel: "setText" } }), label: "setText" }),
+      "mindmap.redo": () => ({ doc: doc({ ops: { canUndo: true, canRedo: false, undoLabel: "setText", redoLabel: null } }), label: "setText" }),
+    });
+
+    const renderWithTab = (tab: TabInfo, extra?: { dialog?: boolean }) => (
+      <div className="shell-root">
+        <div className="shell-dock"><button type="button" data-testid="dock-btn">dock</button></div>
+        <div className="shell-sidebar"><button type="button" data-testid="sidebar-btn">side</button></div>
+        <div className="shell-rail"><button type="button" data-testid="rail-btn">rail</button></div>
+        <TabProvider value={tab}>
+          <MindmapTab ctx={context()} />
+        </TabProvider>
+        {extra?.dialog ? <div role="dialog" data-testid="external-dialog"><button type="button">ok</button></div> : null}
+      </div>
+    );
+
+    const view = render(renderWithTab({ ...DEFAULT_TAB, focused: true, visible: true }));
+    await waitFor(() => expect(screen.getByTestId("mm-node-a")).toBeTruthy());
+
+    // 1. While inline editing a topic (even if event is dispatched on window): blocked.
+    fireEvent.doubleClick(screen.getByTestId("mm-node-a"));
+    await waitFor(() => expect(screen.getByTestId("mm-edit-a")).toBeTruthy());
+    const inTopicEdit = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+    screen.getByTestId("mm-edit-a").dispatchEvent(inTopicEdit);
+    expect(inTopicEdit.defaultPrevented).toBe(false);
+    const onWinWhileEditing = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+    window.dispatchEvent(onWinWhileEditing);
+    expect(onWinWhileEditing.defaultPrevented).toBe(false);
+    fireEvent.keyDown(screen.getByTestId("mm-edit-a"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("mm-edit-a")).toBeNull());
+
+    // 2. Inside .shell-dock, .shell-sidebar, .shell-rail: blocked.
+    for (const testId of ["dock-btn", "sidebar-btn", "rail-btn"]) {
+      const ev = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+      screen.getByTestId(testId).dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(false);
+    }
+
+    // 3. AltGr (altKey: true) and IME composition: blocked.
+    const withAlt = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, altKey: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(withAlt);
+    expect(withAlt.defaultPrevented).toBe(false);
+
+    const withIme = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, isComposing: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(withIme);
+    expect(withIme.defaultPrevented).toBe(false);
+
+    // 4. Open [role="dialog"]: blocked.
+    view.rerender(renderWithTab({ ...DEFAULT_TAB, focused: true, visible: true }, { dialog: true }));
+    const withDialog = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(withDialog);
+    expect(withDialog.defaultPrevented).toBe(false);
+
+    // 5. Tab unfocused or hidden (Settings suspended): blocked.
+    view.rerender(renderWithTab({ ...DEFAULT_TAB, focused: false, visible: true }));
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+
+    view.rerender(renderWithTab({ ...DEFAULT_TAB, focused: true, visible: false }));
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+
+    expect(host.of("mindmap.undo")).toHaveLength(0);
+    expect(host.of("mindmap.redo")).toHaveLength(0);
+
+    // 6. Focused + visible without dialogs: Ctrl+Z triggers mindmap.undo from document.body.
+    view.rerender(renderWithTab({ ...DEFAULT_TAB, focused: true, visible: true }));
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    await waitFor(() => expect(host.of("mindmap.undo")).toHaveLength(1));
   });
 });
 

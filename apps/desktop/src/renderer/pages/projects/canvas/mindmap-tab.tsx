@@ -11,6 +11,7 @@ import { Popup } from "../../../components/popup.tsx";
 import type { ProjectTabContext } from "../project-page.tsx";
 import { DocWorkspace, type DocKind } from "./doc-workspace.tsx";
 import { useCanvasOpQueue } from "./use-canvas-op-queue.ts";
+import { useCanvasFocusRestore, useCanvasShortcuts } from "./use-canvas-shortcuts.ts";
 import { RefPicker, type PickedRef } from "./ref-picker.tsx";
 import { THEMES, THEME_COLORS, buildTree, descendantsOf, flowOf, indexAmong, layoutTree, neighbour, type MindTheme, type MmDoc, type MmRef, type TopicNode } from "./mindmap-model.ts";
 
@@ -94,7 +95,10 @@ function MapView({ ctx, mapId, onChanged }: { ctx: ProjectTabContext; mapId: str
   const [picking, setPicking] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [menu, setMenu] = useState(false);
+  const boardRef = useRef<HTMLDivElement>(null);
   const wrapper = useRef<HTMLDivElement>(null);
+  const scheduleRefocus = useCanvasFocusRestore(wrapper, boardRef);
+  const prevEditId = useRef<string | null>(null);
   const exportBtnRef = useRef<HTMLButtonElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -143,6 +147,10 @@ function MapView({ ctx, mapId, onChanged }: { ctx: ProjectTabContext; mapId: str
     setSelectedId((current) => (current && result.value.nodes.some((node) => node.id === current) ? current : result.value.nodes.find((node) => node.parentId === null)?.id ?? null));
   }, [mapId, guard]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (prevEditId.current !== null && editId === null) scheduleRefocus();
+    prevEditId.current = editId;
+  }, [editId, scheduleRefocus]);
   // Refresh live when another surface (e.g. the right dock or shot-popout) attaches references to this map.
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -179,9 +187,11 @@ function MapView({ ctx, mapId, onChanged }: { ctx: ProjectTabContext; mapId: str
       if (!result.ok) { if (result.error.code !== "NOT_FOUND") onError.current(result.error.message); await load(); return; }
       setDoc(result.value.doc);
       setSelectedId((current) => (current && result.value.doc.nodes.some((node) => node.id === current) ? current : result.value.doc.nodes.find((node) => node.parentId === null)?.id ?? null));
+      setEditId((current) => (current && result.value.doc.nodes.some((node) => node.id === current) ? current : null));
       onChanged();
     });
-  }, [mapId, load, onChanged, enqueue, guard]);
+    if (guard.isAlive()) scheduleRefocus();
+  }, [mapId, load, onChanged, enqueue, guard, scheduleRefocus]);
 
   const reveal = useCallback((id: string) => {
     const spot = placed.find((item) => item.id === id);
@@ -214,7 +224,8 @@ function MapView({ ctx, mapId, onChanged }: { ctx: ProjectTabContext; mapId: str
     if (!node || node.parentId === null) return;
     setSelectedId(node.parentId);
     await commit([{ type: "delete", nodeId }]);
-  }, [commit]);
+    if (guard.isAlive()) scheduleRefocus();
+  }, [commit, guard, scheduleRefocus]);
 
   const fold = useCallback((id: string) => {
     const current = docRef.current;
@@ -230,7 +241,6 @@ function MapView({ ctx, mapId, onChanged }: { ctx: ProjectTabContext; mapId: str
     setEditId(null);
     const node = docRef.current?.nodes.find((item) => item.id === id);
     if (text !== null && node && text.trim() !== node.text) void commit([{ type: "setText", nodeId: id, text: text.trim() }]);
-    requestAnimationFrame(() => wrapper.current?.focus());
   }, [commit]);
 
   const topicActions = useMemo<TopicActions>(() => ({
@@ -262,13 +272,20 @@ function MapView({ ctx, mapId, onChanged }: { ctx: ProjectTabContext; mapId: str
 
   // ---- keyboard ----
 
+  useCanvasShortcuts({
+    enabled: Boolean(doc),
+    wrapperRef: wrapper,
+    editing: editId !== null,
+    canUndo: Boolean(doc?.ops.canUndo),
+    canRedo: Boolean(doc?.ops.canRedo),
+    onUndo: () => { void step("undo"); },
+    onRedo: () => { void step("redo"); },
+  });
+
   const onKeyDown = useCallback((event: React.KeyboardEvent) => {
     if (isImeEvent(event) || isTypingTarget(event.target) || editId) return;
-    const mod = event.ctrlKey || event.metaKey;
     const key = event.key;
     const id = selectedRef.current;
-    if (mod && key.toLowerCase() === "z") { event.preventDefault(); void step(event.shiftKey ? "redo" : "undo"); return; }
-    if (mod && key.toLowerCase() === "y") { event.preventDefault(); void step("redo"); return; }
     if (!id) return;
     if (key === "Tab") { event.preventDefault(); void addChild(id); }
     else if (key === "Enter") { event.preventDefault(); void addSibling(id, event.shiftKey); }
@@ -281,7 +298,7 @@ function MapView({ ctx, mapId, onChanged }: { ctx: ProjectTabContext; mapId: str
       const next = neighbour(tree, id, key);
       if (next) { setSelectedId(next); reveal(next); }
     }
-  }, [editId, step, addChild, addSibling, remove, fold, commit, tree, reveal]);
+  }, [editId, addChild, addSibling, remove, fold, commit, tree, reveal]);
 
   // ---- references, theme, export ----
 
@@ -344,7 +361,7 @@ function MapView({ ctx, mapId, onChanged }: { ctx: ProjectTabContext; mapId: str
 
   return (
     <TopicContext.Provider value={topicActions}>
-      <div className="wb-board mm-board" data-testid="mindmap-board" data-map={mapId} data-nodes={doc.nodes.length} data-theme={theme} onKeyDown={onKeyDown}>
+      <div className="wb-board mm-board" ref={boardRef} data-testid="mindmap-board" data-map={mapId} data-nodes={doc.nodes.length} data-theme={theme} onKeyDown={onKeyDown}>
         <div className="wb-toolbar" role="toolbar" aria-label={t("mindmap.toolbar")} data-testid="mindmap-toolbar">
           <span className="wb-tool-group">
             <button type="button" data-testid="mindmap-add-child" disabled={!selected} onClick={() => selected && void addChild(selected.id)} title="Tab"><Plus size={15} aria-hidden="true" /> {t("mindmap.addChild")}</button>
@@ -382,7 +399,7 @@ function MapView({ ctx, mapId, onChanged }: { ctx: ProjectTabContext; mapId: str
           <ReactFlow<TopicNode>
             nodes={nodes} edges={base.edges} nodeTypes={NODE_TYPES} onNodesChange={onNodesChange} onNodeDragStop={onNodeDragStop}
             fitView fitViewOptions={MINDMAP_FIT_VIEW} minZoom={0.1} maxZoom={3} nodesConnectable={false} elementsSelectable={false} selectNodesOnDrag={false}
-            deleteKeyCode={null} zoomOnDoubleClick={false} panOnScroll={false} proOptions={{ hideAttribution: true }} onPaneClick={() => { wrapper.current?.focus(); }}
+            deleteKeyCode={null} zoomOnDoubleClick={false} panOnScroll={false} proOptions={{ hideAttribution: true }} onPaneClick={() => { wrapper.current?.focus({ preventScroll: true }); }}
           >
             <Background variant={BackgroundVariant.Dots} gap={24} size={1.2} />
             <Controls showInteractive={false} position="bottom-right" fitViewOptions={MINDMAP_FIT_VIEW} />

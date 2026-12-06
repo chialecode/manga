@@ -4,10 +4,11 @@ import "@xyflow/react/dist/style.css";
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowDownToLine, ArrowUpToLine, BoxSelect, Group, Hand, Grid3x3, Link2, Plus, Redo2, StickyNote, Trash2, Type, Undo2, Ungroup } from "lucide-react";
 import type { WhiteboardActionInput } from "@manga/contracts/canvas";
 import { attempt } from "../../../lib/api.ts";
-import { isImeEvent, isTypingTarget } from "../../../lib/ime.ts";
+import { isImeEvent } from "../../../lib/ime.ts";
 import { useAsyncGuard } from "../../../hooks/use-async-guard.ts";
 import { DocWorkspace, type DocKind } from "./doc-workspace.tsx";
 import { useCanvasOpQueue } from "./use-canvas-op-queue.ts";
+import { useCanvasFocusRestore, useCanvasShortcuts } from "./use-canvas-shortcuts.ts";
 import type { ProjectTabContext } from "../project-page.tsx";
 import { BoardContext, WHITEBOARD_NODE_TYPES, type BoardActions, type OpenTarget } from "./whiteboard-nodes.tsx";
 import { RefPicker, type PickedRef } from "./ref-picker.tsx";
@@ -53,7 +54,10 @@ function BoardView({ ctx, boardId, onChanged }: { ctx: ProjectTabContext; boardI
   const [mode, setMode] = useState<"select" | "pan">("select");
   const [editId, setEditId] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
+  const boardRef = useRef<HTMLDivElement>(null);
   const wrapper = useRef<HTMLDivElement>(null);
+  const scheduleRefocus = useCanvasFocusRestore(wrapper, boardRef);
+  const prevEditId = useRef<string | null>(null);
   const { enqueue } = useCanvasOpQueue();
   const guard = useAsyncGuard();
   const nodesRef = useRef<FlowNode[]>([]);
@@ -68,6 +72,9 @@ function BoardView({ ctx, boardId, onChanged }: { ctx: ProjectTabContext; boardI
     setNodes((current) => mergeNodes(current, delta));
     setEdges((current) => mergeEdges(current, { ...delta, removedNodes: delta.removedNodes }));
     setOps(delta.ops);
+    if (delta.removedNodes.length) {
+      setEditId((current) => (current && delta.removedNodes.includes(current) ? null : current));
+    }
   }, [setNodes, setEdges]);
 
   const load = useCallback(async () => {
@@ -82,6 +89,10 @@ function BoardView({ ctx, boardId, onChanged }: { ctx: ProjectTabContext; boardI
   }, [boardId, setNodes, setEdges, guard]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => () => clearTimeout(viewportTimer.current), []);
+  useEffect(() => {
+    if (prevEditId.current !== null && editId === null) scheduleRefocus();
+    prevEditId.current = editId;
+  }, [editId, scheduleRefocus]);
 
   /** One edit at a time, in the order they were made, so a drag that ends right after a new card cannot overtake it. */
   const commit = useCallback((actions: Action[], label?: string): Promise<EditResult | null> => (
@@ -103,7 +114,8 @@ function BoardView({ ctx, boardId, onChanged }: { ctx: ProjectTabContext; boardI
       applyDelta(result.value);
       onChanged();
     });
-  }, [boardId, applyDelta, load, onChanged, enqueue, guard]);
+    if (guard.isAlive()) scheduleRefocus();
+  }, [boardId, applyDelta, load, onChanged, enqueue, guard, scheduleRefocus]);
 
   const centerPoint = useCallback(() => {
     const rect = wrapper.current?.getBoundingClientRect();
@@ -177,8 +189,8 @@ function BoardView({ ctx, boardId, onChanged }: { ctx: ProjectTabContext; boardI
     if (removedNodes.length) steps.push({ type: "deleteNodes", ids: removedNodes.map((node) => node.id) });
     const own = removedEdges.filter((edge) => !gone.has(edge.source) && !gone.has(edge.target)).map((edge) => edge.id);
     if (own.length) steps.push({ type: "deleteEdges", ids: own });
-    if (steps.length) void commit(steps);
-  }, [commit]);
+    if (steps.length) void commit(steps).then(() => { if (guard.isAlive()) scheduleRefocus(); });
+  }, [commit, guard, scheduleRefocus]);
 
   const onMoveEnd = useCallback((_: unknown, viewport: { x: number; y: number; zoom: number }) => {
     clearTimeout(viewportTimer.current);
@@ -211,17 +223,17 @@ function BoardView({ ctx, boardId, onChanged }: { ctx: ProjectTabContext; boardI
   function groupSelected() {
     if (pickable.length) void commit([{ type: "group", ids: pickable.map((node) => node.id) }]);
   }
-  const groupSelectedRef = useRef(groupSelected);
-  groupSelectedRef.current = groupSelected;
 
-  const onKeyDown = useCallback((event: React.KeyboardEvent) => {
-    if (isImeEvent(event) || isTypingTarget(event.target)) return;
-    const mod = event.ctrlKey || event.metaKey;
-    const key = event.key.toLowerCase();
-    if (mod && key === "z") { event.preventDefault(); void step(event.shiftKey ? "redo" : "undo"); }
-    else if (mod && key === "y") { event.preventDefault(); void step("redo"); }
-    else if (mod && key === "g") { event.preventDefault(); groupSelectedRef.current(); }
-  }, [step]);
+  useCanvasShortcuts({
+    enabled: Boolean(doc),
+    wrapperRef: wrapper,
+    editing: editId !== null,
+    canUndo: ops.canUndo,
+    canRedo: ops.canRedo,
+    onUndo: () => { void step("undo"); },
+    onRedo: () => { void step("redo"); },
+    onGroup: groupSelected,
+  });
   const arrange = (action: Action) => { void commit([action]); };
   const ids = selection.nodes;
   const opLabel = (label: string | null) => (label ? t(opLabelKey(label) as never) : "");
@@ -232,7 +244,7 @@ function BoardView({ ctx, boardId, onChanged }: { ctx: ProjectTabContext; boardI
 
   return (
     <BoardContext.Provider value={actions}>
-      <div className="wb-board" data-testid="whiteboard-board" data-board={boardId} data-nodes={nodes.length} onKeyDown={onKeyDown}>
+      <div className="wb-board" ref={boardRef} data-testid="whiteboard-board" data-board={boardId} data-nodes={nodes.length}>
         <div className="wb-toolbar" role="toolbar" aria-label={t("whiteboard.toolbar")} data-testid="whiteboard-toolbar">
           <span className="wb-tool-group">
             <button type="button" data-testid="whiteboard-add-card" onClick={() => void addNode("card")} title={t("whiteboard.addCard")}><StickyNote size={15} aria-hidden="true" /> {t("whiteboard.addCard")}</button>
@@ -280,12 +292,13 @@ function BoardView({ ctx, boardId, onChanged }: { ctx: ProjectTabContext; boardI
           ) : null}
           <span className="wb-status detail-muted" data-testid="whiteboard-status" aria-live="polite">{ids.length ? t("whiteboard.selected", { count: ids.length }) : t("whiteboard.counts", { nodes: nodes.length, edges: edges.length })}</span>
         </div>
-        <div className="wb-canvas" ref={wrapper} data-testid="whiteboard-canvas" data-mode={mode} onDoubleClick={onDoubleClick}>
+        <div className="wb-canvas" ref={wrapper} tabIndex={-1} data-testid="whiteboard-canvas" data-mode={mode} onDoubleClick={onDoubleClick}>
           <ReactFlow<FlowNode, FlowEdge>
             nodes={nodes} edges={edges} nodeTypes={WHITEBOARD_NODE_TYPES}
             onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}
             onNodeDragStart={onNodeDragStart} onNodeDrag={onNodeDrag} onNodeDragStop={onNodeDragStop}
             onConnect={onConnect} onDelete={onDelete} onMoveEnd={onMoveEnd} onSelectionChange={onSelectionChange}
+            onPaneClick={() => { wrapper.current?.focus({ preventScroll: true }); }}
             defaultViewport={doc.board.viewport} minZoom={0.1} maxZoom={4}
             selectionOnDrag={selectMode} panOnDrag={selectMode ? [1, 2] : true} panActivationKeyCode="Space" multiSelectionKeyCode={["Shift", "Meta", "Control"]}
             deleteKeyCode={["Delete", "Backspace"]} zoomOnDoubleClick={false} connectionMode={ConnectionMode.Loose}
