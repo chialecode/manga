@@ -482,7 +482,7 @@ export function DockTopicBar(props: {
               })}
             </ul>
           )}
-          {showWorkBridge && props.workId && workTopics && workTopics.length > 0 ? (
+          {showWorkBridge && workTopics && workTopics.length > 0 ? (
             <div className="dock-work-topics" data-testid="dock-work-topics">
               <div className="dock-work-topics-head">
                 <h4>{workTitle ? t("dock.chat.workTopicsTitle", { title: workTitle }) : t("dock.chat.workTopicsDefault")}</h4>

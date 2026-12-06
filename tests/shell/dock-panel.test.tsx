@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { createTranslator } from "@manga/i18n";
 import { App } from "../../apps/desktop/src/renderer/App.tsx";
 import { Composer } from "../../apps/desktop/src/renderer/components/chat/composer.tsx";
-import { DockContextStrip } from "../../apps/desktop/src/renderer/dock/dock-chat-tab.tsx";
+import { DockContextStrip, DockTopicBar } from "../../apps/desktop/src/renderer/dock/dock-chat-tab.tsx";
 import { captureEditableTarget } from "../../apps/desktop/src/renderer/voice/editable-target.ts";
 import { resetCovers } from "../../apps/desktop/src/renderer/lib/covers.ts";
 import { quoteTags } from "../../apps/desktop/src/renderer/lib/quote-tags.ts";
@@ -881,5 +881,55 @@ describe("Right Dock Chat and All Tabs", () => {
     fireEvent.click(dock().getByTestId("conversation-history"));
     fireEvent.click(await dock().findByTestId("dock-work-topic-move-ses_w1"));
     await waitFor(() => expect(moved.some((m) => m.sessionId === "ses_w1" && (m.scope as { kind: string; id: string })?.id === "prj_1")).toBe(true));
+  });
+
+  it("bridges standalone resource conversations (resourceId without workId) inside a project DockTopicBar (A-152, #191)", async () => {
+    const cited: Array<{ sessionId: string; title: string; workId?: string }> = [];
+    setupDockHost({
+      overrides: {
+        "conversation.current": (input) => {
+          const scope = input.scope as { kind: string; id?: string } | undefined;
+          if (scope?.kind === "resource" && scope.id === "res_solo") {
+            return { conversation: { sessionId: "ses_solo_1", title: "单文件旧讨论", contextId: null, scope, kind: "resource", runCount: 1, updatedAt: "2026-12-06T09:00:00.000Z" } };
+          }
+          return { conversation: null };
+        },
+        "conversation.history": (input) => {
+          const scope = input.scope as { kind: string; id?: string } | undefined;
+          if (scope?.kind === "resource" && scope.id === "res_solo") {
+            return { current: "ses_solo_1", scopeLabel: "独立样片.mp4", items: [] };
+          }
+          return { current: "ses_proj_1", scopeLabel: "演出分析项目", items: [] };
+        },
+      },
+    });
+    render(
+      <DockTopicBar
+        t={t}
+        contextId="prj_1"
+        scope={{ kind: "project", id: "prj_1" }}
+        activeSession={{ sessionId: "ses_proj_1", title: "项目总对话", runCount: 1, updatedAt: "2026-12-06T09:10:00.000Z" }}
+        fallbackTitle="演出分析项目"
+        version={0}
+        formatDate={i18n.formatDate}
+        workId={null}
+        resourceId="res_solo"
+        canProjects
+        onSelectSession={vi.fn()}
+        onNewSession={vi.fn()}
+        onRenameSession={vi.fn(async () => true)}
+        onDeleteSession={vi.fn(async () => true)}
+        onCiteWorkSession={async (sessionId, title, workId) => { cited.push({ sessionId, title, workId }); }}
+        onMoveWorkSessionToProject={vi.fn(async () => true)}
+        onError={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("conversation-history"));
+    const section = await screen.findByTestId("dock-work-topics");
+    expect(section.textContent).toContain("《独立样片.mp4》的作品对话");
+    expect(within(section).getByTestId("dock-work-topic-ses_solo_1")).toBeTruthy();
+    fireEvent.click(within(section).getByTestId("dock-work-topic-cite-ses_solo_1"));
+    expect(cited).toEqual([{ sessionId: "ses_solo_1", title: "单文件旧讨论", workId: undefined }]);
   });
 });
