@@ -306,7 +306,7 @@ export async function runFrameWalk(env: FrameEnv): Promise<void> {
   const aboutVersion = updateOpen ? await js<string>(view, `document.querySelector('[data-testid="update-current-version"]')?.textContent ?? ""`) : "";
   const license = updateOpen ? await js<string>(view, `document.querySelector('[data-testid="update-license"]')?.textContent ?? ""`) : "";
   await leaveSettings(view);
-  if (!aboutVersion || aboutVersion === "-" || license !== "Apache-2.0") historyProblems.push(`Settings > Update does not show the version and license (${aboutVersion}, ${license})`);
+  if (!aboutVersion || aboutVersion === "-" || license !== "MIT") historyProblems.push(`Settings > Update does not show the version and license (${aboutVersion}, ${license})`);
   observe("frame-history-menu", historyProblems.length === 0, { problems: historyProblems, history, aboutVersion, license });
 
   // ---- 4. dragging the dividers with the real mouse, remembered, put back on a double click -----------------------------------------------------------

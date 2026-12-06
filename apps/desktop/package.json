@@ -6,6 +6,7 @@
   "author": "MANGA",
   "homepage": "https://manga.invalid",
   "copyright": "Copyright © 2026 MANGA",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "main": ".vite/build/main.cjs",

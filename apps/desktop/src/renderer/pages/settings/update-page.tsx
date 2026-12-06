@@ -39,7 +39,7 @@ export function UpdatePage(props: {
   // What the about box used to give (A-136): the facts above and the license, as text to paste into a report. No local path is in it.
   const [copied, setCopied] = useState(false);
   const copySummary = async () => {
-    const summary = [`MANGA ${versionText}`, `${t("about.channel")}: ${channelLabel}`, `${t("about.commit")}: ${commitText}`, `${t("about.builtAt")}: ${builtAtRaw || "-"}`, `${t("about.license")}: Apache-2.0`].join("\n");
+    const summary = [`MANGA ${versionText}`, `${t("about.channel")}: ${channelLabel}`, `${t("about.commit")}: ${commitText}`, `${t("about.builtAt")}: ${builtAtRaw || "-"}`, `${t("about.license")}: MIT`].join("\n");
     try { await navigator.clipboard?.writeText?.(summary); setCopied(true); } catch { setCopied(false); }
   };
 
@@ -62,7 +62,7 @@ export function UpdatePage(props: {
           <span data-testid="update-built-at">{builtAtText}</span>
         </SettingsRow>
         <SettingsRow label={t("about.license")}>
-          <span data-testid="update-license">Apache-2.0</span>
+          <span data-testid="update-license">MIT</span>
         </SettingsRow>
         <SettingsRow label={t("about.copy")}>
           <span className="flex items-center gap-2">

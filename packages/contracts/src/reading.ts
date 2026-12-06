@@ -291,7 +291,7 @@ export const PARSER_CANDIDATES = [
   {
     id: "candidate:text-nfc-lf-v1",
     format: "txt",
-    license: "in-repo adapter, Apache-2.0",
+    license: "in-repo adapter, MIT",
     offline: true,
     sourceMap: "unicode code points after NFC/LF",
     replaceable: true,
@@ -309,7 +309,7 @@ export const PARSER_CANDIDATES = [
   {
     id: "candidate:mobi-palmdoc-v1",
     format: "mobi",
-    license: "in-repo PalmDOC/MOBI adapter, Apache-2.0",
+    license: "in-repo PalmDOC/MOBI adapter, MIT",
     offline: true,
     sourceMap: "body plus page-N parts split on page breaks; recindex and kindle:embed image references; uncompressed and PalmDOC compression; encrypted MOBI rejected",
     replaceable: true,

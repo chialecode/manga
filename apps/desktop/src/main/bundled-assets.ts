@@ -35,6 +35,7 @@ export const REQUIRED_ASSETS = [
   "parse-worker", "pdfjs-main", "pdfjs-worker",
   "jassub-wasm", "jassub-wasm-modern", "jassub-worker", "subtitle-font", "subtitle-font-license",
   "app-icon-ico", "app-icon-png",
+  "app-license", "third-party-notices",
 ] as const;
 
 /** The plugin packages a packaged application carries; a development build offers the ones built into `dist/plugins`. */

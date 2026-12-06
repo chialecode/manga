@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%2011%20x64-lightgrey.svg" alt="Platform: Windows 11 x64" />
   <img src="https://img.shields.io/badge/status-开发中-orange.svg" alt="Status: 开发中" />
 </p>
@@ -121,4 +121,4 @@ Electron 45、React 19、TypeScript 7、Vite、Tailwind CSS 与 Radix UI、dockv
 
 安全问题请按 [SECURITY.md](SECURITY.md) 私下报告，不要公开披露可利用细节、真实密钥或私人内容。
 
-项目采用 [Apache License 2.0](LICENSE)。随包的 FFmpeg（LGPL）、JASSUB、Silero VAD、GTCRN 等第三方组件按各自许可证附带声明，项目许可证不改变它们的义务。
+项目采用 [MIT](LICENSE)。随包的 FFmpeg（LGPL）、JASSUB、Silero VAD、GTCRN 等第三方组件及打包的开源依赖按各自许可证附带声明（见 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)），项目许可证不改变它们的义务。

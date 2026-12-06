@@ -222,7 +222,7 @@ Windows 原生构建优先在独立打包暂存目录对 better-sqlite3 执行 @
 | 视频播放 | Chromium `<video>`，经自定义 `manga-media:` 协议流式读取；`protocol.handle` + `net.fetch(file:)` 不处理 Range，所以自行返回 206/416。Windows 上 HEVC 走 D3D11 硬件解码，没有软件回退 | libmpv：在 Electron 中需要原生插件和实验性 `sharedTexture`，默认 GPL；播放副本已能覆盖无硬件 HEVC |
 | 探测、帧时间戳、字幕与字体提取、重封装、播放副本 | FFmpeg 8.1 LGPL 构建（BtbN 维护的 `win64-lgpl-shared-8.1`；仓库已迁到 `FFmpeg-Builds/FFmpeg-Builds`，旧地址 301 跳转，2026-11-12 核对；锁文件钉月末构建），子进程调用。LGPL 变体含 HEVC 解码器、AAC 编码器、NVENC/AMF/QSV 硬件编码、SVT-AV1、libvpx、libopus、libass，没有 GPL 专属的 x264/x265；粗剪也用同一工具 | mediabunny 1.61.0（MPL-2.0）不读取 ASS 与字体附件，记为备选；`ffmpeg-static` 是 GPL 构建；openh264 默认不用（自编译二进制不在 Cisco 专利许可范围内，Q-17） |
 | 无硬件 HEVC 与不支持音轨 | 本地播放副本：视频优先用硬件 H.264 编码，没有则用 SVT-AV1 快速预设（Chromium 用 dav1d 软件解码）；音频转 AAC；保持原时间戳（VFR 不改帧率） | — |
-| ASS 渲染 | JASSUB 2.5.16（libass 编译为 WASM）；npm 许可声明含 MIT、ISC、LGPL-2.1+、FTL/GPL-2.0 等组件，随包附声明。JASSUB 没有指定默认字体时回退到只含西文字形的内置字体，样式字体缺失的中文会画成方块，所以随包放一个含中日文字形的开源字体作默认字体（Noto Sans CJK 简体中文子集，OFL-1.1，约 8 MiB，不含韩文）；它不可用时才用本机字体 | 不自写 ASS 排版；系统字体查询在开发机上没有加载成功，不能作为唯一依赖 |
+| ASS 渲染 | JASSUB 2.5.16（libass 编译为 WASM）；npm 许可声明含 MIT、ISC、LGPL-2.1+、FTL/GPL-2.0 等组件，随包附声明；其传递依赖 `rvfc-polyfill`（GPL-3.0）因 Electron 原生支持 `requestVideoFrameCallback`，构建时由 `apps/desktop/stubs/rvfc-polyfill.mjs` 替换为空桩、不进入渲染进程产物。JASSUB 没有指定默认字体时回退到只含西文字形的内置字体，样式字体缺失的中文会画成方块，所以随包放一个含中日文字形的开源字体作默认字体（Noto Sans CJK 简体中文子集，OFL-1.1，约 8 MiB，不含韩文）；它不可用时才用本机字体 | 不自写 ASS 排版；系统字体查询在开发机上没有加载成功，不能作为唯一依赖 |
 | 多音轨 | Chromium `audioTracks`（Blink 特性 `AudioVideoTracks`）；不可用时用 FFmpeg 把所选音轨重封装到缓存 | — |
 | 漫画 CBZ 与本地元数据 | yauzl 3.4.0（MIT）按需读取单个条目；`ComicInfo.xml` 按 Anansi Project 规范解析 | JSZip 需要整包载入内存，不适合数百 MB 的 CBZ（资料包继续用 JSZip） |
 | 缩略图与封面 | sharp 0.35.5（Apache-2.0） | Electron `nativeImage` 同步解码会阻塞主进程 |

@@ -253,11 +253,11 @@ export async function runUpdateSmoke(input: {
         detail.release = { noMenus, openedRel, ...relFacts, copiedLength: relCopied.length, hasLocalPath: relHasLocalPath };
         if (noMenus.length) problems.push(`the title bar still has ${noMenus.join(", ")}`);
         if (!openedRel) problems.push("release Settings › Update did not open");
-        if (relFacts.version !== "0.1.1" || relFacts.channel !== "正式版" || relFacts.commit !== commit || relFacts.license !== "Apache-2.0" || !relFacts.builtAt || relFacts.builtAt === "—") {
+        if (relFacts.version !== "0.1.1" || relFacts.channel !== "正式版" || relFacts.commit !== commit || relFacts.license !== "MIT" || !relFacts.builtAt || relFacts.builtAt === "—") {
           problems.push(`release version facts mismatch: ${JSON.stringify(relFacts)}`);
         }
         if (relFacts.devMode || !relFacts.checkBtn) problems.push("release Settings › Update should offer the check and no dev-mode notice");
-        if (!relCopied.includes("MANGA 0.1.1") || !relCopied.includes("正式版") || !relCopied.includes(commit) || !relCopied.includes("Apache-2.0") || relHasLocalPath) {
+        if (!relCopied.includes("MANGA 0.1.1") || !relCopied.includes("正式版") || !relCopied.includes(commit) || !relCopied.includes("MIT") || relHasLocalPath) {
           problems.push("release copied version text invalid or contained local path");
         }
 
