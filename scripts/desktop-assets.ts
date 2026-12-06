@@ -174,6 +174,13 @@ export function stageBundledAssets(resourcesDir: string, sources: Sources): Asse
   assets.push(record(resourcesDir, "app-icon-ico", "icon.ico"));
   assets.push(record(resourcesDir, "app-icon-png", "icon.png"));
 
+  // Application MIT license and consolidated third-party notices (including full Apache-2.0 text for bundled dependencies).
+  for (const [id, fileName] of [["app-license", "LICENSE"], ["third-party-notices", "THIRD-PARTY-NOTICES.txt"]] as const) {
+    if (!existsSync(path.join(root, fileName))) fail(`${fileName} is missing from ${root}`);
+    copyFiles(root, resourcesDir, [fileName]);
+    assets.push(record(resourcesDir, id, fileName));
+  }
+
   // PDF.js: its CMaps, standard fonts and WebAssembly decoders, and the offline build the main process and the parse worker load.
   // It sits beside the unpacked native modules because it looks for `@napi-rs/canvas` (to paint pages) by walking up from its own file.
   const pdfjs = path.join(root, "node_modules", "pdfjs-dist");
@@ -200,6 +207,7 @@ export function stageBundledAssets(resourcesDir: string, sources: Sources): Asse
       { name: "ONNX Runtime Web", version: ortVersion, license: "MIT", source: "https://github.com/microsoft/onnxruntime", files: ["vad/ort/LICENSE"] },
       { name: fontLock.name, version: fontLock.version, license: fontLock.license, source: `https://github.com/notofonts/noto-cjk/tree/${fontLock.commit}`, files: ["subtitle-font/LICENSE"] },
       { name: "PDF.js", version: (JSON.parse(readFileSync(path.join(pdfjs, "package.json"), "utf8")) as { version: string }).version, license: "Apache-2.0", source: "https://github.com/mozilla/pdf.js", files: [`${PDFJS_DIR}/LICENSE`] },
+      { name: "Bundled Open-Source Dependencies", version: "see THIRD-PARTY-NOTICES.txt", license: "Apache-2.0, MIT, LGPL-3.0-or-later, LGPL-2.1-or-later, ISC, BSD", source: "https://github.com/chialecode/manga/blob/main/THIRD-PARTY-NOTICES.txt", files: ["THIRD-PARTY-NOTICES.txt"] },
     ],
     assets,
   };

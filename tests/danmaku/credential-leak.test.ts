@@ -108,4 +108,14 @@ describe("a build with credentials puts them in the main process and nowhere the
     expect(text).not.toContain(FAKE.secret);
     expect(text).not.toContain(FAKE.id);
   });
+
+  it("stubs out the dead GPL-3.0 rvfc-polyfill from both renderer builds while still bundling jassub", () => {
+    for (const [label, dir] of [["main_window", out.renderer], ["light_window", out.lightRenderer]] as const) {
+      const files = filesIn(dir);
+      expect(files.some((file) => /jassub/i.test(path.basename(file))), label).toBe(true);
+      expect(contains(dir, "_rvfcpolyfillmap"), label).toEqual([]);
+      expect(contains(dir, "node_modules/rvfc-polyfill"), label).toEqual([]);
+      expect(contains(dir, "rvfc-polyfill/index.js"), label).toEqual([]);
+    }
+  });
 });

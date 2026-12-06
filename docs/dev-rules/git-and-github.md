@@ -117,7 +117,7 @@ node scripts/verify.mjs
 - Actions 默认令牌只读，不允许 Actions 创建/批准 PR；日常验证 workflow（`ci.yml`）不包含写权限或 secrets。每周正式版构建检查工作流（`release.yml`，`Release Build Check`）所有 job 同样只声明 `contents: read`（零 `contents: write`、不创建标签或 GitHub Release），两把签名私钥仅存于只允许 `main` 分支部署的 `release` 环境 secrets（`MANGA_PLUGIN_SIGNING_KEY_PEM`、`MANGA_UPDATE_SIGNING_KEY_PEM`），不设仓库级全局 secret。
 - 保持 Secret scanning 和 Push protection 开启。忽略规则只是减少误提交，仍需人工核对暂存区；若秘密已经泄露，优先撤销或轮换凭据。
 - 使用 GitHub 私密漏洞报告作为安全入口，处理范围见 [SECURITY.md](../../SECURITY.md)。不编造邮箱、支持时限或不存在的发行版本。
-- 项目许可证已确认为 [Apache-2.0](../../LICENSE)；额外贡献权利安排、发布签名和安装包发布方式仍见 [Q-09](https://github.com/chialecode/manga/issues/48)。不擅自变更已确认许可；提交的 DCO 签名按第 1.2 节执行。
+- 项目许可证已确认为 [MIT](../../LICENSE)（第三方开源声明见 [THIRD-PARTY-NOTICES.txt](../../THIRD-PARTY-NOTICES.txt)）；额外贡献权利安排、发布签名和安装包发布方式仍见 [Q-09](https://github.com/chialecode/manga/issues/48)。不擅自变更已确认许可；提交的 DCO 签名按第 1.2 节执行。
 
 `issue_creation_policy` 与 `pull_request_creation_policy` 不在 REST 仓库接口里返回，用 GraphQL 仓库字段 `issueCreationPolicy` / `pullRequestCreationPolicy` 核对。维护者在 Settings 中调整配置后，应同步相应 JSON、规则正本和验证记录。通过 API 更新时，先读取当前值，只提交差异；请求串行执行，变更请求之间至少间隔一秒，出错停止而非盲目重放。完成后一轮核对即可，不安排定时巡检或自动纠偏。
 

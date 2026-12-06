@@ -33,4 +33,4 @@ MANGA 已有可运行的桌面应用与每周例行的正式版构建检查，�
 
 只有协作者能建 issue 和 PR。外部反馈、缺陷和建议请使用 [Discussions](https://github.com/chialecode/manga/discussions)，有价值的由维护者整理成 issue。
 
-项目采用 [Apache-2.0](LICENSE)。提交贡献须具有相应权利；是否额外采用贡献协议、产品签名及分发方式见 [#48](https://github.com/chialecode/manga/issues/48)。第三方依赖按其许可证保留必要声明，项目许可证不改变依赖义务。安全问题通过[私密漏洞报告](SECURITY.md)提交。
+项目采用 [MIT](LICENSE)。提交贡献须具有相应权利；是否额外采用贡献协议、产品签名及分发方式见 [#48](https://github.com/chialecode/manga/issues/48)。第三方依赖按其许可证保留必要声明（见 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)），项目许可证不改变依赖义务。安全问题通过[私密漏洞报告](SECURITY.md)提交。

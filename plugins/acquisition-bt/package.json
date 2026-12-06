@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "BitTorrent acquisition engine: the first-party plugin that runs the transfer in its own process.",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "dependencies": {
     "webtorrent": "3.0.21"
   },

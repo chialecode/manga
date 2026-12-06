@@ -98,7 +98,7 @@ describe("Section 6 UI: About MANGA, Settings › Update, Top-Bar Ready Banner &
     expect(screen.getByTestId("update-current-channel").textContent).toBe("正式版");
     expect(screen.getByTestId("update-current-commit").textContent).toBe("c79f49a");
     expect(screen.getByTestId("update-built-at").textContent).toContain("2026");
-    expect(screen.getByTestId("update-license").textContent).toBe("Apache-2.0");
+    expect(screen.getByTestId("update-license").textContent).toBe("MIT");
     expect(screen.queryByTestId("update-dev-mode")).toBeNull();
     expect(screen.getByTestId("update-check-now")).toBeTruthy();
 
@@ -109,7 +109,7 @@ describe("Section 6 UI: About MANGA, Settings › Update, Top-Bar Ready Banner &
     expect(copied).toContain("MANGA 0.1.3");
     expect(copied).toContain("正式版");
     expect(copied).toContain("c79f49a");
-    expect(copied).toContain("Apache-2.0");
+    expect(copied).toContain("MIT");
     expect(copied).not.toMatch(/[A-Za-z]:\\|\/Users\/|AppData/);
 
     cleanup();

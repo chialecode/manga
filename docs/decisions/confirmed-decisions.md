@@ -17,7 +17,7 @@
 | A-15 | 基础技术按 ADR-0007 实施，后续新增选型在需要时决定 | 本次沿用选型答复；无需重复询问已选库 |
 | A-16 | 资源、工程及所有安装目录外的应用生成内容位置均由用户配置；开发/正式路径隔离；默认位置已由 A-118 取代（原为系统文档目录） | 需求 DATA-04、UI-04；本次目录答复 |
 | A-17 | 首版中文 UI，保留多语言扩展 | 需求 UI-05、设计规则；本次语言答复 |
-| A-18 | 项目采用 Apache-2.0 | 根 [LICENSE](../../LICENSE)；本次许可证答复 |
+| A-18 | 项目采用 MIT（原 2026-09-19 决定为 Apache-2.0，2026-12-06 迁移为 MIT） | 根 [LICENSE](../../LICENSE)、[THIRD-PARTY-NOTICES.txt](../../THIRD-PARTY-NOTICES.txt) |
 | A-19 | 公开内容只描述本项目，不保留外部工程参考关系、私密材料或本机专属环境信息 | [文档治理](../governance/documentation-policy.md)、[质量门禁](../dev-rules/quality-gates.md)；本次发布前检查要求 |
 | A-20 | **（已由 A-138 替代）** 开发采用 A 规划 → B 连续执行/自检 → A 集中审查；本地 Git 准备按任务处理，A 直接修局部问题，较大缺口整批返工，非阻塞审批/配置/人工项集中交付，真正阻塞决定只暂停依赖部分 | [开发协作](../dev-rules/development-workflow.md#agent-handoff)、[连续执行](../dev-rules/development-workflow.md#continuous-execution)、[Git 节奏](https://github.com/chialecode/manga/blob/bd03185/docs/dev-rules/git-and-github.md#1-本地优先与工作节奏)；2026-09-19 用户明确要求少打断、统一审批并减少 A/B 往返，不改变产品 Agent 权限或外部操作授权 |
 | A-21 | **（已由 A-138 替代）** 一个阶段（里程碑或明确子阶段）一个分支、一个提交：push 前阶段内的实现、返工、审查记录、修复与人工反馈修复全部 amend 进该提交，消息描述最终结果；不按执行角色、审查轮次、内容类型或“独立功能/修复”拆分，只有不同阶段分别提交。已推送提交默认追加修复，远端改写需明确授权 | [Git 审查提交规则](https://github.com/chialecode/manga/blob/bd03185/docs/dev-rules/git-and-github.md#review-commits)、[ADR-0002](0002-local-first-github.md)；2026-09-19 用户要求减少审查过程提交，并明确此前两个已有阶段保留独立提交；2026-10-03 用户重申一个阶段的提交不再区分、全部 amend，替代原“独立交付分别提交”的表述 |
