@@ -622,6 +622,15 @@
       "noteContent": false
     },
     {
+      "commandId": "conversation.promoteToProject",
+      "moduleId": "manga.agent",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
       "commandId": "conversation.rename",
       "moduleId": "manga.agent",
       "owner": true,
@@ -1979,6 +1988,15 @@
       "agentProject": false,
       "agentOptIn": false,
       "noteContent": true
+    },
+    {
+      "commandId": "notes.setWork",
+      "moduleId": "manga.notes",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
     },
     {
       "commandId": "notes.split",

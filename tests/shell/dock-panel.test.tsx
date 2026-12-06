@@ -777,4 +777,104 @@ describe("Right Dock Chat and All Tabs", () => {
     fireEvent.click(mainAgent.getByTestId("conversation-history"));
     await waitFor(() => expect(host.of("conversation.history").some((c) => c.input.scope?.kind === "work" && c.input.scope?.id === "wv")).toBe(true));
   });
+
+  it("disables direct note creation on ProjectHome dock, bridges work conversations in project dock switcher, and promotes outside work conversation to a new project (A-152, A-157, #191)", async () => {
+    const promoted: Array<Record<string, unknown>> = [];
+    const moved: Array<Record<string, unknown>> = [];
+    const host = setupDockHost({
+      overrides: {
+        "project.get": () => ({
+          project: { id: "prj_1", name: "演出分析项目", goal: "", status: "active", modelConnectionId: null, counts: {} },
+          materials: [],
+          terms: [],
+          sessions: [],
+          pendingNotes: [],
+        }),
+        "conversation.history": (input) => {
+          const scope = input.scope as { kind: string; id?: string } | undefined;
+          if (scope?.kind === "work" && scope.id === "wv") {
+            return {
+              current: "ses_w1",
+              scopeLabel: "合成动画",
+              items: [{ sessionId: "ses_w2", title: "分镜节奏拆解", excerpt: "节奏很快", runCount: 1, updatedAt: "2026-11-28T08:00:00.000Z" }],
+            };
+          }
+          return { current: "ses_proj_1", scopeLabel: "演出分析项目", items: [] };
+        },
+        "conversation.current": (input) => {
+          const scope = input.scope as { kind: string; id?: string } | undefined;
+          if (scope?.kind === "project" && scope.id === "prj_1") {
+            return { conversation: { sessionId: "ses_proj_1", title: "项目总对话", contextId: "prj_1", scope, kind: "project", runCount: 1, updatedAt: "2026-11-28T09:20:00.000Z" } };
+          }
+          if (scope?.kind === "work" && scope.id === "wv") {
+            return { conversation: { sessionId: "ses_w1", title: "角色动机讨论", contextId: null, scope, kind: "work", runCount: 2, updatedAt: "2026-11-28T09:10:00.000Z" } };
+          }
+          return { conversation: null };
+        },
+        "session.stream": (input) => ({
+          sessionId: input.sessionId,
+          scope: input.sessionId === "ses_proj_1" ? { kind: "project", id: "prj_1" } : { kind: "work", id: "wv" },
+          items: input.sessionId === "ses_w1"
+            ? [{ kind: "user", id: "u1", at: "2026-11-28T09:05:00.000Z", runId: "r1", text: "主角为什么转身", quickTask: null }, { kind: "agent", id: "a1", at: "2026-11-28T09:06:00.000Z", runId: "r1", status: "succeeded", text: "因为前文埋了伏笔。", error: null }]
+            : [],
+          refs: [],
+          hasMore: false,
+        }),
+        "conversation.move": (input) => {
+          moved.push(input);
+          return { conversation: { sessionId: input.sessionId, title: "角色动机讨论", contextId: "prj_1", scope: { kind: "project", id: "prj_1" }, kind: "project", runCount: 2, updatedAt: "2026-11-28T09:25:00.000Z" } };
+        },
+        "conversation.promoteToProject": (input) => {
+          promoted.push(input);
+          return {
+            project: { id: "prj_new", name: "合成动画", goal: "", status: "active", modelConnectionId: null, counts: {} },
+            conversation: { sessionId: input.sessionId, title: "角色动机讨论", contextId: "prj_new", scope: { kind: "project", id: "prj_new" }, kind: "project", runCount: 2, updatedAt: "2026-11-28T09:30:00.000Z" },
+          };
+        },
+      },
+    });
+    render(<App />);
+
+    // 1. Outside project on a work reader: "转为新项目" button is present on DockTopicBar and invokes conversation.promoteToProject.
+    await openVideoReader();
+    await waitFor(() => expect(dock().getByTestId("dock-chat-promote-project")).toBeTruthy());
+    fireEvent.click(dock().getByTestId("dock-chat-promote-project"));
+    await waitFor(() => expect(promoted).toEqual([{ sessionId: "ses_w1" }]));
+
+    // 2. Switch into prj_1 -> ProjectHome right dock hides dock-note-input and shows dock-note-project-hint.
+    fireEvent.click(screen.getByTestId("context-open-prj_1"));
+    await waitFor(() => expect(dock().getByTestId("dock-scope-header").textContent).toContain("演出分析项目"));
+    openDockKind("note");
+    await waitFor(() => expect(dock().getByTestId("dock-note-project-hint")).toBeTruthy());
+    expect(dock().queryByTestId("dock-note-input")).toBeNull();
+
+    // 3. Open the video reader INSIDE prj_1 -> dock stays bound to prj_1 conversation, AND topic switcher exposes "《合成动画》的作品对话".
+    fireEvent.click(dock().getByTestId("dock-tab-chat"));
+    fireEvent.click(screen.getByTestId("sidebar-entry-library"));
+    const activeHost = () => within(document.querySelector<HTMLElement>('[data-testid="context-host"][data-active="true"]')!);
+    fireEvent.click(await activeHost().findByTestId("section-all-video"));
+    fireEvent.click(await activeHost().findByTestId("open-res_v1"));
+    await waitFor(() => expect(activeHost().getByTestId("page-work")).toBeTruthy());
+    await waitFor(() => expect((activeHost().getByTestId("work-read") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(activeHost().getByTestId("work-read"));
+    await waitFor(() => expect(dock().getByTestId("dock-scope-header").textContent).toContain("演出分析项目"));
+    await waitFor(() => expect(dock().getByTestId("conversation-title").textContent).toBe("项目总对话"));
+
+    fireEvent.click(dock().getByTestId("conversation-history"));
+    const workSection = await dock().findByTestId("dock-work-topics");
+    expect(workSection.textContent).toContain("《合成动画》的作品对话");
+    expect(within(workSection).getByTestId("dock-work-topic-ses_w1")).toBeTruthy();
+
+    // View read-only preview modal without leaving the video reader.
+    fireEvent.click(within(workSection).getByTestId("dock-work-topic-view-ses_w1"));
+    const preview = await screen.findByTestId("dock-work-topic-preview");
+    await waitFor(() => expect(preview.textContent).toContain("因为前文埋了伏笔"));
+    fireEvent.click(screen.getByTestId("dock-work-preview-cite"));
+    await waitFor(() => expect(host.of("conversation.setRefs").some((c) => (c.input.refs as Array<{ kind: string; targetId: string }>).some((r) => r.kind === "conversation" && r.targetId === "ses_w1"))).toBe(true));
+
+    // One-click move work conversation into the current project.
+    fireEvent.click(dock().getByTestId("conversation-history"));
+    fireEvent.click(await dock().findByTestId("dock-work-topic-move-ses_w1"));
+    await waitFor(() => expect(moved.some((m) => m.sessionId === "ses_w1" && (m.scope as { kind: string; id: string })?.id === "prj_1")).toBe(true));
+  });
 });

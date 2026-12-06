@@ -163,6 +163,12 @@ export function agentModule(app: AgentHost): MangaModule {
         const input = envelope.input as { sessionId: string; scope?: ConversationScope; contextId?: ContextId };
         return { conversation: app.conversations.move(input.sessionId, scopeFromInput(input)) };
       });
+      app.runtime.registerCommand("manga.agent", "conversation.promoteToProject", (envelope) => {
+        ownerOnly(envelope);
+        app.assertWritable();
+        const input = envelope.input as { sessionId: string; name?: string; goal?: string };
+        return app.conversations.promoteToProject(input.sessionId, input, app.projects);
+      });
       app.runtime.registerCommand("manga.agent", "conversation.setRefs", (envelope) => {
         ownerOnly(envelope);
         app.assertWritable();
@@ -396,6 +402,21 @@ function readCreativeRefExcerpt(
     const lines = clips.map((clip, i) => `${i + 1}. ${clip.label || "片段"} (${clip.in_ms}ms - ${clip.out_ms}ms)`);
     return { kind, id: targetId, title: cut.title, text: lines.join("\n").slice(0, 4000) };
   }
+  if (kind === "conversation") {
+    const ses = sqlite.prepare("SELECT title FROM agent_sessions WHERE id = ?").get(targetId) as { title: string } | undefined;
+    if (!ses) return null;
+    const msgs = sqlite.prepare(
+      `SELECT m.role AS role, m.text AS text
+       FROM agent_messages m JOIN agent_runs r ON r.id = m.run_id
+       WHERE r.session_id = ? AND m.role IN ('user', 'assistant')
+       ORDER BY r.created_at, m.rowid
+       LIMIT 40`,
+    ).all(targetId) as Array<{ role: string; text: string }>;
+    const lines = msgs
+      .map((m) => `${m.role === "user" ? "用户" : "助手"}：${m.text.trim()}`)
+      .filter((line) => line.length > 3);
+    return { kind, id: targetId, title: ses.title, text: lines.join("\n").slice(0, 4000) };
+  }
   return null;
 }
 
@@ -488,7 +509,7 @@ export async function sendAgent(app: AgentHost, envelope: CommandEnvelope, signa
       explicitRefCaptureIds.add(ref.target_id);
     } else if (ref.kind === "screenshot") {
       explicitRefScreenshotIds.add(ref.target_id);
-    } else if (ref.kind === "whiteboard" || ref.kind === "mindmap" || ref.kind === "draft" || ref.kind === "roughcut" || ref.kind === "excerpt") {
+    } else if (ref.kind === "conversation" || ref.kind === "whiteboard" || ref.kind === "mindmap" || ref.kind === "draft" || ref.kind === "roughcut" || ref.kind === "excerpt") {
       const excerpt = readCreativeRefExcerpt(app, ref.kind, ref.target_id);
       if (excerpt) refCreativeExcerpts.push(excerpt);
     }

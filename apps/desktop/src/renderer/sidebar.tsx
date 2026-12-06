@@ -230,7 +230,18 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
   async function move(item: SidebarItem, contextId: ContextId) {
     const result = await attempt("conversation.move", { sessionId: item.open.id, contextId });
     if (!result.ok) { s.setError(result.error.message); return; }
+    if (contextId) s.changedProjects();
     s.conversationsChanged();
+  }
+
+  async function promoteToProject(item: SidebarItem) {
+    const result = await attempt<{ project: { id: string; name: string } }>("conversation.promoteToProject", { sessionId: item.open.id });
+    if (!result.ok) { s.setError(result.error.message); return; }
+    s.changedProjects();
+    s.conversationsChanged();
+    done();
+    await s.open.project(result.value.project.id);
+    s.setNotice(t("dock.chat.promotedProject", { name: result.value.project.name }));
   }
 
   async function removeFromProject(item: SidebarItem) {
@@ -305,10 +316,15 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
         });
       }
       if (item.open.general) {
+        const canPromote = item.contextId === null && s.facets.has("projects")
+          && (item.owner?.kind === "work" || item.open.place?.kind === "work" || item.open.place?.kind === "resource");
+        if (canPromote) {
+          items.push({ id: "promote-project", label: t("sidebar.menu.promoteProject"), separatorBefore: true, onSelect: () => void promoteToProject(item) });
+        }
         const moveProjects = data?.projects ?? projects.map((group) => ({ id: group.contextId!, name: group.name }));
         const targets: Array<{ id: ContextId; name: string }> = [{ id: null, name: t("sidebar.recent") }, ...moveProjects.map((project) => ({ id: project.id, name: project.name }))];
         targets.filter((place) => place.id !== item.contextId).slice(0, 12).forEach((place, index) => {
-          items.push({ id: `move-${index}`, label: t("sidebar.menu.moveTo", { name: place.name }), separatorBefore: index === 0, onSelect: () => void move(item, place.id) });
+          items.push({ id: `move-${index}`, label: t("sidebar.menu.moveTo", { name: place.name }), separatorBefore: index === 0 && !canPromote, onSelect: () => void move(item, place.id) });
         });
       }
       items.push({ id: "delete", label: t("sidebar.menu.delete"), danger: true, separatorBefore: true, onSelect: () => setAsking(item) });

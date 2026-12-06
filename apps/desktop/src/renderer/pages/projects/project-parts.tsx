@@ -12,17 +12,150 @@ export type Material = { id: string; kind: string; targetId: string; label: stri
   /** What a package recorded of a reference that is not in this profile: enough to read what it was. */
   snapshot?: { text: string; takenAt: string } };
 export type Term = { id: string; term: string; heard: string | null; note: string | null };
+export type PendingNote = { materialId: string; objectId: string; title: string; preview: string; updatedAt: string };
 export type ProjectDetail = {
   project: { id: string; name: string; goal: string; status: "active" | "archived"; modelConnectionId: string | null; counts: Record<string, number> };
   materials: Material[];
   terms: Term[];
   sessions: Array<{ sessionId: string; title: string; updatedAt: string }>;
+  pendingNotes?: PendingNote[];
 };
 type Recording = { id: string; title?: string; createdAt?: string; state?: string };
 
 /** What can be picked from a list here; the other kinds are added from their own pages with "加入项目". */
 const PICKABLE = ["work", "note", "recording"] as const;
 type Pickable = (typeof PICKABLE)[number];
+
+/**
+ * Pending work-less project notes (A-152): notes referenced by this project without a work or resource anchor.
+ * They already appear in Note view's "随手记" and are never converted automatically; the user can explicitly link
+ * each note to a work or copy it into a project draft here.
+ */
+export function PendingNotesBanner(props: {
+  t: T;
+  projectId: string;
+  notes: PendingNote[];
+  canConvertDraft: boolean;
+  onOpenNote: (note: PendingNote) => void;
+  onChanged: () => void;
+  onError: (message: string) => void;
+  onNotice: (message: string) => void;
+}) {
+  const { t, notes } = props;
+  const [linkingId, setLinkingId] = useState<string | null>(null);
+  const [pickedWork, setPickedWork] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const guard = useAsyncGuard();
+
+  if (notes.length === 0) return null;
+
+  async function linkToWork(note: PendingNote) {
+    if (!pickedWork || busyId) return;
+    setBusyId(note.objectId);
+    const res = await attempt<{ workTitle?: string | null }>("notes.setWork", { objectId: note.objectId, workId: pickedWork });
+    if (!guard.isAlive()) return;
+    setBusyId(null);
+    if (!res.ok) { props.onError(res.error.message); return; }
+    setLinkingId(null);
+    setPickedWork(null);
+    props.onNotice(t("projects.pendingNotes.linked", { work: res.value.workTitle ?? "" }));
+    props.onChanged();
+  }
+
+  async function convertToDraft(note: PendingNote) {
+    if (busyId) return;
+    setBusyId(note.objectId);
+    const fetched = await attempt<{ title?: string; document?: { blocks?: Array<{ text?: string }> } }>("notes.get", { objectId: note.objectId });
+    if (!guard.isAlive()) return;
+    if (!fetched.ok) { setBusyId(null); props.onError(fetched.error.message); return; }
+    const text = (fetched.value.document?.blocks ?? []).map((b) => (b.text ?? "").trim()).filter(Boolean).join("\n\n");
+    const title = (fetched.value.title || note.title || t("notes.titlePlaceholder")).slice(0, 200);
+    const created = await attempt("draft.create", { projectId: props.projectId, title, text });
+    if (!guard.isAlive()) return;
+    if (!created.ok) { setBusyId(null); props.onError(created.error.message); return; }
+    const removed = await attempt("project.removeMaterial", { projectId: props.projectId, materialId: note.materialId });
+    if (!guard.isAlive()) return;
+    setBusyId(null);
+    if (!removed.ok) { props.onError(removed.error.message); return; }
+    props.onNotice(t("projects.pendingNotes.convertedDraft", { title }));
+    props.onChanged();
+  }
+
+  return (
+    <section className="project-pending-notes" data-testid="project-pending-notes" aria-label={t("projects.pendingNotes.title", { count: notes.length })}>
+      <header className="project-pending-notes-head">
+        <strong>{t("projects.pendingNotes.title", { count: notes.length })}</strong>
+        <p className="detail-muted">{t("projects.pendingNotes.hint")}</p>
+      </header>
+      <ul className="project-pending-notes-list">
+        {notes.map((note) => {
+          const isLinking = linkingId === note.objectId;
+          const busy = busyId === note.objectId;
+          return (
+            <li key={note.objectId} className="project-pending-note-row" data-testid={`pending-note-${note.objectId}`}>
+              <div className="project-pending-note-main">
+                <button
+                  type="button"
+                  className="link-button project-pending-note-title"
+                  data-testid={`pending-note-open-${note.objectId}`}
+                  onClick={() => props.onOpenNote(note)}
+                >
+                  {note.title || t("notes.titlePlaceholder")}
+                </button>
+                {note.preview ? <span className="detail-muted truncate">{note.preview}</span> : null}
+              </div>
+              {isLinking ? (
+                <div className="project-pending-note-picker">
+                  <WorkPicker t={t} value={pickedWork} onChange={setPickedWork} label={t("projects.pickWork")} placeholder={t("projects.pickWork")} testId={`pending-note-work-${note.objectId}`} />
+                  <button
+                    type="button"
+                    className="primary-button"
+                    data-testid={`pending-note-link-confirm-${note.objectId}`}
+                    disabled={busy || !pickedWork}
+                    onClick={() => void linkToWork(note)}
+                  >
+                    {t("projects.pendingNotes.linkConfirm")}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    disabled={busy}
+                    onClick={() => { setLinkingId(null); setPickedWork(null); }}
+                  >
+                    {t("projects.cancel")}
+                  </button>
+                </div>
+              ) : (
+                <div className="project-pending-note-actions">
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    data-testid={`pending-note-link-${note.objectId}`}
+                    disabled={Boolean(busyId)}
+                    onClick={() => { setLinkingId(note.objectId); setPickedWork(null); }}
+                  >
+                    {t("projects.pendingNotes.linkWork")}
+                  </button>
+                  {props.canConvertDraft ? (
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      data-testid={`pending-note-draft-${note.objectId}`}
+                      disabled={Boolean(busyId)}
+                      onClick={() => void convertToDraft(note)}
+                    >
+                      {t("projects.pendingNotes.toDraft")}
+                    </button>
+                  ) : null}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
 
 /**
  * The project's materials: references to works, resources, notes, recordings and its own objects. Nothing is copied. A reference whose target

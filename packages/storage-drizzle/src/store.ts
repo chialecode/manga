@@ -6,6 +6,7 @@ import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3"
 import { createId, MangaError, type CommandResult, type SearchHit, type SearchQuery } from "@manga/contracts";
 import { migrateAgentMedia, type AgentMediaMigration } from "./migrate-agent-media.ts";
 import { ensureV18Columns, migrateV18, type VirtualEntryMigration } from "./migrate-v18.ts";
+import { migrateV19, type OwnershipMigration } from "./migrate-v19.ts";
 import { BASE_SCHEMA_SQL, PRODUCT_SCHEMA_VERSION, V10_SCHEMA_SQL, V10_TABLES_SQL, V11_SCHEMA_SQL, V11_TABLES_SQL, V12_SCHEMA_SQL, V12_TABLES_SQL, V13_SCHEMA_SQL, V13_TABLES_SQL, V14_TABLES_SQL, V15_TABLES_SQL, V16_BACKFILL_SQL, V16_TABLES_SQL, V17_SCHEMA_SQL, V17_TABLES_SQL, V18_TABLES_SQL, V2_SCHEMA_SQL, V3_SCHEMA_SQL, V4_SCHEMA_SQL, V5_SCHEMA_SQL, V6_SCHEMA_SQL, V7_SCHEMA_SQL, V8_SCHEMA_SQL, V9_CREATIVE_SQL, V9_SCHEMA_SQL } from "./sql.ts";
 import { ngramsFor, matchQuery } from "./ngrams.ts";
 import { migrateWorkspace, type WorkspaceMigration } from "./migrate-workspace.ts";
@@ -49,7 +50,7 @@ export class DrizzleStore {
   readonly crashAt?: string;
   readonly options: DrizzleStoreOptions;
   /** Set when this open moved the library to a newer schema; `from` is the version it had. */
-  migration: { from: number; to: number; coversImported: number; locations?: { inLibrary: number; managed: number; outside: number }; workspace?: WorkspaceMigration; agentMedia?: AgentMediaMigration; virtualEntry?: VirtualEntryMigration } | null = null;
+  migration: { from: number; to: number; coversImported: number; locations?: { inLibrary: number; managed: number; outside: number }; workspace?: WorkspaceMigration; agentMedia?: AgentMediaMigration; virtualEntry?: VirtualEntryMigration; ownership?: OwnershipMigration } | null = null;
   private closed = false;
   private listeners: Array<(event: { type: string; payload: Record<string, unknown>; seq: number }) => void> = [];
 
@@ -148,10 +149,12 @@ export class DrizzleStore {
       }
       this.sqlite.exec(V18_TABLES_SQL);
       const virtualEntry = existingVersion < 18 ? migrateV18(this.sqlite, existingVersion > 0) : undefined;
+      // v19: unify project conversation ownership (A-152, A-157).
+      const ownership = existingVersion > 0 && existingVersion < 19 ? migrateV19(this.sqlite) : undefined;
       this.maybeCrash("migration-before-version");
       this.sqlite.prepare("INSERT OR IGNORE INTO schema_meta(key, value) VALUES (?, ?)").run("schemaVersion", String(PRODUCT_SCHEMA_VERSION));
       this.sqlite.prepare("UPDATE schema_meta SET value = ? WHERE key = 'schemaVersion'").run(String(PRODUCT_SCHEMA_VERSION));
-      if (existingVersion > 0 && existingVersion < PRODUCT_SCHEMA_VERSION) this.migration = { from: existingVersion, to: PRODUCT_SCHEMA_VERSION, coversImported, ...(locations ? { locations } : {}), ...(workspace ? { workspace } : {}), ...(agentMedia ? { agentMedia } : {}), ...(virtualEntry ? { virtualEntry } : {}) };
+      if (existingVersion > 0 && existingVersion < PRODUCT_SCHEMA_VERSION) this.migration = { from: existingVersion, to: PRODUCT_SCHEMA_VERSION, coversImported, ...(locations ? { locations } : {}), ...(workspace ? { workspace } : {}), ...(agentMedia ? { agentMedia } : {}), ...(virtualEntry ? { virtualEntry } : {}), ...(ownership ? { ownership } : {}) };
     })();
   }
 

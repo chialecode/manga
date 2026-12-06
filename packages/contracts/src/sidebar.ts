@@ -19,7 +19,8 @@ export const RailViewSchema = z.enum(RAIL_VIEWS);
 export const LIST_CHANGING_COMMANDS = [
   "project.addMaterial", "project.removeMaterial",
   "workspace.dismissRecent", "workspace.undismissRecent",
-  "notes.create", "notes.rename", "notes.delete", "notes.undelete",
+  "notes.create", "notes.rename", "notes.setWork", "notes.delete", "notes.undelete",
+  "conversation.promoteToProject",
   "whiteboard.create", "whiteboard.rename", "whiteboard.delete",
   "mindmap.create", "mindmap.rename", "mindmap.delete",
   "draft.create", "draft.rename", "draft.delete",

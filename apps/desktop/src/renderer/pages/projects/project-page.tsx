@@ -4,7 +4,7 @@ import type { Translator } from "@manga/i18n";
 import { attempt } from "../../lib/api.ts";
 import { useAsyncGuard } from "../../hooks/use-async-guard.ts";
 import type { SemanticHitView } from "../../lib/semantic-model.ts";
-import { MaterialsTab, ProjectSettingsTab, TermsTab, type Material, type ProjectDetail } from "./project-parts.tsx";
+import { MaterialsTab, PendingNotesBanner, ProjectSettingsTab, TermsTab, type Material, type ProjectDetail } from "./project-parts.tsx";
 
 type T = Translator["t"];
 
@@ -143,6 +143,16 @@ export function ProjectPage(props: {
         {detail.project.status === "archived" ? <span className="chip">{t("projects.archived")}</span> : null}
         {detail.project.goal ? <p className="detail-muted project-goal" data-testid="project-goal-text">{detail.project.goal}</p> : null}
       </header>
+      <PendingNotesBanner
+        t={t}
+        projectId={detail.project.id}
+        notes={detail.pendingNotes ?? []}
+        canConvertDraft={props.facets.has("copywriting")}
+        onOpenNote={(note) => props.onOpenMaterial({ kind: "note", targetId: note.objectId, label: note.title })}
+        onChanged={reload}
+        onError={props.onError}
+        onNotice={props.onNotice}
+      />
       <div className="project-tabs" role="tablist" aria-label={detail.project.name} data-testid="project-tabs">
         {tabs.map((item) => (
           <button key={item.id} type="button" role="tab" id={`project-tab-${item.id}`} aria-selected={tab === item.id} aria-controls="project-tabpanel" data-testid={`project-tab-${item.id}`} onClick={() => props.onTab(item.id)}>{t(`projects.tab.${item.id}`)}</button>

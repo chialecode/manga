@@ -353,6 +353,41 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     return true;
   }, [setBoundSession]);
 
+  const moveWorkSessionToProject = useCallback(async (targetSessionId: string, targetTitle: string): Promise<boolean> => {
+    const projectId = surfaceRef.current.scope.kind === "project" ? surfaceRef.current.scope.id : null;
+    if (!projectId) return false;
+    const moved = await attempt("conversation.move", { sessionId: targetSessionId, scope: { kind: "project", id: projectId } });
+    if (!moved.ok) { sRef.current.setError(moved.error.message); return false; }
+    sRef.current.changedProjects();
+    await selectSessionInDock(targetSessionId);
+    sRef.current.setNotice(sRef.current.t("dock.chat.workTopicMoved", { title: targetTitle }));
+    return true;
+  }, [selectSessionInDock]);
+
+  const promoteConversationToProject = useCallback(async (targetSessionId: string): Promise<boolean> => {
+    const res = await attempt<{ project: { id: string; name: string }; conversation: { sessionId: string } }>("conversation.promoteToProject", { sessionId: targetSessionId });
+    if (!res.ok) { sRef.current.setError(res.error.message); return false; }
+    sRef.current.changedProjects();
+    sRef.current.conversationsChanged();
+    await sRef.current.open.project(res.value.project.id);
+    sRef.current.setNotice(sRef.current.t("dock.chat.promotedProject", { name: res.value.project.name }));
+    return true;
+  }, []);
+
+  const moveOutsideSessionToProject = useCallback(async (targetSessionId: string, projectId: string, projectName: string): Promise<boolean> => {
+    const originSubject = subjectRef.current;
+    const moved = await attempt("conversation.move", { sessionId: targetSessionId, scope: { kind: "project", id: projectId } });
+    if (!moved.ok) { sRef.current.setError(moved.error.message); return false; }
+    if (sessionIdRef.current === targetSessionId) {
+      setBoundSession(originSubject, undefined, null);
+      setRun(null);
+    }
+    sRef.current.changedProjects();
+    sRef.current.conversationsChanged();
+    sRef.current.setNotice(sRef.current.t("dock.chat.movedToProject", { name: projectName }));
+    return true;
+  }, [setBoundSession]);
+
   /** A picture of the page, the framed region or the moment on screen, prepared for the next task. The bytes stay in the main process. */
   async function prepareImage(live: ReaderContext, region?: { pageId: string; region: { x: number; y: number; width: number; height: number } }): Promise<AttachedImage | null> {
     type Prepared = { materialId: string; mediaType: string; base64: string; width: number; height: number; bytes: number; extraction: string };
@@ -750,6 +785,8 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
   const renderHeader = (stream: { scope: ConversationScope | null }) => {
     const effectiveScope = options.wide ? (stream.scope ?? shown.scope) : shown.scope;
     const effectiveContextId = effectiveScope.kind === "project" ? effectiveScope.id : shown.contextId;
+    const canProjects = s.facets.has("projects");
+    const canPromoteWide = Boolean(canProjects && sessionId && (effectiveScope.kind === "work" || effectiveScope.kind === "resource"));
     return options.wide ? (
       <ConversationBar
         t={t}
@@ -761,6 +798,7 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
         compact={false}
         onNew={() => s.open.newConversation(effectiveScope)}
         onResume={(id) => s.open.resumeConversation(id)}
+        onPromoteToProject={canPromoteWide ? () => { void promoteConversationToProject(sessionId!); } : undefined}
         onError={s.setError}
       />
     ) : (
@@ -778,11 +816,20 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
         fallbackTitle={shown.label || ""}
         version={s.conversationVersion}
         formatDate={i18n.formatDate}
+        workId={shown.workId ?? null}
+        canProjects={canProjects}
         onSelectSession={selectSessionInDock}
         onNewSession={startNewInDock}
         onRenameSession={renameSessionInDock}
         onDeleteSession={deleteSessionInDock}
         onExpandToTab={(sid, tabTitle) => { void s.open.conversation(sid, { contextId: shown.contextId, title: tabTitle }); }}
+        onCiteWorkSession={async (sid, topicTitle, wId) => {
+          const ok = await addRef({ kind: "conversation", targetId: sid, workId: wId }, topicTitle);
+          if (ok) s.setNotice(t("dock.chat.workTopicCited", { title: topicTitle }));
+        }}
+        onMoveWorkSessionToProject={moveWorkSessionToProject}
+        onPromoteToProject={(sid) => promoteConversationToProject(sid)}
+        onMoveToProject={moveOutsideSessionToProject}
         onError={s.setError}
       />
     );

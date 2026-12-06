@@ -74,6 +74,12 @@ export const CreativeCommandInputs = {
   /** Moves any topic conversation to another scope/context; leaving a project marks its pending proposals stale. */
   "conversation.move": z.object({ sessionId: id, contextId: ContextIdSchema.optional(), scope: ConversationScopeSchema.optional() }).strict()
     .refine((value) => value.contextId !== undefined || value.scope !== undefined, { message: "provide either scope or contextId" }),
+  /** Promotes a single outside-project conversation into a brand-new project containing its work/resource (other conversations of that work stay untouched, A-152/A-157). */
+  "conversation.promoteToProject": z.object({
+    sessionId: id,
+    name: z.string().trim().min(1).max(120).optional(),
+    goal: z.string().max(2000).optional(),
+  }).strict(),
   /** Sets the explicit `@` reference chips persisted for a conversation session. Owner only. */
   "conversation.setRefs": z.object({ sessionId: id, refs: z.array(SessionRefInputSchema).max(50) }).strict(),
   /** Reads the model/thinking/window choice saved on one conversation (null when inheriting defaults). Owner only. */
