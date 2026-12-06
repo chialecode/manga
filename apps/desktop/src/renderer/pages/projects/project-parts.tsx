@@ -69,7 +69,7 @@ export function PendingNotesBanner(props: {
     if (!guard.isAlive()) return;
     if (!fetched.ok) { setBusyId(null); props.onError(fetched.error.message); return; }
     const text = (fetched.value.document?.blocks ?? []).map((b) => (b.text ?? "").trim()).filter(Boolean).join("\n\n");
-    const title = (fetched.value.title || note.title || t("notes.titlePlaceholder")).slice(0, 200);
+    const title = (fetched.value.title?.trim() || note.title?.trim() || t("notes.titlePlaceholder")).slice(0, 200);
     const created = await attempt("draft.create", { projectId: props.projectId, title, text });
     if (!guard.isAlive()) return;
     if (!created.ok) { setBusyId(null); props.onError(created.error.message); return; }

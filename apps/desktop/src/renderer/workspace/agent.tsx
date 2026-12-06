@@ -356,10 +356,11 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
   const moveWorkSessionToProject = useCallback(async (targetSessionId: string, targetTitle: string): Promise<boolean> => {
     const projectId = surfaceRef.current.scope.kind === "project" ? surfaceRef.current.scope.id : null;
     if (!projectId) return false;
+    const originSubject = subjectRef.current;
     const moved = await attempt("conversation.move", { sessionId: targetSessionId, scope: { kind: "project", id: projectId } });
     if (!moved.ok) { sRef.current.setError(moved.error.message); return false; }
     sRef.current.changedProjects();
-    await selectSessionInDock(targetSessionId);
+    if (subjectRef.current === originSubject) await selectSessionInDock(targetSessionId);
     sRef.current.setNotice(sRef.current.t("dock.chat.workTopicMoved", { title: targetTitle }));
     return true;
   }, [selectSessionInDock]);
@@ -817,6 +818,7 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
         version={s.conversationVersion}
         formatDate={i18n.formatDate}
         workId={shown.workId ?? null}
+        resourceId={shown.resourceId ?? null}
         canProjects={canProjects}
         onSelectSession={selectSessionInDock}
         onNewSession={startNewInDock}
@@ -824,7 +826,7 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
         onDeleteSession={deleteSessionInDock}
         onExpandToTab={(sid, tabTitle) => { void s.open.conversation(sid, { contextId: shown.contextId, title: tabTitle }); }}
         onCiteWorkSession={async (sid, topicTitle, wId) => {
-          const ok = await addRef({ kind: "conversation", targetId: sid, workId: wId }, topicTitle);
+          const ok = await addRef({ kind: "conversation", targetId: sid, ...(wId ? { workId: wId } : {}) }, topicTitle);
           if (ok) s.setNotice(t("dock.chat.workTopicCited", { title: topicTitle }));
         }}
         onMoveWorkSessionToProject={moveWorkSessionToProject}

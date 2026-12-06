@@ -816,7 +816,9 @@ describe("Right Dock Chat and All Tabs", () => {
           scope: input.sessionId === "ses_proj_1" ? { kind: "project", id: "prj_1" } : { kind: "work", id: "wv" },
           items: input.sessionId === "ses_w1"
             ? [{ kind: "user", id: "u1", at: "2026-11-28T09:05:00.000Z", runId: "r1", text: "主角为什么转身", quickTask: null }, { kind: "agent", id: "a1", at: "2026-11-28T09:06:00.000Z", runId: "r1", status: "succeeded", text: "因为前文埋了伏笔。", error: null }]
-            : [],
+            : input.sessionId === "ses_proj_1"
+              ? [{ kind: "user", id: "u_proj_1", at: "2026-11-28T09:15:00.000Z", runId: "r_proj_1", text: "项目进展如何", quickTask: null }, { kind: "agent", id: "a_proj_1", at: "2026-11-28T09:16:00.000Z", runId: "r_proj_1", status: "succeeded", text: "已完成分镜与素材梳理。", error: null }]
+              : [],
           refs: [],
           hasMore: false,
         }),
@@ -841,14 +843,16 @@ describe("Right Dock Chat and All Tabs", () => {
     fireEvent.click(dock().getByTestId("dock-chat-promote-project"));
     await waitFor(() => expect(promoted).toEqual([{ sessionId: "ses_w1" }]));
 
-    // 2. Switch into prj_1 -> ProjectHome right dock hides dock-note-input and shows dock-note-project-hint.
+    // 2. Switch into prj_1 -> ProjectHome right dock hides both bubble-save-note (on chat replies) and dock-note-input (on notes tab).
     fireEvent.click(screen.getByTestId("context-open-prj_1"));
     await waitFor(() => expect(dock().getByTestId("dock-scope-header").textContent).toContain("演出分析项目"));
+    await waitFor(() => expect(dock().getByTestId("bubble-agent-a_proj_1")).toBeTruthy());
+    expect(dock().queryByTestId("bubble-save-note-a_proj_1")).toBeNull();
     openDockKind("note");
     await waitFor(() => expect(dock().getByTestId("dock-note-project-hint")).toBeTruthy());
     expect(dock().queryByTestId("dock-note-input")).toBeNull();
 
-    // 3. Open the video reader INSIDE prj_1 -> dock stays bound to prj_1 conversation, AND topic switcher exposes "《合成动画》的作品对话".
+    // 3. Open the video reader INSIDE prj_1 -> dock stays bound to prj_1 conversation, bubble-save-note becomes available again (anchored to the focused work/resource), AND topic switcher exposes "《合成动画》的作品对话".
     fireEvent.click(dock().getByTestId("dock-tab-chat"));
     fireEvent.click(screen.getByTestId("sidebar-entry-library"));
     const activeHost = () => within(document.querySelector<HTMLElement>('[data-testid="context-host"][data-active="true"]')!);
@@ -859,6 +863,7 @@ describe("Right Dock Chat and All Tabs", () => {
     fireEvent.click(activeHost().getByTestId("work-read"));
     await waitFor(() => expect(dock().getByTestId("dock-scope-header").textContent).toContain("演出分析项目"));
     await waitFor(() => expect(dock().getByTestId("conversation-title").textContent).toBe("项目总对话"));
+    await waitFor(() => expect(dock().getByTestId("bubble-save-note-a_proj_1")).toBeTruthy());
 
     fireEvent.click(dock().getByTestId("conversation-history"));
     const workSection = await dock().findByTestId("dock-work-topics");

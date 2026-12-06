@@ -55,7 +55,8 @@ export type ChatDeps = {
 export function useChat(deps: ChatDeps) {
   const { i18n, page, target, composer } = deps;
   const t = i18n.t;
-  const noteable = Boolean(target.resourceId || target.workId || target.scope?.kind === "project");
+  // Notes belong to works/files (A-152): never create work-less project notes from ProjectHome or non-work project tabs.
+  const noteable = Boolean(target.resourceId || target.workId);
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
   const [scrollSignal, setScrollSignal] = useState(0);

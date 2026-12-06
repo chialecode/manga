@@ -41,6 +41,8 @@ export function DockTopicBar(props: {
   formatDate: (value: string) => string;
   /** Focused work id when viewing a work inside a project: surfaces that work's outside-project conversations (A-157 / #191). */
   workId?: string | null;
+  /** Focused resource id when viewing a standalone ungrouped file inside a project (A-152 / #191). */
+  resourceId?: string | null;
   /** Whether the Projects module is enabled (guards promote/move-to-project actions). */
   canProjects?: boolean;
   onSelectSession: (sessionId: string) => void | Promise<void>;
@@ -48,7 +50,7 @@ export function DockTopicBar(props: {
   onRenameSession: (sessionId: string, title: string) => Promise<boolean>;
   onDeleteSession: (sessionId: string) => Promise<boolean>;
   onExpandToTab?: (sessionId: string, title: string) => void;
-  onCiteWorkSession?: (sessionId: string, title: string, workId: string) => void | Promise<void>;
+  onCiteWorkSession?: (sessionId: string, title: string, workId?: string) => void | Promise<void>;
   onMoveWorkSessionToProject?: (sessionId: string, title: string) => Promise<boolean>;
   onPromoteToProject?: (sessionId: string, title: string) => Promise<boolean>;
   onMoveToProject?: (sessionId: string, projectId: string, projectName: string) => Promise<boolean>;
@@ -59,7 +61,7 @@ export function DockTopicBar(props: {
   const [historyItems, setHistoryItems] = useState<DockTopicItem[] | null>(null);
   const [workTopics, setWorkTopics] = useState<DockTopicItem[] | null>(null);
   const [workTitle, setWorkTitle] = useState<string | null>(null);
-  const [previewTarget, setPreviewTarget] = useState<{ sessionId: string; title: string; workId: string } | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<{ sessionId: string; title: string; workId?: string } | null>(null);
   const [previewItems, setPreviewItems] = useState<Array<{ id: string; kind: "user" | "agent"; text: string }> | null>(null);
   const [movingId, setMovingId] = useState<string | null>(null);
   const [activeProjects, setActiveProjects] = useState<Array<{ id: string; name: string }> | null>(null);
@@ -74,9 +76,13 @@ export function DockTopicBar(props: {
 
   const scopeKind = props.scope.kind;
   const scopeId = props.scope.kind === "global" ? "" : props.scope.id;
-  const scopeResetKey = `${props.contextId ?? ""}|${scopeKind}|${scopeId}|${props.workId ?? ""}`;
+  const bridgeScope: ConversationScope | null = scopeKind === "project"
+    ? (props.workId ? { kind: "work", id: props.workId } : props.resourceId ? { kind: "resource", id: props.resourceId } : null)
+    : null;
+  const bridgeKey = bridgeScope ? `${bridgeScope.kind}:${bridgeScope.id}` : "";
+  const scopeResetKey = `${props.contextId ?? ""}|${scopeKind}|${scopeId}|${bridgeKey}`;
   const isOutsideWork = Boolean(props.canProjects && (scopeKind === "work" || scopeKind === "resource"));
-  const showWorkBridge = Boolean(scopeKind === "project" && props.workId);
+  const showWorkBridge = Boolean(bridgeScope);
 
   // Reset popover, cached history list, inline rename, and modals immediately when switching scopes.
   useEffect(() => {
@@ -107,17 +113,16 @@ export function DockTopicBar(props: {
     return () => { live = false; };
   }, [open, props.contextId, scopeKind, scopeId, props.version, activeSession?.sessionId]);
 
-  // Inside a project viewing a work, also fetch that work's outside-project ("最近") conversations for view / cite / one-click move (A-157 / #191).
+  // Inside a project viewing a work or standalone file, also fetch its outside-project ("最近") conversations for view / cite / one-click move (A-152, A-157, #191).
   useEffect(() => {
-    if (!open || !showWorkBridge || !props.workId) {
+    if (!open || !bridgeScope) {
       if (!showWorkBridge) { setWorkTopics(null); setWorkTitle(null); }
       return;
     }
     let live = true;
-    const workScope: ConversationScope = { kind: "work", id: props.workId };
     void Promise.all([
-      attempt<{ conversation?: (Omit<DockTopicItem, "excerpt"> & { excerpt?: string }) | null }>("conversation.current", { scope: workScope, contextId: null }),
-      attempt<{ items?: DockTopicItem[]; scopeLabel?: string | null }>("conversation.history", { scope: workScope, contextId: null, limit: 50 }),
+      attempt<{ conversation?: (Omit<DockTopicItem, "excerpt"> & { excerpt?: string }) | null }>("conversation.current", { scope: bridgeScope, contextId: null }),
+      attempt<{ items?: DockTopicItem[]; scopeLabel?: string | null }>("conversation.history", { scope: bridgeScope, contextId: null, limit: 50 }),
     ]).then(([cur, hist]) => {
       if (!live) return;
       if (!hist.ok) { setWorkTopics([]); return; }
@@ -130,7 +135,7 @@ export function DockTopicBar(props: {
       setWorkTopics(combined);
     });
     return () => { live = false; };
-  }, [open, showWorkBridge, props.workId, props.version]);
+  }, [open, showWorkBridge, bridgeKey, props.version]);
 
   useEffect(() => {
     if (!movingId) return;
@@ -162,6 +167,7 @@ export function DockTopicBar(props: {
       if (event.key === "Escape" && !isImeEvent(event) && !deleteTarget && !previewTarget && !renamingId) {
         event.stopPropagation();
         setOpen(false);
+        setMovingId(null);
       }
     };
     const onDown = (event: MouseEvent) => {
@@ -498,7 +504,7 @@ export function DockTopicBar(props: {
                         type="button"
                         className="secondary-button dock-mini-btn"
                         data-testid={`dock-work-topic-view-${item.sessionId}`}
-                        onClick={() => setPreviewTarget({ sessionId: item.sessionId, title: item.title, workId: props.workId! })}
+                        onClick={() => setPreviewTarget({ sessionId: item.sessionId, title: item.title, ...(props.workId ? { workId: props.workId } : {}) })}
                       >
                         <Eye size={11} aria-hidden="true" />
                         <span>{t("dock.chat.workTopicView")}</span>
@@ -511,7 +517,7 @@ export function DockTopicBar(props: {
                           disabled={busy}
                           onClick={() => {
                             setOpen(false);
-                            void props.onCiteWorkSession!(item.sessionId, item.title, props.workId!);
+                            void props.onCiteWorkSession!(item.sessionId, item.title, props.workId ?? undefined);
                           }}
                         >
                           <AtSign size={11} aria-hidden="true" />

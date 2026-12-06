@@ -151,4 +151,28 @@ describe("data ownership commands and bridges (A-152, A-157, #191)", () => {
     const movedRefs = ctx.app.conversations.getRefs(workSession);
     expect(movedRefs.some((r) => r.kind === "work" && r.targetId === work.workId)).toBe(true);
   });
+
+  it("refuses conversation.promoteToProject and moving a conversation into a project with CAPABILITY_UNAVAILABLE when the projects module is disabled", async () => {
+    const ctx = await boot();
+    const work = seedVideo(ctx.app, { title: "停用校验动画" });
+    const proj = ok<{ id: string }>(await run(ctx, "project.create", { name: "既有项目" })).id;
+    const workSession = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { scope: { kind: "work", id: work.workId } })).sessionId;
+
+    // Disable creative dependents of projects, then disable projects itself.
+    for (const featureId of ["embeds", "whiteboard", "mindmap", "copywriting", "roughcut", "projects"] as const) {
+      ok(await run(ctx, "settings.setModule", { featureId, enabled: false }));
+    }
+
+    const promoteRes = await ctx.app.call(ctx.actor, {
+      commandId: "conversation.promoteToProject", idempotencyKey: "promote-mod-off", input: { sessionId: workSession },
+    }, ctx.grant.handle);
+    expect(promoteRes.status).toBe("error");
+    expect(promoteRes.error.code).toBe("CAPABILITY_UNAVAILABLE");
+
+    const moveRes = await ctx.app.call(ctx.actor, {
+      commandId: "conversation.move", idempotencyKey: "move-proj-mod-off", input: { sessionId: workSession, scope: { kind: "project", id: proj } },
+    }, ctx.grant.handle);
+    expect(moveRes.status).toBe("error");
+    expect(moveRes.error.code).toBe("CAPABILITY_UNAVAILABLE");
+  });
 });

@@ -161,11 +161,14 @@ export function agentModule(app: AgentHost): MangaModule {
         ownerOnly(envelope);
         app.assertWritable();
         const input = envelope.input as { sessionId: string; scope?: ConversationScope; contextId?: ContextId };
-        return { conversation: app.conversations.move(input.sessionId, scopeFromInput(input)) };
+        const targetScope = scopeFromInput(input);
+        if (targetScope.kind === "project") app.requireModule("project.create", "projects");
+        return { conversation: app.conversations.move(input.sessionId, targetScope) };
       });
       app.runtime.registerCommand("manga.agent", "conversation.promoteToProject", (envelope) => {
         ownerOnly(envelope);
         app.assertWritable();
+        app.requireModule("project.create", "projects");
         const input = envelope.input as { sessionId: string; name?: string; goal?: string };
         return app.conversations.promoteToProject(input.sessionId, input, app.projects);
       });
