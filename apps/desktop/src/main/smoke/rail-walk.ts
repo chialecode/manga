@@ -79,7 +79,7 @@ type GroupFacts = { key: string; current: boolean; opened: boolean; rows: RowFac
 type SidebarFacts = { view: string | null; title: string; entries: string[]; groups: GroupFacts[]; flat: RowFacts[]; hasProjects: boolean; hasRecent: boolean };
 type ApiItem = { title: string; type: string };
 type ApiSection = { type: string; total: number; loaded: boolean; items: ApiItem[] };
-type ApiView = { groups: Array<{ contextId: string | null; kind: string; name: string; sections: ApiSection[] }>; downloads: ApiSection | null };
+type ApiView = { groups: Array<{ contextId: string | null; kind: string; groupId?: string; name: string; sections: ApiSection[] }>; conversations?: ApiSection | null; downloads: ApiSection | null };
 
 function makeKit(view: BrowserWindow, call: Call) {
   const at = (id: string) => `${PICK}(${JSON.stringify(id)})`;
@@ -112,18 +112,28 @@ function makeKit(view: BrowserWindow, call: Call) {
       if (!root || !${DRAWN}(root)) return null;
       // A thing is a row, or a cover in a medium's view (A-105).
       const row = (r) => ({ id: r.getAttribute("data-testid") ?? "", title: r.querySelector(".truncate, .sidebar-cover-title")?.textContent ?? "", type: r.getAttribute("data-type"), pill: Boolean(r.querySelector(".sidebar-pill")) });
-      return {
-        view: root.getAttribute("data-view"),
-        title: root.querySelector('[data-testid="sidebar-title"]')?.textContent ?? "",
-        entries: [...root.querySelectorAll('[data-testid="sidebar-entries"] > button')].map((b) => b.getAttribute("data-testid") ?? ""),
-        groups: [...root.querySelectorAll(".sidebar-context")].map((g) => ({
+      const view = root.getAttribute("data-view");
+      const groups = view === "note"
+        ? [...root.querySelectorAll(".sidebar-note-group")].map((g) => ({
+          key: (g.getAttribute("data-testid") ?? "").slice("note-group-".length),
+          current: false,
+          opened: g.querySelector(".sidebar-note-toggle")?.getAttribute("aria-expanded") === "true",
+          rows: [...g.querySelectorAll(".sidebar-row")].map(row),
+          more: [...g.querySelectorAll('[data-testid^="sidebar-more-"]')].map((b) => b.getAttribute("data-testid") ?? ""),
+        }))
+        : [...root.querySelectorAll(".sidebar-context")].map((g) => ({
           key: (g.getAttribute("data-testid") ?? "").slice("context-".length),
           current: g.getAttribute("data-current") === "true",
           opened: g.querySelector(".sidebar-folder")?.getAttribute("aria-expanded") === "true",
           rows: [...g.querySelectorAll(".sidebar-row, .sidebar-cover")].map(row),
           more: [...g.querySelectorAll('[data-testid^="sidebar-more-"]')].map((b) => b.getAttribute("data-testid") ?? ""),
-        })),
-        flat: [...root.querySelectorAll('[data-testid="sidebar-downloads"] .sidebar-row')].map(row),
+        }));
+      return {
+        view,
+        title: root.querySelector('[data-testid="sidebar-title"]')?.textContent ?? "",
+        entries: [...root.querySelectorAll('[data-testid="sidebar-entries"] > button')].map((b) => b.getAttribute("data-testid") ?? ""),
+        groups,
+        flat: [...root.querySelectorAll('[data-testid="sidebar-downloads"] .sidebar-row, [data-testid="sidebar-conversations"] .sidebar-row')].map(row),
         hasProjects: Boolean(root.querySelector('[data-testid="sidebar-projects"]')),
         hasRecent: Boolean(root.querySelector('[data-testid="sidebar-recent"]')),
       };
@@ -135,7 +145,7 @@ function makeKit(view: BrowserWindow, call: Call) {
       return waitUntil(view, `(() => { const root = ${at("sidebar")}; return Boolean(root) && ${DRAWN}(root) && root.getAttribute("data-view") === ${JSON.stringify(name)} && !document.querySelector('[data-testid="sidebar-loading"]'); })()`, timeoutMs);
     },
     /** What the sidebar of a view should list: asked of the command that fills it, for the groups the window has open. */
-    api: async (name: RailName, open: Array<string | null>): Promise<ApiView> => (await call("workspace.sidebar", { view: name, open })).value as ApiView,
+    api: async (name: RailName, open?: Array<string | null>): Promise<ApiView> => (await call("workspace.sidebar", { view: name, ...(open ? { open } : {}) })).value as ApiView,
     /** Every tab the context in front holds, whichever view shows it (a tab out of the view on screen is not a `tab` by test id). */
     allTabs: () => js<string>(view, `[...new Set([...(document.querySelector('[data-testid="context-host"][data-active="true"]')?.querySelectorAll(".tab-chip[data-tab]") ?? [])].map((el) => el.getAttribute("data-tab")))].sort().join(",")`),
     /** The view whose layout the main area shows (a view with no tab shows its empty page instead). */
@@ -152,8 +162,18 @@ const GROWN = new Set<string>();
 function compare(name: RailName, facts: SidebarFacts, api: ApiView): string[] {
   const problems: string[] = [];
   const own = name === "home" || name === "downloads" ? null : name;
+  if (name === "conversation") {
+    const want = (api.conversations?.items ?? []).map((item) => item.title);
+    const got = facts.flat.map((row) => row.title);
+    const grown = GROWN.has("conversation|all");
+    if (grown ? JSON.stringify(got.slice(0, want.length)) !== JSON.stringify(want) || got.length < want.length : JSON.stringify(want) !== JSON.stringify(got)) {
+      problems.push(`conversations draw ${JSON.stringify(got)}, the answer is ${JSON.stringify(want)}`);
+    }
+    for (const row of facts.flat) if (row.type !== "conversation") problems.push(`a row of type ${row.type} in the list of conversation`);
+    return problems;
+  }
   for (const group of facts.groups) {
-    const place = api.groups.find((item) => (item.contextId ?? "recent") === group.key);
+    const place = api.groups.find((item) => (name === "note" ? (item.groupId ?? "") : (item.contextId ?? "recent")) === group.key);
     if (!place) { problems.push(`the group ${group.key} is not in the answer`); continue; }
     if (!group.opened) { if (group.rows.length > 0) problems.push(`the folded group ${group.key} draws rows`); continue; }
     const want = place.sections.flatMap((section) => (section.loaded ? section.items.map((item) => item.title) : []));
@@ -175,7 +195,9 @@ async function settle(kit: Kit, name: RailName): Promise<{ facts: SidebarFacts |
   for (let round = 0; round < 60; round += 1) {
     const facts = await kit.sidebar();
     if (facts && facts.view === name) {
-      const open = facts.groups.filter((group) => group.opened).map((group) => (group.key === "recent" ? null : group.key));
+      const open = name === "note" || name === "conversation"
+        ? undefined
+        : facts.groups.filter((group) => group.opened).map((group) => (group.key === "recent" ? null : group.key));
       const problems = compare(name, facts, await kit.api(name, open));
       last = { facts, problems };
       if (problems.length === 0) return last;
@@ -216,7 +238,11 @@ async function walkViews(env: RailEnv, kit: Kit, seeded: Seeded): Promise<void> 
   await toRail(view);
   await leaveSettings(view);
   await closeTabs(view, "all");
-  const goRecent = async () => { if ((await kit.hostKey()) !== "" && await clickTestId(view, "context-open-recent", 4000)) await waitContext(view, ""); };
+  const goRecent = async () => {
+    if ((await kit.hostKey()) === "") return;
+    if (!(await kit.drawn("context-open-recent"))) await kit.showView("home");
+    if (await clickTestId(view, "context-open-recent", 4000)) await waitContext(view, "");
+  };
   const toggle = async (key: string) => clickTestId(view, `context-toggle-${key}`, 3000);
   const expandedOf = async (key: string) => (await kit.attr(`context-toggle-${key}`, "aria-expanded")) === "true";
   /** A group is open or folded by what it says of itself: the sidebar keeps the state of a group from one view to the next, so a click alone may do either. */
@@ -283,13 +309,12 @@ async function walkViews(env: RailEnv, kit: Kit, seeded: Seeded): Promise<void> 
     const main = await kit.mainView();
     if (main !== name) problems.push(`${name}: the main area shows the view ${main}, not the one of the icon`);
     if (name === "conversation") {
-      // A conversation of a project that is not where the window is: its group opens, the row is clicked, and the window goes to the project first.
+      // Conversation view is a flat recency timeline with ownership badges (A-157): clicking a project conversation switches to that project and opens it.
       const settledNow = await settle(kit, name);
       problems.push(...settledNow.problems.map((text) => `${name}: ${text}`));
-      await openGroup(projectId);
       await waitUntil(view, `${kit.at(`session-open-${seeded.projectConversation}`)}`, 5000);
       const shown = await kit.drawn(`session-open-${seeded.projectConversation}`);
-      if (!shown) problems.push("conversation: the project's conversation is not listed under the project");
+      if (!shown) problems.push("conversation: the project's conversation is not listed in the flat timeline");
       else {
         await clickTestId(view, `session-open-${seeded.projectConversation}`, 3000);
         const there = await waitContext(view, projectId, 6000);
@@ -298,26 +323,26 @@ async function walkViews(env: RailEnv, kit: Kit, seeded: Seeded): Promise<void> 
         views.conversationOpensInProject = { there, chip };
       }
       if (!(await kit.showView(name))) continue;
-      await foldGroup(projectId);
     }
     if (name === "note") {
-      // Six notes in 最近: five rows and "更多"; the rest comes with it, and a note of 最近 opens in 最近 whatever context the window is in.
+      // Six work-less notes live in bottom 随手记 (A-157): five rows and "更多"; clicking a note opens it in the current context without switching workspaces.
       const here = await settle(kit, name);
       problems.push(...here.problems.map((text) => `${name}: ${text}`));
-      const group = here.facts?.groups.find((item) => item.key === "recent");
-      const total = (await kit.api(name, [null])).groups.find((item) => item.contextId === null)?.sections[0]?.total ?? 0;
-      if (!group || group.rows.length !== 5 || group.more.length !== 1 || total < 6) problems.push(`note: 最近 draws ${group?.rows.length ?? "no"} rows of ${total} with ${group?.more.length ?? 0} "更多"`);
+      const group = here.facts?.groups.find((item) => item.key === "scratchpad");
+      const total = (await kit.api(name)).groups.find((item) => item.groupId === "scratchpad")?.sections[0]?.total ?? 0;
+      if (!group || group.rows.length !== 5 || group.more.length !== 1 || total < 6) problems.push(`note: 随手记 draws ${group?.rows.length ?? "no"} rows of ${total} with ${group?.more.length ?? 0} "更多"`);
       else {
         await clickTestId(view, group.more[0]!, 3000);
-        const grown = await waitUntil(view, `document.querySelectorAll('[data-testid="sidebar"] [data-testid="context-recent"] .sidebar-row').length === ${Math.min(total, 25)}`, 5000);
+        const grown = await waitUntil(view, `document.querySelectorAll('[data-testid="sidebar"] [data-testid="note-group-scratchpad"] .sidebar-row').length === ${Math.min(total, 25)}`, 5000);
         if (!grown) problems.push(`note: "更多" did not bring the rows to ${Math.min(total, 25)}`);
         views.noteMore = { total, grown };
-        GROWN.add("note|recent");
+        GROWN.add("note|scratchpad");
         const needle = seeded.noteIds[0]!;
+        const ctxBefore = await kit.hostKey();
         await clickTestId(view, `sidebar-item-note-${needle}`, 3000);
-        const there = await waitContext(view, "", 6000);
         const chip = await waitUntil(view, `document.querySelector('[data-testid="context-host"][data-active="true"] [data-testid="tab"][data-focused="true"][data-kind="note"]')`, 6000);
-        if (!there || !chip) problems.push(`note: a note of 最近 opened ${there ? "no note tab" : "in another context"}`);
+        const sameContext = (await kit.hostKey()) === ctxBefore;
+        if (!sameContext || !chip) problems.push(`note: a note opened ${chip ? "after unexpectedly changing context" : "no note tab"}`);
         if (!(await kit.showView(name))) continue;
       }
     }

@@ -253,6 +253,8 @@ describe("the application asks before it opens (AT-99)", () => {
       { sessionId: "s_in", title: "里面的", kind: "resource", targetId: "res_in", contextId: null, mediaKind: "video", openState: "open", runCount: 1 },
     );
     render(<App />);
+    // Resource conversations live in the flat Conversation view (A-157 Clean Home).
+    await userEvent.click(await screen.findByTestId("nav-conversation"));
     await waitFor(() => expect(screen.getAllByText("里面的").length).toBeGreaterThan(0));
     expect(screen.queryByText("外面的")).toBeNull();
   });
