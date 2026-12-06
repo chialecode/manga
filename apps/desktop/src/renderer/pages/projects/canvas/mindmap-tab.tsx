@@ -1,5 +1,5 @@
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Background, BackgroundVariant, Controls, Handle, Position, ReactFlow, ReactFlowProvider, getNodesBounds, useNodesState, useReactFlow, type NodeProps } from "@xyflow/react";
+import { Background, BackgroundVariant, Controls, Handle, Position, ReactFlow, ReactFlowProvider, getNodesBounds, useNodesState, useReactFlow, type FitViewOptions, type NodeProps } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { toPng, toSvg } from "html-to-image";
 import { ChevronDown, ChevronUp, CornerDownRight, Download, Link2, Minus, Plus, Redo2, Trash2, Undo2, X } from "lucide-react";
@@ -82,6 +82,8 @@ function TopicView({ id, data, selected }: NodeProps<TopicNode>) {
   );
 }
 const NODE_TYPES = { topic: memo(TopicView) };
+// @xyflow/react v13 treats numeric fitView padding as pixels (flooring 0.2 to 0); use percentage strings.
+const MINDMAP_FIT_VIEW: FitViewOptions = { padding: "10%", maxZoom: 1.2 };
 
 function MapView({ ctx, mapId, onChanged }: { ctx: ProjectTabContext; mapId: string; onChanged: () => void }) {
   const { t } = ctx;
@@ -379,11 +381,11 @@ function MapView({ ctx, mapId, onChanged }: { ctx: ProjectTabContext; mapId: str
         <div className="wb-canvas mm-canvas" ref={wrapper} tabIndex={0} data-testid="mindmap-canvas" style={themeStyle}>
           <ReactFlow<TopicNode>
             nodes={nodes} edges={base.edges} nodeTypes={NODE_TYPES} onNodesChange={onNodesChange} onNodeDragStop={onNodeDragStop}
-            fitView fitViewOptions={{ padding: 0.2, maxZoom: 1.2 }} minZoom={0.1} maxZoom={3} nodesConnectable={false} elementsSelectable={false} selectNodesOnDrag={false}
+            fitView fitViewOptions={MINDMAP_FIT_VIEW} minZoom={0.1} maxZoom={3} nodesConnectable={false} elementsSelectable={false} selectNodesOnDrag={false}
             deleteKeyCode={null} zoomOnDoubleClick={false} panOnScroll={false} proOptions={{ hideAttribution: true }} onPaneClick={() => { wrapper.current?.focus(); }}
           >
             <Background variant={BackgroundVariant.Dots} gap={24} size={1.2} />
-            <Controls showInteractive={false} position="bottom-right" />
+            <Controls showInteractive={false} position="bottom-right" fitViewOptions={MINDMAP_FIT_VIEW} />
           </ReactFlow>
         </div>
         {selected ? <Inspector t={t} refs={selected.refs} onOpen={(ref) => ctx.onOpenMaterial({ kind: ref.kind as never, targetId: ref.targetId, label: ref.label, ...(ref.opens ? { opens: ref.opens } : {}) })} onRemove={(ref) => void commit([{ type: "removeRef", nodeId: selected.id, refId: ref.id }])} /> : null}

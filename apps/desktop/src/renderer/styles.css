@@ -127,6 +127,10 @@
   --color-ring: #AD3268;
 }
 
+:root {
+  color-scheme: light;
+}
+
 /* The dark values of the roles the window frame names (A-99): the sidebar is again halfway between the frame and the main area. No setting chooses them yet (the themes
    wait for Q-08); the walk of the window stamps data-theme on the root to check them. The pages below it read only these roles. */
 :root[data-theme="dark"] {

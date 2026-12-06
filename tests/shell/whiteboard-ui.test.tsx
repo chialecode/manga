@@ -1,4 +1,5 @@
 /** @vitest-environment jsdom */
+import { readFileSync } from "node:fs";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createTranslator } from "@manga/i18n";
@@ -179,6 +180,28 @@ describe("the whiteboard tab (AT-26)", () => {
     await waitFor(() => expect(host.of("whiteboard.get").some((call) => call.input.boardId === "wbd_2")).toBe(true));
     expect(screen.getByTestId("whiteboard-board-wbd_2").getAttribute("aria-current")).toBe("true");
     await waitFor(() => expect(onFocus).toHaveBeenCalledWith(null));
+  });
+
+  it("keeps @xyflow/react v13 fitView padding in percentage units and binds canvas color-scheme to MANGA data-theme", async () => {
+    const tabSource = readFileSync("apps/desktop/src/renderer/pages/projects/canvas/whiteboard-tab.tsx", "utf8");
+    expect(tabSource).toContain('padding: "10%"');
+    expect(tabSource).not.toMatch(/padding:\s*0\.\d+/);
+
+    const rootCss = readFileSync("apps/desktop/src/renderer/styles.css", "utf8");
+    expect(rootCss).toMatch(/:root\s*\{\s*color-scheme:\s*light;/);
+    expect(rootCss).toMatch(/:root\[data-theme="dark"\][\s\S]*color-scheme:\s*dark;/);
+
+    const canvasCss = readFileSync("apps/desktop/src/renderer/styles-canvas.css", "utf8");
+    expect(canvasCss).toMatch(/\.wb-canvas \.react-flow,\s*\.mm-canvas \.react-flow\s*\{[^}]*color-scheme:\s*inherit;/);
+
+    installHost({ "whiteboard.list": () => ({ boards: [board] }), "whiteboard.get": () => doc() });
+    render(<WhiteboardTab ctx={context()} />);
+    await waitFor(() => expect(screen.getByTestId("wb-node-n1")).toBeTruthy());
+    const fitViewButton = screen.getByTestId("whiteboard-canvas").querySelector<HTMLButtonElement>(".react-flow__controls-fitview");
+    expect(fitViewButton).toBeTruthy();
+    fireEvent.click(fitViewButton!);
+    const viewport = screen.getByTestId("whiteboard-canvas").querySelector<HTMLElement>(".react-flow__viewport");
+    expect(viewport).toBeTruthy();
   });
 });
 

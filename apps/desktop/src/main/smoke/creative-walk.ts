@@ -121,7 +121,8 @@ export async function runCreativeSmoke(input: { appService: MangaProductApp; gra
       const mouse = (type, to, at) => to.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: type === "mouseup" ? 0 : 1, clientX: at.x, clientY: at.y, view: window }));
       mouse("mousedown", target, { x, y });
       for (let i = 0; i < 12; i += 1) { x += 14; y += 9; mouse("mousemove", window, { x, y }); await new Promise((resolve) => setTimeout(resolve, 16)); }
-      mouse("mouseup", window, { x, y });
+      // Dispatch mouseup on a DOM Node (matching real pointer release) so @xyflow/system v13's domNode.contains(event.target) receives a Node.
+      mouse("mouseup", document.elementFromPoint(x, y) ?? target, { x, y });
       return { id: target.getAttribute("data-id") };
     })()`);
     const was = before.nodes.find((node) => node.id === moved.id);

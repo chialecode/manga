@@ -1,4 +1,5 @@
 /** @vitest-environment jsdom */
+import { readFileSync } from "node:fs";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createTranslator } from "@manga/i18n";
@@ -242,6 +243,20 @@ describe("the mind map tab (AT-27)", () => {
     expect(screen.getByTestId("mindmap-delete-dialog").textContent).toContain("它引用的原资料不受影响");
     fireEvent.click(screen.getByTestId("mindmap-delete-confirm"));
     await waitFor(() => expect(screen.getByTestId("mindmap-empty")).toBeTruthy());
+  });
+
+  it("uses percentage fitView padding compatible with @xyflow/react v13 instead of fractional pixels", async () => {
+    const source = readFileSync("apps/desktop/src/renderer/pages/projects/canvas/mindmap-tab.tsx", "utf8");
+    expect(source).toContain('padding: "10%"');
+    expect(source).not.toMatch(/padding:\s*0\.\d+/);
+    expect(source).toContain("fitViewOptions={MINDMAP_FIT_VIEW}");
+
+    await open();
+    const fitViewButton = screen.getByTestId("mindmap-canvas").querySelector<HTMLButtonElement>(".react-flow__controls-fitview");
+    expect(fitViewButton).toBeTruthy();
+    fireEvent.click(fitViewButton!);
+    const viewport = screen.getByTestId("mindmap-canvas").querySelector<HTMLElement>(".react-flow__viewport");
+    expect(viewport).toBeTruthy();
   });
 });
 

@@ -30,7 +30,8 @@
 .wb-canvas { position: relative; flex: 1; min-height: 360px; border: 1px solid var(--color-border); border-radius: 12px; overflow: hidden; background: var(--color-surface); }
 .wb-canvas[data-mode="pan"] .react-flow__pane { cursor: grab; }
 .wb-hint { position: absolute; left: 16px; top: 12px; margin: 0; pointer-events: none; font-size: 13px; max-width: 360px; z-index: 5; }
-.wb-canvas .react-flow { --xy-background-color: var(--color-surface); --xy-edge-stroke: var(--color-subtle); --xy-edge-stroke-selected: var(--color-accent); --xy-attribution-background-color: transparent; }
+/* Inherit root color-scheme so @xyflow/react v13's `color-scheme: light dark` follows MANGA's data-theme instead of OS theme. */
+.wb-canvas .react-flow, .mm-canvas .react-flow { color-scheme: inherit; --xy-background-color: var(--color-surface); --xy-edge-stroke: var(--color-subtle); --xy-edge-stroke-selected: var(--color-accent); --xy-attribution-background-color: transparent; }
 .wb-canvas .react-flow__edge-text { font-size: 12px; fill: var(--color-text); }
 .wb-canvas .react-flow__handle { width: 8px; height: 8px; background: var(--color-surface); border: 1.5px solid var(--color-subtle); opacity: 0; transition: opacity 0.1s; }
 .wb-canvas .react-flow__node:hover .react-flow__handle, .wb-canvas .react-flow__node.selected .react-flow__handle, .wb-canvas .react-flow__handle.connectingfrom, .wb-canvas .react-flow__handle.connectingto { opacity: 1; }
