@@ -5,7 +5,7 @@ import { ok, run } from "../helpers/creative-project.ts";
 import { seedComic, seedVideo } from "../helpers/media-seed.ts";
 
 /**
- * The sidebar's lists after A-103 and A-105 (计划 4.2—4.5): the home's one list by latest activity, a count that is what the list holds, "最近" with a
+ * The sidebar's lists (A-103, A-105, A-157): the home's top-level mixed list by latest activity, a count that is what the list holds, "最近" with a
  * work once, and the cover and progress a cover grid shows. Synthetic rows only.
  */
 type App = Awaited<ReturnType<typeof startApp>>;
@@ -46,7 +46,7 @@ async function allOf(ctx: App, view: string, contextId: string | null, limit: nu
   return { items, total, pages };
 }
 
-describe("the count is what the list holds (计划 4.3, AT-124)", () => {
+describe("the count is what the list holds (AT-124)", () => {
   it("neither lists nor counts a comic seen in 最近 or a project's material that cannot be opened, and 更多 pages exactly the rest", async () => {
     const ctx = await boot();
     const a = await project(ctx, "项目甲");
@@ -87,9 +87,8 @@ describe("the count is what the list holds (计划 4.3, AT-124)", () => {
     const ctx = await boot();
     const a = await project(ctx, "项目甲");
     for (let index = 0; index < 13; index += 1) {
-      const id = ok<{ objectId: string }>(await run(ctx, "notes.create", { title: `同时的笔记${index}`, text: "一段合成文字。" })).objectId;
-      sql(ctx).prepare("UPDATE content_objects SET updated_at = ? WHERE id = ?").run("2026-10-01T00:00:00.000Z", id);
-      await material(ctx, a, "note", id);
+      const id = ok<{ draft: { id: string } }>(await run(ctx, "draft.create", { projectId: a, title: `同时的文稿${index}`, text: "一段合成文字。" })).draft.id;
+      sql(ctx).prepare("UPDATE drafts SET updated_at = ? WHERE id = ?").run("2026-10-01T00:00:00.000Z", id);
     }
     const paged = await allOf(ctx, "home", a, 5);
     expect(paged.total).toBe(13);
@@ -99,8 +98,8 @@ describe("the count is what the list holds (计划 4.3, AT-124)", () => {
   });
 });
 
-describe("the home's one list (A-103, AT-123)", () => {
-  it("orders a project's things by what happened last: a conversation's update, a work's last reading there or its adding, a note's edit", async () => {
+describe("the home's one list (A-103, A-157, AT-123)", () => {
+  it("orders a project's top-level things by what happened last: a project conversation's update, a work's last reading there or its adding, a draft's edit, and excludes notes", async () => {
     const ctx = await boot();
     const a = await project(ctx, "项目甲");
     const read = seedComic(ctx.app, { title: "读过的", pageCount: 2 });
@@ -111,14 +110,17 @@ describe("the home's one list (A-103, AT-123)", () => {
     seen(ctx, a, read, "2026-10-05T00:00:00.000Z", 0.42);
     // Reading it in 最近 does not count for the project.
     seen(ctx, "", unread, "2026-10-09T00:00:00.000Z");
-    const note = ok<{ objectId: string }>(await run(ctx, "notes.create", { title: "改过的笔记", text: "一段合成文字。" })).objectId;
-    await material(ctx, a, "note", note);
-    sql(ctx).prepare("UPDATE content_objects SET updated_at = ? WHERE id = ?").run("2026-10-03T00:00:00.000Z", note);
+    const draftId = ok<{ draft: { id: string } }>(await run(ctx, "draft.create", { projectId: a, title: "改过的文稿", text: "一段合成文字。" })).draft.id;
+    sql(ctx).prepare("UPDATE drafts SET updated_at = ? WHERE id = ?").run("2026-10-03T00:00:00.000Z", draftId);
+    // Notes are excluded from Home (A-157 Clean Home) even when referenced in project_materials.
+    const noteId = ok<{ objectId: string }>(await run(ctx, "notes.create", { title: "不进主页的笔记", text: "一段合成文字。", workId: read.workId })).objectId;
+    await material(ctx, a, "note", noteId);
     const chat = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { contextId: a })).sessionId;
     sql(ctx).prepare("UPDATE agent_sessions SET updated_at = ? WHERE id = ?").run("2026-10-07T00:00:00.000Z", chat);
 
     const list = group(await sidebar(ctx, "home"), a).sections[0]!;
-    expect(list.items.map((item) => [item.type, item.title])).toEqual([["conversation", expect.any(String)], ["comic", "读过的"], ["note", "改过的笔记"], ["comic", "没读过的"]]);
+    expect(list.items.map((item) => [item.type, item.title])).toEqual([["conversation", expect.any(String)], ["comic", "读过的"], ["draft", "改过的文稿"], ["comic", "没读过的"]]);
+    expect(list.items.some((item) => item.type === "note")).toBe(false);
     expect(list.items[1]).toMatchObject({ coverId: null, progress: { percent: 42, episode: null } });
     expect(list.items[3]!.progress).toBeNull();
     for (const item of list.items) expect(() => SidebarItemSchema.parse(item)).not.toThrow();

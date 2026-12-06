@@ -116,12 +116,15 @@ describe("AT-173 sidebar 从最近移除 menu, keyboard access, and undoable toa
 
     render(<App />);
 
-    // Home view: conversations and notes in "最近" must NOT show "从最近移除".
+    // Home view: free conversations in "最近" must NOT show "从最近移除", and notes do NOT appear in Home (A-157 Clean Home).
     const convRow = await screen.findByTestId(`session-open-${convId}`);
     fireEvent.contextMenu(convRow, { clientX: 40, clientY: 160 });
     expect(within(screen.getByTestId("sidebar-menu")).queryByTestId("sidebar-menu-remove-recent")).toBeNull();
     fireEvent.keyDown(screen.getByTestId("sidebar-menu"), { key: "Escape" });
+    expect(screen.queryByTestId(`sidebar-item-note-${note.objectId}`)).toBeNull();
 
+    // Note view: notes must NOT show "从最近移除".
+    fireEvent.click(await screen.findByTestId("nav-note"));
     const noteRow = await screen.findByTestId(`sidebar-item-note-${note.objectId}`);
     fireEvent.contextMenu(noteRow, { clientX: 40, clientY: 180 });
     expect(within(screen.getByTestId("sidebar-menu")).queryByTestId("sidebar-menu-remove-recent")).toBeNull();

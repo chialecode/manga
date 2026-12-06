@@ -455,6 +455,9 @@ async function walkTabs(env: WorkspaceEnv): Promise<Opened> {
   if (!settingsOut || JSON.stringify(tabsAfterSettings) !== JSON.stringify(tabsBeforeSettings)) problems.push("the tabs are not the same after the settings were left");
   detail.fromViews = { manage: Boolean(manage), recordsTabs, tabsInSettings: tabsInSettings.length, same: JSON.stringify(tabsAfterSettings) === JSON.stringify(tabsBeforeSettings) };
   await closeTabs(view, ["records"]);
+  // Note view groups by work rather than project contexts (A-157); return to Home before opening the project and reloading 最近 tabs.
+  await railTo(view, "home");
+  await ensureSidebar(view);
 
   // A project's whiteboard, from the project's materials, in its own context.
   const board = await openBoard(env);
@@ -816,7 +819,7 @@ async function walkContexts(env: WorkspaceEnv, opened: Opened): Promise<void> {
   await waitContext(view, projectId);
   const oneAgain = await settledHost(view);
   if (!oneAgain || oneAgain.columns !== inOne?.columns || oneAgain.ids.join() !== (inOne?.ids ?? []).join()) problems.push("the first project came back with other tabs or another layout");
-  // From a view: a conversation listed under another project (its group opened in the conversations' view) is opened in that project, the window going to it first; the
+  // From a view: a conversation of another project (listed directly in the flat timeline of Conversation view, A-157) opens in that project, the window going to it first; the
   // tabs the first project has stay as they were.
   const made = ((await call("conversation.new", { contextId: two })).value as { sessionId?: string } | undefined)?.sessionId;
   if (!made) problems.push("a conversation could not be made in the second project");
@@ -824,19 +827,19 @@ async function walkContexts(env: WorkspaceEnv, opened: Opened): Promise<void> {
     await railTo(view, "home");
     await railTo(view, "conversation");
     await ensureSidebar(view);
-    await clickTestId(view, `context-toggle-${two}`, 4000);
     const row = await waitDrawn(view, `session-open-${made}`, 8000);
     const clicked = row && await clickTestId(view, `session-open-${made}`, 3000);
     const there = clicked && await waitContext(view, two, 8000);
     const opensTab = there && await waitUntil(view, `${HOST}.querySelector('[data-testid="tab"][data-kind="conversation"]')`, 6000);
     detail.fromView = { row, clicked: Boolean(clicked), there: Boolean(there), tab: Boolean(opensTab) };
-    if (!row) problems.push("a conversation of the second project is not listed under its group in the conversations' view");
-    else if (!there) problems.push("a row under another project opened without going to that project");
-    else if (!opensTab) problems.push("a row under another project opened no conversation tab in that project");
+    if (!row) problems.push("a conversation of the second project is not listed in the conversations' view");
+    else if (!there) problems.push("a conversation of another project opened without going to that project");
+    else if (!opensTab) problems.push("a conversation of another project opened no conversation tab in that project");
+    // Return to Home first because the flat Conversation view does not render project context rows.
+    await railTo(view, "home");
+    await ensureSidebar(view);
     await clickTestId(view, `context-open-${projectId}`);
     await waitContext(view, projectId);
-    // The conversations' view shows only its own tabs; the first project's were measured in 主页, which shows them all.
-    await railTo(view, "home");
     const oneAfter = await settledHost(view);
     if (!oneAfter || oneAfter.ids.join() !== (inOne?.ids ?? []).join()) problems.push("opening a row of the second project changed the first project's tabs");
   }

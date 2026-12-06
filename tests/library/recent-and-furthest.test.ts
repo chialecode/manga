@@ -6,7 +6,7 @@ import { libraryRoot, startApp } from "../helpers/app.ts";
 import { seedComic, seedVideo } from "../helpers/media-seed.ts";
 
 /**
- * Removing an item from "最近" (`recent_dismissals`, A-129, AT-173, 计划 4.10) and library furthest progress (`progress_furthest`):
+ * Removing an item from "最近" (`recent_dismissals`, A-129, AT-173) and library furthest progress (`progress_furthest`):
  * - Dismissing a work or standalone resource hides it from "最近" only, keeping progress, notes, bookmarks, screenshots, recordings, conversations, library shelves and projects intact.
  * - Undo restores the exact prior state.
  * - Reading or opening in a project does not bring a dismissed item back to "最近"; opening or reading in "最近" brings it back and resumes "最近"'s own position.
@@ -118,6 +118,7 @@ describe("dismissing items from 最近 (A-129, AT-173)", () => {
       locator: { kind: "image", pageId: comic.pageIds[7] },
     }));
     const session = ok<{ id: string }>(await run(ctx, "session.open", { kind: "resource", targetId: comic.resourceId, contextId: null }));
+    const freeConv = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { contextId: null }));
     const now = new Date().toISOString();
     ctx.app.store.sqlite.prepare("INSERT INTO agent_runs(id, session_id, status, grant_handle, budget_json, input_text, live_text, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
       .run("run_keep_1", session.id, "succeeded", "g", "{}", "问一句", "答一句", now, now);
@@ -130,7 +131,11 @@ describe("dismissing items from 最近 (A-129, AT-173)", () => {
 
     expect(await recentKeys(ctx, "comic")).toContain(`work:${comic.workId}`);
     expect(await recentKeys(ctx, "video")).toContain(`resource:${soloVideo.resourceId}`);
-    expect(await recentKeys(ctx, "home")).toEqual(expect.arrayContaining([`work:${comic.workId}`, `resource:${soloVideo.resourceId}`, `conversation:${session.id}`, `note:${note.objectId}`]));
+    // Home "最近" shows works, standalone resources, and free conversations only (A-157 Clean Home: no notes or work/resource conversations).
+    const homeBefore = await recentKeys(ctx, "home");
+    expect(homeBefore).toEqual(expect.arrayContaining([`work:${comic.workId}`, `resource:${soloVideo.resourceId}`, `conversation:${freeConv.sessionId}`]));
+    expect(homeBefore).not.toContain(`note:${note.objectId}`);
+    expect(homeBefore).not.toContain(`conversation:${session.id}`);
 
     // Dismiss both the comic work and the standalone video, and verify idempotent replay.
     const dismissedComic = ok<{ key: string; dismissedAt: string; previousDismissedAt: string | null }>(
@@ -150,8 +155,16 @@ describe("dismissing items from 最近 (A-129, AT-173)", () => {
     const homeAfter = await recentKeys(ctx, "home");
     expect(homeAfter).not.toContain(`work:${comic.workId}`);
     expect(homeAfter).not.toContain(`resource:${soloVideo.resourceId}`);
-    // Conversation and note in "最近" remain untouched!
-    expect(homeAfter).toEqual(expect.arrayContaining([`conversation:${session.id}`, `note:${note.objectId}`]));
+    // Free conversation in "最近" remains untouched; work note and resource conversation remain intact in Note / Conversation views.
+    expect(homeAfter).toContain(`conversation:${freeConv.sessionId}`);
+    const noteView = ok<{ groups: Array<{ groupId?: string; sections: Array<{ items: Array<{ key: string }> }> }> }>(
+      await run(ctx, "workspace.sidebar", { view: "note" }),
+    );
+    expect(noteView.groups.flatMap((g) => g.sections.flatMap((s) => s.items.map((i) => i.key)))).toContain(`note:${note.objectId}`);
+    const convView = ok<{ conversations: { items: Array<{ key: string }> } | null }>(
+      await run(ctx, "workspace.sidebar", { view: "conversation", perGroup: 20 }),
+    );
+    expect(convView.conversations?.items.map((i) => i.key)).toEqual(expect.arrayContaining([`conversation:${session.id}`, `conversation:${freeConv.sessionId}`]));
 
     const itemsAfter = ok<{ total: number; items: Array<{ key: string }> }>(
       await run(ctx, "workspace.items", { view: "comic", contextId: null, limit: 20 }),

@@ -122,10 +122,9 @@ describe("deleting a conversation takes the whole of it and only it (AT-103)", (
     expect(secondRemoval.replaced).toEqual({});
     expect(ok<{ conversation: unknown }>(await run(ctx, "conversation.current", { contextId: null })).conversation).toBeNull();
     expect((await list(ctx, { contextId: null })).total).toBe(0);
-    const sidebar = ok<{ groups: Array<{ contextId: string | null; sections: Array<{ items: unknown[]; total: number }> }> }>(await run(ctx, "workspace.sidebar", { view: "conversation" }));
-    const recentGroup = sidebar.groups.find((group) => group.contextId === null);
-    expect(recentGroup?.sections[0]?.total).toBe(0);
-    expect(recentGroup?.sections[0]?.items).toEqual([]);
+    const sidebar = ok<{ conversations: { items: unknown[]; total: number } | null }>(await run(ctx, "workspace.sidebar", { view: "conversation", conversationFilter: "free" }));
+    expect(sidebar.conversations?.total).toBe(0);
+    expect(sidebar.conversations?.items).toEqual([]);
     // The project's conversation is untouched.
     expect(ok<{ conversation: { sessionId: string } }>(await run(ctx, "conversation.current", { contextId: project.id })).conversation.sessionId).toBe(work);
 

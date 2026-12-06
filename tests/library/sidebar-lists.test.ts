@@ -44,19 +44,27 @@ function leaveLibrary(ctx: App, revisionId: string, legacyPath = "/gone/x.cbz") 
 }
 
 describe("the home: every project and what it holds, in one list", () => {
-  it("lists 最近 and each project with everything in one list by latest activity, eight of it, and the count of all of it (A-103)", async () => {
+  it("lists 最近 and each project with top-level entities in one list by latest activity, eight of it, and excludes notes and work conversations (A-103, A-157)", async () => {
     const ctx = await boot();
     const a = await project(ctx, "项目甲");
     const b = await project(ctx, "项目乙");
     const novel = ok<{ workId: string; resourceId: string }>(await run(ctx, "library.importText", { title: "雨夜行人", bytes: [...Buffer.from("雨夜里，一个行人撑着伞走过石桥。")] }));
     await material(ctx, a, "work", novel.workId);
-    for (let index = 1; index <= 7; index += 1) await material(ctx, a, "note", await note(ctx, `甲的笔记${index}`));
+    for (let index = 1; index <= 7; index += 1) {
+      ok(await run(ctx, "draft.create", { projectId: a, title: `甲的文稿${index}`, text: "合成正文" }));
+    }
     const comic = seedComic(ctx.app, { title: "某漫画", pageCount: 3 });
     await material(ctx, a, "work", comic.workId);
     ok(await run(ctx, "whiteboard.create", { projectId: a, title: "素材墙" }));
-    ok(await run(ctx, "conversation.new", { contextId: a }));
-    ok(await run(ctx, "conversation.new", { contextId: null }));
+    const projChat = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { contextId: a })).sessionId;
+    const freeChat = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { contextId: null })).sessionId;
+    // Companion assets & scratchpad notes must NOT leak into Home (A-157 Clean Home).
+    const projNote = await note(ctx, "项目里的笔记");
+    await material(ctx, a, "note", projNote);
+    const workNote = ok<{ objectId: string }>(await run(ctx, "notes.create", { title: "作品笔记", text: "内容", workId: comic.workId })).objectId;
     const loose = await note(ctx, "不属于任何项目的笔记");
+    const workChat = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { scope: { kind: "work", id: comic.workId } })).sessionId;
+    const resChat = await openResourceSession(ctx, comic.resourceId, a, { ran: true });
 
     const view = await sidebar(ctx, "home");
     expect(view.downloads).toBeNull();
@@ -68,7 +76,7 @@ describe("the home: every project and what it holds, in one list", () => {
     expect(list.items).toHaveLength(8);
     expect(list.nextCursor).toEqual(expect.any(String));
     expect(list.loaded).toBe(true);
-    // Every kind in one list, newest activity first.
+    // Every top-level kind in one list, newest activity first.
     expect(new Set(list.items.map((item) => item.type)).size).toBeGreaterThan(1);
     const times = list.items.map((item) => item.updatedAt ?? "");
     expect(times).toEqual([...times].sort().reverse());
@@ -76,40 +84,53 @@ describe("the home: every project and what it holds, in one list", () => {
     const rest = ok<{ type: string; total: number; items: SidebarItem[]; nextCursor: string | null }>(await run(ctx, "workspace.items", { view: "home", contextId: a, limit: 20, cursor: list.nextCursor! }));
     expect(rest).toMatchObject({ type: "all", total: 11, nextCursor: null });
     expect(rest.items).toHaveLength(3);
-    expect(new Set([...list.items, ...rest.items].map((item) => item.key)).size).toBe(11);
+    const allMine = [...list.items, ...rest.items];
+    expect(new Set(allMine.map((item) => item.key)).size).toBe(11);
+    expect(allMine.some((item) => item.open.id === projChat)).toBe(true);
+    expect(allMine.some((item) => item.type === "note")).toBe(false);
+    expect(allMine.some((item) => item.open.id === resChat || item.open.id === workChat)).toBe(false);
     // A project with nothing in it is still listed, with an empty list.
     expect(group(view, b).sections).toEqual([{ type: "all", total: 0, items: [], loaded: true, nextCursor: null }]);
-    // 最近 holds what belongs to no project: the conversation outside them and the note that is in no project's materials.
-    expect(group(view, null).sections.map((section) => [section.type, section.total])).toEqual([["all", 2]]);
-    expect(group(view, null).sections[0]!.items.find((item) => item.type === "note")).toMatchObject({ title: "不属于任何项目的笔记", contextId: null, open: { kind: "note", id: loose } });
+    // 最近 holds ONLY daily works/resources and free (shared) conversations — zero notes and zero work conversations.
+    const recentItems = group(view, null).sections[0]!.items;
+    expect(group(view, null).sections.map((section) => [section.type, section.total])).toEqual([["all", 1]]);
+    expect(recentItems.map((item) => item.open.id)).toEqual([freeChat]);
+    expect(recentItems.some((item) => item.open.id === loose || item.open.id === workNote || item.open.id === workChat)).toBe(false);
   });
 
   it("answers a group that was not asked for with its counts only, and every group in full when none is named", async () => {
     const ctx = await boot();
     const a = await project(ctx, "项目甲");
     const b = await project(ctx, "项目乙");
-    await material(ctx, a, "note", await note(ctx, "甲的笔记"));
-    await material(ctx, b, "note", await note(ctx, "乙的笔记"));
-    const narrow = await sidebar(ctx, "note", { open: [a] });
+    const comicA = seedComic(ctx.app, { title: "甲的漫画", pageCount: 2 });
+    const comicB = seedComic(ctx.app, { title: "乙的漫画", pageCount: 2 });
+    await material(ctx, a, "work", comicA.workId);
+    await material(ctx, b, "work", comicB.workId);
+    const narrow = await sidebar(ctx, "comic", { open: [a] });
     const [recent, ma, mb] = [group(narrow, null), group(narrow, a), group(narrow, b)];
-    expect(ma.sections[0]).toMatchObject({ type: "note", total: 1, loaded: true });
-    expect(titles(ma.sections[0]!.items)).toEqual(["甲的笔记"]);
-    expect(mb.sections[0]).toMatchObject({ type: "note", total: 1, loaded: false, items: [] });
+    expect(ma.sections[0]).toMatchObject({ type: "comic", total: 1, loaded: true });
+    expect(titles(ma.sections[0]!.items)).toEqual(["甲的漫画"]);
+    expect(mb.sections[0]).toMatchObject({ type: "comic", total: 1, loaded: false, items: [] });
     expect(recent.sections[0]).toMatchObject({ total: 0, loaded: true });
-    const wide = await sidebar(ctx, "note");
-    expect(titles(group(wide, b).sections[0]!.items)).toEqual(["乙的笔记"]);
+    const wide = await sidebar(ctx, "comic");
+    expect(titles(group(wide, b).sections[0]!.items)).toEqual(["乙的漫画"]);
   });
 });
 
 describe("a view of one kind", () => {
-  it("conversations: every project is listed, even without one; a conversation about a book is listed once something was asked in it and its file can be opened", async () => {
+  it("conversations: flat timeline across active projects, works, and free chats with ownership tags and filters, excluding unopenable resources and archived projects (A-157)", async () => {
     const ctx = await boot();
     const a = await project(ctx, "项目甲");
-    await project(ctx, "空项目");
+    const archived = await project(ctx, "已归档项目");
     const chat = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { contextId: a })).sessionId;
+    const free = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { contextId: null })).sessionId;
+    const archivedChat = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { contextId: archived })).sessionId;
+    ok(await run(ctx, "project.update", { projectId: archived, status: "archived" }));
     const comic = seedComic(ctx.app, { title: "对话的漫画", pageCount: 2 });
     const quiet = seedComic(ctx.app, { title: "没问过的漫画", pageCount: 2 });
     const gone = seedComic(ctx.app, { title: "文件不在的漫画", pageCount: 2 });
+    const workTopic = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { scope: { kind: "work", id: comic.workId } })).sessionId;
+    ok(await run(ctx, "conversation.rename", { sessionId: workTopic, title: "讨论角色动机" }));
     const asked = await openResourceSession(ctx, comic.resourceId, a, { ran: true });
     await openResourceSession(ctx, quiet.resourceId, a);
     await openResourceSession(ctx, gone.resourceId, a, { ran: true });
@@ -118,19 +139,37 @@ describe("a view of one kind", () => {
     sql(ctx).prepare("INSERT INTO agent_runs(id, session_id, status, grant_handle, budget_json, input_text, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)")
       .run("run-live", asked, "running", ctx.grant.handle, "{}", "再问", "2026-10-03T00:00:00.000Z", "2026-10-03T00:00:00.000Z");
 
-    const view = await sidebar(ctx, "conversation");
-    expect(view.groups.map((item) => item.name)).toEqual(["最近", expect.any(String), expect.any(String)]);
-    expect(view.groups.map((item) => item.sections.map((section) => section.type))).toEqual([["conversation"], ["conversation"], ["conversation"]]);
-    const mine = group(view, a).sections[0]!;
-    expect(mine.items.map((item) => item.open.id)).toEqual(expect.arrayContaining([chat, asked]));
-    expect(mine.items).toHaveLength(2);
-    expect(mine.items.find((item) => item.open.id === asked)).toMatchObject({ title: "对话的漫画", running: true, open: { kind: "conversation", general: false }, contextId: a, contextName: "项目甲" });
-    expect(mine.items.find((item) => item.open.id === chat)).toMatchObject({ running: false, open: { kind: "conversation", general: true } });
-    // The count is what is listed: a file that cannot be opened is neither listed nor counted.
-    expect(mine.total).toBe(2);
-    expect(mine.nextCursor).toBeNull();
-    const empty = view.groups.find((item) => item.name === "空项目")!;
-    expect(empty.sections[0]).toMatchObject({ type: "conversation", total: 0, items: [], loaded: true });
+    const view = await sidebar(ctx, "conversation", { perGroup: 20 });
+    expect(view.groups).toEqual([]);
+    expect(view.projects).toEqual([{ id: a, name: "项目甲" }]);
+    const flat = view.conversations!;
+    expect(flat.type).toBe("conversation");
+    expect(flat.total).toBe(4);
+    expect(flat.nextCursor).toBeNull();
+    expect(flat.items.map((item) => item.open.id)).toEqual(expect.arrayContaining([chat, free, workTopic, asked]));
+    expect(flat.items.some((item) => item.open.id === archivedChat)).toBe(false);
+    expect(flat.items.find((item) => item.open.id === asked)).toMatchObject({
+      title: "对话的漫画", running: true, open: { kind: "conversation", general: false }, contextId: a, contextName: "项目甲",
+      owner: { kind: "project", label: "项目甲" },
+    });
+    expect(flat.items.find((item) => item.open.id === chat)).toMatchObject({
+      running: false, open: { kind: "conversation", general: true }, owner: { kind: "project", label: "项目甲" },
+    });
+    expect(flat.items.find((item) => item.open.id === workTopic)).toMatchObject({
+      title: "讨论角色动机", detail: "对话的漫画", owner: { kind: "work", label: "对话的漫画" },
+      open: { kind: "conversation", general: true, place: { kind: "work", id: comic.workId, mediaKind: "comic" } },
+    });
+    expect(flat.items.find((item) => item.open.id === free)).toMatchObject({
+      owner: { kind: "free", label: null }, contextId: null, open: { kind: "conversation", general: true },
+    });
+
+    // Ownership filters narrow accurately.
+    const onlyProject = (await sidebar(ctx, "conversation", { conversationFilter: "project", perGroup: 20 })).conversations!;
+    expect(new Set(onlyProject.items.map((i) => i.open.id))).toEqual(new Set([chat, asked]));
+    const onlyWork = (await sidebar(ctx, "conversation", { conversationFilter: "work", perGroup: 20 })).conversations!;
+    expect(onlyWork.items.map((i) => i.open.id)).toEqual([workTopic]);
+    const onlyFree = (await sidebar(ctx, "conversation", { conversationFilter: "free", perGroup: 20 })).conversations!;
+    expect(onlyFree.items.map((i) => i.open.id)).toEqual([free]);
   });
 
   it("novels, comics and videos: the works and resources a project holds, and in 最近 the resources opened there, newest first", async () => {
@@ -243,10 +282,11 @@ describe("a view of one kind", () => {
 
     // Resource-bound conversations and workspace.find also format episode titles with raw filename in `detail`.
     const epSession = await openResourceSession(ctx, workA.resourceId, p, { ran: true });
-    const convSection = group(await sidebar(ctx, "conversation"), p).sections[0]!;
+    const convSection = (await sidebar(ctx, "conversation", { perGroup: 20 })).conversations!;
     expect(convSection.items.find((item) => item.open.id === epSession)).toMatchObject({
       title: "相反的你和我 · 第 1 集",
       detail: longFile,
+      owner: { kind: "project", label: "番剧解说" },
     });
     const foundByOrdinal = ok<{ groups: FindGroup[] }>(await run(ctx, "workspace.find", { q: "第 1 集" })).groups;
     expect(foundByOrdinal.find((g) => g.type === "video")?.items.find((item) => item.open.id === workA.resourceId)).toMatchObject({
@@ -276,34 +316,74 @@ describe("a view of one kind", () => {
     expect(plainItem).toMatchObject({ title: "相反的你和我 · 第 4 集", detail: null });
   });
 
-  it("notes: the notes in a project's materials, and in 最近 the ones that are in no project, newest first", async () => {
+  it("notes: groups by work (merging Bangumi siblings and deduplicating across projects), puts work-less notes in bottom 随手记, and filters by 当前项目 (A-157)", async () => {
     const ctx = await boot();
     const a = await project(ctx, "项目甲");
     const b = await project(ctx, "项目乙");
-    const inA = await note(ctx, "在甲里");
-    const inBoth = await note(ctx, "两个项目里");
-    const loose = await note(ctx, "游离的");
-    const removed = await note(ctx, "删除的");
-    const materialA = await material(ctx, a, "note", inA);
-    await material(ctx, a, "note", inBoth);
-    await material(ctx, b, "note", inBoth);
+    const workA = seedVideo(ctx.app, { title: "相反的你和我" });
+    const workB = seedVideo(ctx.app, { title: "相反的你和我 [ANi]" });
+    const otherWork = seedComic(ctx.app, { title: "另一部漫画", pageCount: 2 });
+    // Ensure workA is deterministically the canonical sibling (resolveWorkFamily orders by last_opened_at DESC, created_at ASC, id ASC).
+    sql(ctx).prepare("UPDATE works SET created_at = ? WHERE id = ?").run("2026-10-01T00:00:00.000Z", workA.workId);
+    sql(ctx).prepare("UPDATE works SET created_at = ? WHERE id = ?").run("2026-10-01T00:00:01.000Z", workB.workId);
+    // Link workA and workB to the same Bangumi entry so their notes collapse into ONE work group.
+    for (const workId of [workA.workId, workB.workId]) {
+      sql(ctx).prepare(
+        "INSERT INTO work_links(work_id, provider_id, external_id, snapshot_json, confirmed_at, namespace, link_state) VALUES (?,?,?,?,?,?,?)",
+      ).run(workId, "bangumi", "540999", "{}", "2026-10-01T00:00:00.000Z", "bangumi:subject", "linked");
+    }
+    await material(ctx, a, "work", workA.workId);
+    await material(ctx, b, "work", workA.workId);
+    await material(ctx, b, "work", otherWork.workId);
+
+    const nWorkA = ok<{ objectId: string }>(await run(ctx, "notes.create", { title: "甲版分镜笔记", text: "正文", workId: workA.workId })).objectId;
+    const nWorkB = ok<{ objectId: string }>(await run(ctx, "notes.create", {
+      title: "乙版字幕笔记", text: "正文", resourceId: workB.resourceId, resourceRevisionId: workB.revisionId,
+      locator: { kind: "temporal", startMs: 1000, endMs: 2000 },
+    })).objectId;
+    const nOther = ok<{ objectId: string }>(await run(ctx, "notes.create", { title: "漫画构图", text: "正文", workId: otherWork.workId })).objectId;
+    const loose = await note(ctx, "游离的随手记");
+    const removed = await note(ctx, "删除的笔记");
+    // Adding the same work note to two projects must never duplicate it in Note view.
+    await material(ctx, a, "note", nWorkA);
+    await material(ctx, b, "note", nWorkA);
     ok(await run(ctx, "notes.delete", { objectId: removed }));
-    sql(ctx).prepare("UPDATE content_objects SET updated_at = ? WHERE id = ?").run("2026-10-02T00:00:00.000Z", inA);
-    sql(ctx).prepare("UPDATE content_objects SET updated_at = ? WHERE id = ?").run("2026-10-03T00:00:00.000Z", inBoth);
-    const view = await sidebar(ctx, "note");
-    expect(titles(group(view, a).sections[0]!.items)).toEqual(["两个项目里", "在甲里"]);
-    expect(group(view, a).sections[0]!.items[1]!.materialId).toBe(materialA);
-    // The same note stands under each project that holds it.
-    expect(titles(group(view, b).sections[0]!.items)).toEqual(["两个项目里"]);
-    expect(group(view, null).sections[0]!.items.map((item) => item.open.id)).toEqual([loose]);
-    // Taking it out of the project (the sidebar's "从这个项目移除") moves it to 最近 the moment it is in no project.
-    ok(await run(ctx, "project.removeMaterial", { projectId: a, materialId: materialA }));
-    const after = await sidebar(ctx, "note");
-    expect(titles(group(after, a).sections[0]!.items)).toEqual(["两个项目里"]);
-    expect(new Set(group(after, null).sections[0]!.items.map((item) => item.open.id))).toEqual(new Set([loose, inA]));
+    sql(ctx).prepare("UPDATE content_objects SET updated_at = ? WHERE id = ?").run("2026-10-05T00:00:00.000Z", nWorkB);
+    sql(ctx).prepare("UPDATE content_objects SET updated_at = ? WHERE id = ?").run("2026-10-04T00:00:00.000Z", nWorkA);
+    sql(ctx).prepare("UPDATE content_objects SET updated_at = ? WHERE id = ?").run("2026-10-03T00:00:00.000Z", nOther);
+    sql(ctx).prepare("UPDATE content_objects SET updated_at = ? WHERE id = ?").run("2026-10-06T00:00:00.000Z", loose);
+
+    const allView = await sidebar(ctx, "note");
+    expect(allView.groups.map((g) => [g.kind, g.name])).toEqual([
+      ["work", "相反的你和我"],
+      ["work", "另一部漫画"],
+      ["scratchpad", "随手记"],
+    ]);
+    const familyGroup = allView.groups[0]!;
+    expect(familyGroup.groupId).toBe(workA.workId);
+    expect(familyGroup.mediaKind).toBe("video");
+    expect(titles(familyGroup.sections[0]!.items)).toEqual(["乙版字幕笔记", "甲版分镜笔记"]);
+    expect(familyGroup.sections[0]!.items.every((item) => item.materialId === null && item.contextId === null)).toBe(true);
+    expect(allView.groups[2]!.groupId).toBe("scratchpad");
+    expect(allView.groups[2]!.sections[0]!.items.map((item) => item.open.id)).toEqual([loose]);
+
+    // Filter `project` keeps only works referenced by project A (including Bangumi siblings) and omits 随手记.
+    const projAView = await sidebar(ctx, "note", { noteFilter: "project", contextId: a });
+    expect(projAView.groups.map((g) => [g.kind, g.groupId])).toEqual([["work", workA.workId]]);
+    expect(titles(projAView.groups[0]!.sections[0]!.items)).toEqual(["乙版字幕笔记", "甲版分镜笔记"]);
+
+    // Filter `project` with `contextId: null` ("最近") falls back safely to all groups.
+    const fallbackView = await sidebar(ctx, "note", { noteFilter: "project", contextId: null });
+    expect(fallbackView.groups).toHaveLength(3);
+
+    // Deleting the last work-less note removes the bottom 随手记 group completely.
+    ok(await run(ctx, "notes.delete", { objectId: loose }));
+    const withoutScratchpad = await sidebar(ctx, "note");
+    expect(withoutScratchpad.groups.some((g) => g.kind === "scratchpad")).toBe(false);
+    expect(withoutScratchpad.groups.map((g) => g.kind)).toEqual(["work", "work"]);
   });
 
-  it("names the place whose right dock shows a conversation or a note, for the home to open it there (A-148)", async () => {
+  it("names the place whose right dock shows a conversation or a note (A-148), while Home lists only top-level conversations (A-157)", async () => {
     const ctx = await boot();
     const a = await project(ctx, "项目甲");
     const comic = seedComic(ctx.app, { title: "有作品的漫画", pageCount: 2 });
@@ -316,13 +396,13 @@ describe("a view of one kind", () => {
     // A file of a work shows the work's conversations in its dock: its own conversation has no place there.
     const aboutEpisode = await openResourceSession(ctx, comic.resourceId, null, { ran: true });
 
-    const conversations = await sidebar(ctx, "conversation");
-    const placeOf = (view: SidebarView, contextId: string | null, id: string) => group(view, contextId).sections[0]!.items.find((item) => item.open.id === id)!.open.place;
-    expect(placeOf(conversations, a, inProject)).toEqual({ kind: "project", id: a });
-    expect(placeOf(conversations, null, free)).toBeUndefined();
-    expect(placeOf(conversations, null, aboutWork)).toEqual({ kind: "work", id: comic.workId, mediaKind: "comic" });
-    expect(placeOf(conversations, null, aboutLoose)).toEqual({ kind: "resource", id: loose.resourceId, mediaKind: "comic" });
-    expect(placeOf(conversations, null, aboutEpisode)).toBeUndefined();
+    const conversations = await sidebar(ctx, "conversation", { perGroup: 20 });
+    const convPlaceOf = (id: string) => conversations.conversations!.items.find((item) => item.open.id === id)!.open.place;
+    expect(convPlaceOf(inProject)).toEqual({ kind: "project", id: a });
+    expect(convPlaceOf(free)).toBeUndefined();
+    expect(convPlaceOf(aboutWork)).toEqual({ kind: "work", id: comic.workId, mediaKind: "comic" });
+    expect(convPlaceOf(aboutLoose)).toEqual({ kind: "resource", id: loose.resourceId, mediaKind: "comic" });
+    expect(convPlaceOf(aboutEpisode)).toBeUndefined();
 
     const onPage = ok<{ objectId: string }>(await run(ctx, "notes.create", { title: "第一页", text: "分镜", resourceId: comic.resourceId, resourceRevisionId: comic.revisionId, locator: { kind: "image", pageId: comic.pageIds[0] }, quoteText: "第 1 页" })).objectId;
     const ofWork = ok<{ objectId: string }>(await run(ctx, "notes.create", { title: "总评", text: "整体不错", workId: comic.workId })).objectId;
@@ -330,15 +410,20 @@ describe("a view of one kind", () => {
     const ofNothing = await note(ctx, "随手记");
     const held = await note(ctx, "项目里的");
     await material(ctx, a, "note", held);
-    const notes = await sidebar(ctx, "note");
-    expect(placeOf(notes, null, onPage)).toEqual({ kind: "work", id: comic.workId, mediaKind: "comic" });
-    expect(placeOf(notes, null, ofWork)).toEqual({ kind: "work", id: comic.workId, mediaKind: "comic" });
-    expect(placeOf(notes, null, ofLoose)).toEqual({ kind: "resource", id: loose.resourceId, mediaKind: "comic" });
-    expect(placeOf(notes, null, ofNothing)).toBeUndefined();
-    expect(placeOf(notes, a, held)).toEqual({ kind: "project", id: a });
-    // The home's one list carries the same places.
+    const notes = await sidebar(ctx, "note", { perGroup: 20 });
+    const noteItems = notes.groups.flatMap((g) => g.sections[0]!.items);
+    const notePlaceOf = (id: string) => noteItems.find((item) => item.open.id === id)!.open.place;
+    expect(notePlaceOf(onPage)).toEqual({ kind: "work", id: comic.workId, mediaKind: "comic" });
+    expect(notePlaceOf(ofWork)).toEqual({ kind: "work", id: comic.workId, mediaKind: "comic" });
+    expect(notePlaceOf(ofLoose)).toEqual({ kind: "resource", id: loose.resourceId, mediaKind: "comic" });
+    expect(notePlaceOf(ofNothing)).toBeUndefined();
+    expect(notePlaceOf(held)).toBeUndefined();
+    // Home keeps project conversation (with project place) and free conversation, and excludes notes and work/resource conversations.
     const home = await sidebar(ctx, "home");
-    expect(group(home, null).sections[0]!.items.find((item) => item.open.id === ofWork)!.open.place).toEqual({ kind: "work", id: comic.workId, mediaKind: "comic" });
+    expect(group(home, a).sections[0]!.items.find((item) => item.open.id === inProject)!.open.place).toEqual({ kind: "project", id: a });
+    expect(group(home, null).sections[0]!.items.map((item) => item.open.id)).toEqual([free]);
+    expect(group(home, a).sections[0]!.items.some((item) => item.type === "note")).toBe(false);
+    expect(group(home, null).sections[0]!.items.some((item) => item.type === "note" || item.open.id === aboutWork || item.open.id === aboutLoose)).toBe(false);
   });
 
   it("keeps the work place for note and conversation rows even when the work's files are all outside library locations, and exposes folderToAdd only to owner works.get (A-156)", async () => {
@@ -362,23 +447,21 @@ describe("a view of one kind", () => {
     leaveLibrary(ctx, loose.revisionId, path.join("synthetic-outside", "loose-folder", "single.cbz"));
 
     const expectedPlace = { kind: "work", id: comic.workId, mediaKind: "comic" };
-    const placeOf = (view: SidebarView, id: string) => group(view, null).sections[0]!.items.find((item) => item.open.id === id)?.open.place;
 
-    const notes = await sidebar(ctx, "note");
-    expect(placeOf(notes, onPage)).toEqual(expectedPlace);
-    expect(placeOf(notes, ofWork)).toEqual(expectedPlace);
+    const notes = await sidebar(ctx, "note", { perGroup: 20 });
+    const noteItems = notes.groups.flatMap((g) => g.sections[0]!.items);
+    expect(noteItems.find((item) => item.open.id === onPage)?.open.place).toEqual(expectedPlace);
+    expect(noteItems.find((item) => item.open.id === ofWork)?.open.place).toEqual(expectedPlace);
     // Standalone resource outside library locations has no work home, so its note opens in the main area.
-    expect(placeOf(notes, ofLoose)).toBeUndefined();
+    expect(noteItems.find((item) => item.open.id === ofLoose)?.open.place).toBeUndefined();
 
-    const conversations = await sidebar(ctx, "conversation");
-    expect(placeOf(conversations, aboutWork)).toEqual(expectedPlace);
-    expect(group(conversations, null).sections[0]!.items.find((item) => item.open.id === aboutLoose)).toBeUndefined();
+    const conversations = await sidebar(ctx, "conversation", { perGroup: 20 });
+    expect(conversations.conversations!.items.find((item) => item.open.id === aboutWork)?.open.place).toEqual(expectedPlace);
+    expect(conversations.conversations!.items.find((item) => item.open.id === aboutLoose)).toBeUndefined();
 
+    // Clean Home (A-157): notes and work conversations are omitted from Home.
     const home = await sidebar(ctx, "home");
-    expect(placeOf(home, onPage)).toEqual(expectedPlace);
-    expect(placeOf(home, ofWork)).toEqual(expectedPlace);
-    expect(placeOf(home, aboutWork)).toEqual(expectedPlace);
-    expect(placeOf(home, ofLoose)).toBeUndefined();
+    expect(group(home, null).sections[0]!.items).toEqual([]);
 
     // Owner `works.get` exposes outside folder info for WorkHome's add-folder button; non-owner agent grants must not receive local paths.
     const ownerDetail = ok<{ outsideCount: number; folderToAdd: string | null; outsideFolders: string[]; resources: Array<{ id: string; outside: boolean; available: boolean }> }>(
@@ -474,29 +557,63 @@ describe("the lists follow the data", () => {
     const ctx = await boot();
     const a = await project(ctx, "项目甲");
     for (let index = 1; index <= 23; index += 1) {
-      const id = await note(ctx, `笔记${String(index).padStart(2, "0")}`);
-      sql(ctx).prepare("UPDATE content_objects SET updated_at = ? WHERE id = ?").run(`2026-10-01T00:${String(index).padStart(2, "0")}:00.000Z`, id);
-      await material(ctx, a, "note", id);
+      const id = ok<{ draft: { id: string } }>(await run(ctx, "draft.create", { projectId: a, title: `文稿${String(index).padStart(2, "0")}`, text: "合成正文" })).draft.id;
+      sql(ctx).prepare("UPDATE drafts SET updated_at = ? WHERE id = ?").run(`2026-10-01T00:${String(index).padStart(2, "0")}:00.000Z`, id);
     }
     const seen: string[] = [];
     let cursor: string | undefined;
     let pages = 0;
     do {
-      const page = ok<{ type: string; total: number; items: SidebarItem[]; nextCursor: string | null }>(await run(ctx, "workspace.items", { view: "note", contextId: a, limit: 10, ...(cursor ? { cursor } : {}) }));
-      expect(page).toMatchObject({ type: "note", total: 23 });
+      const page = ok<{ type: string; total: number; items: SidebarItem[]; nextCursor: string | null }>(await run(ctx, "workspace.items", { view: "draft", contextId: a, limit: 10, ...(cursor ? { cursor } : {}) }));
+      expect(page).toMatchObject({ type: "draft", total: 23 });
       seen.push(...titles(page.items));
       cursor = page.nextCursor ?? undefined;
       pages += 1;
     } while (cursor);
     expect(pages).toBe(3);
-    expect(seen).toEqual(Array.from({ length: 23 }, (_, index) => `笔记${String(23 - index).padStart(2, "0")}`));
-    // On the home a kind narrows the list; without one it is the mixed list of every kind.
-    expect(ok<{ type: string; total: number }>(await run(ctx, "workspace.items", { view: "home", contextId: a, type: "note", limit: 5 }))).toMatchObject({ type: "note", total: 23 });
+    expect(seen).toEqual(Array.from({ length: 23 }, (_, index) => `文稿${String(23 - index).padStart(2, "0")}`));
+    // On the home a kind narrows the list (notes are excluded from Home); without one it is the mixed list of top-level kinds.
+    expect(ok<{ type: string; total: number }>(await run(ctx, "workspace.items", { view: "home", contextId: a, type: "draft", limit: 5 }))).toMatchObject({ type: "draft", total: 23 });
+    expect(ok<{ type: string; total: number; items: unknown[] }>(await run(ctx, "workspace.items", { view: "home", contextId: a, type: "note", limit: 5 }))).toMatchObject({ type: "note", total: 0, items: [] });
     expect(ok<{ type: string; total: number }>(await run(ctx, "workspace.items", { view: "home", contextId: a, limit: 5 }))).toMatchObject({ type: "all", total: 23 });
+    // Note view pages by groupId (e.g. "scratchpad") and returns empty when groupId is missing or unknown.
+    for (let index = 1; index <= 12; index += 1) {
+      const id = await note(ctx, `随手记${String(index).padStart(2, "0")}`);
+      sql(ctx).prepare("UPDATE content_objects SET updated_at = ? WHERE id = ?").run(`2026-10-02T00:${String(index).padStart(2, "0")}:00.000Z`, id);
+    }
+    const noteSeen: string[] = [];
+    let noteCursor: string | undefined;
+    do {
+      const page = ok<{ type: string; total: number; items: SidebarItem[]; nextCursor: string | null }>(
+        await run(ctx, "workspace.items", { view: "note", contextId: null, groupId: "scratchpad", limit: 5, ...(noteCursor ? { cursor: noteCursor } : {}) }),
+      );
+      expect(page).toMatchObject({ type: "note", total: 12 });
+      noteSeen.push(...titles(page.items));
+      noteCursor = page.nextCursor ?? undefined;
+    } while (noteCursor);
+    expect(noteSeen).toEqual(Array.from({ length: 12 }, (_, index) => `随手记${String(12 - index).padStart(2, "0")}`));
+    expect(ok<{ total: number; items: unknown[] }>(await run(ctx, "workspace.items", { view: "note", contextId: null, limit: 5 }))).toMatchObject({ total: 0, items: [] });
+    expect(ok<{ total: number; items: unknown[] }>(await run(ctx, "workspace.items", { view: "note", contextId: null, groupId: "work_none", limit: 5 }))).toMatchObject({ total: 0, items: [] });
+    // Conversation view pages the flat timeline with optional filter.
+    for (let index = 1; index <= 7; index += 1) {
+      const at = `2026-10-03T00:0${index}:00.000Z`;
+      sql(ctx).prepare("INSERT INTO agent_sessions(id, title, kind, target_id, project_id, grant_handle, created_at, updated_at) VALUES (?,?,?,?,NULL,?,?,?)")
+        .run(`ses_free_${index}`, `自由对话${String(index).padStart(2, "0")}`, "shared", null, ctx.grant.handle, at, at);
+    }
+    const convPage1 = ok<{ total: number; items: SidebarItem[]; nextCursor: string | null }>(
+      await run(ctx, "workspace.items", { view: "conversation", contextId: null, conversationFilter: "free", limit: 4 }),
+    );
+    expect(convPage1.total).toBe(7);
+    expect(convPage1.items).toHaveLength(4);
+    const convPage2 = ok<{ total: number; items: SidebarItem[]; nextCursor: string | null }>(
+      await run(ctx, "workspace.items", { view: "conversation", contextId: null, conversationFilter: "free", limit: 4, cursor: convPage1.nextCursor! }),
+    );
+    expect(convPage2.items).toHaveLength(3);
+    expect(convPage2.nextCursor).toBeNull();
     expect((await run(ctx, "workspace.items", { view: "note", contextId: a, type: "comic", limit: 5 })).status).toBe("error");
     expect((await run(ctx, "workspace.items", { view: "note", contextId: a, limit: 101 })).status).toBe("error");
     // A project that is gone since the list was drawn answers with an empty list instead of failing.
-    expect(ok<{ total: number; items: unknown[] }>(await run(ctx, "workspace.items", { view: "note", contextId: "prj_none", limit: 5 }))).toMatchObject({ total: 0, items: [] });
+    expect(ok<{ total: number; items: unknown[] }>(await run(ctx, "workspace.items", { view: "draft", contextId: "prj_none", limit: 5 }))).toMatchObject({ total: 0, items: [] });
   });
 
   it("passes over the rows of a page that are not offered, so a page is full and the next one starts after them", async () => {
@@ -710,8 +827,8 @@ describe("tabs of the kinds that are gone", () => {
   });
 });
 
-describe("A-157 full active projects tree, pure mixed home, work-conversation detail, and notes.get work metadata", () => {
-  it("lists all active projects + 最近 as pure mixed flat lists, keeps project-only works out of 最近, exposes work subtitle on 最近 work conversations, omits 最近 in object views, and returns workId/workTitle on notes.get", async () => {
+describe("A-157 full active projects tree, clean home, work-grouped notes, flat conversations, and notes.get work metadata", () => {
+  it("lists all active projects + 最近 as clean top-level lists in Home, routes work/free conversations to flat Conversation view and work/scratchpad notes to Note view, omits 最近 in object views, and returns workId/workTitle on notes.get", async () => {
     const ctx = await boot();
     const projA = await project(ctx, "项目甲");
     const projB = await project(ctx, "项目乙");
@@ -725,7 +842,9 @@ describe("A-157 full active projects tree, pure mixed home, work-conversation de
     const boardA = ok<{ board: { id: string } }>(await run(ctx, "whiteboard.create", { projectId: projA, title: "甲的白板" })).board.id;
     const boardB = ok<{ board: { id: string } }>(await run(ctx, "whiteboard.create", { projectId: projB, title: "乙的白板" })).board.id;
 
-    // Work conversation in "最近" with a custom topic title carries `detail: workTitle` and `open.place` pointing to the work; free conversation has `detail: null`.
+    // Project conversation, work conversation, and free conversation.
+    const projConv = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { contextId: projA })).sessionId;
+    ok(await run(ctx, "conversation.rename", { sessionId: projConv, title: "项目规划" }));
     const workConv = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { scope: { kind: "work", id: recentComic.workId } })).sessionId;
     ok(await run(ctx, "conversation.rename", { sessionId: workConv, title: "讨论伏笔" }));
     const freeConv = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { scope: { kind: "global" } })).sessionId;
@@ -741,19 +860,33 @@ describe("A-157 full active projects tree, pure mixed home, work-conversation de
       expect(g.sections.map((s) => s.type)).toEqual(["all"]);
       for (const item of g.sections[0]!.items) {
         expect((item as Record<string, unknown>).children).toBeUndefined();
+        expect(item.type).not.toBe("note");
         expect(item.key.startsWith("shot") || item.key.startsWith("cap")).toBe(false);
       }
     }
 
+    const projAItems = group(home, projA).sections[0]!.items;
+    expect(projAItems.map((i) => i.open.id)).toEqual(expect.arrayContaining([projConv, boardA, projOnlyComic.workId]));
     const recentItems = group(home, null).sections[0]!.items;
     expect(recentItems.map((i) => i.key)).toContain(`work:${recentComic.workId}`);
     expect(recentItems.map((i) => i.key)).not.toContain(`work:${projOnlyComic.workId}`);
-    expect(recentItems.find((i) => i.open.id === workConv)).toMatchObject({
-      title: "讨论伏笔",
-      detail: "日常漫画",
+    expect(recentItems.find((i) => i.open.id === freeConv)).toMatchObject({ title: "随便聊聊", detail: null });
+    expect(recentItems.some((i) => i.open.id === workConv || i.open.id === workNote || i.open.id === freeNote)).toBe(false);
+
+    // Conversation view lists all three in one flat timeline with ownership badges.
+    const convs = (await sidebar(ctx, "conversation", { perGroup: 20 })).conversations!.items;
+    expect(convs.find((i) => i.open.id === projConv)).toMatchObject({ title: "项目规划", owner: { kind: "project", label: "项目甲" } });
+    expect(convs.find((i) => i.open.id === workConv)).toMatchObject({
+      title: "讨论伏笔", detail: "日常漫画", owner: { kind: "work", label: "日常漫画" },
       open: { kind: "conversation", id: workConv, place: { kind: "work", id: recentComic.workId, mediaKind: "comic" } },
     });
-    expect(recentItems.find((i) => i.open.id === freeConv)).toMatchObject({ title: "随便聊聊", detail: null });
+    expect(convs.find((i) => i.open.id === freeConv)).toMatchObject({ title: "随便聊聊", owner: { kind: "free", label: null } });
+
+    // Note view groups workNote under 日常漫画 and freeNote under 随手记.
+    const notes = await sidebar(ctx, "note");
+    expect(notes.groups.map((g) => [g.kind, g.name])).toEqual([["work", "日常漫画"], ["scratchpad", "随手记"]]);
+    expect(notes.groups[0]!.sections[0]!.items.map((i) => i.open.id)).toEqual([workNote]);
+    expect(notes.groups[1]!.sections[0]!.items.map((i) => i.open.id)).toEqual([freeNote]);
 
     // Object views list ALL active projects and omit "最近".
     const boards = await sidebar(ctx, "whiteboard");
