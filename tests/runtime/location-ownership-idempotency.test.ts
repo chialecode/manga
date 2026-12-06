@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -13,6 +13,20 @@ import { seedVideo } from "../helpers/media-seed.ts";
 import { ownedFileFingerprint } from "../../packages/app-core/src/locations.ts";
 
 const crashChild = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../packages/app-core/src/crash-child.ts");
+
+function runCrashChild(args: string[], timeoutMs = 20_000): Promise<{ status: number | null; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["--experimental-strip-types", crashChild, ...args], {
+      windowsHide: true,
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    let stderr = "";
+    child.stderr?.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
+    const timer = setTimeout(() => child.kill(), timeoutMs);
+    child.on("error", (error) => { clearTimeout(timer); reject(error); });
+    child.on("close", (status) => { clearTimeout(timer); resolve({ status, stderr }); });
+  });
+}
 
 describe("location ownership", () => {
   it("rolls back only owned copying/committed files and keeps foreign files", async () => {
@@ -136,29 +150,31 @@ describe("write barrier after location switch", () => {
 
   it("covers pointer and copy/verify/publish/commit/switch process exits", async () => {
     const stages = ["location-copy", "location-verify", "location-publish", "location-commit", "location-pointer", "location-switch"] as const;
-    for (const stage of stages) {
+    await Promise.all(stages.map(async (stage) => {
       const { app, actor, grant, profileRoot } = await startApp();
       await app.call(actor, { commandId: "notes.create", idempotencyKey: `crash-note-${stage}`, input: { title: `keep-${stage}`, text: "body" } }, grant.handle);
       app.close();
       const target = fs.mkdtempSync(path.join(os.tmpdir(), `manga-${stage}-`));
-      const crashed = spawnSync(process.execPath, ["--experimental-strip-types", crashChild, "--profile", profileRoot, "--crash-at", stage, "--op", "locations.apply", "--target", target], {
-        encoding: "utf8",
-        timeout: 20_000,
-        windowsHide: true,
-      });
-      expect(crashed.status, stage).toBe(99);
+      const crashed = await runCrashChild(["--profile", profileRoot, "--crash-at", stage, "--op", "locations.apply", "--target", target]);
+      expect(crashed.status, `${stage}: ${crashed.stderr}`).toBe(99);
       const early = stage === "location-copy" || stage === "location-verify" || stage === "location-publish" || stage === "location-commit";
       if (early) {
         const recovering = await startApp({ profileRoot, hostId: `recover-${stage}` });
-        const recovered = await recovering.app.call(recovering.actor, { commandId: "settings.recoverJobs", idempotencyKey: `recover-${stage}`, input: { action: "recover" } }, recovering.grant.handle);
-        expect(recovered.status, stage).toBe("ok");
-        recovering.app.close();
+        try {
+          const recovered = await recovering.app.call(recovering.actor, { commandId: "settings.recoverJobs", idempotencyKey: `recover-${stage}`, input: { action: "recover" } }, recovering.grant.handle);
+          expect(recovered.status, stage).toBe("ok");
+        } finally {
+          recovering.app.close();
+        }
       }
       const reopened = await startApp({ profileRoot, hostId: `open-${stage}` });
-      expect(reopened.app.workspace().notes.map((note) => note.title), stage).toContain(`keep-${stage}`);
-      expect(path.resolve(reopened.app.layout.defaultRoot), stage).toBe(path.resolve(target));
-      reopened.app.close();
-    }
+      try {
+        expect(reopened.app.workspace().notes.map((note) => note.title), stage).toContain(`keep-${stage}`);
+        expect(path.resolve(reopened.app.layout.defaultRoot), stage).toBe(path.resolve(target));
+      } finally {
+        reopened.app.close();
+      }
+    }));
   }, 120_000);
 });
 

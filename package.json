@@ -37,7 +37,8 @@
     "verify": "node scripts/verify.mjs",
     "stage": "node scripts/stage.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p apps/desktop/tsconfig.json",
-    "test": "vitest run --config vitest.config.ts"
+    "test": "vitest run --config vitest.config.ts",
+    "test:fast": "vitest run --config vitest.config.ts --project=unit-node --project=unit-isolated --project=media-parallel --project=media-serial --project=update"
   },
   "license": "MIT"
 }

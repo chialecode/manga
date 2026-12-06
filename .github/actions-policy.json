@@ -10,6 +10,7 @@
     "patterns_allowed": [
       "actions/checkout@*",
       "actions/setup-node@*",
+      "actions/cache@*",
       "actions/upload-artifact@*",
       "actions/download-artifact@*"
     ]

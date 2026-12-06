@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 // The everyday tier of the gate (person's decision of 2026-11-14): after a change inside a stage, after A's fixes and after an
 // in-stage addition, run this instead of `stage gate`. It aims at five minutes:
 //   1. `verify --skip-tests` (types, knip, docs, publication, dependency boundaries);
-//   2. the Vitest files related to the files changed since HEAD (`--all-tests`: every test);
+//   2. the Vitest files related to the files changed since origin/main (or HEAD~1) plus working-tree edits (`--all-tests`: every test);
 //   3. only the packaged window-observation phases the change touches (`--phases`, as MANGA_PACKAGE_PHASES; none by default).
 // It writes no evidence and does not stand in for the full gate, which runs once when B hands over a whole stage
 // (docs/dev-rules/quality-gates.md#gate-tiers).
@@ -37,10 +37,19 @@ function run(name, command, commandArgs, env = {}) {
   return ok;
 }
 
-/** Files changed since HEAD, tracked or new, as repository-relative paths. */
+/** Files changed since `origin/main` (or `HEAD~1`) plus working-tree and untracked edits, as repository-relative paths. */
 function changedFiles() {
-  const git = (gitArgs) => spawnSync("git", gitArgs, { cwd: root, encoding: "utf8" }).stdout ?? "";
-  const names = [...git(["diff", "--name-only", "HEAD"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard"]).split("\n")];
+  const git = (gitArgs) => spawnSync("git", gitArgs, { cwd: root, encoding: "utf8" });
+  const base = git(["merge-base", "HEAD", "origin/main"]);
+  const ref = base.status === 0 && base.stdout.trim() ? base.stdout.trim() : "HEAD~1";
+  const committed = git(["diff", "--name-only", `${ref}...HEAD`]);
+  const working = git(["diff", "--name-only", "HEAD"]);
+  const untracked = git(["ls-files", "--others", "--exclude-standard"]);
+  const names = [
+    ...(committed.status === 0 ? committed.stdout.split("\n") : []),
+    ...(working.status === 0 ? working.stdout.split("\n") : []),
+    ...(untracked.status === 0 ? untracked.stdout.split("\n") : []),
+  ];
   return [...new Set(names.map((name) => name.trim()).filter(Boolean))].filter((name) => fs.existsSync(path.join(root, name)));
 }
 
@@ -60,7 +69,7 @@ if (allTests) {
 } else {
   const changed = changedFiles().filter((name) => /\.(c|m)?(t|j)sx?$/.test(name));
   if (changed.length === 0) {
-    console.log("[quick] tests: no changed source or test files since HEAD, none to run");
+    console.log("[quick] tests: no changed source or test files since origin/main or in the working tree, none to run");
     steps.push({ name: "tests (related)", ok: true, seconds: 0, files: 0 });
   } else if (!run(`tests related to ${changed.length} changed file(s)`, process.execPath, [vitest, "related", "--run", "--config", "vitest.config.ts", "--passWithNoTests", ...changed])) {
     finish(false);

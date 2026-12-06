@@ -8,7 +8,7 @@ import { inspectPublication } from "../../scripts/check-publication.mjs";
 import { validateWorkflows } from "../../scripts/check-workflows.mjs";
 import { LOCK_FILES, checkLinksOnline, checkLockPins, isMonthEndAutobuild, isPinnedReleaseAsset, lockLinks } from "../../scripts/tools/check-tool-links.mjs";
 import { runInstallDev } from "../../scripts/stage/install-dev.mjs";
-import { decideWeeklyRelease } from "../../scripts/stage/release-decide.mjs";
+import { decideHeavyReleaseRun, decideWeeklyRelease } from "../../scripts/stage/release-decide.mjs";
 import { publishVerifiedRelease, verifyReleasePublishArtifacts } from "../../scripts/stage/release-publish-verify.mjs";
 import { runStageRelease } from "../../scripts/stage/release.mjs";
 
@@ -560,21 +560,45 @@ describe("W9: GitHub Actions weekly release workflow, `decideWeeklyRelease`, and
     expect(withoutUpload).not.toBe(releaseYaml);
     expect(validateWorkflows({ releaseYamlText: withoutUpload }).ok).toBe(false);
 
-    // 8. Removing main-ref guard or re-adding should_release skip gate must fail
+    // 8. Removing main-ref guard, dropping run_heavy gate, or re-adding should_release skip gate must fail
     const withoutMainGuard = releaseYaml.replace("    if: github.ref == 'refs/heads/main'\n", "");
     expect(validateWorkflows({ releaseYamlText: withoutMainGuard }).ok).toBe(false);
     const withShouldReleaseGate = releaseYaml.replace(
-      "    needs: [decide]\n    if: github.ref == 'refs/heads/main'",
+      "    needs: [decide]\n    if: github.ref == 'refs/heads/main' && needs.decide.outputs.run_heavy == 'true'",
       "    needs: [decide]\n    if: needs.decide.outputs.should_release == 'true'",
     );
+    expect(withShouldReleaseGate).not.toBe(releaseYaml);
     expect(validateWorkflows({ releaseYamlText: withShouldReleaseGate }).ok).toBe(false);
+    const withActionsWrite = releaseYaml.replace("      actions: read", "      actions: write");
+    expect(validateWorkflows({ releaseYamlText: withActionsWrite }).ok).toBe(false);
 
-    // 9. Dropping --build-check from decide must fail
+    // 9. Dropping --build-check, deps-audit, or --heavy-gate from decide must fail
     const withoutBuildCheckFlag = releaseYaml.replace(
       "run: node scripts/stage/release-decide.mjs --build-check",
       "run: node scripts/stage/release-decide.mjs",
     );
     expect(validateWorkflows({ releaseYamlText: withoutBuildCheckFlag }).ok).toBe(false);
+    const conditionalDepsAudit = releaseYaml.replace(
+      "        id: deps-audit\n",
+      "        id: deps-audit\n        if: steps.heavy-gate.outputs.run_heavy == 'true'\n",
+    );
+    expect(validateWorkflows({ releaseYamlText: conditionalDepsAudit }).ok).toBe(false);
+    const withoutHeavyGate = releaseYaml.replace(
+      "run: node scripts/stage/release-decide.mjs --heavy-gate",
+      "run: echo skip",
+    );
+    expect(validateWorkflows({ releaseYamlText: withoutHeavyGate }).ok).toBe(false);
+
+    // 9b. Adding on.pull_request.paths or dropping ELECTRON_SKIP_BINARY_DOWNLOAD in ci.yml must fail
+    const ciYaml = fs.readFileSync(path.resolve(".github/workflows/ci.yml"), "utf8");
+    const ciWithPaths = ciYaml.replace(
+      "    branches: [main]\n",
+      "    branches: [main]\n    paths:\n      - 'packages/**'\n",
+    );
+    expect(validateWorkflows({ ciYamlText: ciWithPaths }).ok).toBe(false);
+    const ciWithoutElectronSkip = ciYaml.replace('          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"\n', "");
+    expect(ciWithoutElectronSkip).not.toBe(ciYaml);
+    expect(validateWorkflows({ ciYamlText: ciWithoutElectronSkip }).ok).toBe(false);
 
     // 10. A failing native command cannot be hidden by a successful later command in pwsh.
     const withoutExitCheck = releaseYaml.replace(
@@ -596,6 +620,44 @@ describe("W9: GitHub Actions weekly release workflow, `decideWeeklyRelease`, and
       "        id: tool-links\n        if: steps.decide.outputs.should_release == 'true'\n        run: node scripts/tools/check-tool-links.mjs",
     );
     expect(validateWorkflows({ releaseYamlText: conditionalToolLinks }).ok).toBe(false);
+  });
+
+  it("decideHeavyReleaseRun skips Windows jobs only on idle scheduled weeks and fails open otherwise", () => {
+    const shaA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const shaB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    // Manual workflow_dispatch always runs heavy Windows check & build even if HEAD matches.
+    expect(decideHeavyReleaseRun({
+      eventName: "workflow_dispatch",
+      headSha: shaA,
+      currentRunId: "200",
+      priorRuns: [{ id: 100, status: "completed", conclusion: "success", head_sha: shaA }],
+    }).runHeavy).toBe(true);
+
+    // Scheduled run on an idle week (same HEAD as latest successful run) skips heavy Windows jobs.
+    expect(decideHeavyReleaseRun({
+      eventName: "schedule",
+      headSha: shaA,
+      currentRunId: "200",
+      priorRuns: [
+        { id: 200, status: "in_progress", conclusion: null, head_sha: shaA },
+        { id: 150, status: "completed", conclusion: "failure", head_sha: shaA },
+        { id: 100, status: "completed", conclusion: "success", head_sha: shaA },
+      ],
+    }).runHeavy).toBe(false);
+
+    // Scheduled run after a new commit on main runs heavy Windows jobs.
+    expect(decideHeavyReleaseRun({
+      eventName: "schedule",
+      headSha: shaB,
+      currentRunId: "201",
+      priorRuns: [{ id: 100, status: "completed", conclusion: "success", head_sha: shaA }],
+    }).runHeavy).toBe(true);
+
+    // No prior successful runs, API errors, or missing SHA fail OPEN (runHeavy: true).
+    expect(decideHeavyReleaseRun({ eventName: "schedule", headSha: shaA, currentRunId: "202", priorRuns: [] }).runHeavy).toBe(true);
+    expect(decideHeavyReleaseRun({ eventName: "schedule", headSha: shaA, currentRunId: "203", apiError: "HTTP 503" }).runHeavy).toBe(true);
+    expect(decideHeavyReleaseRun({ eventName: "schedule", headSha: "short", currentRunId: "204", priorRuns: [] }).runHeavy).toBe(true);
   });
 
   it("accepts only month-end FFmpeg builds and commit-hash pins, and names the tool whose address is gone (AT-164)", async () => {

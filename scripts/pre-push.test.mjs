@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { planPrePushTests, pruneLogs, runLogged } from './pre-push.mjs';
+import { cleanGitEnv, planPrePushTests, pruneLogs, runLogged } from './pre-push.mjs';
 
 const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'manga-hook-'));
 
@@ -44,24 +44,85 @@ test('only the newest logs are kept, and other files are left alone', () => {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
-test('planPrePushTests chooses skip, related, or full based on changed paths', () => {
-  assert.deepEqual(planPrePushTests(['docs/dev-rules/quality-gates.md', 'README.md']), { mode: 'skip', files: [] });
-  assert.deepEqual(planPrePushTests({ existing: [], deleted: ['docs/old-note.md'] }), { mode: 'skip', files: [] });
+test('planPrePushTests chooses skip, related, or full and skipGateCases based on changed paths', () => {
+  assert.deepEqual(planPrePushTests(['docs/dev-rules/quality-gates.md', 'README.md']), { mode: 'skip', files: [], skipGateCases: true });
+  assert.deepEqual(planPrePushTests({ existing: [], deleted: ['docs/old-note.md'] }), { mode: 'skip', files: [], skipGateCases: true });
   assert.deepEqual(planPrePushTests(['apps/desktop/src/main/smoke/danmaku-walk.ts', 'README.md']), {
     mode: 'related',
     files: ['apps/desktop/src/main/smoke/danmaku-walk.ts'],
+    skipGateCases: true,
   });
   assert.deepEqual(planPrePushTests({ existing: ['apps/desktop/src/main/index.ts'], deleted: ['docs/old-note.md'] }), {
     mode: 'related',
     files: ['apps/desktop/src/main/index.ts'],
+    skipGateCases: true,
   });
+  // Test/gate edits keep check-gate-cases active while still using `vitest related` for non-core helpers.
+  assert.deepEqual(planPrePushTests(['tests/helpers/legacy-v11.ts']), {
+    mode: 'related',
+    files: ['tests/helpers/legacy-v11.ts'],
+    skipGateCases: false,
+  });
+  assert.deepEqual(planPrePushTests(['scripts/stage/gate.json']), {
+    mode: 'skip',
+    files: [],
+    skipGateCases: false,
+  });
+  assert.deepEqual(planPrePushTests(['scripts/pre-push.test.mjs']), {
+    mode: 'related',
+    files: ['scripts/pre-push.test.mjs'],
+    skipGateCases: false,
+  });
+  // Workspace package.json alone does not force a full run (root package.json and pnpm-lock.yaml still do).
+  assert.deepEqual(planPrePushTests(['packages/app-core/package.json']), {
+    mode: 'skip',
+    files: [],
+    skipGateCases: true,
+  });
+  assert.equal(planPrePushTests(['package.json']).mode, 'full');
+  assert.equal(planPrePushTests(['pnpm-lock.yaml']).mode, 'full');
   assert.equal(planPrePushTests({ existing: [], deleted: ['packages/app-core/src/removed.ts'] }).mode, 'full');
   assert.equal(planPrePushTests({ existing: [], deleted: ['tests/helpers/old-helper.ts'] }).mode, 'full');
   assert.equal(planPrePushTests(['vitest.config.ts', 'packages/app-core/src/index.ts']).mode, 'full');
   assert.equal(planPrePushTests(['tests/helpers/app.ts']).mode, 'full');
+  assert.equal(planPrePushTests(['tests/helpers/setup-dom.ts']).mode, 'full');
+  assert.equal(planPrePushTests(['tests/helpers/global-temp.ts']).mode, 'full');
+  assert.equal(planPrePushTests(['tests/helpers/app-host.ts']).mode, 'full');
   assert.equal(planPrePushTests(['tests/fixtures/voice-correction.json']).mode, 'full');
   assert.equal(planPrePushTests(['apps/desktop/tsconfig.json']).mode, 'full');
-  assert.equal(planPrePushTests(['packages/app-core/package.json']).mode, 'full');
-  assert.equal(planPrePushTests(['apps/desktop/src/main/index.ts'], { forceFull: true }).mode, 'full');
-  assert.equal(planPrePushTests(null).mode, 'full');
+  assert.deepEqual(planPrePushTests(['apps/desktop/src/main/index.ts'], { forceFull: true }), { mode: 'full', files: [], skipGateCases: false });
+  assert.deepEqual(planPrePushTests(null), { mode: 'full', files: [], skipGateCases: false });
+});
+
+test('cleanGitEnv and runLogged scrub Git hook repo-context variables for child processes', async () => {
+  const cleaned = cleanGitEnv({
+    PATH: '/usr/bin',
+    GIT_DIR: '/repo/.git/worktrees/wt',
+    GIT_WORK_TREE: '/repo',
+    GIT_INDEX_FILE: '/repo/.git/index',
+    GIT_COMMON_DIR: '/repo/.git',
+    GIT_PREFIX: 'sub/',
+  });
+  assert.equal(cleaned.PATH, '/usr/bin');
+  for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX']) {
+    assert.equal(key in cleaned, false, `expected ${key} to be scrubbed`);
+  }
+
+  const tmp = dir();
+  const prevGitDir = process.env.GIT_DIR;
+  try {
+    process.env.GIT_DIR = '/should/not/leak';
+    const logFile = path.join(tmp, 'pre-push-env.log');
+    const code = await runLogged(
+      process.execPath,
+      ['-e', 'console.log("GIT_DIR=" + String(process.env.GIT_DIR ?? ""))'],
+      { cwd: tmp, logFile, mirror: false },
+    );
+    assert.equal(code, 0);
+    assert.ok(fs.readFileSync(logFile, 'utf8').includes('GIT_DIR=\n'));
+  } finally {
+    if (prevGitDir === undefined) delete process.env.GIT_DIR;
+    else process.env.GIT_DIR = prevGitDir;
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

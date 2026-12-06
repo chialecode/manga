@@ -1033,6 +1033,8 @@ async function observeInstallerInfo() {
       workDir,
       version: "0.1.1",
       testIdentity: true,
+      cacheDir: path.join(path.dirname(desktopPackageDir), "test-installers"),
+      appDigest: appDigestAtStart,
     });
     const instRes = spawnSync(builtInstaller.installer, ["/S", `/D=${installTargetDir}`], { windowsHide: true, timeout: 300_000 });
     const regEntry = readUninstallRegistryEntries({ filterNames: ["MANGA Test"] })[0] ?? null;
@@ -1113,7 +1115,7 @@ const DRIVEN = { light: runLightPhase, "migrate-v13-newer": migrateNewer, "data-
 
 const smokeReports = {};
 const phaseTimings = {};
-for (const phase of phases) {
+async function runSinglePhase(phase) {
   const phaseStarted = Date.now();
   smokeReports[phase] = DRIVEN[phase] ? await DRIVEN[phase]() : await smoke(phase);
   phaseTimings[phase] = Math.round((Date.now() - phaseStarted) / 1000);
@@ -1121,6 +1123,37 @@ for (const phase of phases) {
     console.error(JSON.stringify(smokeReports[phase].observations, null, 2));
     throw new Error(`${phase} failed`);
   }
+}
+
+// Independent headless/loopback OWN_PROFILE chains (zero focus/clipboard/capturePage dependency) can safely run
+// with bounded concurrency while shared-profile and visible/focus-sensitive walks remain strictly sequential.
+const HEADLESS_PARALLEL_CHAINS = [
+  ["workspace-migrated"],
+  ["plugins"],
+  ["credentials-async", "credentials-async-restart"],
+  ["migrate-v13", "migrate-v13-restart", "migrate-v13-newer"],
+  ["data-locations-fresh"],
+  ["data-locations-upgrade"],
+];
+const headlessPhaseSet = new Set(HEADLESS_PARALLEL_CHAINS.flat());
+const selectedHeadlessChains = HEADLESS_PARALLEL_CHAINS
+  .map((chain) => chain.filter((phase) => phases.includes(phase)))
+  .filter((chain) => chain.length > 0);
+const runHeadlessInParallel = !onlyPhases && selectedHeadlessChains.length > 1;
+const serialPhases = runHeadlessInParallel ? phases.filter((phase) => !headlessPhaseSet.has(phase)) : phases;
+
+for (const phase of serialPhases) {
+  await runSinglePhase(phase);
+}
+if (runHeadlessInParallel) {
+  let nextChain = 0;
+  const concurrency = Math.min(3, selectedHeadlessChains.length);
+  await Promise.all(Array.from({ length: concurrency }, async () => {
+    while (nextChain < selectedHeadlessChains.length) {
+      const chain = selectedHeadlessChains[nextChain++];
+      for (const phase of chain) await runSinglePhase(phase);
+    }
+  }));
 }
 if (onlyPhases) {
   const tempDirs = tempWatch.passed();

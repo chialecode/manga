@@ -141,13 +141,16 @@ try {
   const keys = {};
   // The four test-identity installers are independent (own work folder each), so electron-builder makes them at the same time: the two
   // channels, the release upgrade (`0.1.2`) and the next development build of the packaged updater rehearsal.
+  // Reuse cached store-compressed test-identity installers built from the same packaged directory digest (e.g. 0.1.1 built in `stage package`).
+  const testInstallerCache = path.join(path.dirname(desktopPackageDir), "test-installers");
+  const appDigest = built?.appDigest ?? null;
   const [releaseMade, developmentMade, upgradeInstaller, developmentNext] = await Promise.all([
-    buildInstaller({ appDir, channel: "release", workDir: path.join(places.work, "release"), version: versions.release, testIdentity: true }),
-    buildInstaller({ appDir, channel: "development", workDir: path.join(places.work, "development"), version: versions.development, testIdentity: true }),
-    buildInstaller({ appDir, channel: "release", workDir: path.join(places.work, "release-upgrade"), version: releaseVersionB, testIdentity: true }),
+    buildInstaller({ appDir, channel: "release", workDir: path.join(places.work, "release"), version: versions.release, testIdentity: true, cacheDir: testInstallerCache, appDigest }),
+    buildInstaller({ appDir, channel: "development", workDir: path.join(places.work, "development"), version: versions.development, testIdentity: true, cacheDir: testInstallerCache, appDigest }),
+    buildInstaller({ appDir, channel: "release", workDir: path.join(places.work, "release-upgrade"), version: releaseVersionB, testIdentity: true, cacheDir: testInstallerCache, appDigest }),
     buildInstaller({
       appDir, channel: "development", workDir: path.join(places.work, "development-upgrade"),
-      version: resolveBuildVersion("development", { tags: [], date: new Date(Date.parse(startedAt) + 60_000) }), testIdentity: true,
+      version: resolveBuildVersion("development", { tags: [], date: new Date(Date.parse(startedAt) + 60_000) }), testIdentity: true, cacheDir: testInstallerCache, appDigest,
     }),
   ]);
   for (const [channel, made] of [["release", releaseMade], ["development", developmentMade]]) {
