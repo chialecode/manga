@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AtSign, Camera, Check, MessageSquare, MessageSquarePlus, Mic, Square, StickyNote } from "lucide-react";
+import { AtSign, Camera, Check, MessageSquare, MessageSquarePlus, Mic, Network, Square, StickyNote } from "lucide-react";
 import type { ConversationScope, DockKind, SessionRefInput, SessionRefKind } from "@manga/contracts";
 import { chordLabel } from "@manga/contracts/keys";
 import type { Translator } from "@manga/i18n";
 import type { DockScope } from "../agent-surface.ts";
+import type { MindmapInsertItem } from "../components/add-to-mindmap.tsx";
 import type { QuickCaptureHandle } from "../hooks/use-quick-capture.ts";
 import { asArray, attempt } from "../lib/api.ts";
 import { useFocusedScreenshot } from "../lib/capture-bridge.ts";
 import { useKeyTable } from "../lib/key-table.tsx";
 import { formatClock } from "../readers/video-model.ts";
 import { useServices } from "../workspace/services.tsx";
+import type { BatchRecordRef, DockBatchSelection } from "./dock-batch-bar.tsx";
 import { QuickNoteComposer } from "./dock-notes-tab.tsx";
 import { conversationsInFilter, recordsFilter } from "./dock-shared.tsx";
 import { useScopeRecords, type DockRecordFilterMode, type ScopeRecordItemView } from "./use-scope-records.ts";
@@ -111,6 +113,8 @@ export function DockAllList(props: {
   onOpenConversation: (sessionId: string, title: string) => void;
   onNewConversation?: () => void;
   onOpenRecord: (kind: Exclude<DockKind, "all" | "conversation">, id: string) => void;
+  batch?: DockBatchSelection;
+  onAddToMindmap?: (items: readonly MindmapInsertItem[]) => void;
 }) {
   const s = useServices();
   const { t, i18n } = s;
@@ -159,6 +163,28 @@ export function DockAllList(props: {
     return list.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
   }, [showConversations, props.conversations, props.currentSessionId, kind, records.items, s.voiceOn, t]);
 
+  const batchActive = Boolean(props.batch?.active && kind === "all");
+  const onVisibleChange = props.batch?.onVisibleChange;
+  const selectableItems = useMemo<BatchRecordRef[]>(() => {
+    if (kind !== "all") return [];
+    const out: BatchRecordRef[] = [];
+    for (const row of rows) {
+      if (row.kind === "conversation") continue;
+      out.push({
+        kind: row.kind,
+        id: row.id,
+        title: row.title,
+        tags: Array.isArray(row.item.tags) ? row.item.tags : [],
+      });
+    }
+    return out;
+  }, [kind, rows]);
+
+  useEffect(() => {
+    if (!batchActive || !onVisibleChange) return;
+    onVisibleChange(selectableItems);
+  }, [batchActive, onVisibleChange, selectableItems]);
+
   const loading = (kind === "all" && records.status === "loading" && records.items.length === 0)
     || (showConversations && props.conversationsStatus === "loading" && props.conversations.length === 0);
 
@@ -197,8 +223,25 @@ export function DockAllList(props: {
           const cited = row.kind !== "conversation" && props.citedKeys.has(`${row.kind}:${row.id}`);
           const time = i18n.formatDate(row.at);
           const rowTags = row.kind !== "conversation" && Array.isArray(row.item.tags) ? row.item.tags : [];
+          const rowKey = `${row.kind}:${row.id}`;
+          const selectable = batchActive && row.kind !== "conversation";
+          const selected = selectable && Boolean(props.batch?.selectedKeys.has(rowKey));
+          const toggleSelection = () => {
+            if (!selectable || !props.batch) return;
+            props.batch.onToggle({ kind: row.kind, id: row.id, title: row.title, tags: rowTags });
+          };
           return (
-            <li key={`${row.kind}:${row.id}`} className="dock-all-item" data-kind={row.kind}>
+            <li key={rowKey} className={`dock-all-item${selected ? " is-selected" : ""}${batchActive && row.kind === "conversation" ? " is-unselectable" : ""}`} data-kind={row.kind}>
+              {selectable ? (
+                <input
+                  type="checkbox"
+                  className="dock-batch-check"
+                  data-testid={`dock-batch-check-${row.kind}-${row.id}`}
+                  checked={selected}
+                  aria-label={t("dock.batch.selectItem", { title: row.title })}
+                  onChange={toggleSelection}
+                />
+              ) : null}
               <button
                 type="button"
                 className={`dock-all-row ${row.kind === "conversation" && row.current ? "is-current" : ""}`}
@@ -206,6 +249,7 @@ export function DockAllList(props: {
                 aria-current={row.kind === "conversation" && row.current ? "true" : undefined}
                 title={row.detail ? `${row.title}\n${row.detail}` : row.title}
                 onClick={() => {
+                  if (selectable) { toggleSelection(); return; }
                   if (row.kind === "conversation") props.onOpenConversation(row.id, row.title);
                   else props.onOpenRecord(RECORD_DOCK_KIND[row.kind], row.id);
                 }}
@@ -226,25 +270,39 @@ export function DockAllList(props: {
                 </span>
                 <span className="sidebar-pill" data-testid="dock-all-pill">{rowKindLabel(t, row.kind)}</span>
               </button>
-              {row.kind !== "conversation" ? (
-                <button
-                  type="button"
-                  className={`icon-button dock-card-icon dock-all-cite ${cited ? "is-cited" : ""}`}
-                  data-testid={`dock-all-cite-${row.kind}-${row.id}`}
-                  aria-pressed={cited}
-                  aria-label={t("dock.citeToChat")}
-                  title={cited ? t("dock.uncite") : t("dock.citeToChat")}
-                  onClick={() => cite(row)}
-                >
-                  {cited ? <Check size={13} aria-hidden="true" /> : <AtSign size={13} aria-hidden="true" />}
-                </button>
-              ) : <span className="dock-all-cite-gap" aria-hidden="true" />}
+              {!batchActive && row.kind !== "conversation" ? (
+                <>
+                  {props.onAddToMindmap ? (
+                    <button
+                      type="button"
+                      className="icon-button dock-card-icon dock-all-cite"
+                      data-testid={`dock-all-mindmap-${row.kind}-${row.id}`}
+                      aria-label={t("mindmap.insert.action")}
+                      title={t("mindmap.insert.action")}
+                      onClick={() => props.onAddToMindmap!([{ kind: row.kind, id: row.id, title: row.title }])}
+                    >
+                      <Network size={13} aria-hidden="true" />
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className={`icon-button dock-card-icon dock-all-cite ${cited ? "is-cited" : ""}`}
+                    data-testid={`dock-all-cite-${row.kind}-${row.id}`}
+                    aria-pressed={cited}
+                    aria-label={t("dock.citeToChat")}
+                    title={cited ? t("dock.uncite") : t("dock.citeToChat")}
+                    onClick={() => cite(row)}
+                  >
+                    {cited ? <Check size={13} aria-hidden="true" /> : <AtSign size={13} aria-hidden="true" />}
+                  </button>
+                </>
+              ) : !batchActive ? <span className="dock-all-cite-gap" aria-hidden="true" /> : null}
             </li>
           );
         })}
       </ul>
 
-      {kind === "all" ? (
+      {kind === "all" && !batchActive ? (
         <QuickNoteComposer
           dockScope={dockScope}
           quickCapture={props.quickCapture}

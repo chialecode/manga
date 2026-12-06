@@ -22,7 +22,7 @@ export const OWNER_COMMANDS = [
   "metadata.resolveRef", "metadata.preview", "metadata.characters",
   "danmaku.status", "danmaku.match", "danmaku.search", "danmaku.choose", "danmaku.setOffset", "danmaku.load", "danmaku.getSettings", "danmaku.setSettings", "danmaku.setCredentials", "danmaku.clearCache", "danmaku.around",
   "quickTasks.list", "quickTasks.save", "quickTasks.delete", "quickTasks.reorder", "quickTasks.restore",
-  "log.query", "usage.query", "records.list", "notes.delete", "notes.undelete", "session.stream", "scope.records", "scope.mentionCandidates", "debug.context",
+  "log.query", "usage.query", "records.list", "records.batchTags", "notes.delete", "notes.undelete", "session.stream", "scope.records", "scope.mentionCandidates", "debug.context",
   "project.list", "project.overview", "project.create", "project.get", "project.update", "project.delete", "project.addMaterial", "project.removeMaterial", "project.objects", "project.terms", "project.addTerm", "project.updateTerm", "project.removeTerm", "project.importTerms", "project.exportPackage", "project.packagePreview", "project.importPackage",
   "conversation.current", "conversation.new", "conversation.history", "conversation.resume", "conversation.rename", "conversation.move", "conversation.promoteToProject", "conversation.setRefs", "conversation.getChoice", "conversation.setChoice", "conversation.list", "conversation.delete", "conversation.deleteAll",
   "dictionary.list", "dictionary.removedWorks", "dictionary.add", "dictionary.update", "dictionary.remove", "dictionary.importBatch", "dictionary.importMetadata", "dictionary.cancelImportMetadata", "dictionary.prompt",

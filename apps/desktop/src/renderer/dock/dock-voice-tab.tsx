@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AtSign, Check, Eraser, FileText, Mic, Pause, Play, Settings, Square, Trash2 } from "lucide-react";
+import { AtSign, Check, Eraser, FileText, Mic, Network, Pause, Play, Settings, Square, Trash2 } from "lucide-react";
 import type { SessionRefInput } from "@manga/contracts";
 import type { MessageKey, Translator } from "@manga/i18n";
 import type { DockScope } from "../agent-surface.ts";
+import type { MindmapInsertItem } from "../components/add-to-mindmap.tsx";
 import type { QuickCaptureHandle } from "../hooks/use-quick-capture.ts";
 import { attempt } from "../lib/api.ts";
 import { voiceSourceLabel } from "../lib/chat-model.ts";
 import { formatClock } from "../readers/video-model.ts";
 import { useServices } from "../workspace/services.tsx";
+import type { BatchRecordRef, DockBatchSelection } from "./dock-batch-bar.tsx";
 import { recordsFilter, useCardFocus, type DockCardFocus } from "./dock-shared.tsx";
 import { TagStrip } from "./tag-picker.tsx";
 import { useScopeRecords, type DockRecordFilterMode, type ScopeRecordItemView, type ScopeRecordVoiceSourceView } from "./use-scope-records.ts";
@@ -29,7 +31,11 @@ function VoiceCard(props: {
   onClean: (sessionId: string) => Promise<boolean>;
   onDelete: (sessionId: string) => Promise<boolean>;
   onCite: (item: ScopeRecordItemView) => void;
+  onAddToMindmap?: (item: ScopeRecordItemView) => void;
   onError: (message: string) => void;
+  batchMode?: boolean;
+  selected?: boolean;
+  onToggleSelect?: () => void;
 }) {
   const { t, item } = props;
   const audio = useRef<HTMLAudioElement>(null);
@@ -111,7 +117,7 @@ function VoiceCard(props: {
 
   return (
     <article
-      className="dock-card dock-voice-card"
+      className={`dock-card dock-voice-card${props.selected ? " is-selected" : ""}`}
       data-testid={`dock-voice-card-${item.id}`}
       data-stage={stageKey}
       data-audio-state={item.audioState ?? "none"}
@@ -119,6 +125,16 @@ function VoiceCard(props: {
     >
       <header className="dock-card-head">
         <span className="dock-voice-title-group">
+          {props.batchMode ? (
+            <input
+              type="checkbox"
+              className="dock-batch-check"
+              data-testid={`dock-batch-check-recording-${item.id}`}
+              checked={Boolean(props.selected)}
+              aria-label={t("dock.batch.selectItem", { title: item.title || t("chat.kind.voice") })}
+              onChange={() => props.onToggleSelect?.()}
+            />
+          ) : null}
           <span className="chip" data-testid={`dock-voice-stage-${item.id}`} data-live={LIVE_STAGES.has(stageKey) ? "true" : "false"}>{stageLabel}</span>
           {isCleaned ? <span className="chip chip-quiet voice-cleaned-badge" data-testid={`dock-voice-cleaned-${item.id}`}>{t("chat.voice.audioCleaned")}</span> : null}
           <span className="dock-card-duration">{formatClock(item.durationMs ?? 0)}</span>
@@ -183,9 +199,27 @@ function VoiceCard(props: {
               <span>{playing ? t("chat.voice.pause") : t("chat.voice.play")}</span>
             </button>
           ) : null}
-          <button type="button" className="dock-card-btn" data-testid={`dock-voice-open-${item.id}`} disabled={busy} onClick={() => props.onReview(item)}>
+          <button
+            type="button"
+            className="dock-card-btn"
+            data-testid={`dock-voice-open-${item.id}`}
+            disabled={busy}
+            onClick={() => props.onReview(item)}
+          >
             {t("chat.voice.review")}
           </button>
+          {props.onAddToMindmap ? (
+            <button
+              type="button"
+              className="dock-card-btn"
+              data-testid={`dock-voice-mindmap-${item.id}`}
+              disabled={busy}
+              onClick={() => props.onAddToMindmap!(item)}
+            >
+              <Network size={12} aria-hidden="true" />
+              <span>{t("mindmap.insert.action")}</span>
+            </button>
+          ) : null}
           {(stageKey === "done" || (item.segments?.done ?? 0) > 0) ? (
             <button
               type="button"
@@ -242,6 +276,8 @@ export function DockVoiceTab(props: {
   onSelectTag?: (tag: string) => void;
   focus?: DockCardFocus | null;
   onFocusConsumed?: (nonce: number) => void;
+  batch?: DockBatchSelection;
+  onAddToMindmap?: (items: readonly MindmapInsertItem[]) => void;
 }) {
   const s = useServices();
   const { t, i18n } = s;
@@ -260,6 +296,18 @@ export function DockVoiceTab(props: {
     enabled: s.voiceOn,
   });
   const flashId = useCardFocus(listRef, "dock-voice-card-", props.focus, items, props.onFocusConsumed);
+  const batchActive = Boolean(props.batch?.active && s.voiceOn);
+  const onVisibleChange = props.batch?.onVisibleChange;
+  const selectableItems = useMemo<BatchRecordRef[]>(() => (s.voiceOn ? items.map((item) => ({
+    kind: "recording",
+    id: item.id,
+    title: item.title || item.preview || t("chat.kind.voice"),
+    tags: Array.isArray(item.tags) ? item.tags : [],
+  })) : []), [items, s.voiceOn, t]);
+  useEffect(() => {
+    if (!batchActive || !onVisibleChange) return;
+    onVisibleChange(selectableItems);
+  }, [batchActive, onVisibleChange, selectableItems]);
 
   if (!s.voiceOn) {
     return (
@@ -350,40 +398,51 @@ export function DockVoiceTab(props: {
                 { kind: "recording", targetId: voice.id, ...(voice.workId ? { workId: voice.workId } : {}) },
                 voice.title || t("chat.kind.voice"),
               )}
+              onAddToMindmap={props.onAddToMindmap ? (voice) => props.onAddToMindmap!([{ kind: "recording", id: voice.id, title: voice.title || voice.preview || t("chat.kind.voice") }]) : undefined}
               onError={s.setError}
+              batchMode={batchActive}
+              selected={batchActive && Boolean(props.batch?.selectedKeys.has(`recording:${item.id}`))}
+              onToggleSelect={() => props.batch?.onToggle({
+                kind: "recording",
+                id: item.id,
+                title: item.title || item.preview || t("chat.kind.voice"),
+                tags: Array.isArray(item.tags) ? item.tags : [],
+              })}
             />
           ))
         )}
       </div>
 
-      <div className="dock-bottom-bar dock-voice-recorder" data-testid="dock-voice-recorder" data-phase={recState.phase}>
-        <div className="dock-voice-recorder-meta">
-          <span className="dock-voice-target truncate">
-            {dockScope.label ? t("dock.voice.bindTarget", { target: dockScope.label }) : t("dock.voice.bindGlobal")}
-          </span>
-          <span className="dock-voice-retention detail-muted">{retentionLabel}</span>
-        </div>
-        {recording ? (
-          <div className="dock-voice-meter" aria-hidden="true">
-            <div className="dock-voice-meter-fill" style={{ width: `${Math.min(100, Math.max(6, Math.round(recState.level * 100)))}%` }} />
+      {!batchActive ? (
+        <div className="dock-bottom-bar dock-voice-recorder" data-testid="dock-voice-recorder" data-phase={recState.phase}>
+          <div className="dock-voice-recorder-meta">
+            <span className="dock-voice-target truncate">
+              {dockScope.label ? t("dock.voice.bindTarget", { target: dockScope.label }) : t("dock.voice.bindGlobal")}
+            </span>
+            <span className="dock-voice-retention detail-muted">{retentionLabel}</span>
           </div>
-        ) : null}
-        <button
-          type="button"
-          className={`dock-voice-record-btn ${recording ? "is-recording" : ""}`}
-          data-testid="dock-voice-record-toggle"
-          data-phase={recState.phase}
-          aria-pressed={recording}
-          aria-label={recording ? t("record.stop") : t("record.startKey", { key: toggleKey })}
-          onClick={() => {
-            if (recState.phase === "idle") s.recorder.toggle();
-            else if (recState.phase === "recording") void s.recorder.stop("user");
-          }}
-        >
-          {recording ? <Square size={15} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
-          <span>{recording ? t("dock.voice.stopNow", { time: formatClock(recState.elapsedMs) }) : t("record.startKey", { key: toggleKey })}</span>
-        </button>
-      </div>
+          {recording ? (
+            <div className="dock-voice-meter" aria-hidden="true">
+              <div className="dock-voice-meter-fill" style={{ width: `${Math.min(100, Math.max(6, Math.round(recState.level * 100)))}%` }} />
+            </div>
+          ) : null}
+          <button
+            type="button"
+            className={`dock-voice-record-btn ${recording ? "is-recording" : ""}`}
+            data-testid="dock-voice-record-toggle"
+            data-phase={recState.phase}
+            aria-pressed={recording}
+            aria-label={recording ? t("record.stop") : t("record.startKey", { key: toggleKey })}
+            onClick={() => {
+              if (recState.phase === "idle") s.recorder.toggle();
+              else if (recState.phase === "recording") void s.recorder.stop("user");
+            }}
+          >
+            {recording ? <Square size={15} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
+            <span>{recording ? t("dock.voice.stopNow", { time: formatClock(recState.elapsedMs) }) : t("record.startKey", { key: toggleKey })}</span>
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

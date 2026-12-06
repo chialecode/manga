@@ -66,6 +66,7 @@ const RECORD_NOTICE_TOPICS = new Set([
   "screenshot.tagged",
   "screenshot.deleted",
   "note.tagged",
+  "records.tagsChanged",
   "capture.changed",
   "capture.progress",
   "capture.draft",

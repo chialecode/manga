@@ -2611,6 +2611,15 @@
       "noteContent": false
     },
     {
+      "commandId": "records.batchTags",
+      "moduleId": "manga.library",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
       "commandId": "records.list",
       "moduleId": "manga.settings",
       "owner": true,

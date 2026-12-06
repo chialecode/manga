@@ -7,7 +7,7 @@ import { listBookmarks, readShell, removeBookmark, resolveAnchor, setBookmark, s
 import { getProgress, setPageProgress, setProgress, setTimeProgress } from "../progress-service.ts";
 import { deleteEntry, listUnassigned, previewDeleteEntry } from "../works-delete.ts";
 import { ScreenshotService } from "../screenshots.ts";
-import { listRecentTags } from "../tags.ts";
+import { batchUpdateTags, listRecentTags, type BatchTagsInput } from "../tags.ts";
 import { getWork, listWorks, moveResource, openResource, setOrdinal, setOverride, setResourceKind, setShelf } from "../works-service.ts";
 import { counterpart } from "../works-versions.ts";
 import { resolveVirtualMediaTarget, type VirtualMediaTargetInput } from "../domain/virtual-entry.ts";
@@ -474,6 +474,25 @@ export function libraryModule(app: LibraryHost): MangaModule {
         ownerOnly(envelope);
         const input = envelope.input as { limit?: number };
         return { tags: listRecentTags(app.store, input.limit) };
+      });
+      app.runtime.registerCommand("manga.library", "records.batchTags", (envelope) => {
+        ownerOnly(envelope);
+        app.assertWritable();
+        const input = envelope.input as BatchTagsInput;
+        if (input.items.some((item) => item.kind === "recording") && !app.runtime.gateway.has("capture.tags")) {
+          throw new MangaError("CAPABILITY_UNAVAILABLE", "voice recording module is disabled");
+        }
+        if (input.items.some((item) => item.kind === "note") && !app.runtime.gateway.has("notes.tags")) {
+          throw new MangaError("CAPABILITY_UNAVAILABLE", "notes module is disabled");
+        }
+        const result = batchUpdateTags(app.store, input);
+        if (result.updated > 0) {
+          app.notify("records.tagsChanged", {
+            updated: result.updated,
+            kinds: [...new Set(input.items.map((item) => item.kind))],
+          });
+        }
+        return result;
       });
       app.runtime.registerCommand("manga.library", "screenshot.get", (envelope) => {
         const grant = app.grantOf(envelope);

@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, AtSign, Check, ExternalLink, MapPin, Mic, Pencil, Scissors, Search, Square, TextQuote, Trash2, X } from "lucide-react";
+import { ArrowUp, AtSign, Check, ExternalLink, MapPin, Mic, Network, Pencil, Scissors, Search, Square, TextQuote, Trash2, X } from "lucide-react";
 import type { SessionRefInput } from "@manga/contracts";
 import type { Translator } from "@manga/i18n";
 import type { DockScope } from "../agent-surface.ts";
+import type { MindmapInsertItem } from "../components/add-to-mindmap.tsx";
 import { AddToRoughcut } from "../components/add-to-roughcut.tsx";
 import { captureBridge } from "../lib/capture-bridge.ts";
 import type { QuickCaptureHandle } from "../hooks/use-quick-capture.ts";
@@ -12,6 +13,7 @@ import { quoteTags, useQuoteTags } from "../lib/quote-tags.ts";
 import { useReaderContext } from "../lib/reader-context.ts";
 import { formatClock } from "../readers/video-model.ts";
 import { useServices } from "../workspace/services.tsx";
+import type { BatchRecordRef, DockBatchSelection } from "./dock-batch-bar.tsx";
 import { recordsFilter, useCardFocus, type DockCardFocus } from "./dock-shared.tsx";
 import { TagStrip } from "./tag-picker.tsx";
 import { useScopeRecords, type DockRecordFilterMode, type ScopeRecordItemView } from "./use-scope-records.ts";
@@ -31,6 +33,10 @@ function NoteCard(props: {
   onSelectTag?: (tag: string) => void;
   onDelete: (noteId: string) => Promise<boolean>;
   onCite: (item: ScopeRecordItemView) => void;
+  onAddToMindmap?: (item: ScopeRecordItemView) => void;
+  batchMode?: boolean;
+  selected?: boolean;
+  onToggleSelect?: () => void;
 }) {
   const { t, item } = props;
   const bodyText = item.text ?? item.preview;
@@ -53,8 +59,18 @@ function NoteCard(props: {
   }
 
   return (
-    <article className="dock-card dock-note-card" data-testid={`dock-note-card-${item.id}`} data-focused={props.focused ? "true" : undefined}>
+    <article className={`dock-card dock-note-card${props.selected ? " is-selected" : ""}`} data-testid={`dock-note-card-${item.id}`} data-focused={props.focused ? "true" : undefined}>
       <header className="dock-card-head">
+        {props.batchMode ? (
+          <input
+            type="checkbox"
+            className="dock-batch-check"
+            data-testid={`dock-batch-check-note-${item.id}`}
+            checked={Boolean(props.selected)}
+            aria-label={t("dock.batch.selectItem", { title: item.title || t("chat.kind.note") })}
+            onChange={() => props.onToggleSelect?.()}
+          />
+        ) : null}
         <strong className="dock-card-title truncate" title={item.title}>{item.title || t("chat.kind.note")}</strong>
         <time className="dock-card-time" dateTime={item.at}>{props.formatDate(item.at)}</time>
       </header>
@@ -127,6 +143,18 @@ function NoteCard(props: {
             <span>{props.cited ? t("dock.cited") : t("dock.citeToChat")}</span>
           </button>
           <span className="flex-1" />
+          {props.onAddToMindmap ? (
+            <button
+              type="button"
+              className="icon-button dock-card-icon"
+              data-testid={`dock-note-mindmap-${item.id}`}
+              aria-label={t("mindmap.insert.action")}
+              title={t("mindmap.insert.action")}
+              onClick={() => props.onAddToMindmap!(item)}
+            >
+              <Network size={13} aria-hidden="true" />
+            </button>
+          ) : null}
           <button
             type="button"
             className="icon-button dock-card-icon"
@@ -344,6 +372,8 @@ export function DockNotesTab(props: {
   onSelectTag?: (tag: string) => void;
   focus?: DockCardFocus | null;
   onFocusConsumed?: (nonce: number) => void;
+  batch?: DockBatchSelection;
+  onAddToMindmap?: (items: readonly MindmapInsertItem[]) => void;
 }) {
   const s = useServices();
   const { t, i18n } = s;
@@ -364,6 +394,18 @@ export function DockNotesTab(props: {
     conversationVersion: s.conversationVersion,
   });
   const flashId = useCardFocus(listRef, "dock-note-card-", props.focus, items, props.onFocusConsumed);
+  const batchActive = Boolean(props.batch?.active);
+  const onVisibleChange = props.batch?.onVisibleChange;
+  const selectableItems = useMemo<BatchRecordRef[]>(() => items.map((item) => ({
+    kind: "note",
+    id: item.id,
+    title: item.title || item.preview || t("chat.kind.note"),
+    tags: Array.isArray(item.tags) ? item.tags : [],
+  })), [items, t]);
+  useEffect(() => {
+    if (!batchActive || !onVisibleChange) return;
+    onVisibleChange(selectableItems);
+  }, [batchActive, onVisibleChange, selectableItems]);
 
   return (
     <div className="dock-tab-pane" data-testid="dock-notes-pane">
@@ -420,16 +462,27 @@ export function DockNotesTab(props: {
                 { kind: "note", targetId: note.id, ...(note.workId ? { workId: note.workId } : {}) },
                 note.title || note.preview || t("chat.kind.note"),
               )}
+              onAddToMindmap={props.onAddToMindmap ? (note) => props.onAddToMindmap!([{ kind: "note", id: note.id, title: note.title || note.preview || t("chat.kind.note") }]) : undefined}
+              batchMode={batchActive}
+              selected={batchActive && Boolean(props.batch?.selectedKeys.has(`note:${item.id}`))}
+              onToggleSelect={() => props.batch?.onToggle({
+                kind: "note",
+                id: item.id,
+                title: item.title || item.preview || t("chat.kind.note"),
+                tags: Array.isArray(item.tags) ? item.tags : [],
+              })}
             />
           ))
         )}
       </div>
 
-      <QuickNoteComposer
-        dockScope={dockScope}
-        quickCapture={quickCapture}
-        onSaved={() => { void reload(); }}
-      />
+      {!batchActive ? (
+        <QuickNoteComposer
+          dockScope={dockScope}
+          quickCapture={quickCapture}
+          onSaved={() => { void reload(); }}
+        />
+      ) : null}
     </div>
   );
 }

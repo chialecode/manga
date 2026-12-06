@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { BookOpen, Camera, FileText, FolderKanban, FolderPlus, Globe, LayoutList, MessageSquare, Mic, StickyNote, Tag } from "lucide-react";
+import { BookOpen, Camera, CheckSquare, FileText, FolderKanban, FolderPlus, Globe, LayoutList, MessageSquare, Mic, StickyNote, Tag } from "lucide-react";
 import type { DockKind, DockTab, SessionRefInput, SessionRefView } from "@manga/contracts";
 import type { Translator } from "@manga/i18n";
 import type { DockScope } from "../agent-surface.ts";
+import { AddToMindmapDialog, type MindmapInsertItem } from "../components/add-to-mindmap.tsx";
 import type { QuickCaptureHandle } from "../hooks/use-quick-capture.ts";
 import { asArray, attempt } from "../lib/api.ts";
 import { useServices } from "../workspace/services.tsx";
 import { DockAllList, useScopeConversations } from "./dock-all-tab.tsx";
+import { DockBatchBar, type BatchRecordRef, type DockBatchSelection } from "./dock-batch-bar.tsx";
 import { DockNotesTab } from "./dock-notes-tab.tsx";
 import { DockScreenshotsTab } from "./dock-screenshots-tab.tsx";
 import { conversationsInFilter, effectiveFilterMode, recordsFilter, ScopeFilterSelect, type DockCardFocus } from "./dock-shared.tsx";
@@ -95,23 +97,34 @@ export function DockPanel(props: {
   const [filterMode, setFilterMode] = useState<DockRecordFilterMode>("all");
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [cardFocus, setCardFocus] = useState<(DockCardFocus & { kind: DockKind }) | null>(null);
+  const [batchMode, setBatchMode] = useState(false);
+  const [selectedMap, setSelectedMap] = useState<Map<string, BatchRecordRef>>(() => new Map());
+  const [visibleItems, setVisibleItems] = useState<BatchRecordRef[]>([]);
+  const [batchVersion, setBatchVersion] = useState(0);
+  const [mindmapDialog, setMindmapDialog] = useState<{ items: readonly MindmapInsertItem[]; fromBatch: boolean } | null>(null);
   // Every card request gets a number never used before: a list that stays mounted has already used up the earlier ones.
   const focusCount = useRef(0);
+  const visibleSigRef = useRef("");
   const addProjectRef = useRef<HTMLDivElement>(null);
   const chipsRef = useRef<HTMLDivElement>(null);
 
   const scopeKey = dockScope.scope.kind === "global" ? "global" : `${dockScope.scope.kind}:${dockScope.scope.id}`;
   useEffect(() => {
     setSelectedTag(null);
+    setBatchMode(false);
+    setSelectedMap(new Map());
+    setVisibleItems([]);
+    visibleSigRef.current = "";
   }, [scopeKey]);
 
+  const effectiveRecordsVersion = props.recordsVersion + batchVersion;
   const mode = effectiveFilterMode(filterMode, dockScope);
   const countsFilter = useMemo(
     () => recordsFilter(mode, dockScope, "all", { tag: selectedTag ?? undefined }),
     [mode, dockScope.workId, dockScope.resourceId, selectedTag],
   );
   const { counts, availableTags } = useScopeRecordCounts(dockScope.scope, countsFilter, {
-    version: s.shelfKey + props.recordsVersion + s.listsVersion,
+    version: s.shelfKey + effectiveRecordsVersion + s.listsVersion,
     conversationVersion: s.conversationVersion,
   });
   const conversationsOn = s.facets.has("agent");
@@ -157,6 +170,99 @@ export function DockPanel(props: {
   const shownKind: DockKind = wantedKind === "conversation" && !conversationsOn ? "all" : wantedKind;
   const shownView: DockTab = chatShown ? "chat" : shownKind;
   const isRecording = s.voiceOn && s.recorder.state.phase !== "idle";
+  const canMindmap = s.facets.has("mindmap") && s.facets.has("projects");
+  const canBatch = shownKind !== "conversation" && !(shownKind === "voice" && !s.voiceOn);
+  const batchActive = batchMode && canBatch && !chatShown;
+
+  useEffect(() => {
+    setSelectedMap(new Map());
+    setVisibleItems([]);
+    visibleSigRef.current = "";
+    if (!canBatch) setBatchMode(false);
+  }, [shownKind, canBatch]);
+
+  const toggleBatchMode = useCallback(() => {
+    setBatchMode((prev) => {
+      if (prev) {
+        setSelectedMap(new Map());
+        setVisibleItems([]);
+        visibleSigRef.current = "";
+      }
+      return !prev;
+    });
+  }, []);
+
+  const exitBatchMode = useCallback(() => {
+    setBatchMode(false);
+    setSelectedMap(new Map());
+    setVisibleItems([]);
+    visibleSigRef.current = "";
+  }, []);
+
+  const toggleBatchItem = useCallback((item: BatchRecordRef) => {
+    setSelectedMap((prev) => {
+      const next = new Map(prev);
+      const key = `${item.kind}:${item.id}`;
+      if (next.has(key)) next.delete(key);
+      else next.set(key, item);
+      return next;
+    });
+  }, []);
+
+  const handleVisibleChange = useCallback((items: readonly BatchRecordRef[]) => {
+    const sig = items.map((item) => `${item.kind}:${item.id}:${item.tags.join(",")}`).join("|");
+    if (sig === visibleSigRef.current) return;
+    visibleSigRef.current = sig;
+    setVisibleItems([...items]);
+    // Keep tag metadata fresh for items already selected so the remove-tag popover stays accurate.
+    setSelectedMap((prev) => {
+      if (prev.size === 0) return prev;
+      let changed = false;
+      const next = new Map(prev);
+      for (const item of items) {
+        const key = `${item.kind}:${item.id}`;
+        const existing = next.get(key);
+        if (!existing) continue;
+        if (existing.tags.length !== item.tags.length || existing.tags.some((tag, idx) => tag !== item.tags[idx])) {
+          next.set(key, item);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
+  const selectedKeys = useMemo(() => new Set(selectedMap.keys()), [selectedMap]);
+  const selectedItems = useMemo(() => [...selectedMap.values()], [selectedMap]);
+  const batchSelection = useMemo<DockBatchSelection>(() => ({
+    active: batchActive,
+    selectedKeys,
+    onToggle: toggleBatchItem,
+    onVisibleChange: handleVisibleChange,
+  }), [batchActive, selectedKeys, toggleBatchItem, handleVisibleChange]);
+
+  const handleBatchTagged = useCallback((updatedItems: readonly { kind: "note" | "recording" | "screenshot"; id: string; tags: string[] }[]) => {
+    setSelectedMap((prev) => {
+      if (prev.size === 0) return prev;
+      const next = new Map(prev);
+      for (const item of updatedItems) {
+        const key = `${item.kind}:${item.id}`;
+        const existing = next.get(key);
+        if (existing) next.set(key, { ...existing, tags: item.tags });
+      }
+      return next;
+    });
+    setBatchVersion((value) => value + 1);
+  }, []);
+
+  const openMindmapForSingle = useMemo(
+    () => (canMindmap ? (items: readonly MindmapInsertItem[]) => setMindmapDialog({ items, fromBatch: false }) : undefined),
+    [canMindmap],
+  );
+  const openMindmapForBatch = useMemo(
+    () => (canMindmap ? (items: readonly MindmapInsertItem[]) => setMindmapDialog({ items, fromBatch: true }) : undefined),
+    [canMindmap],
+  );
 
   // Every count follows the shared filter, so a chip never promises rows its list will not show.
   const kindCount = (kind: DockKind): number => {
@@ -280,6 +386,18 @@ export function DockPanel(props: {
           })}
         </div>
         <ScopeFilterSelect t={t} dockScope={dockScope} mode={filterMode} onChange={setFilterMode} />
+        {canBatch ? (
+          <button
+            type="button"
+            className={`dock-filter-chip dock-batch-toggle ${batchActive ? "is-active" : ""}`}
+            data-testid="dock-batch-toggle"
+            aria-pressed={batchActive}
+            onClick={toggleBatchMode}
+          >
+            <CheckSquare size={12} aria-hidden="true" />
+            <span>{batchActive ? t("dock.batch.done") : t("dock.batch.toggle")}</span>
+          </button>
+        ) : null}
       </div>
       {(availableTags.length > 0 || selectedTag) ? (
         <div
@@ -338,13 +456,15 @@ export function DockPanel(props: {
           quickCapture={props.quickCapture}
           citedKeys={citedKeys}
           onCiteToChat={toggleCite}
-          recordsVersion={props.recordsVersion}
+          recordsVersion={effectiveRecordsVersion}
           conversations={conversations.items}
           conversationsStatus={conversations.status}
           currentSessionId={props.currentSessionId}
           onOpenConversation={props.onOpenConversation}
           onNewConversation={dockScope.chatHidden ? undefined : props.onNewConversation}
           onOpenRecord={openRecord}
+          batch={shownKind === "all" ? batchSelection : undefined}
+          onAddToMindmap={openMindmapForSingle}
         />
       ) : null}
       {shownKind === "note" ? (
@@ -353,12 +473,14 @@ export function DockPanel(props: {
           quickCapture={props.quickCapture}
           citedKeys={citedKeys}
           onCiteToChat={toggleCite}
-          recordsVersion={props.recordsVersion}
+          recordsVersion={effectiveRecordsVersion}
           filterMode={mode}
           selectedTag={selectedTag}
           onSelectTag={(tag) => toggleSelectedTag(tag)}
           focus={focusFor("note")}
           onFocusConsumed={consumeFocus}
+          batch={batchSelection}
+          onAddToMindmap={openMindmapForSingle}
         />
       ) : null}
       {shownKind === "voice" ? (
@@ -367,12 +489,14 @@ export function DockPanel(props: {
           quickCapture={props.quickCapture}
           citedKeys={citedKeys}
           onCiteToChat={toggleCite}
-          recordsVersion={props.recordsVersion}
+          recordsVersion={effectiveRecordsVersion}
           filterMode={mode}
           selectedTag={selectedTag}
           onSelectTag={(tag) => toggleSelectedTag(tag)}
           focus={focusFor("voice")}
           onFocusConsumed={consumeFocus}
+          batch={batchSelection}
+          onAddToMindmap={openMindmapForSingle}
         />
       ) : null}
       {shownKind === "screenshot" ? (
@@ -381,12 +505,34 @@ export function DockPanel(props: {
           quickCapture={props.quickCapture}
           citedKeys={citedKeys}
           onCiteToChat={toggleCite}
-          recordsVersion={props.recordsVersion}
+          recordsVersion={effectiveRecordsVersion}
           filterMode={mode}
           selectedTag={selectedTag}
           onSelectTag={(tag) => toggleSelectedTag(tag)}
           focus={focusFor("screenshot")}
           onFocusConsumed={consumeFocus}
+          batch={batchSelection}
+          onAddToMindmap={openMindmapForSingle}
+        />
+      ) : null}
+      {batchActive ? (
+        <DockBatchBar
+          t={t}
+          selected={selectedItems}
+          visibleItems={visibleItems}
+          onSelectAll={() => {
+            setSelectedMap((prev) => {
+              const next = new Map(prev);
+              for (const item of visibleItems) next.set(`${item.kind}:${item.id}`, item);
+              return next;
+            });
+          }}
+          onClearSelection={() => setSelectedMap(new Map())}
+          onCancel={exitBatchMode}
+          onTagged={handleBatchTagged}
+          onAddToMindmap={openMindmapForBatch}
+          onNotice={s.setNotice}
+          onError={s.setError}
         />
       ) : null}
     </div>
@@ -497,6 +643,22 @@ export function DockPanel(props: {
           </div>
         </>
       )}
+
+      {mindmapDialog ? (
+        <AddToMindmapDialog
+          t={t}
+          items={mindmapDialog.items}
+          contextId={dockScope.contextId}
+          onClose={() => setMindmapDialog(null)}
+          onError={(message) => { setMindmapDialog(null); s.setError(message); }}
+          onDone={(message) => {
+            const fromBatch = mindmapDialog.fromBatch;
+            setMindmapDialog(null);
+            if (fromBatch) exitBatchMode();
+            s.setNotice(message);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import type { Translator } from "@manga/i18n";
 import { attempt } from "../lib/api.ts";
 import { autoAddMaterial } from "../lib/materials.ts";
 import { PopoutWindow } from "../lib/popout.tsx";
+import { AddToMindmapDialog } from "../components/add-to-mindmap.tsx";
 import { ScreenshotTargetDialog, type ShotRef } from "../components/screenshot-targets.tsx";
 import { TagStrip } from "../dock/tag-picker.tsx";
 import type { CaptureFailure } from "../readers/screenshot-capture.ts";
@@ -32,11 +33,13 @@ export function useScreenshots(deps: {
   setNotice: (message?: string) => void;
   /** The context the readers on screen belong to: a picture taken there becomes a material of the project. */
   contextId: string | null;
+  /** Whether both mindmap and projects modules are active, gating "放进导图". */
+  canMindmap?: boolean;
 }): { port: ScreenshotPort; dialog: ReactNode } {
-  const { i18n, setError, setNotice, contextId } = deps;
+  const { i18n, setError, setNotice, contextId, canMindmap = false } = deps;
   const { t } = i18n;
   const [shown, setShown] = useState<{ shot: ShotRef; image: string | null; tags: string[] } | null>(null);
-  const [target, setTarget] = useState<"note" | "board" | null>(null);
+  const [target, setTarget] = useState<"note" | "board" | "mindmap" | null>(null);
   const tagPopoverOpen = useRef(false);
 
   const save = useCallback(async (input: ShotInput): Promise<boolean> => {
@@ -67,7 +70,17 @@ export function useScreenshots(deps: {
       role="region"
       holdEscape={() => tagPopoverOpen.current}
     >
-      {target ? (
+      {target === "mindmap" ? (
+        <AddToMindmapDialog
+          t={t}
+          items={[{ kind: "screenshot", id: shot.id, title: shot.title }]}
+          contextId={contextId}
+          frame="inline"
+          onClose={() => setTarget(null)}
+          onError={(message) => { setTarget(null); setError(message); }}
+          onDone={(message) => { tagPopoverOpen.current = false; setShown(null); setTarget(null); setNotice(message); }}
+        />
+      ) : target ? (
         <ScreenshotTargetDialog
           t={t}
           shot={shot}
@@ -100,6 +113,9 @@ export function useScreenshots(deps: {
             <button type="button" className="secondary-button" data-testid="shot-popout-folder" onClick={() => void window.manga.reveal(`screenshot:${shot.id}`).then((result) => { if (result.status === "error") setError(result.error?.message); })}>{t("screenshot.openFolder")}</button>
             <button type="button" className="secondary-button" data-testid="shot-popout-note" onClick={() => setTarget("note")}>{t("screenshot.insertNote")}</button>
             <button type="button" className="secondary-button" data-testid="shot-popout-board" onClick={() => setTarget("board")}>{t("screenshot.addBoard")}</button>
+            {canMindmap ? (
+              <button type="button" className="secondary-button" data-testid="shot-popout-mindmap" onClick={() => setTarget("mindmap")}>{t("mindmap.insert.action")}</button>
+            ) : null}
           </div>
         </div>
       )}
