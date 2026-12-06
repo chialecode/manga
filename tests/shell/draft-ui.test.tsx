@@ -1,8 +1,8 @@
 /** @vitest-environment jsdom */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
-import { DraftTab } from "../../apps/desktop/src/renderer/pages/projects/copy/draft-tab.tsx";
+import { DraftTab, DraftView } from "../../apps/desktop/src/renderer/pages/projects/copy/draft-tab.tsx";
 import { selectedRange, textOf } from "../../apps/desktop/src/renderer/pages/projects/copy/draft-editor.tsx";
 import { contentOf, wordDiff } from "../../apps/desktop/src/renderer/pages/projects/copy/draft-model.ts";
 import type { LlmPort } from "../../packages/app-core/src/voice/ports.ts";
@@ -49,14 +49,20 @@ async function boot() {
 
 const editorOf = () => (screen.getByTestId("draft-surface") as HTMLElement & { editor: Editor }).editor;
 const draftText = (c: App, id: string) => (c.app.store.sqlite.prepare("SELECT text FROM drafts WHERE id = ?").get(id) as { text: string }).text;
-const mount = (projectId: string) => { const tab = tabContext(projectId); render(<DraftTab ctx={tab.ctx} />); return tab; };
+const mountView = (projectId: string, draftId: string, extra?: Parameters<typeof tabContext>[1]) => {
+  const tab = tabContext(projectId, extra);
+  const view = render(<DraftView ctx={tab.ctx} draftId={draftId} />);
+  return { ...tab, view };
+};
 
 describe("the draft tab (CRE-05, AT-29)", () => {
-  it("lists the project's drafts, opens one, and saves what is typed without being asked", async () => {
+  it("opens a standalone draft full-bleed with no sidebar, reports title, and saves what is typed without being asked", async () => {
     const { ctx, projectId, draftId } = await boot();
-    mount(projectId);
-    await screen.findByTestId(`draft-draft-${draftId}`);
+    const onTitle = vi.fn();
+    mountView(projectId, draftId, { onTitle });
     const surface = await screen.findByTestId("draft-surface");
+    expect(document.querySelector(".wb-boards")).toBeNull();
+    expect(onTitle).toHaveBeenCalledWith("稿子");
     expect(surface.textContent).toBe("第一段。第二段。");
     expect(textOf(editorOf().state.doc)).toBe("第一段。\n第二段。");
 
@@ -66,20 +72,68 @@ describe("the draft tab (CRE-05, AT-29)", () => {
     await waitFor(() => expect(screen.getByTestId("draft-state").textContent).toBe("已保存"));
   });
 
-  it("creates a draft from the list and makes it the open one", async () => {
-    const { projectId } = await boot();
-    mount(projectId);
-    await screen.findByTestId("draft-view");
+  it("updates title live on rename without clobbering dirty text, skips unmount flush after deletion, and shows missing fallback on NOT_FOUND", async () => {
+    const { run, bridge, projectId, draftId } = await boot();
+    const onTitle = vi.fn();
+    const { view } = mountView(projectId, draftId, { onTitle });
+    await screen.findByTestId("draft-surface");
+
+    // Dirty unsaved edit in editor: renaming the draft must update heading & tab title without resetting text.
+    editorOf().chain().focus("end").insertContent("未保存尾句").run();
+    await waitFor(() => expect(screen.getByTestId("draft-view").getAttribute("data-save-state")).toBe("saving"));
+    await run("draft.rename", { draftId, title: "重命名稿" });
+    await waitFor(() => expect(screen.getByRole("heading", { name: "重命名稿" })).toBeTruthy());
+    expect(onTitle).toHaveBeenLastCalledWith("重命名稿");
+    expect(textOf(editorOf().state.doc)).toBe("第一段。\n第二段。未保存尾句");
+
+    // Deleting the draft while dirty must prevent unmount from firing a doomed draft.save.
+    const savesBefore = bridge.calls.filter((call) => call.commandId === "draft.save").length;
+    await run("draft.delete", { draftId });
+    view.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(bridge.calls.filter((call) => call.commandId === "draft.save")).toHaveLength(savesBefore);
+
+    // Opening a deleted draft id renders draft-missing cleanly without error toast.
+    const onOpenProject = vi.fn();
+    const onCloseTab = vi.fn();
+    const missingTab = mountView(projectId, draftId, { onOpenProject, onCloseTab });
+    await screen.findByTestId("draft-missing");
+    expect(missingTab.errors).toEqual([]);
+    fireEvent.click(screen.getByTestId("draft-open-project"));
+    expect(onOpenProject).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId("draft-close-tab"));
+    expect(onCloseTab).toHaveBeenCalledTimes(1);
+  });
+
+  it("lists drafts in ProjectHome, creates a draft and opens its standalone tab, and supports row open/rename/delete", async () => {
+    const { projectId, draftId } = await boot();
+    const onOpenObject = vi.fn();
+    const tab = tabContext(projectId, { onOpenObject });
+    render(<DraftTab ctx={tab.ctx} />);
+    await screen.findByTestId(`draft-draft-${draftId}`);
+    expect(document.querySelector(".wb-boards")).toBeNull();
+    expect(screen.queryByTestId("draft-view")).toBeNull();
+
     fireEvent.click(screen.getByTestId("draft-new"));
-    const second = await screen.findByText("文稿 2");
-    expect(second).toBeTruthy();
-    await waitFor(() => expect(screen.getByRole("heading", { name: "文稿 2" })).toBeTruthy());
+    await screen.findByText("文稿 2");
+    expect(onOpenObject).toHaveBeenCalledWith("draft", expect.any(String), "文稿 2");
+
+    fireEvent.click(screen.getByTestId(`draft-rename-${draftId}`));
+    const input = screen.getByTestId("draft-rename-input") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "定稿" } });
+    fireEvent.submit(input.closest("form")!);
+    await waitFor(() => expect(screen.getByTestId(`draft-draft-${draftId}`).textContent).toContain("定稿"));
+
+    fireEvent.click(screen.getByTestId(`draft-delete-${draftId}`));
+    await screen.findByTestId("draft-delete-dialog");
+    fireEvent.click(screen.getByTestId("draft-delete-confirm"));
+    await waitFor(() => expect(screen.queryByTestId(`draft-draft-${draftId}`)).toBeNull());
   });
 
   it("asks for a suggestion, shows it apart from the draft with the difference, and changes the draft only when it is adopted and again when undone", async () => {
     const { ctx, llm, projectId, draftId } = await boot();
     llm.state.reply = () => "【润色后的第一段。】";
-    mount(projectId);
+    mountView(projectId, draftId);
     await screen.findByTestId("suggest-form");
     fireEvent.change(screen.getByTestId("suggest-kind"), { target: { value: "polish" } });
     fireEvent.change(screen.getByTestId("suggest-instruction"), { target: { value: "更正式" } });
@@ -111,7 +165,7 @@ describe("the draft tab (CRE-05, AT-29)", () => {
   it("works on the selected text only when asked to", async () => {
     const { ctx, llm, projectId, draftId } = await boot();
     llm.state.reply = () => "改";
-    mount(projectId);
+    mountView(projectId, draftId);
     await screen.findByTestId("suggest-form");
     fireEvent.change(screen.getByTestId("suggest-kind"), { target: { value: "polish" } });
     expect((screen.getByTestId("suggest-selection") as HTMLInputElement).disabled).toBe(true);
@@ -132,7 +186,7 @@ describe("the draft tab (CRE-05, AT-29)", () => {
     const noteId = (await run("notes.create", { title: "资料", text: "旧的说法" })).objectId as string;
     await run("project.addMaterial", { projectId, kind: "note", targetId: noteId });
     llm.state.reply = () => "写成的话 [1]";
-    mount(projectId);
+    mountView(projectId, draftId);
     await screen.findByTestId("suggest-form");
     fireEvent.change(screen.getByTestId("suggest-kind"), { target: { value: "cite" } });
     fireEvent.click(await screen.findByTestId(`suggest-source-${noteId}`));
@@ -169,7 +223,7 @@ describe("the draft tab (CRE-05, AT-29)", () => {
     const grant = ctx.app.issueAgentGrant(ctx.grant, { kind: "agent", id: "agent:ui-85" }, { sessionId: session.id as string, runId: "run-ui-85", readResourceIds: [], projectId });
     const made = await ctx.app.call({ kind: "agent", id: "agent:ui-85" }, { commandId: "draft.suggest", idempotencyKey: "ui85-suggest", input: { draftId, kind: "polish", range: { start: 0, end: 4 }, text: "首段。" } }, grant.handle);
     expect(made.status, JSON.stringify(made)).toBe("ok");
-    mount(projectId);
+    mountView(projectId, draftId);
     const id = (made.value as { suggestion: { id: string } }).suggestion.id;
     fireEvent.click(await screen.findByTestId(`suggestion-${id}`));
     await screen.findByTestId("suggestion-detail");
@@ -186,7 +240,7 @@ describe("the draft tab (CRE-05, AT-29)", () => {
     const noteId = (await run("notes.create", { title: "资料", text: "甲" })).objectId as string;
     await run("project.addMaterial", { projectId, kind: "note", targetId: noteId });
     llm.state.reply = (user) => (user.includes("乙") ? "依据乙" : "依据甲");
-    mount(projectId);
+    mountView(projectId, draftId);
     await screen.findByTestId("suggest-form");
     fireEvent.change(screen.getByTestId("suggest-kind"), { target: { value: "cite" } });
     fireEvent.click(await screen.findByTestId(`suggest-source-${noteId}`));
@@ -203,9 +257,9 @@ describe("the draft tab (CRE-05, AT-29)", () => {
   });
 
   it("tells a failed suggestion and a missing model in words, not codes", async () => {
-    const { llm, projectId } = await boot();
+    const { llm, projectId, draftId } = await boot();
     llm.state.reply = () => { throw Object.assign(new Error("service down"), { code: "PROVIDER_UNAVAILABLE" }); };
-    const tab = mount(projectId);
+    const tab = mountView(projectId, draftId);
     await screen.findByTestId("suggest-form");
     fireEvent.click(screen.getByTestId("suggest-go"));
     await screen.findByTestId("suggestion-error", undefined, { timeout: 4000 });
@@ -219,7 +273,7 @@ describe("the draft tab (CRE-05, AT-29)", () => {
 
   it("names versions, shows an older one against the text now, and goes back to it without losing the text it leaves", async () => {
     const { ctx, run, projectId, draftId } = await boot();
-    mount(projectId);
+    mountView(projectId, draftId);
     await screen.findByTestId("suggest-form");
     fireEvent.click(screen.getByTestId("draft-panel-versions"));
     fireEvent.change(await screen.findByTestId("version-label"), { target: { value: "初稿" } });
@@ -240,7 +294,7 @@ describe("the draft tab (CRE-05, AT-29)", () => {
 
   it("does not save over a draft that was changed elsewhere, and offers to read the newest", async () => {
     const { ctx, run, projectId, draftId } = await boot();
-    mount(projectId);
+    mountView(projectId, draftId);
     await screen.findByTestId("draft-surface");
     // Another window saved in the meantime.
     await run("draft.save", { draftId, expectedVersion: 1, text: "别处写的" });

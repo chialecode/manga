@@ -3,8 +3,9 @@ import { Download, Redo2, Square, Undo2 } from "lucide-react";
 import type { MessageKey } from "@manga/i18n";
 import type { RoughcutActionInput } from "@manga/contracts/roughcut-inputs";
 import { asArray, attempt } from "../../../lib/api.ts";
+import { isObjectDeleted } from "../../../lib/deleted-objects.ts";
 import { useAsyncGuard } from "../../../hooks/use-async-guard.ts";
-import { DocWorkspace, type DocKind } from "../canvas/doc-workspace.tsx";
+import { CreativeObjectMissing, CreativeObjectShell, ProjectObjectList, type DocKind } from "../canvas/doc-list.tsx";
 import { useCanvasOpQueue } from "../canvas/use-canvas-op-queue.ts";
 import type { ProjectTabContext } from "../project-page.tsx";
 import { ClipPreview, ClipRow } from "./roughcut-clip.tsx";
@@ -18,7 +19,7 @@ type Action = RoughcutActionInput;
 type EditResult = { doc: CutDoc; created: string[] };
 
 const CUT_KIND: DocKind<CutSummary> = {
-  prefix: "roughcut", item: "cut", focusKind: "roughcut",
+  prefix: "roughcut", item: "cut",
   commands: { list: "roughcut.list", create: "roughcut.create", rename: "roughcut.rename", delete: "roughcut.delete" },
   idField: "cutId", listField: "cuts", createdField: "cut",
   meta: (cut, ctx) => ctx.t("roughcut.counts", { count: cut.clips, length: lengthText(cut.totalMs) }),
@@ -41,14 +42,27 @@ function writeSnap(on: boolean): void {
 }
 const keyOf = (clip: { resourceId: string; revisionId: string }) => `${clip.resourceId}:${clip.revisionId}`;
 
-/** The rough cuts of one project: the sequences on the left, and the one on show with its clips, the check before an export, and the export. */
+/** Context B (`ProjectHome`): the project's list of rough cut sequences; clicking or creating opens a standalone rough cut tab (A-158). */
 export function RoughcutTab({ ctx }: { ctx: ProjectTabContext }) {
-  return <DocWorkspace ctx={ctx} kind={CUT_KIND} render={(cutId, refresh) => <CutView key={cutId} ctx={ctx} cutId={cutId} onChanged={refresh} />} />;
+  return <ProjectObjectList ctx={ctx} kind={CUT_KIND} />;
 }
 
-function CutView({ ctx, cutId, onChanged }: { ctx: ProjectTabContext; cutId: string; onChanged: () => void }) {
+/** Context A (standalone tab): a single rough cut sequence rendered full-bleed with no embedded object-list sidebar (A-158). */
+export function RoughcutView({ ctx, cutId }: { ctx: ProjectTabContext; cutId?: string | null }) {
+  return (
+    <CreativeObjectShell
+      ctx={ctx}
+      kind={CUT_KIND}
+      objectId={cutId ?? ctx.objectId ?? null}
+      render={(id) => <CutView key={id} ctx={ctx} cutId={id} />}
+    />
+  );
+}
+
+function CutView({ ctx, cutId }: { ctx: ProjectTabContext; cutId: string }) {
   const { t } = ctx;
   const [doc, setDoc] = useState<CutDoc | null>(null);
+  const [missing, setMissing] = useState(false);
   const [plan, setPlan] = useState<PlanView | null>(null);
   const [planning, setPlanning] = useState(false);
   const [exports, setExports] = useState<ExportView[]>([]);
@@ -59,6 +73,8 @@ function CutView({ ctx, cutId, onChanged }: { ctx: ProjectTabContext; cutId: str
   const [keyframes, setKeyframes] = useState<Map<string, number[]>>(() => new Map());
   const onError = useRef(ctx.onError);
   onError.current = ctx.onError;
+  const onTitle = useRef(ctx.onTitle);
+  onTitle.current = ctx.onTitle;
   const { enqueue } = useCanvasOpQueue();
   const docGuard = useAsyncGuard();
   const exportsGuard = useAsyncGuard();
@@ -90,7 +106,10 @@ function CutView({ ctx, cutId, onChanged }: { ctx: ProjectTabContext; cutId: str
     const result = await attempt<{ plan: PlanView }>("roughcut.plan", { cutId, options: optionsOf(choiceRef.current) });
     if (!planGuard.isCurrent(token)) return;
     setPlanning(false);
-    if (!result.ok) { onError.current(result.error.message); return; }
+    if (!result.ok) {
+      if (result.error.code !== "NOT_FOUND") onError.current(result.error.message);
+      return;
+    }
     setPlan(result.value.plan);
     void loadKeyframes(result.value.plan);
   }, [cutId, loadKeyframes, planGuard]);
@@ -118,15 +137,36 @@ function CutView({ ctx, cutId, onChanged }: { ctx: ProjectTabContext; cutId: str
     const token = docGuard.next();
     const result = await attempt<CutDoc>("roughcut.get", { cutId });
     if (!docGuard.isCurrent(token)) return;
-    if (!result.ok) { onError.current(result.error.message); return; }
+    if (!result.ok) {
+      if (result.error.code === "NOT_FOUND") {
+        setMissing(true);
+        if (planTimer.current !== null) { window.clearTimeout(planTimer.current); planTimer.current = null; }
+        return;
+      }
+      onError.current(result.error.message);
+      return;
+    }
+    setMissing(false);
     setDoc(result.value);
+    onTitle.current?.(result.value.cut.title);
   }, [cutId, docGuard]);
   useEffect(() => { void load(); void loadExports(); void runPlan(); }, [load, loadExports, runPlan]);
 
   // The export reports each step as a notice; the list follows it, and when it ends the sequence is free again.
   useEffect(() => {
-    const off = window.manga.onNotice?.((notice) => {
+    const off = window.manga?.onNotice?.((notice) => {
+      if (notice.topic === "object.changed" && notice.payload.kind === "roughcut" && notice.payload.id === cutId) {
+        if (notice.payload.action === "renamed" && typeof notice.payload.title === "string") {
+          const title = notice.payload.title;
+          setDoc((current) => (current ? { ...current, cut: { ...current.cut, title } } : current));
+          onTitle.current?.(title);
+        } else if (notice.payload.action === "deleted") {
+          if (planTimer.current !== null) { window.clearTimeout(planTimer.current); planTimer.current = null; }
+        }
+        return;
+      }
       if (notice.topic === "proposal.changed" && notice.payload.status === "applied") {
+        if (isObjectDeleted("roughcut", cutId)) return;
         void load();
         void loadExports();
         void runPlan();
@@ -152,11 +192,10 @@ function CutView({ ctx, cutId, onChanged }: { ctx: ProjectTabContext; cutId: str
         return null;
       }
       setDoc(result.value.doc);
-      onChanged();
       schedulePlan();
       return result.value;
     })
-  ), [cutId, load, onChanged, schedulePlan, t, enqueue, docGuard]);
+  ), [cutId, load, schedulePlan, t, enqueue, docGuard]);
 
   const step = useCallback(async (direction: "undo" | "redo") => {
     await enqueue(async () => {
@@ -164,16 +203,16 @@ function CutView({ ctx, cutId, onChanged }: { ctx: ProjectTabContext; cutId: str
       if (!docGuard.isAlive()) return;
       if (!result.ok) { if (result.error.code !== "NOT_FOUND") onError.current(result.error.message); await load(); return; }
       setDoc(result.value.doc);
-      onChanged();
       schedulePlan();
     });
-  }, [cutId, load, onChanged, schedulePlan, enqueue, docGuard]);
+  }, [cutId, load, schedulePlan, enqueue, docGuard]);
 
   const titles = useMemo(() => new Map((doc?.clips ?? []).map((clip, i) => [clip.id, clip.title || `#${i + 1}`])), [doc?.clips]);
   const titleOf = useCallback((clipId?: string) => (clipId ? titles.get(clipId) ?? "" : ""), [titles]);
   const setSnap = useCallback((on: boolean) => { setSnapState(on); writeSnap(on); }, []);
   const opLabel = (label: string) => (ROUGHCUT_OPS.has(label) ? t(`roughcut.op.${label}` as MessageKey) : label);
 
+  if (missing) return <CreativeObjectMissing ctx={ctx} prefix="roughcut" />;
   if (!doc) return <div className="rc-view" data-testid="rc-view" aria-busy="true" />;
   const busy = doc.exporting;
   const clips = doc.clips;

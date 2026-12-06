@@ -1,9 +1,9 @@
 /** @vitest-environment jsdom */
 import { readFileSync } from "node:fs";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createTranslator } from "@manga/i18n";
-import { MindmapTab } from "../../apps/desktop/src/renderer/pages/projects/canvas/mindmap-tab.tsx";
+import { MindmapTab, MindmapView } from "../../apps/desktop/src/renderer/pages/projects/canvas/mindmap-tab.tsx";
 import { buildTree, descendantsOf, indexAmong, layoutTree, neighbour, visibleOrder, widthOf, type MmDoc, type MmNode } from "../../apps/desktop/src/renderer/pages/projects/canvas/mindmap-model.ts";
 import { DEFAULT_TAB, TabProvider, type TabInfo } from "../../apps/desktop/src/renderer/workspace/tab-context.tsx";
 import type { ProjectTabContext } from "../../apps/desktop/src/renderer/pages/projects/project-page.tsx";
@@ -29,8 +29,11 @@ beforeAll(() => {
 
 type Call = { commandId: string; input: Record<string, any> };
 type Handler = (input: Record<string, any>) => unknown;
+type NoticeListener = (notice: { topic: string; payload: Record<string, unknown> }) => void;
+
 function installHost(handlers: Record<string, Handler>, pick?: () => Promise<unknown>) {
   const calls: Call[] = [];
+  const listeners = new Set<NoticeListener>();
   (window as unknown as { manga: unknown }).manga = {
     async command(payload: { commandId: string; input?: Record<string, any> }) {
       const input = payload.input ?? {};
@@ -42,9 +45,19 @@ function installHost(handlers: Record<string, Handler>, pick?: () => Promise<unk
         return { status: "error", error: { code: failure.code ?? "INTERNAL", message: failure.message ?? "failed", details: failure.details } };
       }
     },
+    onNotice(listener: NoticeListener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
     pick,
   };
-  return { calls, of: (id: string) => calls.filter((call) => call.commandId === id) };
+  return {
+    calls,
+    of: (id: string) => calls.filter((call) => call.commandId === id),
+    emitNotice: (topic: string, payload: Record<string, unknown>) => {
+      for (const listener of [...listeners]) listener({ topic, payload });
+    },
+  };
 }
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -60,27 +73,39 @@ const summary = { id: "mmp_1", title: "第一张导图", theme: "pink", nodes: 6
 function context(overrides: Partial<ProjectTabContext> = {}): ProjectTabContext {
   return {
     t, formatDate: i18n.formatDate, reload: () => undefined, onError: () => undefined, onNotice: () => undefined, focus: null, onFocus: () => undefined, onTab: () => undefined, onOpenMaterial: () => undefined,
+    facets: new Set(["mindmap"]),
     detail: { project: { id: "prj_1", name: "项目", goal: "", status: "active", modelConnectionId: null, counts: {} }, materials: [], terms: [], sessions: [] },
     ...overrides,
   };
 }
 const open = async (handlers: Record<string, Handler> = {}, ctx = context(), pick?: () => Promise<unknown>) => {
-  const host = installHost({ "mindmap.list": () => ({ maps: [summary] }), "mindmap.get": () => doc(), ...handlers }, pick);
-  render(<MindmapTab ctx={ctx} />);
+  const host = installHost({ "mindmap.get": () => doc(), ...handlers }, pick);
+  render(<MindmapView ctx={ctx} mapId="mmp_1" />);
   await waitFor(() => expect(screen.getByTestId("mm-node-r")).toBeTruthy());
   return host;
 };
 const board = () => screen.getByTestId("mindmap-board");
 
 describe("the mind map tab (AT-27)", () => {
-  it("draws the central topic and its branches, and folded branches show how many topics they hide", async () => {
-    await open({ "mindmap.get": () => doc({ nodes: nodes.map((item) => (item.id === "a" ? { ...item, collapsed: true } : item)) }) });
+  it("renders full-bleed with no embedded sidebar, reports dynamic title, draws topics, and shows hidden counts on folded branches", async () => {
+    const onTitle = vi.fn();
+    const host = await open({ "mindmap.get": () => doc({ nodes: nodes.map((item) => (item.id === "a" ? { ...item, collapsed: true } : item)) }) }, context({ onTitle }));
+    expect(document.querySelector(".wb-boards")).toBeNull();
+    expect(onTitle).toHaveBeenCalledWith("第一张导图");
     expect(screen.getByTestId("mm-node-r").textContent).toContain("漫画");
     expect(screen.getByTestId("mm-node-b1").textContent).toContain("开端");
     // The folded topic hides its two children and says so.
     expect(screen.queryByTestId("mm-node-a1")).toBeNull();
     expect(screen.getByTestId("mm-fold-a").textContent).toBe("2");
     expect(screen.getByTestId("mindmap-status").textContent).toBe("6 个节点");
+
+    // Live rename updates title in memory without forcing a map reload.
+    act(() => {
+      host.emitNotice("mindmap.changed", { mapId: "mmp_1", projectId: "prj_1" });
+      host.emitNotice("object.changed", { kind: "mindmap", id: "mmp_1", projectId: "prj_1", action: "renamed", title: "新导图标题" });
+    });
+    expect(onTitle).toHaveBeenLastCalledWith("新导图标题");
+    expect(host.of("mindmap.get")).toHaveLength(1);
   });
 
   it("selects with a click and walks with the arrow keys, down the column and in and out of branches", async () => {
@@ -227,23 +252,18 @@ describe("the mind map tab (AT-27)", () => {
     expect(host.of("mindmap.export")).toHaveLength(3);
   });
 
-  it("creates the first map of an empty project and offers a confirmation that says what goes before deleting one", async () => {
-    let maps: typeof summary[] = [];
-    const host = installHost({
-      "mindmap.list": () => ({ maps }),
-      "mindmap.create": (input) => { maps = [{ ...summary, title: input.title }]; return { map: maps[0] }; },
-      "mindmap.get": () => doc({ nodes: [nodes[0]!] }),
-      "mindmap.delete": () => { maps = []; return { mapId: "mmp_1", removedNodes: 1 }; },
-    });
-    render(<MindmapTab ctx={context()} />);
-    await waitFor(() => expect(screen.getByTestId("mindmap-empty")).toBeTruthy());
-    fireEvent.click(screen.getByTestId("mindmap-new"));
-    await waitFor(() => expect(screen.getByTestId("mm-node-r")).toBeTruthy());
-    expect(host.of("mindmap.create")[0]!.input).toEqual({ projectId: "prj_1", title: "导图 1" });
-    fireEvent.click(screen.getByTestId("mindmap-delete"));
-    expect(screen.getByTestId("mindmap-delete-dialog").textContent).toContain("它引用的原资料不受影响");
-    fireEvent.click(screen.getByTestId("mindmap-delete-confirm"));
-    await waitFor(() => expect(screen.getByTestId("mindmap-empty")).toBeTruthy());
+  it("shows a clean missing fallback on NOT_FOUND instead of hanging busy", async () => {
+    const onError = vi.fn();
+    const onOpenProject = vi.fn();
+    const onCloseTab = vi.fn();
+    installHost({ "mindmap.get": () => { throw Object.assign(new Error("gone"), { code: "NOT_FOUND" }); } });
+    render(<MindmapView ctx={context({ onError, onOpenProject, onCloseTab })} mapId="mmp_gone" />);
+    await waitFor(() => expect(screen.getByTestId("mindmap-missing")).toBeTruthy());
+    expect(onError).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("mindmap-open-project"));
+    expect(onOpenProject).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId("mindmap-close-tab"));
+    expect(onCloseTab).toHaveBeenCalledTimes(1);
   });
 
   it("uses percentage fitView padding compatible with @xyflow/react v13 instead of fractional pixels", async () => {
@@ -264,7 +284,6 @@ describe("the mind map tab (AT-27)", () => {
     let deleted = false;
     const currentNodes = () => (deleted ? nodes.filter((item) => item.id !== "b1") : nodes);
     const host = installHost({
-      "mindmap.list": () => ({ maps: [summary] }),
       "mindmap.get": () => doc({ nodes: currentNodes(), ops: noOps }),
       "mindmap.edit": () => {
         deleted = true;
@@ -282,7 +301,7 @@ describe("the mind map tab (AT-27)", () => {
 
     render(
       <div className="tab-panel" tabIndex={-1} data-testid="outer-tab-panel">
-        <MindmapTab ctx={context()} />
+        <MindmapView ctx={context()} mapId="mmp_1" />
       </div>,
     );
     await waitFor(() => expect(screen.getByTestId("mm-node-b1")).toBeTruthy());
@@ -323,7 +342,6 @@ describe("the mind map tab (AT-27)", () => {
 
   it("blocks window undo/redo shortcuts while editing a topic, inside dialogs or side panes, with Alt/IME, or when the tab is unfocused/hidden", async () => {
     const host = installHost({
-      "mindmap.list": () => ({ maps: [summary] }),
       "mindmap.get": () => doc({ ops: { canUndo: true, canRedo: true, undoLabel: "setText", redoLabel: "setText" } }),
       "mindmap.undo": () => ({ doc: doc({ ops: { canUndo: false, canRedo: true, undoLabel: null, redoLabel: "setText" } }), label: "setText" }),
       "mindmap.redo": () => ({ doc: doc({ ops: { canUndo: true, canRedo: false, undoLabel: "setText", redoLabel: null } }), label: "setText" }),
@@ -335,7 +353,7 @@ describe("the mind map tab (AT-27)", () => {
         <div className="shell-sidebar"><button type="button" data-testid="sidebar-btn">side</button></div>
         <div className="shell-rail"><button type="button" data-testid="rail-btn">rail</button></div>
         <TabProvider value={tab}>
-          <MindmapTab ctx={context()} />
+          <MindmapView ctx={context()} mapId="mmp_1" />
         </TabProvider>
         {extra?.dialog ? <div role="dialog" data-testid="external-dialog"><button type="button">ok</button></div> : null}
       </div>
@@ -392,6 +410,40 @@ describe("the mind map tab (AT-27)", () => {
     view.rerender(renderWithTab({ ...DEFAULT_TAB, focused: true, visible: true }));
     fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
     await waitFor(() => expect(host.of("mindmap.undo")).toHaveLength(1));
+  });
+});
+
+describe("the ProjectHome mind map list tab (A-158)", () => {
+  it("lists maps without embedding a canvas, creates and opens a standalone tab, renames inline, and confirms before deleting", async () => {
+    let maps: typeof summary[] = [];
+    const onOpenObject = vi.fn();
+    const host = installHost({
+      "mindmap.list": () => ({ maps }),
+      "mindmap.create": (input) => { maps = [{ ...summary, title: input.title }]; return { map: maps[0] }; },
+      "mindmap.rename": (input) => { maps = maps.map((m) => (m.id === input.mapId ? { ...m, title: input.title } : m)); return { map: maps[0] }; },
+      "mindmap.delete": () => { maps = []; return { mapId: "mmp_1", removedNodes: 1 }; },
+    });
+    render(<MindmapTab ctx={context({ onOpenObject })} />);
+    await waitFor(() => expect(screen.getByTestId("mindmap-empty")).toBeTruthy());
+    expect(document.querySelector(".wb-boards")).toBeNull();
+    expect(screen.queryByTestId("mindmap-board")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("mindmap-new"));
+    await waitFor(() => expect(screen.getByTestId("mindmap-map-mmp_1")).toBeTruthy());
+    expect(host.of("mindmap.create")[0]!.input).toEqual({ projectId: "prj_1", title: "导图 1" });
+    expect(onOpenObject).toHaveBeenCalledWith("mindmap", "mmp_1", "导图 1");
+    expect(screen.queryByTestId("mindmap-board")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("mindmap-rename-mmp_1"));
+    const input = screen.getByTestId("mindmap-rename-input") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "结构导图" } });
+    fireEvent.submit(input.closest("form")!);
+    await waitFor(() => expect(screen.getByTestId("mindmap-map-mmp_1").textContent).toContain("结构导图"));
+
+    fireEvent.click(screen.getByTestId("mindmap-delete-mmp_1"));
+    expect(screen.getByTestId("mindmap-delete-dialog").textContent).toContain("它引用的原资料不受影响");
+    fireEvent.click(screen.getByTestId("mindmap-delete-confirm"));
+    await waitFor(() => expect(screen.getByTestId("mindmap-empty")).toBeTruthy());
   });
 });
 

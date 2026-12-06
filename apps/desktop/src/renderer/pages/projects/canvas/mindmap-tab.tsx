@@ -9,7 +9,7 @@ import { isImeEvent, isTypingTarget } from "../../../lib/ime.ts";
 import { useAsyncGuard } from "../../../hooks/use-async-guard.ts";
 import { Popup } from "../../../components/popup.tsx";
 import type { ProjectTabContext } from "../project-page.tsx";
-import { DocWorkspace, type DocKind } from "./doc-workspace.tsx";
+import { CreativeObjectMissing, CreativeObjectShell, ProjectObjectList, type DocKind } from "./doc-list.tsx";
 import { useCanvasOpQueue } from "./use-canvas-op-queue.ts";
 import { useCanvasFocusRestore, useCanvasShortcuts } from "./use-canvas-shortcuts.ts";
 import { RefPicker, type PickedRef } from "./ref-picker.tsx";
@@ -21,7 +21,7 @@ type EditResult = { doc: MmDoc; created: string[] };
 type ExportFormat = "png" | "svg" | "markdown" | "opml";
 
 const MAP_KIND: DocKind<MapSummary> = {
-  prefix: "mindmap", item: "map", focusKind: "mindmap",
+  prefix: "mindmap", item: "map",
   commands: { list: "mindmap.list", create: "mindmap.create", rename: "mindmap.rename", delete: "mindmap.delete" },
   idField: "mapId", listField: "maps", createdField: "map",
   meta: (map, ctx) => ctx.t("mindmap.counts", { count: map.nodes }),
@@ -29,14 +29,24 @@ const MAP_KIND: DocKind<MapSummary> = {
   words: { list: "mindmap.maps", empty: "mindmap.empty", create: "mindmap.new", rename: "mindmap.rename", remove: "mindmap.delete", confirm: "mindmap.deleteConfirm" },
 };
 
-/** The mind maps of one project: the list on the left and the map on show filling the rest. */
+/** Context B (`ProjectHome`): the project's list of mind maps; clicking or creating opens a standalone mind map tab (A-158). */
 export function MindmapTab({ ctx }: { ctx: ProjectTabContext }) {
+  return <ProjectObjectList ctx={ctx} kind={MAP_KIND} />;
+}
+
+/** Context A (standalone tab): a single mind map rendered full-bleed with no embedded object-list sidebar (A-158). */
+export function MindmapView({ ctx, mapId }: { ctx: ProjectTabContext; mapId?: string | null }) {
   return (
-    <DocWorkspace ctx={ctx} kind={MAP_KIND} render={(mapId, refresh) => (
-      <ReactFlowProvider key={mapId}>
-        <MapView ctx={ctx} mapId={mapId} onChanged={refresh} />
-      </ReactFlowProvider>
-    )} />
+    <CreativeObjectShell
+      ctx={ctx}
+      kind={MAP_KIND}
+      objectId={mapId ?? ctx.objectId ?? null}
+      render={(id) => (
+        <ReactFlowProvider key={id}>
+          <MapView ctx={ctx} mapId={id} />
+        </ReactFlowProvider>
+      )}
+    />
   );
 }
 
@@ -86,10 +96,11 @@ const NODE_TYPES = { topic: memo(TopicView) };
 // @xyflow/react v13 treats numeric fitView padding as pixels (flooring 0.2 to 0); use percentage strings.
 const MINDMAP_FIT_VIEW: FitViewOptions = { padding: "10%", maxZoom: 1.2 };
 
-function MapView({ ctx, mapId, onChanged }: { ctx: ProjectTabContext; mapId: string; onChanged: () => void }) {
+function MapView({ ctx, mapId }: { ctx: ProjectTabContext; mapId: string }) {
   const { t } = ctx;
   const flow = useReactFlow();
   const [doc, setDoc] = useState<MmDoc | null>(null);
+  const [missing, setMissing] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
@@ -113,6 +124,8 @@ function MapView({ ctx, mapId, onChanged }: { ctx: ProjectTabContext; mapId: str
   const localEditUntil = useRef(0);
   const onError = useRef(ctx.onError);
   onError.current = ctx.onError;
+  const onTitle = useRef(ctx.onTitle);
+  onTitle.current = ctx.onTitle;
   docRef.current = doc;
   selectedRef.current = selectedId;
 
@@ -142,19 +155,37 @@ function MapView({ ctx, mapId, onChanged }: { ctx: ProjectTabContext; mapId: str
     const token = guard.next();
     const result = await attempt<MmDoc>("mindmap.get", { mapId });
     if (!guard.isCurrent(token)) return;
-    if (!result.ok) { onError.current(result.error.message); return; }
+    if (!result.ok) {
+      if (result.error.code === "NOT_FOUND") { setMissing(true); return; }
+      onError.current(result.error.message);
+      return;
+    }
+    setMissing(false);
     setDoc(result.value);
     setSelectedId((current) => (current && result.value.nodes.some((node) => node.id === current) ? current : result.value.nodes.find((node) => node.parentId === null)?.id ?? null));
+    onTitle.current?.(result.value.map.title);
   }, [mapId, guard]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     if (prevEditId.current !== null && editId === null) scheduleRefocus();
     prevEditId.current = editId;
   }, [editId, scheduleRefocus]);
-  // Refresh live when another surface (e.g. the right dock or shot-popout) attaches references to this map.
+  // Refresh live when another surface attaches references or renames/deletes this map.
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const off = window.manga?.onNotice?.((notice) => {
+      if (notice.topic === "object.changed" && notice.payload.kind === "mindmap" && notice.payload.id === mapId) {
+        if (notice.payload.action === "renamed" && typeof notice.payload.title === "string") {
+          const title = notice.payload.title;
+          clearTimeout(timer);
+          localEditUntil.current = Date.now() + 200;
+          setDoc((current) => (current ? { ...current, map: { ...current.map, title } } : current));
+          onTitle.current?.(title);
+        } else if (notice.payload.action === "deleted") {
+          clearTimeout(timer);
+        }
+        return;
+      }
       if (notice.topic !== "mindmap.changed" || notice.payload.mapId !== mapId) return;
       if (Date.now() < localEditUntil.current || hasMore()) return;
       clearTimeout(timer);
@@ -174,10 +205,9 @@ function MapView({ ctx, mapId, onChanged }: { ctx: ProjectTabContext; mapId: str
       if (!guard.isAlive()) return null;
       if (!result.ok) { onError.current(result.error.code === "VALIDATION_ERROR" && (result.error.details as { reason?: string } | undefined)?.reason === "descendant" ? t("mindmap.cannotMove") : result.error.message); await load(); return null; }
       if (!hasMore()) setDoc(result.value.doc);
-      onChanged();
       return result.value;
     })
-  ), [mapId, load, onChanged, t, enqueue, hasMore, guard]);
+  ), [mapId, load, t, enqueue, hasMore, guard]);
 
   const step = useCallback(async (direction: "undo" | "redo") => {
     await enqueue(async () => {
@@ -188,10 +218,9 @@ function MapView({ ctx, mapId, onChanged }: { ctx: ProjectTabContext; mapId: str
       setDoc(result.value.doc);
       setSelectedId((current) => (current && result.value.doc.nodes.some((node) => node.id === current) ? current : result.value.doc.nodes.find((node) => node.parentId === null)?.id ?? null));
       setEditId((current) => (current && result.value.doc.nodes.some((node) => node.id === current) ? current : null));
-      onChanged();
     });
     if (guard.isAlive()) scheduleRefocus();
-  }, [mapId, load, onChanged, enqueue, guard, scheduleRefocus]);
+  }, [mapId, load, enqueue, guard, scheduleRefocus]);
 
   const reveal = useCallback((id: string) => {
     const spot = placed.find((item) => item.id === id);
@@ -314,7 +343,6 @@ function MapView({ ctx, mapId, onChanged }: { ctx: ProjectTabContext; mapId: str
     if (!guard.isAlive()) return;
     if (!result.ok) { onError.current(result.error.message); return; }
     await load();
-    if (guard.isAlive()) onChanged();
   }
 
   async function draw(format: "png" | "svg"): Promise<string> {
@@ -351,6 +379,7 @@ function MapView({ ctx, mapId, onChanged }: { ctx: ProjectTabContext; mapId: str
     } finally { if (guard.isAlive()) setExporting(false); }
   }
 
+  if (missing) return <CreativeObjectMissing ctx={ctx} prefix="mindmap" />;
   if (!doc) return <div className="wb-canvas" aria-busy="true" />;
   const selected = selectedId ? tree.byId.get(selectedId) : undefined;
   const hasChildren = Boolean(selected && (tree.children.get(selected.id) ?? []).length);

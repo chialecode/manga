@@ -207,7 +207,7 @@ export function createOpeners(get: () => OpenerDeps): Openers {
       }
       if (!projectId) return;
       if (material.kind === "whiteboard" || material.kind === "mindmap" || material.kind === "draft" || material.kind === "roughcut") {
-        c().open({ kind: material.kind, target: { projectId, objectId: material.targetId }, title: t(`tab.${material.kind}` as never) });
+        c().open({ kind: material.kind, target: { projectId, objectId: material.targetId }, title: material.label || t(`tab.${material.kind}` as never) });
         return;
       }
       if (material.kind === "excerpt") void self.project(projectId, "excerpt", { kind: "excerpt", id: material.targetId });
@@ -217,13 +217,16 @@ export function createOpeners(get: () => OpenerDeps): Openers {
     async embed(item) {
       if (item.targetKind === "note") { self.note(item.targetId, item.locator.blockId); return; }
       const found = item.targetKind === "whiteboard"
-        ? await attempt<{ board: { projectId: string | null } }>("whiteboard.get", { boardId: item.targetId })
-        : await attempt<{ map: { projectId: string | null } }>("mindmap.get", { mapId: item.targetId });
+        ? await attempt<{ board: { projectId: string | null; title?: string } }>("whiteboard.get", { boardId: item.targetId })
+        : await attempt<{ map: { projectId: string | null; title?: string } }>("mindmap.get", { mapId: item.targetId });
       if (!found.ok) { get().setError(found.error.message); return; }
-      const projectId = item.targetKind === "whiteboard" ? (found.value as { board: { projectId: string | null } }).board.projectId : (found.value as { map: { projectId: string | null } }).map.projectId;
+      const info = item.targetKind === "whiteboard"
+        ? (found.value as { board: { projectId: string | null; title?: string } }).board
+        : (found.value as { map: { projectId: string | null; title?: string } }).map;
+      const projectId = info.projectId;
       if (!projectId) { get().setError(t("embed.state.deleted")); return; }
       await get().switchContext(projectId);
-      c().open({ kind: item.targetKind === "whiteboard" ? "whiteboard" : "mindmap", target: { projectId, objectId: item.targetId }, title: t(item.targetKind === "whiteboard" ? "tab.whiteboard" : "tab.mindmap") });
+      c().open({ kind: item.targetKind === "whiteboard" ? "whiteboard" : "mindmap", target: { projectId, objectId: item.targetId }, title: info.title || t(item.targetKind === "whiteboard" ? "tab.whiteboard" : "tab.mindmap") });
     },
 
     async conversation(sessionId, options = {}) {
@@ -272,7 +275,7 @@ export function createOpeners(get: () => OpenerDeps): Openers {
           const projectId = found.contextId;
           if (!projectId) return;
           await into();
-          c().open({ kind: open.kind, target: { projectId, objectId: open.id }, title: found.title ?? t(`tab.${open.kind}` as never), ...how });
+          c().open({ kind: open.kind, target: { projectId, objectId: open.id }, title: found.title || t(`tab.${open.kind}` as never), ...how });
         }
       }
     },

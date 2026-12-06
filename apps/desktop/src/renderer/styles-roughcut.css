@@ -1,5 +1,5 @@
 /* Rough cuts: the sequence of clips, the check before an export, and the export */
-.rc-view { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; overflow: auto; padding-right: 4px; }
+.rc-view { display: flex; flex-direction: column; gap: 12px; flex: 1; min-width: 0; min-height: 0; overflow: auto; padding-right: 4px; }
 .rc-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .rc-head h3 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
 .rc-tools { display: inline-flex; align-items: center; gap: 6px; }
