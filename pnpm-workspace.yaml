@@ -34,3 +34,14 @@ overrides:
   "glob@13": "14.0.6"
   # GHSA-238p-pmpm-9mq7 (katex < 0.18.2) via micromark-extension-llm-math; deduplicates transitive katex to 0.19.1.
   "katex": "0.19.1"
+  # Security fixes for transitive dependencies (dependency audit 2026-12-06; all >= 7 days old).
+  # GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f (cross-spawn < 7.1.1; Closes #181).
+  "cross-spawn@7": "7.1.2"
+  # GHSA-37g9-w4hg-h9qr (ws < 8.23.0).
+  "ws@8": "8.23.1"
+  # GHSA-hrxw-jjj6-2g2j (dompurify < 3.5.0 via mermaid; 3.5.1 is < 7 days old).
+  "dompurify@3": "3.5.0"
+  # GHSA-6jpm-p5cq-9q44 (terser < 5.51.3 via vite/vitest).
+  "terser@5": "5.51.4"
+  # GHSA-ph3c-p786-j4rp (tar < 7.5.24 via app-builder-lib/node-gyp; tar@8 drops writable-stream extract needed by node-gyp).
+  "tar@7": "7.5.24"

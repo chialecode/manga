@@ -8,10 +8,136 @@
       "reviewBy": "2027-02-14"
     },
     {
-      "advisory": "GHSA-ghv9-86vm-4v8m",
-      "package": "cross-spawn",
-      "reason": "Fixed in 7.1.0 (published 2026-11-28), younger than the 7-day minimum release age (pnpm-workspace.yaml), which is not bypassed; on or after 2026-12-06 add a cross-spawn@7 override to the fixed 7.1.x (7.1.2 is 7 days old from 2026-12-06 03:57 UTC) and remove this entry. The flaw needs attacker-controlled arguments to a Windows batch file. Build time: @electron/rebuild, @electron/packager, @electron/universal and electron-forge (via @malept/cross-spawn-promise) and builder-util run the repository's own build tools with arguments from its own config. Run time: the BitTorrent plugin's webtorrent > @silentbot1/nat-api > default-gateway > execa is only reached with NAT-PMP or UPnP on, and both are off in MANGA (plugins/acquisition-bt/src/engine.mjs, packages/app-core/src/acquisition/service.ts; no setting turns them on); even then it starts wmic with fixed arguments and a numeric interface index read from wmic's own output, never anything from a peer or the user.",
-      "reviewBy": "2026-12-06"
+      "advisory": "GHSA-3924-r96c-gp9w",
+      "package": "minimatch",
+      "reason": "修复版本 11.0.10 发布于 2026-11-30T19:39Z，未满 pnpm-workspace.yaml 规定的 7 天最小发行龄（2026-12-07T19:40Z 起满 7 天，最小发行龄不绕过），2026-12-08 起将 minimatch 覆盖升至 11.0.10 并删除本例外。仅用于开发与构建期（electron-builder / electron-forge 及其传递依赖 glob@14.0.6）；该漏洞需要向共享缓存传入含不可信 __proto__ 键的选项，构建配置均来自本仓库自身，不处理外部不可信输入。",
+      "reviewBy": "2026-12-08"
+    },
+    {
+      "advisory": "GHSA-c6wh-w8c3-cv3g",
+      "package": "glob",
+      "reason": "修复版本为 glob >= 14.0.6，但该传递路径为开发与构建期工具 electron-builder -> app-builder-lib -> @electron/asar@3.4.1 / @electron/universal@2.0.3 / electron-winstaller@5.4.0（含 rimraf@2.6.3）依赖的 glob@7.2.3；glob@14 移除了回调函数与 glob.sync() API，无法用 override 强升主版本。仅限开发与构建期，不进入应用运行时；MANGA 通过 Electron Forge（@electron/asar@4.3.1 -> glob@14.0.6）打包 asar，仅调用 electron-builder --prepackaged 生成 NSIS x64 安装包（不使用 Squirrel Windows，也不处理带花括号路径的不可信输入）。待上游升级至 @electron/asar@4+ 后复查并删除。",
+      "reviewBy": "2027-02-06"
+    },
+    {
+      "advisory": "GHSA-7c32-79xj-j3jp",
+      "package": "tar",
+      "reason": "仅在 tar >= 8.0.2 修复（小归档通过路径保留簿记耗尽内存或 CPU）。已将 tar@7 覆盖升级至 7.5.24；tar@8 移除了可写流 tar.extract()，会破坏 node-gyp/lib/install.js，且上游 app-builder-lib 与 node-gyp 仍依赖 tar@^7.5.x。仅限开发与构建期（不进入应用运行时），只解压经 SHA-256 校验的官方构建二进制与 Node 头文件，不处理不可信归档。待上游迁移至 tar@8 后复查并删除。",
+      "reviewBy": "2027-01-06"
+    },
+    {
+      "advisory": "GHSA-25mm-r35j-6hgm",
+      "package": "tar",
+      "reason": "仅在 tar >= 8.0.0 修复（UnpackSync 在失败条目后未结束同步流解包）。已将 tar@7 覆盖升级至 7.5.24；tar@8 移除了可写流 tar.extract()，会破坏 node-gyp/lib/install.js，且上游 app-builder-lib 与 node-gyp 仍依赖 tar@^7.5.x。仅限开发与构建期（不进入应用运行时），只解压经 SHA-256 校验的官方构建二进制与 Node 头文件，不处理不可信归档。待上游迁移至 tar@8 后复查并删除。",
+      "reviewBy": "2027-01-06"
+    },
+    {
+      "advisory": "GHSA-mhqm-9wj8-w7r4",
+      "package": "tar",
+      "reason": "仅在 tar >= 8.0.0 修复（嵌套符号链接加 .. 绕过路径限制）。已将 tar@7 覆盖升级至 7.5.24；tar@8 移除了可写流 tar.extract()，会破坏 node-gyp/lib/install.js，且上游 app-builder-lib 与 node-gyp 仍依赖 tar@^7.5.x。仅限开发与构建期（不进入应用运行时），只解压经 SHA-256 校验的官方构建二进制与 Node 头文件，不处理不可信归档。待上游迁移至 tar@8 后复查并删除。",
+      "reviewBy": "2027-01-06"
+    },
+    {
+      "advisory": "GHSA-jmj2-9c5q-vw73",
+      "package": "tar",
+      "reason": "仅在 tar >= 8.0.0 修复（以 /. 结尾条目路径绕过符号链接限制）。已将 tar@7 覆盖升级至 7.5.24；tar@8 移除了可写流 tar.extract()，会破坏 node-gyp/lib/install.js，且上游 app-builder-lib 与 node-gyp 仍依赖 tar@^7.5.x。仅限开发与构建期（不进入应用运行时），只解压经 SHA-256 校验的官方构建二进制与 Node 头文件，不处理不可信归档。待上游迁移至 tar@8 后复查并删除。",
+      "reviewBy": "2027-01-06"
+    },
+    {
+      "advisory": "GHSA-hqgx-p3r3-2cfg",
+      "package": "tar",
+      "reason": "仅在 tar >= 8.0.0 修复（非 Windows 主机反斜杠分隔符差异导致符号链接越界）。已将 tar@7 覆盖升级至 7.5.24；tar@8 移除了可写流 tar.extract()，会破坏 node-gyp/lib/install.js，且上游 app-builder-lib 与 node-gyp 仍依赖 tar@^7.5.x。仅限开发与构建期（不进入应用运行时），只解压经 SHA-256 校验的官方构建二进制与 Node 头文件，不处理不可信归档。待上游迁移至 tar@8 后复查并删除。",
+      "reviewBy": "2027-01-06"
+    },
+    {
+      "advisory": "GHSA-gvrf-jx37-rjv5",
+      "package": "tar",
+      "reason": "仅在 tar >= 8.0.0 修复（归档内符号链接后接 .. 的词法检查绕过）。已将 tar@7 覆盖升级至 7.5.24；tar@8 移除了可写流 tar.extract()，会破坏 node-gyp/lib/install.js，且上游 app-builder-lib 与 node-gyp 仍依赖 tar@^7.5.x。仅限开发与构建期（不进入应用运行时），只解压经 SHA-256 校验的官方构建二进制与 Node 头文件，不处理不可信归档。待上游迁移至 tar@8 后复查并删除。",
+      "reviewBy": "2027-01-06"
+    },
+    {
+      "advisory": "GHSA-6wwr-g865-f46r",
+      "package": "tar",
+      "reason": "仅在 tar >= 8.0.0 修复（嵌套符号链接目标逃逸解压根目录）。已将 tar@7 覆盖升级至 7.5.24；tar@8 移除了可写流 tar.extract()，会破坏 node-gyp/lib/install.js，且上游 app-builder-lib 与 node-gyp 仍依赖 tar@^7.5.x。仅限开发与构建期（不进入应用运行时），只解压经 SHA-256 校验的官方构建二进制与 Node 头文件，不处理不可信归档。待上游迁移至 tar@8 后复查并删除。",
+      "reviewBy": "2027-01-06"
+    },
+    {
+      "advisory": "GHSA-4pf9-5fpx-xmr6",
+      "package": "tar",
+      "reason": "仅在 tar >= 8.0.0 修复（归档内符号链接链导致目标逃逸解压目录）。已将 tar@7 覆盖升级至 7.5.24；tar@8 移除了可写流 tar.extract()，会破坏 node-gyp/lib/install.js，且上游 app-builder-lib 与 node-gyp 仍依赖 tar@^7.5.x。仅限开发与构建期（不进入应用运行时），只解压经 SHA-256 校验的官方构建二进制与 Node 头文件，不处理不可信归档。待上游迁移至 tar@8 后复查并删除。",
+      "reviewBy": "2027-01-06"
+    },
+    {
+      "advisory": "GHSA-3wwj-8j6r-q339",
+      "package": "tar",
+      "reason": "仅在 tar >= 8.0.0 修复（链式符号链接绕过 tar.x() 目录限制）。已将 tar@7 覆盖升级至 7.5.24；tar@8 移除了可写流 tar.extract()，会破坏 node-gyp/lib/install.js，且上游 app-builder-lib 与 node-gyp 仍依赖 tar@^7.5.x。仅限开发与构建期（不进入应用运行时），只解压经 SHA-256 校验的官方构建二进制与 Node 头文件，不处理不可信归档。待上游迁移至 tar@8 后复查并删除。",
+      "reviewBy": "2027-01-06"
+    },
+    {
+      "advisory": "GHSA-98v3-7xjr-fg83",
+      "package": "tar",
+      "reason": "仅在 tar >= 8.0.0 修复（条目 linkpath 指向自身层级相对路径导致异步解压死锁）。已将 tar@7 覆盖升级至 7.5.24；tar@8 移除了可写流 tar.extract()，会破坏 node-gyp/lib/install.js，且上游 app-builder-lib 与 node-gyp 仍依赖 tar@^7.5.x。仅限开发与构建期（不进入应用运行时），只解压经 SHA-256 校验的官方构建二进制与 Node 头文件，不处理不可信归档。待上游迁移至 tar@8 后复查并删除。",
+      "reviewBy": "2027-01-06"
+    },
+    {
+      "advisory": "GHSA-wpwg-r92p-fjjh",
+      "package": "tar",
+      "reason": "仅在 tar >= 8.0.0 修复（ustar/GNU/PAX 名称 NUL 字节截断不完整导致差异或异步崩溃）。已将 tar@7 覆盖升级至 7.5.24；tar@8 移除了可写流 tar.extract()，会破坏 node-gyp/lib/install.js，且上游 app-builder-lib 与 node-gyp 仍依赖 tar@^7.5.x。仅限开发与构建期（不进入应用运行时），只解压经 SHA-256 校验的官方构建二进制与 Node 头文件，不处理不可信归档。待上游迁移至 tar@8 后复查并删除。",
+      "reviewBy": "2027-01-06"
+    },
+    {
+      "advisory": "GHSA-rgjp-p5j7-w36x",
+      "package": "tar",
+      "reason": "仅在 tar >= 8.0.0 修复（PAX 扩展头按换行拆分而非按长度界定导致字段伪造）。已将 tar@7 覆盖升级至 7.5.24；tar@8 移除了可写流 tar.extract()，会破坏 node-gyp/lib/install.js，且上游 app-builder-lib 与 node-gyp 仍依赖 tar@^7.5.x。仅限开发与构建期（不进入应用运行时），只解压经 SHA-256 校验的官方构建二进制与 Node 头文件，不处理不可信归档。待上游迁移至 tar@8 后复查并删除。",
+      "reviewBy": "2027-01-06"
+    },
+    {
+      "advisory": "GHSA-qv2w-fc3h-pm27",
+      "package": "tar",
+      "reason": "仅在 tar >= 8.0.0 修复（PAX 大小字段作用于 GNU/PAX 元条目导致归档帧解析差异）。已将 tar@7 覆盖升级至 7.5.24；tar@8 移除了可写流 tar.extract()，会破坏 node-gyp/lib/install.js，且上游 app-builder-lib 与 node-gyp 仍依赖 tar@^7.5.x。仅限开发与构建期（不进入应用运行时），只解压经 SHA-256 校验的官方构建二进制与 Node 头文件，不处理不可信归档。待上游迁移至 tar@8 后复查并删除。",
+      "reviewBy": "2027-01-06"
+    },
+    {
+      "advisory": "GHSA-p96f-8xj2-g85p",
+      "package": "tar",
+      "reason": "仅在 tar >= 8.0.0 修复（ReadEntry 待处理 PAX 大小重用导致元数据体文件走私）。已将 tar@7 覆盖升级至 7.5.24；tar@8 移除了可写流 tar.extract()，会破坏 node-gyp/lib/install.js，且上游 app-builder-lib 与 node-gyp 仍依赖 tar@^7.5.x。仅限开发与构建期（不进入应用运行时），只解压经 SHA-256 校验的官方构建二进制与 Node 头文件，不处理不可信归档。待上游迁移至 tar@8 后复查并删除。",
+      "reviewBy": "2027-01-06"
+    },
+    {
+      "advisory": "GHSA-mpg7-vg3p-wc3m",
+      "package": "tar",
+      "reason": "仅在 tar >= 8.0.0 修复（PAX 扩展头换行注入导致条目属性伪造）。已将 tar@7 覆盖升级至 7.5.24；tar@8 移除了可写流 tar.extract()，会破坏 node-gyp/lib/install.js，且上游 app-builder-lib 与 node-gyp 仍依赖 tar@^7.5.x。仅限开发与构建期（不进入应用运行时），只解压经 SHA-256 校验的官方构建二进制与 Node 头文件，不处理不可信归档。待上游迁移至 tar@8 后复查并删除。",
+      "reviewBy": "2027-01-06"
+    },
+    {
+      "advisory": "GHSA-ffhw-4r4q-5cwv",
+      "package": "tar",
+      "reason": "仅在 tar >= 8.0.0 修复（全局 PAX 扩展头向 tar.Parser 注入 linkpath 绕过严格校验）。已将 tar@7 覆盖升级至 7.5.24；tar@8 移除了可写流 tar.extract()，会破坏 node-gyp/lib/install.js，且上游 app-builder-lib 与 node-gyp 仍依赖 tar@^7.5.x。仅限开发与构建期（不进入应用运行时），只解压经 SHA-256 校验的官方构建二进制与 Node 头文件，不处理不可信归档。待上游迁移至 tar@8 后复查并删除。",
+      "reviewBy": "2027-01-06"
+    },
+    {
+      "advisory": "GHSA-72fp-85cc-g945",
+      "package": "tar",
+      "reason": "仅在 tar >= 8.0.0 修复（缺少原生 zstd 时遇到 4 字节 zstd 魔数抛出未捕获异常）。已将 tar@7 覆盖升级至 7.5.24；tar@8 移除了可写流 tar.extract()，会破坏 node-gyp/lib/install.js，且上游 app-builder-lib 与 node-gyp 仍依赖 tar@^7.5.x。仅限开发与构建期（不进入应用运行时），只解压经 SHA-256 校验的官方构建二进制与 Node 头文件，不处理不可信归档。待上游迁移至 tar@8 后复查并删除。",
+      "reviewBy": "2027-01-06"
+    },
+    {
+      "advisory": "GHSA-xm6h-2993-3ch9",
+      "package": "tar",
+      "reason": "仅在 tar >= 8.0.0 修复（PathReservations.getDirs() 因无限符号链接深度导致二次方内存放大）。已将 tar@7 覆盖升级至 7.5.24；tar@8 移除了可写流 tar.extract()，会破坏 node-gyp/lib/install.js，且上游 app-builder-lib 与 node-gyp 仍依赖 tar@^7.5.x。仅限开发与构建期（不进入应用运行时），只解压经 SHA-256 校验的官方构建二进制与 Node 头文件，不处理不可信归档。待上游迁移至 tar@8 后复查并删除。",
+      "reviewBy": "2027-01-06"
+    },
+    {
+      "advisory": "GHSA-9hmx-4f52-v64x",
+      "package": "tar",
+      "reason": "仅在 tar >= 8.0.0 修复（比例限制内解压无背压缓冲及零大小条目无界排队）。已将 tar@7 覆盖升级至 7.5.24；tar@8 移除了可写流 tar.extract()，会破坏 node-gyp/lib/install.js，且上游 app-builder-lib 与 node-gyp 仍依赖 tar@^7.5.x。仅限开发与构建期（不进入应用运行时），只解压经 SHA-256 校验的官方构建二进制与 Node 头文件，不处理不可信归档。待上游迁移至 tar@8 后复查并删除。",
+      "reviewBy": "2027-01-06"
+    },
+    {
+      "advisory": "GHSA-9239-v992-p74f",
+      "package": "tar",
+      "reason": "仅在 tar >= 8.0.0 修复（绕过 maxDecompressionRatio 导致无界内存分配拒绝服务）。已将 tar@7 覆盖升级至 7.5.24；tar@8 移除了可写流 tar.extract()，会破坏 node-gyp/lib/install.js，且上游 app-builder-lib 与 node-gyp 仍依赖 tar@^7.5.x。仅限开发与构建期（不进入应用运行时），只解压经 SHA-256 校验的官方构建二进制与 Node 头文件，不处理不可信归档。待上游迁移至 tar@8 后复查并删除。",
+      "reviewBy": "2027-01-06"
     }
   ]
 }
