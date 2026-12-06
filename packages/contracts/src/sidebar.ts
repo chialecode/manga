@@ -27,10 +27,27 @@ export const LIST_CHANGING_COMMANDS = [
   "proposal.apply",
 ] as const;
 
-/** The kinds of thing a project or "最近" lists in the sidebar. The home shows all of them, in this order. */
+/** The kinds of thing a project or "最近" lists in the sidebar. The home shows top-level entities only (A-157). */
 export const SIDEBAR_ITEM_TYPES = ["conversation", "novel", "comic", "video", "note", "whiteboard", "mindmap", "draft", "roughcut"] as const;
 export type SidebarItemType = (typeof SIDEBAR_ITEM_TYPES)[number];
 export const SidebarItemTypeSchema = z.enum(SIDEBAR_ITEM_TYPES);
+
+/** Filter pills in the Note (`笔记`) sidebar view (A-157, #210). */
+export const NOTE_SIDEBAR_FILTERS = ["all", "project"] as const;
+export type NoteSidebarFilter = (typeof NOTE_SIDEBAR_FILTERS)[number];
+export const NoteSidebarFilterSchema = z.enum(NOTE_SIDEBAR_FILTERS);
+
+/** Filter pills in the Conversation (`对话`) sidebar view (A-157, #210). */
+export const CONVERSATION_SIDEBAR_FILTERS = ["all", "project", "work", "free"] as const;
+export type ConversationSidebarFilter = (typeof CONVERSATION_SIDEBAR_FILTERS)[number];
+export const ConversationSidebarFilterSchema = z.enum(CONVERSATION_SIDEBAR_FILTERS);
+
+/** Lightweight ownership indicator on a flat-timeline conversation row (A-157, #210). */
+export const SidebarOwnerSchema = z.object({
+  kind: z.enum(["project", "work", "free"]),
+  label: z.string().nullable(),
+}).strict();
+export type SidebarOwner = z.infer<typeof SidebarOwnerSchema>;
 
 /** The one kind a view lists; the home and the downloads have none (the home lists all kinds, the downloads are not kept in a project). */
 export function itemTypeOfView(view: RailView): SidebarItemType | null {
@@ -120,6 +137,8 @@ export const SidebarItemSchema = z.object({
    * listed in. Null when it was never opened there.
    */
   progress: SidebarProgressSchema.nullable(),
+  /** Lightweight ownership tag for flat-timeline conversation rows (A-157, #210). */
+  owner: SidebarOwnerSchema.optional(),
 }).strict();
 export type SidebarItem = z.infer<typeof SidebarItemSchema>;
 
@@ -139,16 +158,24 @@ export type SidebarSection = z.infer<typeof SidebarSectionSchema>;
 
 export const SidebarGroupSchema = z.object({
   contextId: ContextIdSchema,
-  kind: z.enum(["recent", "project"]),
+  kind: z.enum(["recent", "project", "work", "scratchpad"]),
+  /** Stable identifier for non-context groups (canonical work id or `"scratchpad"` in Note view, A-157). */
+  groupId: z.string().min(1).max(256).optional(),
+  /** For a live work group in Note view: its medium (`novel` / `comic` / `video`) so WorkHome can be opened. */
+  mediaKind: z.string().min(1).max(32).nullable().optional(),
   name: z.string(),
   sections: z.array(SidebarSectionSchema),
 }).strict();
 export type SidebarGroup = z.infer<typeof SidebarGroupSchema>;
 
-/** The answer for one view: the projects and "最近" with what they hold of the kind (the home: of every kind), or the downloads. */
+/** The answer for one view: project/recent groups, work/scratchpad note groups, flat conversation timeline, or downloads (A-157). */
 export const SidebarViewSchema = z.object({
   view: RailViewSchema,
   groups: z.array(SidebarGroupSchema),
+  /** Flat recency timeline for the Conversation view (`null` or omitted on other views, A-157). */
+  conversations: SidebarSectionSchema.nullable().optional(),
+  /** Active projects supplied to flat Conversation view so right-click "移到" still offers project targets (A-157). */
+  projects: z.array(z.object({ id: z.string().min(1).max(256), name: z.string() }).strict()).optional(),
   downloads: SidebarSectionSchema.nullable(),
 }).strict();
 export type SidebarView = z.infer<typeof SidebarViewSchema>;

@@ -273,11 +273,11 @@ async function walkHiddenLayers(env: ViewEnv): Promise<void> {
 
 // ---------------------------------------------------------------------------------------------------------------------------- tab-reopen-place
 
-/** A row of the home's sidebar in 最近, opened as a tab of the home's layout. */
+/** A row of the home's sidebar in 最近 (free conversations, A-157 Clean Home), opened as a tab of the home's layout. */
 async function openRecentRows(view: BrowserWindow, count: number): Promise<number> {
   await showView(view, "home");
   await openGroup(view, "recent");
-  const ids = await js<string[]>(view, `[...document.querySelectorAll('[data-testid="sidebar"][data-view="home"] [data-testid="context-recent"] [data-testid^="sidebar-item-note-"]')].map((el) => el.getAttribute("data-testid"))`);
+  const ids = await js<string[]>(view, `[...document.querySelectorAll('[data-testid="sidebar"][data-view="home"] [data-testid="context-recent"] [data-testid^="session-open-"]')].map((el) => el.getAttribute("data-testid"))`);
   let opened = 0;
   for (const id of ids.slice(0, count)) {
     const before = await js<number>(view, `${HOST}?.querySelectorAll('[data-testid="view-dock"] [data-testid="tab"]').length ?? 0`);

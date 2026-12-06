@@ -227,7 +227,7 @@ export function createOpeners(get: () => OpenerDeps): Openers {
     },
 
     async conversation(sessionId, options = {}) {
-      const behind = behindIntent();
+      const behind = behindIntent() || options.background === true;
       if (options.contextId !== undefined && options.contextId !== c().activeContextId) await get().switchContext(options.contextId);
       c().open({ kind: "conversation", target: { sessionId }, title: options.title ?? t("tab.conversation"), ...(behind ? { mode: "new" as const, background: true } : {}) });
     },
@@ -261,8 +261,8 @@ export function createOpeners(get: () => OpenerDeps): Openers {
       switch (open.kind) {
         case "project": await self.project(open.id); return;
         case "conversation":
-          if (open.general) await self.resumeConversation(open.id);
-          else await self.conversation(open.id, { contextId: found.contextId ?? c().activeContextId, title: found.title });
+          if (open.general && !behind) await self.resumeConversation(open.id);
+          else await self.conversation(open.id, { contextId: found.contextId ?? c().activeContextId, title: found.title, ...(behind ? { background: true } : {}) });
           return;
         case "work": await into(); self.work(open.id, { ...how, ...(open.mediaKind ? { kind: open.mediaKind as WorkMediaKind } : {}), title: found.title }); return;
         case "resource": await into(); await self.resource({ resourceId: open.id, mediaKind: (open.mediaKind ?? "novel") as WorkMediaKind, workId: open.workId ?? null }, { ...how, title: found.title }); return;

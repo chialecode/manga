@@ -1,14 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   SIDEBAR_PAGE_MAX, contextFromKey, contextKey,
-  type ContextId, type RailPatch, type RailPreference, type RailView, type SidebarItem, type SidebarSection, type SidebarView,
+  type ContextId, type ConversationSidebarFilter, type NoteSidebarFilter, type RailPatch, type RailPreference, type RailView, type SidebarItem, type SidebarSection, type SidebarView,
 } from "@manga/contracts";
 import { attempt } from "./lib/api.ts";
 import { useServices } from "./workspace/services.tsx";
 
 /**
- * What the sidebar and its cards read (A-99, 交互设计 2.10): the answer of `workspace.sidebar` for a view, kept for the views already seen so that a
- * click on an icon draws the list at once and the answer then replaces it, and the pages "更多" asks for.
+ * What the sidebar and its cards read (A-99, A-157, 交互设计 2.10): the answer of `workspace.sidebar` for a view (and active Note/Conversation filter),
+ * kept for the views already seen so that a click on an icon draws the list at once and the answer then replaces it, and the pages "更多" asks for.
  */
 export type SidebarCache = Map<string, SidebarView>;
 export const createSidebarCache = (): SidebarCache => new Map();
@@ -28,33 +28,48 @@ export function openKeysOf(rail: RailPreference, view: RailView, current: Contex
   return [...new Set([...kept, contextKey(current)])];
 }
 
+export type SidebarFilters = {
+  noteFilter?: NoteSidebarFilter;
+  conversationFilter?: ConversationSidebarFilter;
+};
+export type LoadMoreExtra = {
+  groupId?: string;
+  conversationFilter?: ConversationSidebarFilter;
+};
 export type More = { items: SidebarItem[]; next: string | null };
 export type SidebarData = {
   data: SidebarView | null;
   status: "loading" | "ready" | "error";
-  /** The pages "更多" has added to a section, by `<view>|<context>|<type>`. */
+  /** The pages "更多" has added to a section, by `<view>|<context/group/filter>|<type>`. */
   more: Record<string, More>;
-  loadMore: (contextId: ContextId, type: string, cursor: string | null) => Promise<void>;
+  loadMore: (contextId: ContextId, type: string, cursor: string | null, extra?: LoadMoreExtra) => Promise<void>;
   /** "收起": the section goes back to its first page. */
-  collapse: (contextId: ContextId, type: string) => void;
+  collapse: (contextId: ContextId, type: string, extra?: LoadMoreExtra) => void;
   reload: () => void;
 };
 
-const sectionKey = (view: string, contextId: ContextId, type: string) => `${view}|${contextKey(contextId)}|${type}`;
+const sectionKey = (view: string, id: ContextId, type: string) => `${view}|${contextKey(id)}|${type}`;
 /** The kind a page of the home is asked for: none for its one list of every kind (A-103). */
 const kindOf = (view: RailView, type: string) => (view === "home" && type !== "all" ? { type } : {});
 export { sectionKey };
 
 /**
- * The answer for one view. It is asked again when the view, the groups that are open or the context on screen change, and when something the lists show
- * has changed (a conversation, a project, the shelf, or a command of `lib/lists-changed.ts`); an answer that comes after a newer question is dropped.
- * The sections that were opened with "更多" are asked for again, to the length they had, so a refresh does not close them.
+ * The answer for one view. It is asked again when the view, the groups that are open, the active filter, or the context on screen change, and when
+ * something the lists show has changed (a conversation, a project, the shelf, or a command of `lib/lists-changed.ts`); an answer that comes after a
+ * newer question is dropped. The sections that were opened with "更多" are asked for again, to the length they had, so a refresh does not close them.
  */
-export function useSidebarData(view: RailView): SidebarData {
+export function useSidebarData(view: RailView, filters?: SidebarFilters): SidebarData {
   const s = useServices();
   const { rail, cache } = useRail();
-  const [data, setData] = useState<SidebarView | null>(() => cache.get(view) ?? null);
-  const [status, setStatus] = useState<SidebarData["status"]>(() => (cache.has(view) ? "ready" : "loading"));
+  const noteFilter: NoteSidebarFilter = filters?.noteFilter ?? "all";
+  const conversationFilter: ConversationSidebarFilter = filters?.conversationFilter ?? "all";
+  const cacheKey = view === "note"
+    ? `note|${noteFilter}|${noteFilter === "project" ? contextKey(s.currentContext) : ""}`
+    : view === "conversation"
+      ? `conversation|${conversationFilter}`
+      : view;
+  const [data, setData] = useState<SidebarView | null>(() => cache.get(cacheKey) ?? null);
+  const [status, setStatus] = useState<SidebarData["status"]>(() => (cache.has(cacheKey) ? "ready" : "loading"));
   const [more, setMore] = useState<Record<string, More>>({});
   const moreRef = useRef(more);
   moreRef.current = more;
@@ -64,7 +79,8 @@ export function useSidebarData(view: RailView): SidebarData {
   const open = useMemo(() => openKeysOf(rail, view, s.currentContext), [rail, view, s.currentContext]);
   const openRef = useRef(open);
   openRef.current = open;
-  const wanted = open.join("\n");
+  const wanted = view === "note" || view === "conversation" || view === "downloads" ? "" : open.join("\n");
+  const noteContext = view === "note" && noteFilter === "project" ? s.currentContext : null;
   const versionKey = `${s.conversationVersion}|${s.projectsVersion}|${s.shelfKey}|${s.listsVersion}`;
   const seenVersion = useRef(versionKey);
   const setErrorRef = useRef(s.setError);
@@ -74,24 +90,33 @@ export function useSidebarData(view: RailView): SidebarData {
     if (seenVersion.current === versionKey) return;
     seenVersion.current = versionKey;
     for (const key of cache.keys()) {
-      if (key !== view) cache.delete(key);
+      if (key !== cacheKey) cache.delete(key);
     }
-  }, [versionKey, view, cache]);
+  }, [versionKey, cacheKey, cache]);
 
   useEffect(() => {
-    const kept = cache.get(view) ?? null;
+    const kept = cache.get(cacheKey) ?? null;
     setData(kept);
     setStatus(kept ? "ready" : "loading");
     setMore({});
-  }, [view, cache]);
+  }, [cacheKey, cache]);
 
   useEffect(() => {
     const mine = ++latest.current;
     void (async () => {
-      const result = await attempt<SidebarView>("workspace.sidebar", { view, open: openRef.current.map((key) => contextFromKey(key)) });
+      const payload: Record<string, unknown> = { view };
+      if (view === "note") {
+        payload.noteFilter = noteFilter;
+        payload.contextId = noteContext;
+      } else if (view === "conversation") {
+        payload.conversationFilter = conversationFilter;
+      } else if (view !== "downloads") {
+        payload.open = openRef.current.map((key) => contextFromKey(key));
+      }
+      const result = await attempt<SidebarView>("workspace.sidebar", payload);
       if (mine !== latest.current) return;
       if (!result.ok || !Array.isArray(result.value?.groups)) { setStatus("error"); return; }
-      cache.set(view, result.value);
+      cache.set(cacheKey, result.value);
       setData(result.value);
       setStatus("ready");
       // The sections that were opened with "更多" are read again, to the length they had.
@@ -99,30 +124,58 @@ export function useSidebarData(view: RailView): SidebarData {
       if (kept.length === 0) return;
       const refreshed: Record<string, More> = {};
       await Promise.all(kept.map(async ([key, before]) => {
-        const [, ctx = "", type = ""] = key.split("|");
+        const [, idKey = "", type = ""] = key.split("|");
+        if (view === "conversation") {
+          if (idKey !== conversationFilter) return;
+          const section = result.value.conversations;
+          if (!section || section.nextCursor === null) return;
+          const size = Math.min(SIDEBAR_PAGE_MAX, Math.max(20, before.items.length));
+          const page = await attempt<{ items: SidebarItem[]; nextCursor: string | null }>("workspace.items", {
+            view, contextId: null, conversationFilter, limit: size, cursor: section.nextCursor,
+          });
+          if (page.ok) refreshed[key] = { items: page.value.items, next: page.value.nextCursor };
+          return;
+        }
+        if (view === "note") {
+          const section = result.value.groups.find((group) => group.groupId === idKey)?.sections.find((item) => item.type === type);
+          if (!section || section.nextCursor === null) return;
+          const size = Math.min(SIDEBAR_PAGE_MAX, Math.max(20, before.items.length));
+          const page = await attempt<{ items: SidebarItem[]; nextCursor: string | null }>("workspace.items", {
+            view, contextId: null, groupId: idKey, limit: size, cursor: section.nextCursor,
+          });
+          if (page.ok) refreshed[key] = { items: page.value.items, next: page.value.nextCursor };
+          return;
+        }
         const section = view === "downloads" && type === "download"
           ? result.value.downloads
-          : result.value.groups.find((group) => contextKey(group.contextId) === ctx)?.sections.find((item) => item.type === type);
+          : result.value.groups.find((group) => contextKey(group.contextId) === idKey)?.sections.find((item) => item.type === type);
         if (!section || section.nextCursor === null) return;
         const size = Math.min(SIDEBAR_PAGE_MAX, Math.max(20, before.items.length));
         const page = await attempt<{ items: SidebarItem[]; nextCursor: string | null }>("workspace.items", {
-          view, contextId: contextFromKey(ctx), ...kindOf(view, type), limit: size, cursor: section.nextCursor,
+          view, contextId: contextFromKey(idKey), ...kindOf(view, type), limit: size, cursor: section.nextCursor,
         });
         if (page.ok) refreshed[key] = { items: page.value.items, next: page.value.nextCursor };
       }));
       if (mine === latest.current) setMore((current) => ({ ...Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith(`${view}|`))), ...refreshed }));
     })();
-  }, [view, wanted, cache, s.conversationVersion, s.projectsVersion, s.shelfKey, s.listsVersion, again]);
+  }, [view, wanted, noteFilter, noteContext, conversationFilter, cacheKey, cache, s.conversationVersion, s.projectsVersion, s.shelfKey, s.listsVersion, again]);
 
-  const loadMore = useCallback(async (contextId: ContextId, type: string, cursor: string | null) => {
+  const loadMore = useCallback(async (contextId: ContextId, type: string, cursor: string | null, extra?: LoadMoreExtra) => {
     if (cursor === null) return;
-    const key = sectionKey(view, contextId, type);
+    const idKey = extra?.groupId ?? extra?.conversationFilter ?? contextId;
+    const key = sectionKey(view, idKey, type);
     if (loadingSections.current.has(key)) return;
     loadingSections.current.add(key);
     const mine = latest.current;
     try {
       const page = await attempt<{ items: SidebarItem[]; nextCursor: string | null }>("workspace.items", {
-        view, contextId, ...kindOf(view, type), limit: 20, cursor,
+        view,
+        contextId,
+        ...kindOf(view, type),
+        ...(extra?.groupId ? { groupId: extra.groupId } : {}),
+        ...(extra?.conversationFilter ? { conversationFilter: extra.conversationFilter } : {}),
+        limit: 20,
+        cursor,
       });
       if (mine !== latest.current) return;
       if (!page.ok) { setErrorRef.current(page.error.message); return; }
@@ -136,8 +189,9 @@ export function useSidebarData(view: RailView): SidebarData {
     }
   }, [view]);
 
-  const collapse = useCallback((contextId: ContextId, type: string) => {
-    const key = sectionKey(view, contextId, type);
+  const collapse = useCallback((contextId: ContextId, type: string, extra?: LoadMoreExtra) => {
+    const idKey = extra?.groupId ?? extra?.conversationFilter ?? contextId;
+    const key = sectionKey(view, idKey, type);
     setMore((current) => Object.fromEntries(Object.entries(current).filter(([item]) => item !== key)));
   }, [view]);
 

@@ -319,6 +319,16 @@ describe("the commands the sidebar and the search ask", () => {
     accepts("workspace.items", { view: "downloads", contextId: null });
     refuses("workspace.items", { view: "downloads", contextId: null, type: "note" });
     refuses("workspace.items", { view: "home", contextId: "prj_a", type: "download" });
+    accepts("workspace.sidebar", { view: "note", contextId: "prj_a", noteFilter: "project" });
+    accepts("workspace.sidebar", { view: "note", contextId: null, noteFilter: "all" });
+    refuses("workspace.sidebar", { view: "note", noteFilter: "work" });
+    accepts("workspace.sidebar", { view: "conversation", conversationFilter: "work" });
+    accepts("workspace.sidebar", { view: "conversation", conversationFilter: "free" });
+    refuses("workspace.sidebar", { view: "conversation", conversationFilter: "note" });
+    accepts("workspace.items", { view: "note", contextId: null, groupId: "scratchpad" });
+    accepts("workspace.items", { view: "conversation", contextId: null, conversationFilter: "project" });
+    refuses("workspace.items", { view: "note", contextId: null, groupId: "" });
+    refuses("workspace.items", { view: "conversation", contextId: null, conversationFilter: "invalid" });
     refuses("workspace.objects", { kind: "note" });
   });
 });

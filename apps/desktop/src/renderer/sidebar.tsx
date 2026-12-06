@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { Clock, Folder, FolderKanban, FolderOpen, LayoutGrid, Library, List, MessageSquarePlus, Plus, Search, SquareStack } from "lucide-react";
+import { ChevronDown, ChevronRight, Clock, Folder, FolderKanban, FolderOpen, LayoutGrid, Library, List, MessageSquarePlus, Plus, Search, SquareStack } from "lucide-react";
 import {
-  contextKey, isCoverView, itemTypeOfView, type ContextId, type ObjectListKind, type RailView, type SidebarGroup, type SidebarItem, type SidebarItemType, type SidebarSection, type WorkspaceView,
+  CONVERSATION_SIDEBAR_FILTERS, contextKey, isCoverView, itemTypeOfView,
+  type ContextId, type ConversationSidebarFilter, type NoteSidebarFilter, type ObjectListKind, type RailView, type SidebarGroup, type SidebarItem, type SidebarItemType, type SidebarSection, type WorkspaceView,
 } from "@manga/contracts";
 import type { WorkspaceTab } from "@manga/contracts/workspace-state";
 import type { WorkMediaKind } from "./lib/works.ts";
@@ -66,7 +67,10 @@ export function sidebarPillKey(item: SidebarItem): MessageKey {
   return VIEW_LABEL[(item.type === "download" ? "downloads" : item.type) as RailView];
 }
 
-type Target = { kind: "project"; group: SidebarGroup } | { kind: "item"; item: SidebarItem };
+type Target =
+  | { kind: "project"; group: SidebarGroup }
+  | { kind: "workGroup"; workId: string; name: string; mediaKind: string | null }
+  | { kind: "item"; item: SidebarItem };
 type Renaming = { type: "project" | "conversation" | "object"; id: string; objectKind?: ObjectListKind; text: string };
 type Tip = { item: SidebarItem; left: number; top: number };
 
@@ -101,28 +105,38 @@ export function tabShows(
 
 /**
  * One view of the sidebar (A-99, A-157, 交互设计 2.10): the view's name and the search button, its own entries (the management tab, a new one),
- * then all active projects (collapsible folders, current context highlighted and open) and "最近" (pure mixed list on home, work-conversation
- * subtitles in "最近"). The same component fills the docked sidebar and the hover card (`variant`); a card is told (`onDone`) when something opens.
+ * then: on Home/media/objects, all active projects (collapsible folders, current context highlighted and open) and "最近"; on Note view, notes
+ * grouped by work + bottom "随手记" with `全部 | 当前项目` filter; on Conversation view, flat recency timeline with `全部 | 项目 | 作品 | 自由`
+ * filter and lightweight ownership badges. The same component fills the docked sidebar and the hover card (`variant`).
  */
 export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDone?: () => void }) {
   const s = useServices();
   const { t } = s;
   const { view } = props;
   const { rail, change } = useRail();
-  const { data, status, more, loadMore, collapse, reload } = useSidebarData(view);
-  const display = isCoverView(view) ? (rail.display[view] ?? "cover") : "list";
-  const focusedTab = useWorkspaceValue((c) => c.focusedTab());
   const current = s.currentContext;
   const currentKey = contextKey(current);
+  const [noteFilter, setNoteFilter] = useState<NoteSidebarFilter>("all");
+  const [convFilter, setConvFilter] = useState<ConversationSidebarFilter>("all");
+  const [collapsedNoteGroups, setCollapsedNoteGroups] = useState<Record<string, boolean>>({});
+  const effectiveNoteFilter: NoteSidebarFilter = current === null ? "all" : noteFilter;
+  const { data, status, more, loadMore, collapse, reload } = useSidebarData(view, {
+    noteFilter: effectiveNoteFilter,
+    conversationFilter: convFilter,
+  });
+  const display = isCoverView(view) ? (rail.display[view] ?? "cover") : "list";
+  const focusedTab = useWorkspaceValue((c) => c.focusedTab());
   const activeResourceId = focusedTab?.kind === "reader" ? str(focusedTab.target?.resourceId) : "";
-  const currentGroup = (data?.groups ?? []).find((group) => contextKey(group.contextId) === currentKey);
+  const currentGroup = (data?.groups ?? []).find((group) => (group.kind === "project" || group.kind === "recent") && contextKey(group.contextId) === currentKey);
   const hasExplicitResource = Boolean(
     activeResourceId && currentGroup?.sections.some((section) =>
       shownOf(section, more[sectionKey(view, currentGroup.contextId, section.type)]).items.some(
         (entry) => entry.open.kind === "resource" && entry.open.id === activeResourceId,
       )),
   );
-  const shows = (item: SidebarItem) => contextKey(item.contextId) === currentKey && tabShows(focusedTab, item, current, { hasExplicitResource });
+  const shows = (item: SidebarItem) => (view === "note" || view === "conversation")
+    ? tabShows(focusedTab, item, undefined, { hasExplicitResource })
+    : contextKey(item.contextId) === currentKey && tabShows(focusedTab, item, current, { hasExplicitResource });
   const coverIds = display === "cover" ? (data?.groups ?? []).flatMap((group) => group.sections.flatMap((section) => shownOf(section, more[sectionKey(view, group.contextId, section.type)]).items.map((item) => item.coverId))) : [];
   const cover = useCovers(coverIds, "grid");
   const coverRatio = display === "cover" ? portraitCoverRatio(coverIds, "grid", 4 / 3) : 4 / 3;
@@ -152,6 +166,11 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
    */
   const open = (item: SidebarItem, options?: { background?: boolean }) => {
     done();
+    if (view === "note") {
+      // Notes in Note view are cross-context shared by work (A-157): open in the current workspace without switching context.
+      void s.open.item({ open: item.open, contextId: undefined, title: item.title }, options);
+      return;
+    }
     const found = { open: item.open, contextId: item.contextId, title: item.title };
     if (view === "home" && item.open.place && !options?.background) { void s.open.atPlace(found); return; }
     void s.open.item(found, options);
@@ -266,14 +285,28 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
         { id: "archive", label: t("sidebar.menu.archive"), onSelect: () => void archive(group) },
       ];
     }
+    if (target.kind === "workGroup") {
+      return [
+        { id: "work-page", label: t("sidebar.menu.workPage"), onSelect: () => { done(); s.open.work(target.workId, { kind: (target.mediaKind ?? null) as WorkMediaKind | null, title: target.name }); } },
+      ];
+    }
     const item = target.item;
     if (item.type === "conversation") {
       const items: ContextItem[] = [
         { id: "open", label: t("sidebar.menu.open"), onSelect: () => open(item) },
         { id: "rename", label: t("sidebar.menu.rename"), onSelect: () => setRenaming({ type: "conversation", id: item.open.id, text: item.title }) },
       ];
+      if (item.open.place?.kind === "work") {
+        const workPlace = item.open.place;
+        items.push({
+          id: "work-page",
+          label: t("sidebar.menu.workPage"),
+          onSelect: () => { done(); s.open.work(workPlace.id, { kind: (workPlace.mediaKind ?? null) as WorkMediaKind | null, title: item.owner?.label ?? item.detail ?? item.title }); },
+        });
+      }
       if (item.open.general) {
-        const targets: Array<{ id: ContextId; name: string }> = [{ id: null, name: t("sidebar.recent") }, ...projects.map((group) => ({ id: group.contextId, name: group.name }))];
+        const moveProjects = data?.projects ?? projects.map((group) => ({ id: group.contextId!, name: group.name }));
+        const targets: Array<{ id: ContextId; name: string }> = [{ id: null, name: t("sidebar.recent") }, ...moveProjects.map((project) => ({ id: project.id, name: project.name }))];
         targets.filter((place) => place.id !== item.contextId).slice(0, 12).forEach((place, index) => {
           items.push({ id: `move-${index}`, label: t("sidebar.menu.moveTo", { name: place.name }), separatorBefore: index === 0, onSelect: () => void move(item, place.id) });
         });
@@ -285,9 +318,17 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
       { id: "open", label: t("sidebar.menu.openItem"), onSelect: () => open(item) },
       { id: "background", label: t("sidebar.menu.openBehind"), onSelect: () => open(item, { background: true }) },
     ];
-    // A work, or a work of "最近" that opens the episode last watched, also opens its own page (A-105).
-    const workId = item.open.kind === "work" ? null : item.key.startsWith("work:") ? item.open.workId ?? null : null;
-    if (workId) items.push({ id: "work-page", label: t("sidebar.menu.workPage"), onSelect: () => { done(); s.open.work(workId, { kind: (item.open.mediaKind ?? null) as WorkMediaKind | null, title: item.title }); } });
+    // A work, a work of "最近" that opens the episode last watched (A-105), or a work note in Note view (A-156) also opens its work page.
+    const workId = item.open.kind === "work"
+      ? null
+      : item.key.startsWith("work:")
+        ? item.open.workId ?? null
+        : item.open.place?.kind === "work"
+          ? item.open.place.id
+          : null;
+    const workKind = item.open.mediaKind ?? (item.open.place?.kind === "work" ? item.open.place.mediaKind : null) ?? null;
+    const workName = item.type === "note" ? (item.detail ?? item.title) : item.title;
+    if (workId) items.push({ id: "work-page", label: t("sidebar.menu.workPage"), onSelect: () => { done(); s.open.work(workId, { kind: workKind as WorkMediaKind | null, title: workName }); } });
     if (isObjectView(item.type as RailView)) {
       items.push({ id: "rename", label: t("sidebar.menu.rename"), separatorBefore: true, onSelect: () => setRenaming({ type: "object", id: item.open.id, objectKind: item.type as ObjectListKind, text: item.title }) });
       items.push({ id: "delete", label: t("sidebar.menu.deleteObject"), danger: true, onSelect: () => setAsking(item) });
@@ -348,7 +389,7 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
   function renderItem(item: SidebarItem) {
     const isRenaming = renaming && ((renaming.type === "conversation" && item.type === "conversation") || (renaming.type === "object" && renaming.objectKind === item.type)) && renaming.id === item.open.id;
     const progress = own ? progressText(item) : null;
-    const subtitle = item.type === "conversation" && item.contextId === null && item.detail ? item.detail : null;
+    const ownerTag = view === "conversation" && item.owner && item.owner.kind !== "free" && item.owner.label ? item.owner : null;
     return (
       <li key={item.key}>
         {isRenaming ? (
@@ -363,15 +404,10 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
           />
         ) : (
           <button type="button" className="sidebar-row" {...rowProps(item)}>
-            {subtitle ? (
-              <span className="sidebar-row-main">
-                <span className="truncate">{item.title}</span>
-                <span className="sidebar-row-sub" data-testid="sidebar-row-subtitle">{subtitle}</span>
-              </span>
-            ) : (
-              <span className="truncate">{item.title}</span>
-            )}
+            <span className="truncate">{item.title}</span>
             {item.autoAdded ? <span className="sidebar-auto-badge" data-testid="sidebar-auto-badge">{t("sidebar.autoAdded")}</span> : null}
+            {/* Lightweight ownership tag in flat Conversation view (A-157). */}
+            {ownerTag ? <span className="sidebar-owner-tag" data-testid="sidebar-owner-tag" data-owner-kind={ownerTag.kind} title={ownerTag.label ?? undefined}>{ownerTag.label}</span> : null}
             {/* The kind, after the name, only where kinds are mixed (A-103). */}
             {own ? null : <span className="sidebar-pill" data-testid="sidebar-pill">{t(sidebarPillKey(item))}</span>}
             {progress ? <span className="sidebar-row-note">{progress}</span> : null}
@@ -470,6 +506,53 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
     );
   }
 
+  /** A work or "随手记" group in Note view (A-157 / #210): expanded by default, collapsible, with pagination. */
+  function renderNoteGroup(group: SidebarGroup) {
+    const gid = group.groupId ?? (group.kind === "scratchpad" ? "scratchpad" : contextKey(group.contextId) || "recent");
+    const section = group.sections[0];
+    const expanded = collapsedNoteGroups[gid] !== true;
+    const toggleNoteGroup = () => setCollapsedNoteGroups((prev) => ({ ...prev, [gid]: expanded }));
+    const added = section ? more[sectionKey(view, gid, section.type)] : undefined;
+    const shown = section ? shownOf(section, added) : { items: [], next: null };
+    const rest = section ? section.total - shown.items.length : 0;
+    const isLiveWork = group.kind === "work" && Boolean(group.mediaKind);
+    const label = group.kind === "scratchpad" ? t("sidebar.notes.scratchpad") : group.name;
+    return (
+      <div key={gid} className="sidebar-note-group" data-testid={`note-group-${gid}`} data-kind={group.kind} data-open={expanded ? "true" : "false"}>
+        <div
+          className="sidebar-note-group-head"
+          onContextMenu={isLiveWork ? (event) => onMenu(event, { kind: "workGroup", workId: gid, name: label, mediaKind: group.mediaKind ?? null }) : undefined}
+        >
+          <button
+            type="button"
+            className="sidebar-note-toggle"
+            data-testid={`note-group-toggle-${gid}`}
+            aria-expanded={expanded}
+            title={label}
+            onClick={toggleNoteGroup}
+          >
+            {expanded ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
+            <span className="truncate">{label}</span>
+            {section ? <span className="sidebar-note-count">{section.total}</span> : null}
+          </button>
+        </div>
+        {expanded && section ? (
+          <div className="sidebar-context-body">
+            <ul className="sidebar-rows">
+              {shown.items.map(renderItem)}
+            </ul>
+            {(shown.next !== null && rest > 0) || added ? (
+              <div className="sidebar-more-row">
+                {shown.next !== null && rest > 0 ? <button type="button" className="sidebar-more" data-testid={`sidebar-more-${gid}`} onClick={() => void loadMore(null, section.type, shown.next, { groupId: gid })}>{t("sidebar.more", { n: rest })}</button> : null}
+                {added ? <button type="button" className="sidebar-more" data-testid={`sidebar-less-${gid}`} onClick={() => collapse(null, section.type, { groupId: gid })}>{t("sidebar.less")}</button> : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
   const recent = data?.groups.find((group) => group.kind === "recent");
   const body = (() => {
     if (!data) {
@@ -487,6 +570,35 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
             {shown.items.map(renderItem)}
             {downloads && shown.next !== null && downloads.total > shown.items.length ? <li><button type="button" className="sidebar-more" data-testid="sidebar-more-downloads" onClick={() => void loadMore(null, "download", shown.next)}>{t("sidebar.more", { n: downloads.total - shown.items.length })}</button></li> : null}
           </ul>
+        </section>
+      );
+    }
+    if (view === "note") {
+      return (
+        <section className="sidebar-group sidebar-notes" data-testid="sidebar-notes">
+          {data.groups.length === 0
+            ? <p className="sidebar-empty" data-testid="sidebar-empty-note">{t(effectiveNoteFilter === "project" ? "sidebar.empty.note.project" : "sidebar.empty.note")}</p>
+            : data.groups.map(renderNoteGroup)}
+        </section>
+      );
+    }
+    if (view === "conversation") {
+      const convs = data.conversations;
+      const added = more[sectionKey(view, convFilter, "conversation")];
+      const shown = convs ? shownOf(convs, added) : { items: [], next: null };
+      const rest = convs ? convs.total - shown.items.length : 0;
+      return (
+        <section className="sidebar-group" data-testid="sidebar-conversations">
+          {convs && convs.total === 0 ? <p className="sidebar-empty" data-testid="sidebar-empty-conversation">{t("sidebar.empty.conversation")}</p> : null}
+          <ul className="sidebar-rows sidebar-rows-flat">
+            {shown.items.map(renderItem)}
+          </ul>
+          {(shown.next !== null && rest > 0) || added ? (
+            <div className="sidebar-more-row">
+              {shown.next !== null && rest > 0 ? <button type="button" className="sidebar-more" data-testid="sidebar-more-conversation" onClick={() => void loadMore(null, "conversation", shown.next, { conversationFilter: convFilter })}>{t("sidebar.more", { n: rest })}</button> : null}
+              {added ? <button type="button" className="sidebar-more" data-testid="sidebar-less-conversation" onClick={() => collapse(null, "conversation", { conversationFilter: convFilter })}>{t("sidebar.less")}</button> : null}
+            </div>
+          ) : null}
         </section>
       );
     }
@@ -533,18 +645,39 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
           {entries.map((item) => <button key={item.id} type="button" className="sidebar-action" data-testid={item.testId} onClick={item.run}>{item.icon}{item.label}</button>)}
         </div>
       ) : null}
+      {view === "note" ? (
+        <div className="sidebar-filter-bar" role="group" aria-label={t("nav.note")} data-testid="sidebar-note-filters">
+          <button type="button" className="sidebar-filter-pill" data-testid="sidebar-filter-note-all" aria-pressed={effectiveNoteFilter === "all"} onClick={() => setNoteFilter("all")}>{t("sidebar.filter.all")}</button>
+          <button type="button" className="sidebar-filter-pill" data-testid="sidebar-filter-note-project" aria-pressed={effectiveNoteFilter === "project"} disabled={current === null} onClick={() => setNoteFilter("project")}>{t("sidebar.filter.currentProject")}</button>
+        </div>
+      ) : null}
+      {view === "conversation" ? (
+        <div className="sidebar-filter-bar" role="group" aria-label={t("nav.conversation")} data-testid="sidebar-conversation-filters">
+          {CONVERSATION_SIDEBAR_FILTERS.map((filter) => (
+            <button key={filter} type="button" className="sidebar-filter-pill" data-testid={`sidebar-filter-conversation-${filter}`} aria-pressed={convFilter === filter} onClick={() => setConvFilter(filter)}>
+              {t(filter === "all" ? "sidebar.filter.all" : (`sidebar.filter.${filter}` as MessageKey))}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <div className="sidebar-scroll" data-testid="sidebar-scroll" onScroll={tipOff}>{body}</div>
       {tip ? (
         <div className="sidebar-tip" role="tooltip" data-testid="sidebar-tip" style={{ left: tip.left, top: tip.top }}>
           <strong>{tip.item.title}</strong>
-          {tip.item.detail && tip.item.type !== "download" ? <span>{tip.item.detail}</span> : null}
-          {tip.item.type === "download" ? <span>{t("sidebar.card.download", { state: tip.item.detail ?? "" })}</span> : <span>{tip.item.contextId ? t("sidebar.card.project", { name: tip.item.contextName ?? "" }) : t("sidebar.card.recent")}</span>}
+          {tip.item.detail && tip.item.type !== "download" && tip.item.type !== "note" ? <span>{tip.item.detail}</span> : null}
+          {tip.item.type === "download"
+            ? <span>{t("sidebar.card.download", { state: tip.item.detail ?? "" })}</span>
+            : tip.item.type === "note"
+              ? <span>{tip.item.detail ?? t("sidebar.notes.scratchpad")}</span>
+              : tip.item.owner
+                ? <span>{tip.item.owner.kind === "project" ? t("sidebar.card.project", { name: tip.item.owner.label ?? "" }) : tip.item.owner.kind === "work" ? (tip.item.owner.label ?? t("sidebar.card.recent")) : t("sidebar.card.recent")}</span>
+                : <span>{tip.item.contextId ? t("sidebar.card.project", { name: tip.item.contextName ?? "" }) : t("sidebar.card.recent")}</span>}
           {tip.item.updatedAt ? <span>{t("sidebar.card.updated", { time: s.i18n.formatDate(tip.item.updatedAt) })}</span> : null}
           {tip.item.autoAdded ? <span>{t("sidebar.card.autoAdded")}</span> : null}
           {tip.item.running ? <span>{t("sidebar.card.running")}</span> : null}
         </div>
       ) : null}
-      {menu ? <ContextMenu x={menu.x} y={menu.y} label={menu.target.kind === "project" ? menu.target.group.name : menu.target.item.title} items={menuItems(menu.target)} onClose={closeMenu} testId="sidebar-menu" /> : null}
+      {menu ? <ContextMenu x={menu.x} y={menu.y} label={menu.target.kind === "project" ? menu.target.group.name : menu.target.kind === "workGroup" ? menu.target.name : menu.target.item.title} items={menuItems(menu.target)} onClose={closeMenu} testId="sidebar-menu" /> : null}
       {chooser ? (
         <ContextMenu
           x={chooser.x}

@@ -2,7 +2,10 @@ import { z } from "zod";
 import { MetadataProviderIdSchema } from "./media.ts";
 import { QuickTaskDraftSchema, QUICK_PAGES } from "./quick-tasks.ts";
 import { ConversationScopeSchema, ScopeRecordsFilterSchema, VirtualMediaTargetInputSchema } from "./scope.ts";
-import { FIND_PER_TYPE_MAX, FIND_QUERY_MAX, OBJECT_KINDS, RailViewSchema, SIDEBAR_PAGE_MAX, SidebarItemTypeSchema, itemTypeOfView } from "./sidebar.ts";
+import {
+  ConversationSidebarFilterSchema, FIND_PER_TYPE_MAX, FIND_QUERY_MAX,
+  NoteSidebarFilterSchema, OBJECT_KINDS, RailViewSchema, SIDEBAR_PAGE_MAX, SidebarItemTypeSchema, itemTypeOfView,
+} from "./sidebar.ts";
 import { ContextIdSchema, WorkspaceStateSchema } from "./workspace-state.ts";
 
 const id = z.string().min(1).max(256);
@@ -27,21 +30,31 @@ export const WorkspaceCommandInputs = {
   /** Where the person is when the application is left, so the next start comes back to it. */
   "workspace.setLastContext": z.object({ contextId: ContextIdSchema }).strict(),
   /**
-   * What the sidebar lists for one view of the icon rail (A-99): the projects and "最近", each with how many things of the kind it holds (the home: of every
-   * kind, the kinds with something in them) and the first few of them. `open` names the groups whose things are wanted (a group that is not named answers
-   * with its count only); without it every group answers in full. The downloads are not kept in a project and answer as one list.
+   * What the sidebar lists for one view of the icon rail (A-99, A-157): active projects & "最近" (Home / media / objects),
+   * work-grouped notes + "随手记" (`note` view with `noteFilter` / `contextId`), flat conversation timeline (`conversation` view with
+   * `conversationFilter`), or flat downloads.
    */
   "workspace.sidebar": z.object({
     view: RailViewSchema,
-    /** How many things each open group lists; without it the view's own number (the home 8, a medium 6, the rest 5). */
+    /** How many things each open group (or flat timeline) lists; without it the view's own number (the home 8, a medium 6, the rest 5). */
     perGroup: z.number().int().min(1).max(20).optional(),
     open: z.array(ContextIdSchema).max(600).optional(),
+    /** Active workspace context, used by Note view's `project` filter (`"当前项目"`, A-157). */
+    contextId: ContextIdSchema.optional(),
+    /** Note view filter (`"all"` | `"project"`, A-157). */
+    noteFilter: NoteSidebarFilterSchema.optional(),
+    /** Conversation view filter (`"all"` | `"project"` | `"work"` | `"free"`, A-157). */
+    conversationFilter: ConversationSidebarFilterSchema.optional(),
   }).strict(),
-  /** More of one list of the sidebar: the things of one kind in one context, a page at a time. On the home, without `type` it is the mixed list of every kind (A-103). */
+  /** More of one list of the sidebar: one context/kind, one Note work/scratchpad group (`groupId`), or the Conversation timeline (`conversationFilter`). */
   "workspace.items": z.object({
     view: RailViewSchema,
     contextId: ContextIdSchema,
     type: SidebarItemTypeSchema.optional(),
+    /** Canonical work id or `"scratchpad"` when paging a Note view group (A-157). */
+    groupId: z.string().min(1).max(256).optional(),
+    /** Filter when paging the flat Conversation timeline (A-157). */
+    conversationFilter: ConversationSidebarFilterSchema.optional(),
     limit: z.number().int().min(1).max(SIDEBAR_PAGE_MAX).default(20),
     cursor: z.string().min(1).max(200).optional(),
   }).strict().refine((value) => {

@@ -543,9 +543,8 @@ async function walkHomeList(env: ShellEnv): Promise<void> {
   await railTo(view, "home");
   await ensureSidebar(view);
   await waitUntil(view, `document.querySelector('[data-testid="sidebar"][data-view="home"]') && !document.querySelector('[data-testid="sidebar-loading"]')`, 6000);
-  // Something new in the project, so it has a newest row: a note written now and put in it.
-  const fresh = (await call("notes.create", { title: "主页混排的新笔记", text: "最新的一条" })).value as { objectId?: string } | undefined;
-  if (fresh?.objectId) await call("project.addMaterial", { projectId, kind: "note", targetId: fresh.objectId }).catch(() => null);
+  // Something new in the project, so it has a newest top-level row: a draft created now (A-157 Clean Home excludes notes).
+  await call("draft.create", { projectId, title: "主页混排的新文稿", text: "最新的一条" });
   await waitFrames(view, 2);
   const expand = async (key: string) => {
     if ((await attr(view, `context-toggle-${key}`, "aria-expanded")) !== "true" && (await attr(view, `context-toggle-${key}`, "disabled")) === null) await clickTestId(view, `context-toggle-${key}`);
@@ -589,8 +588,10 @@ async function walkHomeList(env: ShellEnv): Promise<void> {
       if (JSON.stringify(project.rows.map((row) => row.text)) !== JSON.stringify(want)) problems.push(`the project lists ${JSON.stringify(project.rows.map((row) => row.text))}, the command ${JSON.stringify(want)}`);
       const kinds = new Set(apiProject.sections[0]!.items.map((item) => item.type));
       if (kinds.size < 2) problems.push(`the project's list has one kind only (${[...kinds].join(",")}): nothing shows the kinds mixed`);
-      if (project.rows[0]?.text !== "主页混排的新笔记") problems.push(`the note written last is not first in the project (${project.rows[0]?.text})`);
+      if (project.rows[0]?.text !== "主页混排的新文稿") problems.push(`the draft created last is not first in the project (${project.rows[0]?.text})`);
       if (project.rows.length > 8) problems.push(`the project lists ${project.rows.length} rows before "更多", more than 8`);
+      const homeNoteRows = await js<number>(view, `document.querySelectorAll('[data-testid="sidebar"][data-view="home"] [data-type="note"]').length`);
+      if (homeNoteRows > 0) problems.push(`Clean Home still renders ${homeNoteRows} note row(s)`);
     }
   }
   if (!recent) problems.push("最近 is not in the home");

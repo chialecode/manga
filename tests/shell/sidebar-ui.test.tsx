@@ -74,11 +74,11 @@ describe("AT-111 AT-114 AT-119 the home view of the sidebar", () => {
     expect(groups).toEqual(["sidebar-projects", "sidebar-recent"]);
     expect(within(screen.getByTestId("sidebar-projects")).getByText("合集解说")).toBeTruthy();
     expect(within(screen.getByTestId("sidebar-projects")).getByText("第二个项目")).toBeTruthy();
-    // The context on screen ("最近" at the start) is marked and open: its conversations are in view, and only the ones that were asked in or are general.
+    // The context on screen ("最近" at the start) is marked and open: only free conversations appear in Home "最近" (A-157 Clean Home).
     expect(screen.getByTestId("context-recent").getAttribute("data-current")).toBe("true");
     expect(screen.getByTestId("context-prj_a").getAttribute("data-current")).toBe("false");
     await waitFor(() => expect(screen.getByTestId("session-open-ses_old")).toBeTruthy());
-    expect(screen.getByTestId("session-open-ses_book")).toBeTruthy();
+    expect(screen.queryByTestId("session-open-ses_book")).toBeNull();
     expect(screen.queryByTestId("session-open-ses_quiet")).toBeNull();
     expect(screen.queryByTestId("session-open-ses_proj")).toBeNull();
     // The home lists every kind in one list (A-103): no kind headings; a pill after each name says the kind, and no row has a leading icon.
@@ -171,21 +171,21 @@ describe("AT-111 AT-114 AT-119 a view of one kind", () => {
     expect(focusedTitle()).toContain("对话");
   });
 
-  it("shows five conversations of a context and the rest behind a button that says how many, and takes the rest a page at a time", async () => {
+  it("shows five conversations in the flat timeline and the rest behind a button that says how many, and takes the rest a page at a time", async () => {
     const host = installHost({ facets: FACETS, projects: [{ id: "prj_a", name: "合集解说" }] });
     for (let n = 1; n <= 8; n += 1) host.sessions.push(row(`ses_n${n}`, `第 ${n} 段`, "shared", null));
     render(<App />);
     fireEvent.click(await screen.findByTestId("nav-conversation"));
     await waitFor(() => expect(screen.getByTestId("sidebar").getAttribute("data-view")).toBe("conversation"));
-    await waitFor(() => expect(screen.getByTestId("sidebar-more-recent")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("sidebar-more-conversation")).toBeTruthy());
     expect(screen.getAllByTestId(/^session-open-ses_/).length).toBe(5);
     // Nine conversations are listed ("会话 1" and the eight added): four stay behind the button.
-    expect(screen.getByTestId("sidebar-more-recent").textContent).toContain("4");
-    fireEvent.click(screen.getByTestId("sidebar-more-recent"));
+    expect(screen.getByTestId("sidebar-more-conversation").textContent).toContain("4");
+    fireEvent.click(screen.getByTestId("sidebar-more-conversation"));
     await waitFor(() => expect(screen.getAllByTestId(/^session-open-ses_/).length).toBe(9));
-    expect(screen.queryByTestId("sidebar-more-recent")).toBeNull();
+    expect(screen.queryByTestId("sidebar-more-conversation")).toBeNull();
     // The second page was asked with the cursor of the first, and not every conversation again.
-    expect(host.of("workspace.items").at(-1)?.input).toMatchObject({ view: "conversation", contextId: null, cursor: "5" });
+    expect(host.of("workspace.items").at(-1)?.input).toMatchObject({ view: "conversation", contextId: null, conversationFilter: "all", cursor: "5" });
   });
 
   it("lists the one kind of the view by project, names the view and its management entry, and keeps the view for the next start", async () => {
@@ -386,10 +386,10 @@ describe("AT-111 AT-114 the sidebar's own menus", () => {
 
 describe("AT-123 AT-124 AT-126 the lists after A-103 and A-105", () => {
   it("lists eight things of the home's one list, the rest behind 更多 with its number, and folds them back with 收起", async () => {
-    const items: HostItem[] = Array.from({ length: 9 }, (_, index) => ({ type: "note", id: `n${index}`, title: `笔记 ${index}`, contextId: null, updatedAt: `2026-01-0${index + 1}T00:00:00.000Z` }));
+    const items: HostItem[] = Array.from({ length: 10 }, (_, index) => ({ type: "comic", id: `c${index}`, title: `漫画 ${index}`, contextId: null, updatedAt: `2026-01-${String(index + 1).padStart(2, "0")}T00:00:00.000Z` }));
     const host = start({ items });
     await waitFor(() => expect(screen.getByTestId("sidebar-more-recent")).toBeTruthy());
-    // Three conversations and nine notes: twelve in one list, eight shown.
+    // Two free conversations and ten comics: twelve top-level items in one list, eight shown.
     expect(screen.getByTestId("guide-recent").querySelectorAll("[data-opens]")).toHaveLength(8);
     expect(screen.getByTestId("sidebar-more-recent").textContent).toBe("更多（4）");
     fireEvent.click(screen.getByTestId("sidebar-more-recent"));
@@ -427,13 +427,13 @@ describe("AT-123 AT-124 AT-126 the lists after A-103 and A-105", () => {
     start();
     await waitFor(() => expect(screen.getByTestId("session-open-ses_old")).toBeTruthy());
     expect(screen.getByTestId("session-open-ses_old").getAttribute("aria-current")).toBeNull();
-    fireEvent.click(screen.getByTestId("session-open-ses_book"));
-    await waitFor(() => expect(screen.getByTestId("session-open-ses_book").getAttribute("aria-current")).toBe("true"));
-    expect(screen.getByTestId("session-open-ses_old").getAttribute("aria-current")).toBeNull();
+    fireEvent.click(screen.getByTestId("session-open-ses_old"));
+    await waitFor(() => expect(screen.getByTestId("session-open-ses_old").getAttribute("aria-current")).toBe("true"));
+    expect(screen.getByTestId("session-open-ses_shared").getAttribute("aria-current")).toBeNull();
   });
 });
 
-describe("AT-199 the home opens a conversation or a note at its place (A-148)", () => {
+describe("AT-199 the home opens a conversation at its place (A-148), while Note and Conversation views open work assets cleanly (A-156, A-157)", () => {
   const dock = () => within(screen.getByTestId("shell-dock"));
   const NOTE = {
     kind: "note" as const, id: "note_w", title: "作品的笔记", preview: "一段合成文字", text: "一段合成文字", at: "2026-11-28T08:00:00.000Z",
@@ -442,144 +442,155 @@ describe("AT-199 the home opens a conversation or a note at its place (A-148)", 
     hasSource: false, quote: null, revision: 1,
   };
 
-  it("opens a work's conversation at the work, as the current one of its dock, and a project's in the project; a free one stays in the main area", async () => {
+  it("opens a project's conversation at the project in the right dock, keeps a free one in the main area, and lists work conversations only in Conversation view", async () => {
     const host = installHost({ facets: FACETS, projects: [{ id: "prj_a", name: "合集解说" }] });
     seed(host);
     host.sessions.push(
-      row("ses_w_new", "作品的新话题", "work", null, { targetId: "wv", runCount: 1, place: { kind: "work", id: "wv", mediaKind: "video" }, updatedAt: "2026-01-03T00:00:00.000Z" }),
-      row("ses_w_old", "作品的旧话题", "work", null, { targetId: "wv", runCount: 1, place: { kind: "work", id: "wv", mediaKind: "video" }, updatedAt: "2026-01-01T00:00:00.000Z" }),
+      row("ses_w_new", "作品的新话题", "work", null, { targetId: "wv", detail: "合成动画", runCount: 1, place: { kind: "work", id: "wv", mediaKind: "video" }, updatedAt: "2026-01-03T00:00:00.000Z" }),
+      row("ses_w_old", "作品的旧话题", "work", null, { targetId: "wv", detail: "合成动画", runCount: 1, place: { kind: "work", id: "wv", mediaKind: "video" }, updatedAt: "2026-01-01T00:00:00.000Z" }),
     );
     (host.sessions.find((item) => item.sessionId === "ses_proj")!).place = { kind: "project", id: "prj_a" };
     render(<App />);
-    await waitFor(() => expect(screen.getByTestId("session-open-ses_w_old")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("session-open-ses_old")).toBeTruthy());
 
-    // The older topic of the work: the work's page comes to the main area and its dock continues that topic, not the newest one.
-    fireEvent.click(screen.getByTestId("session-open-ses_w_old"));
-    await waitFor(() => expect(host.of("conversation.resume").some((call) => call.input.sessionId === "ses_w_old")).toBe(true));
-    await waitFor(() => expect(focusedTitle()).toBe("合成动画"));
-    await waitFor(() => expect(dock().getByTestId("conversation-title").textContent).toBe("作品的旧话题"));
-    expect(screen.getByTestId("shell-dock").getAttribute("data-shell-state")).not.toBe("hidden");
-    expect(tabTitles()).not.toContain("作品的旧话题");
+    // Clean Home (A-157): work conversations do NOT appear in Home "最近".
+    expect(screen.queryByTestId("session-open-ses_w_old")).toBeNull();
+    expect(screen.queryByTestId("session-open-ses_w_new")).toBeNull();
 
-    // A project's conversation: the project comes to the main area with it in the dock.
+    // A project's conversation in Home: switches to the project and resumes it in the right dock (A-148).
     fireEvent.click(screen.getByTestId("context-toggle-prj_a"));
     fireEvent.click(await screen.findByTestId("session-open-ses_proj"));
     await waitFor(() => expect(screen.getByTestId("context-prj_a").getAttribute("data-current")).toBe("true"));
+    await waitFor(() => expect(host.of("conversation.resume").some((call) => call.input.sessionId === "ses_proj")).toBe(true));
     await waitFor(() => expect(dock().getByTestId("conversation-title").textContent).toBe("合集的一段对话"));
+    expect(screen.getByTestId("shell-dock").getAttribute("data-shell-state")).not.toBe("hidden");
     expect(tabTitles()).not.toContain("合集的一段对话");
 
-    // A free conversation has no place: it opens in the main area, as from the conversations' view.
-    fireEvent.click(screen.getByTestId("session-open-ses_old"));
+    // A free conversation in Home has no place: it opens in the main area.
+    if (screen.getByTestId("context-toggle-recent").getAttribute("aria-expanded") !== "true") {
+      fireEvent.click(screen.getByTestId("context-toggle-recent"));
+    }
+    fireEvent.click(await screen.findByTestId("session-open-ses_old"));
     await waitFor(() => expect(focusedTitle()).toBe("旧的一般对话"));
+
+    // Conversation view lists work conversations flat with ownership tag; clicking opens in main area.
+    fireEvent.click(screen.getByTestId("nav-conversation"));
+    fireEvent.click(await screen.findByTestId("sidebar-filter-conversation-work"));
+    const workConvRow = await screen.findByTestId("session-open-ses_w_old");
+    expect(within(workConvRow).getByTestId("sidebar-owner-tag").textContent).toBe("合成动画");
+    fireEvent.click(workConvRow);
+    await waitFor(() => expect(focusedTitle()).toBe("作品的旧话题"));
+    await waitFor(() => expect(workConvRow.getAttribute("aria-current")).toBe("true"));
   });
 
-  it("opens a note of a work at the work with its card shown in the dock's 笔记; the notes' view and 在后台打开 keep it in the main area", async () => {
+  it("hides all notes in Home, groups them by work + 随手记 in Note view, keeps current context when opening, and preserves the shared-work banner in NotesPage and DockNotesTab", async () => {
     const host = installHost({
       facets: FACETS,
       projects: [{ id: "prj_a", name: "合集解说" }],
       items: [
-        { type: "note", id: "note_w", title: "作品的笔记", contextId: null, updatedAt: "2026-01-05T00:00:00.000Z", place: { kind: "work", id: "wv", mediaKind: "video" } },
-        { type: "note", id: "note_c", title: "漫画的笔记", contextId: null, updatedAt: "2026-01-04T12:00:00.000Z", place: { kind: "work", id: "wc", mediaKind: "comic" } },
-        { type: "note", id: "note_loose", title: "随手记", contextId: null, updatedAt: "2026-01-04T00:00:00.000Z" },
+        { type: "video", id: "wv", title: "合成动画", contextId: "prj_a", updatedAt: "2026-01-05T00:00:00.000Z" },
+        { type: "note", id: "note_w", title: "作品的笔记", contextId: null, workId: "wv", workTitle: "合成动画", mediaKind: "video", updatedAt: "2026-01-05T00:00:00.000Z", place: { kind: "work", id: "wv", mediaKind: "video" } },
+        { type: "note", id: "note_c", title: "漫画的笔记", contextId: null, workId: "wc", workTitle: "合成漫画", mediaKind: "comic", updatedAt: "2026-01-04T12:00:00.000Z", place: { kind: "work", id: "wc", mediaKind: "comic" } },
+        { type: "note", id: "note_loose", title: "随手记内容", contextId: null, updatedAt: "2026-01-04T00:00:00.000Z" },
       ],
       overrides: {
         "notes.get": (input) => {
           const oid = String(input.objectId ?? "");
           if (oid === "note_w") return { objectId: oid, revision: 1, title: "作品的笔记", tags: [], blocks: [{ id: "b1", type: "paragraph", text: "一段合成文字" }], workId: "wv", workTitle: "合成动画" };
           if (oid === "note_c") return { objectId: oid, revision: 1, title: "漫画的笔记", tags: [], blocks: [{ id: "b1", type: "paragraph", text: "漫画笔记" }], workId: "wc", workTitle: "合成漫画" };
-          return { objectId: oid, revision: 1, title: "随手记", tags: [], blocks: [{ id: "b1", type: "paragraph", text: "自由笔记" }], workId: null, workTitle: null };
+          return { objectId: oid, revision: 1, title: "随手记内容", tags: [], blocks: [{ id: "b1", type: "paragraph", text: "自由笔记" }], workId: null, workTitle: null };
         },
         "scope.records": (input) => {
           const scope = input.scope as { kind: string; id?: string };
-          // Each work holds one note: a list of the other work has as many cards.
-          const items = scope.kind === "work" && scope.id === "wv" ? [NOTE] : scope.kind === "work" && scope.id === "wc" ? [{ ...NOTE, id: "note_c", title: "漫画的笔记", workId: "wc", workTitle: "合成漫画", mediaKind: "comic" }] : [];
+          const items = (scope.kind === "work" && scope.id === "wv") || (scope.kind === "project" && scope.id === "prj_a")
+            ? [NOTE]
+            : scope.kind === "work" && scope.id === "wc"
+              ? [{ ...NOTE, id: "note_c", title: "漫画的笔记", workId: "wc", workTitle: "合成漫画", mediaKind: "comic" }]
+              : [];
           return { scope, items, total: items.length, counts: { all: items.length, note: items.length, recording: 0, screenshot: 0 } };
         },
       },
     });
     seed(host);
     render(<App />);
+    await waitFor(() => expect(screen.getByTestId("session-open-ses_old")).toBeTruthy());
+
+    // Clean Home: zero notes appear in Home.
+    expect(screen.queryByTestId("sidebar-item-note-note_w")).toBeNull();
+    expect(screen.queryByTestId("sidebar-item-note-note_c")).toBeNull();
+    expect(screen.queryByTestId("sidebar-item-note-note_loose")).toBeNull();
+
+    // Enter project prj_a first, then open Note view: clicking a note opens it in the current project context without switching away!
+    fireEvent.click(screen.getByTestId("context-open-prj_a"));
+    await waitFor(() => expect(screen.getByTestId("context-prj_a").getAttribute("data-current")).toBe("true"));
+    fireEvent.click(screen.getByTestId("nav-note"));
     await waitFor(() => expect(screen.getByTestId("sidebar-item-note-note_w")).toBeTruthy());
 
     fireEvent.click(screen.getByTestId("sidebar-item-note-note_w"));
-    await waitFor(() => expect(focusedTitle()).toBe("合成动画"));
-    await waitFor(() => expect(dock().getByTestId("dock-note-card-note_w").getAttribute("data-focused")).toBe("true"));
-    expect(dock().getByTestId("dock-tab-note").getAttribute("aria-pressed")).toBe("true");
-    expect(tabTitles()).not.toContain("作品的笔记");
-
-    // Inline editing a work note in the right dock shows the shared-work warning banner!
-    fireEvent.click(dock().getByTestId("dock-note-edit-note_w"));
-    const dockHint = await dock().findByTestId("dock-note-shared-hint-note_w");
-    expect(dockHint.textContent).toBe("这条笔记属于《合成动画》，其他地方也会看到这次修改");
-
-    // With the dock already on 笔记, a note of the other work: its card is brought into sight in the other work's list, which has as many cards.
-    fireEvent.click(screen.getByTestId("sidebar-item-note-note_c"));
-    await waitFor(() => expect(focusedTitle()).toBe("合成漫画"));
-    await waitFor(() => expect(dock().getByTestId("dock-note-card-note_c").getAttribute("data-focused")).toBe("true"));
-
-    // A note of nothing has no place: it opens in the main area with NO shared-work banner.
-    fireEvent.click(screen.getByTestId("sidebar-item-note-note_loose"));
-    await waitFor(() => expect(focusedTitle()).toBe("随手记"));
-    await waitFor(() => expect(screen.getByTestId("note-title")).toBeTruthy());
-    expect(screen.queryByTestId("note-shared-work-banner")).toBeNull();
-    const front = focusedTab();
-
-    // 在后台打开 from the home's menu opens the note behind, and switching to it shows the shared-work banner on NotesPage!
-    fireEvent.contextMenu(screen.getByTestId("sidebar-item-note-note_w"), { clientX: 40, clientY: 200 });
-    fireEvent.click(await screen.findByText("在后台打开"));
-    await waitFor(() => expect(tabTitles()).toContain("作品的笔记"));
-    expect(focusedTab()).toBe(front);
-    await showTab("作品的笔记");
+    await waitFor(() => expect(focusedTitle()).toBe("作品的笔记"));
+    expect(screen.getByTestId("sidebar-item-note-note_w").getAttribute("aria-current")).toBe("true");
+    // Shared-work warning banner renders in NotesPage.
     const pageBanner = await screen.findByTestId("note-shared-work-banner");
     expect(pageBanner.textContent).toBe("这条笔记属于《合成动画》，其他地方也会看到这次修改");
+
+    // Scratchpad note opens with NO shared-work banner on its focused panel.
+    fireEvent.click(screen.getByTestId("sidebar-item-note-note_loose"));
+    await waitFor(() => expect(focusedTitle()).toBe("随手记内容"));
+    const focusedPanel = () => document.querySelector<HTMLElement>('[data-testid="context-host"][data-active="true"] [data-testid="tab-panel"][data-focused="true"]')!;
+    await waitFor(() => expect(within(focusedPanel()).getByTestId("note-title")).toBeTruthy());
+    expect(within(focusedPanel()).queryByTestId("note-shared-work-banner")).toBeNull();
+    const front = focusedTab();
+
+    // 在后台打开 from Note view opens behind the active tab.
+    fireEvent.contextMenu(screen.getByTestId("sidebar-item-note-note_c"), { clientX: 40, clientY: 200 });
+    fireEvent.click(await screen.findByText("在后台打开"));
+    await waitFor(() => expect(tabTitles()).toContain("漫画的笔记"));
+    expect(focusedTab()).toBe(front);
+
+    // Opening the work page via work group right-click and editing the note in right dock still shows the shared-work banner in DockNotesTab!
+    fireEvent.contextMenu(screen.getByTestId("note-group-toggle-wv"), { clientX: 40, clientY: 120 });
+    fireEvent.click(await screen.findByText("打开作品主页"));
+    await waitFor(() => expect(focusedTitle()).toBe("合成动画"));
+    fireEvent.click(dock().getByTestId("dock-tab-assets"));
+    fireEvent.click(await dock().findByTestId("dock-tab-note"));
+    fireEvent.click(await dock().findByTestId("dock-note-edit-note_w"));
+    const dockHint = await dock().findByTestId("dock-note-shared-hint-note_w");
+    expect(dockHint.textContent).toBe("这条笔记属于《合成动画》，其他地方也会看到这次修改");
   });
 
-  it("slides the dock out over the main area when it was put away, and leaves Ctrl + click and a file that cannot be opened to the main area", async () => {
+  it("slides the dock out over the main area when it was put away, and leaves Ctrl + click to the main area", async () => {
     const host = installHost({
       facets: FACETS,
+      projects: [{ id: "prj_a", name: "合集解说" }],
       dock: { visible: false },
-      overrides: {
-        "library.openable": (input) => (input.resourceId === "res_gone"
-          ? { state: "missing", resourceId: "res_gone", mediaKind: "video", title: "不见了的一集", workId: null }
-          : { state: "ok" }),
-      },
     });
     seed(host);
-    host.sessions.push(
-      row("ses_w", "作品的话题", "work", null, { targetId: "wv", runCount: 1, place: { kind: "work", id: "wv", mediaKind: "video" }, updatedAt: "2026-01-03T00:00:00.000Z" }),
-      row("ses_gone", "不见了的那一集", "resource", null, { targetId: "res_gone", runCount: 1, place: { kind: "resource", id: "res_gone", mediaKind: "video" }, updatedAt: "2026-01-02T12:00:00.000Z" }),
-    );
+    (host.sessions.find((item) => item.sessionId === "ses_proj")!).place = { kind: "project", id: "prj_a" };
     render(<App />);
-    await waitFor(() => expect(screen.getByTestId("session-open-ses_w")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("context-toggle-prj_a")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("context-toggle-prj_a"));
+    await waitFor(() => expect(screen.getByTestId("session-open-ses_proj")).toBeTruthy());
     expect(screen.queryByTestId("shell-dock")?.getAttribute("data-shell-state") ?? null).not.toBe("overlay");
 
-    // Ctrl + click opens it behind, in the main area, and does not continue it.
-    fireEvent.click(screen.getByTestId("session-open-ses_w"), { ctrlKey: true });
-    await waitFor(() => expect(tabTitles()).toContain("作品的话题"));
-    expect(host.of("conversation.resume").some((call) => call.input.sessionId === "ses_w")).toBe(false);
+    // Ctrl + click opens it behind, in the main area, and does not resume it into the dock.
+    fireEvent.click(screen.getByTestId("session-open-ses_proj"), { ctrlKey: true });
+    await waitFor(() => expect(tabTitles()).toContain("合集的一段对话"));
+    expect(host.of("conversation.resume").some((call) => call.input.sessionId === "ses_proj")).toBe(false);
 
-    // A plain click: the work in front, the dock slid out over the main area with the conversation.
-    fireEvent.click(screen.getByTestId("session-open-ses_w"));
-    await waitFor(() => expect(focusedTitle()).toBe("合成动画"));
+    // A plain click on the project conversation in Home: switches to the project and slides the dock out as an overlay with that conversation.
+    fireEvent.click(screen.getByTestId("session-open-ses_proj"));
+    await waitFor(() => expect(screen.getByTestId("context-prj_a").getAttribute("data-current")).toBe("true"));
     await waitFor(() => expect(screen.getByTestId("shell-dock").getAttribute("data-shell-state")).toBe("overlay"));
-    await waitFor(() => expect(within(screen.getByTestId("shell-dock")).getByTestId("conversation-title").textContent).toBe("作品的话题"));
+    await waitFor(() => expect(within(screen.getByTestId("shell-dock")).getByTestId("conversation-title").textContent).toBe("合集的一段对话"));
     fireEvent.keyDown(window, { key: "Escape" });
-
-    // A file that cannot be opened is told in its dialog; the dock is not asked to show its conversation (the click above did ask it).
-    expect(host.of("settings.setShell").some((call) => call.input.dock?.tab === "chat")).toBe(true);
-    const asked = host.of("settings.setShell").length;
-    fireEvent.click(screen.getByTestId("session-open-ses_gone"));
-    await screen.findByTestId("open-blocked");
-    expect(focusedTitle()).toBe("合成动画");
-    expect(host.of("settings.setShell").slice(asked).some((call) => call.input.dock?.tab === "chat")).toBe(false);
   });
 
-  it("opens an outside-library work's home with outside guidance while showing the clicked note or conversation in the right dock (A-156)", async () => {
+  it("opens an outside-library work's home with outside guidance from Note view and Conversation view while showing its notes and conversations in the right dock (A-156)", async () => {
     const outsideNote = { ...NOTE, id: "note_out", title: "库外作品的笔记", workId: "wv_out", workTitle: "库外动画" };
     const host = installHost({
       facets: FACETS,
       items: [
-        { type: "note", id: "note_out", title: "库外作品的笔记", contextId: null, updatedAt: "2026-01-05T00:00:00.000Z", place: { kind: "work", id: "wv_out", mediaKind: "video" } },
+        { type: "note", id: "note_out", title: "库外作品的笔记", contextId: null, workId: "wv_out", workTitle: "库外动画", mediaKind: "video", updatedAt: "2026-01-05T00:00:00.000Z", place: { kind: "work", id: "wv_out", mediaKind: "video" } },
       ],
       overrides: {
         "works.get": (input) => (input.workId === "wv_out"
@@ -605,31 +616,40 @@ describe("AT-199 the home opens a conversation or a note at its place (A-148)", 
     });
     seed(host);
     host.sessions.push(
-      row("ses_out", "库外作品的对话", "work", null, { targetId: "wv_out", runCount: 1, place: { kind: "work", id: "wv_out", mediaKind: "video" }, updatedAt: "2026-01-04T00:00:00.000Z" }),
+      row("ses_out", "库外作品的对话", "work", null, { targetId: "wv_out", detail: "库外动画", runCount: 1, place: { kind: "work", id: "wv_out", mediaKind: "video" }, updatedAt: "2026-01-04T00:00:00.000Z" }),
     );
     render(<App />);
-    await waitFor(() => expect(screen.getByTestId("sidebar-item-note-note_out")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("session-open-ses_old")).toBeTruthy());
+    // Neither outside-library work note nor work conversation appears in Home.
+    expect(screen.queryByTestId("sidebar-item-note-note_out")).toBeNull();
+    expect(screen.queryByTestId("session-open-ses_out")).toBeNull();
 
-    // Clicking the note opens the outside-library work home in the main area and flashes the note in the right dock.
-    fireEvent.click(screen.getByTestId("sidebar-item-note-note_out"));
+    // Note view groups the outside-library work's notes and lets the user open the work home with outside guidance.
+    fireEvent.click(screen.getByTestId("nav-note"));
+    await waitFor(() => expect(screen.getByTestId("note-group-wv_out")).toBeTruthy());
+    fireEvent.contextMenu(screen.getByTestId("note-group-toggle-wv_out"), { clientX: 40, clientY: 120 });
+    fireEvent.click(await screen.findByText("打开作品主页"));
     await waitFor(() => expect(focusedTitle()).toBe("库外动画"));
     await waitFor(() => expect(screen.getByTestId("work-outside").textContent).toContain("这部作品的文件不在资源库位置里"));
     expect(screen.getByTestId("work-outside-add").textContent).toContain("把文件夹加为资源库位置");
-    await waitFor(() => expect(dock().getByTestId("dock-note-card-note_out").getAttribute("data-focused")).toBe("true"));
+    fireEvent.click(dock().getByTestId("dock-tab-assets"));
+    fireEvent.click(await dock().findByTestId("dock-tab-note"));
+    await waitFor(() => expect(dock().getByTestId("dock-note-card-note_out")).toBeTruthy());
 
-    // Clicking the conversation opens the same work home in the main area and resumes that conversation in the right dock.
-    fireEvent.click(screen.getByTestId("session-open-ses_out"));
-    await waitFor(() => expect(host.of("conversation.resume").some((call) => call.input.sessionId === "ses_out")).toBe(true));
-    await waitFor(() => expect(dock().getByTestId("conversation-title").textContent).toBe("库外作品的对话"));
-    expect(focusedTitle()).toBe("库外动画");
+    // Conversation view lists the outside-library work conversation and offers 打开作品主页 in its context menu.
+    fireEvent.click(screen.getByTestId("nav-conversation"));
+    const outConv = await screen.findByTestId("session-open-ses_out");
+    expect(within(outConv).getByTestId("sidebar-owner-tag").textContent).toBe("库外动画");
+    fireEvent.contextMenu(outConv, { clientX: 40, clientY: 160 });
+    expect(within(screen.getByTestId("sidebar-menu")).getByRole("menuitem", { name: "打开作品主页" })).toBeTruthy();
   });
 });
 
 describe("AT-128 the keys on a tab (LOOP-24 3)", () => {
   it("does not close a tab on Delete or Backspace, and leaves the other keys and the text boxes alone", async () => {
     start();
-    await waitFor(() => expect(screen.getByTestId("session-open-ses_book")).toBeTruthy());
-    fireEvent.click(screen.getByTestId("session-open-ses_book"));
+    await waitFor(() => expect(screen.getByTestId("session-open-ses_old")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("session-open-ses_old"));
     await waitFor(() => expect(tabTitles().length).toBeGreaterThan(0));
     const before = tabTitles();
     const strip = document.querySelector<HTMLElement>("[data-testid='context-host'][data-active='true'] .dv-tab")!;
@@ -1275,14 +1295,16 @@ describe("A-155 auto-added project materials badge and undo toast", () => {
   });
 });
 
-describe("A-157 full active projects tree, pure mixed home, work-conversation subtitle, and object views from 最近", () => {
-  it("renders all active projects + 最近 without switcher/headings/divider/work-expand/hidden-footer, shows work-name subtitle on 最近 work conversations, and lists all active projects in whiteboard view while in 最近", async () => {
+describe("A-157 full active projects tree, clean home, work-grouped notes, flat conversations, and object views from 最近", () => {
+  it("renders all active projects + 最近 cleanly in Home without notes or work conversations, and lists all active projects in whiteboard view while in 最近", async () => {
     const host = installHost({
       facets: FACETS,
       projects: [{ id: "prj_a", name: "合集解说" }, { id: "prj_b", name: "年度盘点" }],
       items: [
         { type: "whiteboard", id: "wb_a", title: "解说白板", contextId: "prj_a", updatedAt: "2026-01-05T00:00:00.000Z" },
         { type: "whiteboard", id: "wb_b", title: "盘点白板", contextId: "prj_b", updatedAt: "2026-01-04T00:00:00.000Z" },
+        { type: "note", id: "n_work", title: "分镜笔记", contextId: null, workId: "wv", workTitle: "合成动画", mediaKind: "video", updatedAt: "2026-01-06T00:00:00.000Z" },
+        { type: "note", id: "n_free", title: "灵感碎片", contextId: null, updatedAt: "2026-01-05T12:00:00.000Z" },
       ],
     });
     seed(host);
@@ -1290,9 +1312,9 @@ describe("A-157 full active projects tree, pure mixed home, work-conversation su
       row("ses_work_sub", "讨论结局伏笔", "work", null, { targetId: "wv", runCount: 1, detail: "合成动画", place: { kind: "work", id: "wv", mediaKind: "video" }, updatedAt: "2026-01-06T00:00:00.000Z" }),
     );
     render(<App />);
-    await waitFor(() => expect(screen.getByTestId("session-open-ses_work_sub")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("session-open-ses_old")).toBeTruthy());
 
-    // All active projects and "最近" are simultaneously visible; removed A-153 chrome is completely absent.
+    // All active projects and "最近" are simultaneously visible; removed chrome is completely absent.
     expect(screen.getByTestId("context-prj_a")).toBeTruthy();
     expect(screen.getByTestId("context-prj_b")).toBeTruthy();
     expect(screen.getByTestId("context-recent").getAttribute("data-current")).toBe("true");
@@ -1303,13 +1325,11 @@ describe("A-157 full active projects tree, pure mixed home, work-conversation su
     expect(screen.queryByTestId("sidebar-hidden-footer")).toBeNull();
     expect(document.querySelector('[data-testid^="work-expand-"]')).toBeNull();
 
-    // Work conversation in "最近" renders inline work-name subtitle alongside its title and kind pill; free conversation has no subtitle.
-    const workConvRow = screen.getByTestId("session-open-ses_work_sub");
-    expect(workConvRow.querySelector(".truncate")?.textContent).toBe("讨论结局伏笔");
-    expect(within(workConvRow).getByTestId("sidebar-row-subtitle").textContent).toBe("合成动画");
-    expect(within(workConvRow).getByTestId("sidebar-pill").textContent).toBe("对话");
-    const freeConvRow = screen.getByTestId("session-open-ses_old");
-    expect(within(freeConvRow).queryByTestId("sidebar-row-subtitle")).toBeNull();
+    // Clean Home (A-157): zero notes and zero work/resource conversations appear in Home.
+    expect(screen.queryByTestId("session-open-ses_work_sub")).toBeNull();
+    expect(screen.queryByTestId("sidebar-item-note-n_work")).toBeNull();
+    expect(screen.queryByTestId("sidebar-item-note-n_free")).toBeNull();
+    expect(screen.getByTestId("sidebar").querySelector('[data-type="note"]')).toBeNull();
 
     // While current context is "最近", object views (whiteboard) still show all active projects and open items into their project.
     fireEvent.click(screen.getByTestId("nav-whiteboard"));
@@ -1322,5 +1342,99 @@ describe("A-157 full active projects tree, pure mixed home, work-conversation su
     fireEvent.click(wbRow);
     await waitFor(() => expect(screen.getByTestId("context-prj_b").getAttribute("data-current")).toBe("true"));
     await waitFor(() => expect(focusedTitle()).toBe("盘点白板"));
+  });
+
+  it("renders Note view grouped by work + bottom 随手记 with 全部 / 当前项目 filter, group toggle, and pagination (A-157 / #210)", async () => {
+    const items: HostItem[] = [
+      { type: "video", id: "wv", title: "合成动画", contextId: "prj_a", updatedAt: "2026-01-05T00:00:00.000Z" },
+      { type: "note", id: "n_wv_1", title: "动画分析", contextId: null, workId: "wv", workTitle: "合成动画", mediaKind: "video", updatedAt: "2026-01-08T00:00:00.000Z" },
+      { type: "note", id: "n_wc_1", title: "漫画分镜", contextId: null, workId: "wc", workTitle: "合成漫画", mediaKind: "comic", updatedAt: "2026-01-07T00:00:00.000Z" },
+      ...Array.from({ length: 7 }, (_, i) => ({
+        type: "note" as const, id: `n_sp_${i + 1}`, title: `随手笔记 ${i + 1}`, contextId: null, updatedAt: `2026-01-0${i + 1}T00:00:00.000Z`,
+      })),
+    ];
+    const host = installHost({ facets: FACETS, projects: [{ id: "prj_a", name: "合集解说" }], items });
+    seed(host);
+    render(<App />);
+    fireEvent.click(await screen.findByTestId("nav-note"));
+    await waitFor(() => expect(screen.getByTestId("sidebar").getAttribute("data-view")).toBe("note"));
+
+    // In "最近", 当前项目 filter pill is disabled; all work groups + bottom 随手记 are shown.
+    expect((screen.getByTestId("sidebar-filter-note-project") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId("sidebar-filter-note-all").getAttribute("aria-pressed")).toBe("true");
+    await waitFor(() => expect(screen.getByTestId("note-group-wv")).toBeTruthy());
+    expect(screen.getByTestId("note-group-wc")).toBeTruthy();
+    expect(screen.getByTestId("note-group-scratchpad")).toBeTruthy();
+
+    // Scratchpad shows 5 notes and "更多（2）"; clicking loads the remaining 2.
+    expect(screen.getByTestId("sidebar-more-scratchpad").textContent).toBe("更多（2）");
+    fireEvent.click(screen.getByTestId("sidebar-more-scratchpad"));
+    await waitFor(() => expect(within(screen.getByTestId("note-group-scratchpad")).getAllByTestId(/^sidebar-item-note-/)).toHaveLength(7));
+
+    // Collapsing a work group hides its notes without affecting other groups.
+    fireEvent.click(screen.getByTestId("note-group-toggle-wv"));
+    expect(screen.queryByTestId("sidebar-item-note-n_wv_1")).toBeNull();
+    fireEvent.click(screen.getByTestId("note-group-toggle-wv"));
+    expect(screen.getByTestId("sidebar-item-note-n_wv_1")).toBeTruthy();
+
+    // Switch to project prj_a (via Home), return to Note view, and click 当前项目: keeps only wv, hides wc and 随手记.
+    fireEvent.click(screen.getByTestId("nav-home"));
+    fireEvent.click(await screen.findByTestId("context-open-prj_a"));
+    await waitFor(() => expect(screen.getByTestId("context-prj_a").getAttribute("data-current")).toBe("true"));
+    fireEvent.click(screen.getByTestId("nav-note"));
+    await waitFor(() => expect((screen.getByTestId("sidebar-filter-note-project") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTestId("sidebar-filter-note-project"));
+    await waitFor(() => expect(screen.queryByTestId("note-group-wc")).toBeNull());
+    expect(screen.queryByTestId("note-group-scratchpad")).toBeNull();
+    expect(screen.getByTestId("note-group-wv")).toBeTruthy();
+    expect(screen.getByTestId("sidebar-item-note-n_wv_1")).toBeTruthy();
+  });
+
+  it("renders Conversation view as a flat timeline with 全部 / 项目 / 作品 / 自由 filter pills, ownership badges, and move-to-project menu (A-157 / #210)", async () => {
+    const host = installHost({
+      facets: FACETS,
+      projects: [{ id: "prj_a", name: "合集解说" }, { id: "prj_b", name: "年度盘点" }],
+      overrides: { "conversation.move": () => ({}) },
+    });
+    seed(host);
+    host.sessions.push(
+      row("ses_work_1", "讨论伏笔", "work", null, { targetId: "wv", detail: "合成动画", runCount: 1, place: { kind: "work", id: "wv", mediaKind: "video" }, updatedAt: "2026-01-05T00:00:00.000Z" }),
+    );
+    render(<App />);
+    fireEvent.click(await screen.findByTestId("nav-conversation"));
+    await waitFor(() => expect(screen.getByTestId("sidebar-conversations")).toBeTruthy());
+    expect(screen.queryByTestId("sidebar-projects")).toBeNull();
+    expect(screen.queryByTestId("sidebar-recent")).toBeNull();
+
+    // Ownership badges render for project & work conversations, and are omitted for free conversations.
+    const projRow = await screen.findByTestId("session-open-ses_proj");
+    const workRow = screen.getByTestId("session-open-ses_work_1");
+    const freeRow = screen.getByTestId("session-open-ses_old");
+    expect(within(projRow).getByTestId("sidebar-owner-tag").textContent).toBe("合集解说");
+    expect(within(projRow).getByTestId("sidebar-owner-tag").getAttribute("data-owner-kind")).toBe("project");
+    expect(within(workRow).getByTestId("sidebar-owner-tag").textContent).toBe("合成动画");
+    expect(within(workRow).getByTestId("sidebar-owner-tag").getAttribute("data-owner-kind")).toBe("work");
+    expect(within(freeRow).queryByTestId("sidebar-owner-tag")).toBeNull();
+
+    // Right-clicking a free conversation in flat Conversation view still offers 移到“项目名” sourced from data.projects.
+    fireEvent.contextMenu(freeRow, { clientX: 40, clientY: 160 });
+    fireEvent.click(within(screen.getByTestId("sidebar-menu")).getByRole("menuitem", { name: "移到“年度盘点”" }));
+    await waitFor(() => expect(host.of("conversation.move").at(-1)?.input).toEqual({ sessionId: "ses_old", contextId: "prj_b" }));
+
+    // Filter pills narrow accurately.
+    fireEvent.click(screen.getByTestId("sidebar-filter-conversation-project"));
+    await waitFor(() => expect(screen.queryByTestId("session-open-ses_work_1")).toBeNull());
+    expect(screen.getByTestId("session-open-ses_proj")).toBeTruthy();
+    expect(screen.queryByTestId("session-open-ses_old")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("sidebar-filter-conversation-work"));
+    await waitFor(() => expect(screen.getByTestId("session-open-ses_work_1")).toBeTruthy());
+    expect(screen.queryByTestId("session-open-ses_proj")).toBeNull();
+    expect(screen.queryByTestId("session-open-ses_old")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("sidebar-filter-conversation-free"));
+    await waitFor(() => expect(screen.getByTestId("session-open-ses_old")).toBeTruthy());
+    expect(screen.queryByTestId("session-open-ses_proj")).toBeNull();
+    expect(screen.queryByTestId("session-open-ses_work_1")).toBeNull();
   });
 });

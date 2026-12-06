@@ -1,7 +1,8 @@
 import {
-  MangaError, OBJECT_KINDS, SIDEBAR_ITEM_TYPES, contextKey, itemTypeOfView, sidebarShown,
-  type CommandEnvelope, type ContextId, type FindGroup, type FindItem, type FindType, type ObjectListKind, type ObjectRow, type RailView, type SidebarGroup, type SidebarItem, type SidebarItemType,
-  type SidebarPlace, type SidebarProgress, type SidebarSection, type SidebarView,
+  MangaError, OBJECT_KINDS, contextKey, itemTypeOfView, sidebarShown,
+  type CommandEnvelope, type ContextId, type ConversationSidebarFilter, type FindGroup, type FindItem, type FindType, type NoteSidebarFilter,
+  type ObjectListKind, type ObjectRow, type RailView, type SidebarGroup, type SidebarItem, type SidebarItemType,
+  type SidebarOwner, type SidebarPlace, type SidebarProgress, type SidebarSection, type SidebarView,
 } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import { checkOpenable, inLibrarySql } from "./library-locations.ts";
@@ -16,6 +17,10 @@ type Row = Record<string, unknown>;
 type Place = { key: string; id: ContextId; kind: "recent" | "project"; name: string | null };
 
 const RECENT_NAME = "最近";
+const SCRATCHPAD_ID = "scratchpad";
+const SCRATCHPAD_NAME = "随手记";
+/** Top-level entities listed in Home (A-157, 2026-12-06): excludes notes completely; conversation entries are further restricted to project/shared topics. */
+const HOME_ITEM_TYPES: readonly SidebarItemType[] = ["conversation", "novel", "comic", "video", "whiteboard", "mindmap", "draft", "roughcut"];
 const MEDIA = ["novel", "comic", "video"] as const;
 const isMedia = (type: SidebarItemType): type is (typeof MEDIA)[number] => (MEDIA as readonly string[]).includes(type);
 const isObjectType = (type: string): type is ObjectListKind => (OBJECT_KINDS as readonly string[]).includes(type);
@@ -124,9 +129,13 @@ export class SidebarService {
     return this.store.sqlite.prepare(sql).get(...params) as T | undefined;
   }
 
+  private activeProjects(): Array<{ id: string; name: string }> {
+    return this.all<{ id: string; name: string }>("SELECT id, name FROM projects WHERE status = 'active' ORDER BY updated_at DESC, id");
+  }
+
   /** "最近" and the projects that are not archived, in the order the sidebar shows them. */
   private places(): Place[] {
-    const projects = this.all<{ id: string; name: string }>("SELECT id, name FROM projects WHERE status = 'active' ORDER BY updated_at DESC, id");
+    const projects = this.activeProjects();
     return [{ key: "", id: null, kind: "recent", name: null }, ...projects.map((row): Place => ({ key: row.id, id: row.id, kind: "project", name: row.name }))];
   }
 
@@ -157,7 +166,7 @@ export class SidebarService {
    * Every thing of one kind each place offers (`only`: one place), newest activity first, as the entries the lists are cut from. What cannot be opened
    * (a file outside every library path or gone, A-86) is not offered, so a count is the number of rows the list holds.
    */
-  private entries(type: SidebarItemType, places: Map<string, Place>, scan: Scan, only?: string): Map<string, Entry[]> {
+  private entries(type: SidebarItemType, places: Map<string, Place>, scan: Scan, only?: string, homeOnly = false): Map<string, Entry[]> {
     const found = new Map<string, Entry[]>();
     const add = (key: string, item: SidebarItem, at: string) => {
       const list = found.get(key) ?? [];
@@ -184,6 +193,11 @@ export class SidebarService {
         const kind = String(row.kind);
         const projectId = row.k ? String(row.k) : null;
         if (!place || !scan.listedSession({ id, kind, projectId })) continue;
+        // Home shows strictly top-level conversations (A-157): project conversations inside projects and free (`shared`) conversations in "最近".
+        if (homeOnly) {
+          if (projectId !== null && kind !== "project") continue;
+          if (projectId === null && kind !== "shared") continue;
+        }
         if (kind === "resource" && row.targetId && !scan.openable(String(row.targetId))) continue;
         const isTopic = kind === "shared" || kind === "project" || (projectId === null && (kind === "work" || kind === "resource"));
         let title = String(row.title);
@@ -240,7 +254,7 @@ export class SidebarService {
           const title = workId ? workTitle(row.wTitle, row.wProjection) : shownName(String(row.title));
           add("", this.item(recent, {
             key, type, title, open: { kind: "resource", id, workId, mediaKind: type }, updatedAt: String(row.at),
-            coverId: row.coverId ? String(row.coverId) : null, progress: this.progressOf("", id, workId),
+            coverId: row.coverId ? String(row.coverId) : null, progress: this.progressOf("", id, null),
           }), String(row.at));
         }
       }
@@ -300,47 +314,6 @@ export class SidebarService {
           coverId: row.rwCover ? String(row.rwCover) : null, progress: this.progressOf(place.key, targetId, null),
         }), at);
       }
-    } else if (type === "note") {
-      const resourceOf = this.store.sqlite.prepare("SELECT work_id AS workId, kind FROM resources WHERE id = ?");
-      const workOf = this.store.sqlite.prepare("SELECT media_kind AS mediaKind FROM works WHERE id = ?");
-      // The sources of every note, read once for the list (as the dock's lists read them): its first source's file, and the first work its sources name.
-      let sources: Map<string, { resourceId: string; workId: string | null }> | null = null;
-      const sourceOf = (noteId: string) => {
-        if (!sources) {
-          sources = new Map();
-          for (const ref of this.all<Row>("SELECT f.from_object_id AS noteId, a.resource_id AS resourceId, a.work_id AS workId FROM refs f JOIN anchors a ON a.id = f.to_id WHERE f.to_kind = 'anchor' ORDER BY f.rowid")) {
-            const id = String(ref.noteId);
-            const known = sources.get(id);
-            if (!known) sources.set(id, { resourceId: String(ref.resourceId), workId: ref.workId ? String(ref.workId) : null });
-            else if (!known.workId && ref.workId) known.workId = String(ref.workId);
-          }
-        }
-        return sources.get(noteId);
-      };
-      for (const row of this.all<Row>(
-        `SELECT o.id AS id, o.title AS title, o.updated_at AS updatedAt, pm.id AS materialId, COALESCE(pm.project_id, '') AS k,
-           o.work_id AS ownWork, CASE WHEN json_valid(o.scope_json) THEN json_extract(o.scope_json, '$.resourceId') END AS scopeResource
-         FROM content_objects o
-         LEFT JOIN project_materials pm ON pm.kind = 'note' AND pm.target_id = o.id
-         WHERE o.type = 'notes.document' AND o.deleted_at IS NULL ${one ? "AND COALESCE(pm.project_id, '') = ?" : ""}`, ...(one ? [only] : []))) {
-        const place = places.get(String(row.k));
-        if (!place) continue;
-        // Where its dock lists it (A-148, A-156): the project that holds it; in 最近 the work it is about (even when all of the work's files are outside
-        // library locations, so Work Home shows the outside-library guidance), else the openable file of no work it is about. The owner is read
-        // as the dock's own lists read it (the note's work, its first source, the file it was written beside).
-        let dockPlace: SidebarPlace | undefined;
-        if (row.k) dockPlace = { kind: "project", id: String(row.k) };
-        else {
-          const source = sourceOf(String(row.id));
-          const resourceId = source?.resourceId ?? (row.scopeResource ? String(row.scopeResource) : null);
-          const resource = resourceId ? resourceOf.get(resourceId) as { workId: string | null; kind: string } | undefined : undefined;
-          const workId = row.ownWork ? String(row.ownWork) : source?.workId ?? resource?.workId ?? null;
-          const work = workId ? workOf.get(workId) as { mediaKind: string | null } | undefined : undefined;
-          if (workId && work) dockPlace = { kind: "work", id: workId, mediaKind: work.mediaKind };
-          else if (resourceId && resource && !resource.workId && scan.openable(resourceId)) dockPlace = { kind: "resource", id: resourceId, mediaKind: resource.kind };
-        }
-        add(place.key, this.item(place, { key: `note:${row.id}`, type, title: String(row.title), open: { kind: "note", id: String(row.id), ...(dockPlace ? { place: dockPlace } : {}) }, updatedAt: String(row.updatedAt), materialId: row.materialId ? String(row.materialId) : null }), String(row.updatedAt));
-      }
     } else if (isObjectType(type)) {
       for (const row of this.all<Row>(`SELECT id, title, updated_at AS updatedAt, project_id AS k FROM ${OBJECT_TABLE[type]} WHERE project_id IS NOT NULL ${one ? "AND project_id = ?" : ""}`, ...(one ? [only] : []))) {
         // The objects of a project belong to the project: "最近" has none.
@@ -353,11 +326,11 @@ export class SidebarService {
     return found;
   }
 
-  /** The things each place offers of the kinds asked for: per kind, and (`all`) every kind in one list by latest activity (A-103). */
-  private lists(types: readonly SidebarItemType[], places: Map<string, Place>, scan: Scan, only?: string): Map<string, Map<SidebarItemType | "all", Entry[]>> {
+  /** The things each place offers of the kinds asked for: per kind, and (`all`) every kind in one list by latest activity (A-103, A-157). */
+  private lists(types: readonly SidebarItemType[], places: Map<string, Place>, scan: Scan, only?: string, homeOnly = false): Map<string, Map<SidebarItemType | "all", Entry[]>> {
     const found = new Map<string, Map<SidebarItemType | "all", Entry[]>>();
     for (const type of types) {
-      for (const [key, list] of this.entries(type, places, scan, only)) {
+      for (const [key, list] of this.entries(type, places, scan, only, homeOnly)) {
         const inner = found.get(key) ?? new Map<SidebarItemType | "all", Entry[]>();
         inner.set(type, list);
         found.set(key, inner);
@@ -367,6 +340,209 @@ export class SidebarService {
       for (const inner of found.values()) inner.set("all", [...inner.values()].flat().sort(byActivity));
     }
     return found;
+  }
+
+  /**
+   * Note view (`view === "note"`, A-157 / #210): groups every non-deleted note by its work (canonicalized across Bangumi virtual entry siblings so
+   * a work referenced by multiple projects appears once with all its notes) plus a bottom "随手记" bucket for work-less notes (omitted when empty
+   * or under `noteFilter === "project"`).
+   */
+  private noteBuckets(scan: Scan, noteFilter: NoteSidebarFilter, contextId: ContextId): Array<{ groupId: string; kind: "work" | "scratchpad"; mediaKind: string | null; name: string; entries: Entry[] }> {
+    const filterByProject = noteFilter === "project" && Boolean(contextId) && Boolean(this.one("SELECT 1 FROM projects WHERE id = ?", contextId));
+    const allowedWorkIds = new Set<string>();
+    const familyMemo = new Map<string, string[]>();
+    const familyOf = (workId: string): string[] => {
+      let family = familyMemo.get(workId);
+      if (!family) {
+        family = resolveWorkFamily(this.store, workId);
+        familyMemo.set(workId, family);
+      }
+      return family;
+    };
+    if (filterByProject && contextId) {
+      const directWorks = this.all<{ id: string }>("SELECT target_id AS id FROM project_materials WHERE project_id = ? AND kind = 'work'", contextId);
+      const resourceWorks = this.all<{ id: string }>(
+        "SELECT DISTINCT r.work_id AS id FROM project_materials pm JOIN resources r ON r.id = pm.target_id WHERE pm.project_id = ? AND pm.kind = 'resource' AND r.work_id IS NOT NULL",
+        contextId,
+      );
+      for (const row of [...directWorks, ...resourceWorks]) {
+        for (const fid of familyOf(row.id)) allowedWorkIds.add(fid);
+      }
+    }
+
+    const resourcesMap = new Map(this.all<{ id: string; workId: string | null; kind: string }>("SELECT id, work_id AS workId, kind FROM resources").map((row) => [row.id, row]));
+    const worksMap = new Map(this.all<{ id: string; title: string; projection: string; mediaKind: string | null }>("SELECT id, title, projection_json AS projection, media_kind AS mediaKind FROM works").map((row) => [row.id, row]));
+    const removedWorksMap = new Map(this.all<{ id: string; title: string }>("SELECT id, title FROM removed_works").map((row) => [row.id, row.title]));
+    const sources = new Map<string, { resourceId: string; workId: string | null }>();
+    for (const ref of this.all<Row>("SELECT f.from_object_id AS noteId, a.resource_id AS resourceId, a.work_id AS workId FROM refs f JOIN anchors a ON a.id = f.to_id WHERE f.to_kind = 'anchor' ORDER BY f.rowid")) {
+      const id = String(ref.noteId);
+      const known = sources.get(id);
+      if (!known) sources.set(id, { resourceId: String(ref.resourceId), workId: ref.workId ? String(ref.workId) : null });
+      else if (!known.workId && ref.workId) known.workId = String(ref.workId);
+    }
+
+    const recentPlace: Place = { key: "", id: null, kind: "recent", name: null };
+    const workBuckets = new Map<string, { groupId: string; mediaKind: string | null; name: string; entries: Entry[] }>();
+    const scratchpadEntries: Entry[] = [];
+
+    for (const row of this.all<{ id: string; title: string; updatedAt: string; ownWork: string | null; scopeResource: string | null }>(
+      `SELECT o.id AS id, o.title AS title, o.updated_at AS updatedAt, o.work_id AS ownWork,
+         CASE WHEN json_valid(o.scope_json) THEN json_extract(o.scope_json, '$.resourceId') END AS scopeResource
+       FROM content_objects o
+       WHERE o.type = 'notes.document' AND o.deleted_at IS NULL`,
+    )) {
+      const source = sources.get(row.id);
+      const resourceId = source?.resourceId ?? row.scopeResource ?? null;
+      const resource = resourceId ? resourcesMap.get(resourceId) : undefined;
+      const rawWorkId = row.ownWork ?? source?.workId ?? resource?.workId ?? null;
+      if (rawWorkId) {
+        const family = familyOf(rawWorkId);
+        if (filterByProject && !family.some((fid) => allowedWorkIds.has(fid))) continue;
+        const canonicalId = family.find((fid) => worksMap.has(fid)) ?? family[0] ?? rawWorkId;
+        const liveWork = worksMap.get(canonicalId) ?? worksMap.get(rawWorkId);
+        const name = liveWork ? workTitle(liveWork.title, liveWork.projection) : (removedWorksMap.get(canonicalId) ?? removedWorksMap.get(rawWorkId) ?? rawWorkId);
+        const mediaKind = liveWork?.mediaKind ?? null;
+        const dockPlace: SidebarPlace | undefined = liveWork ? { kind: "work", id: liveWork.id, mediaKind } : undefined;
+        let bucket = workBuckets.get(canonicalId);
+        if (!bucket) {
+          bucket = { groupId: canonicalId, mediaKind, name, entries: [] };
+          workBuckets.set(canonicalId, bucket);
+        }
+        bucket.entries.push({
+          at: row.updatedAt,
+          item: this.item(recentPlace, {
+            key: `note:${row.id}`,
+            type: "note",
+            title: row.title,
+            detail: name,
+            open: { kind: "note", id: row.id, ...(dockPlace ? { place: dockPlace } : {}) },
+            updatedAt: row.updatedAt,
+            materialId: null,
+          }),
+        });
+      } else {
+        if (filterByProject) continue;
+        const dockPlace: SidebarPlace | undefined = resourceId && resource && !resource.workId && scan.openable(resourceId)
+          ? { kind: "resource", id: resourceId, mediaKind: resource.kind }
+          : undefined;
+        scratchpadEntries.push({
+          at: row.updatedAt,
+          item: this.item(recentPlace, {
+            key: `note:${row.id}`,
+            type: "note",
+            title: row.title,
+            detail: null,
+            open: { kind: "note", id: row.id, ...(dockPlace ? { place: dockPlace } : {}) },
+            updatedAt: row.updatedAt,
+            materialId: null,
+          }),
+        });
+      }
+    }
+
+    const sortedWorks: Array<{ groupId: string; kind: "work" | "scratchpad"; mediaKind: string | null; name: string; entries: Entry[] }> = [];
+    for (const bucket of workBuckets.values()) {
+      bucket.entries.sort(byActivity);
+      sortedWorks.push({ ...bucket, kind: "work" });
+    }
+    sortedWorks.sort((a, b) => {
+      const atA = a.entries[0]?.at ?? "";
+      const atB = b.entries[0]?.at ?? "";
+      if (atA !== atB) return atA < atB ? 1 : -1;
+      return a.groupId.localeCompare(b.groupId);
+    });
+    if (scratchpadEntries.length > 0) {
+      scratchpadEntries.sort(byActivity);
+      sortedWorks.push({ groupId: SCRATCHPAD_ID, kind: "scratchpad", mediaKind: null, name: SCRATCHPAD_NAME, entries: scratchpadEntries });
+    }
+    return sortedWorks;
+  }
+
+  /**
+   * Conversation view (`view === "conversation"`, A-157 / #210): flat recency timeline across active projects, works/resources, and free chats,
+   * with lightweight ownership tags and filter support (`all` | `project` | `work` | `free`).
+   */
+  private conversationEntries(scan: Scan, filter: ConversationSidebarFilter): { entries: Entry[]; projects: Array<{ id: string; name: string }> } {
+    const projects = this.activeProjects();
+    const projectNames = new Map(projects.map((p) => [p.id, p.name]));
+    const entries: Entry[] = [];
+    for (const row of this.all<Row>(
+      `SELECT s.id AS id, s.title AS title, s.kind AS kind, s.target_id AS targetId, s.updated_at AS updatedAt, COALESCE(s.project_id, '') AS k,
+         r.title AS resourceTitle, r.ordinal_label AS resourceOrdinal,
+         COALESCE(rw.title, remw.title) AS resourceWorkTitle, rw.projection_json AS resourceWorkProjection,
+         COALESCE(w.title, remw2.title) AS workTitle, w.projection_json AS workProjection,
+         w.id AS liveWork, w.media_kind AS liveWorkMedia, r.work_id AS resourceWork, r.kind AS resourceKind
+       FROM agent_sessions s
+       LEFT JOIN projects p ON p.id = s.project_id
+       LEFT JOIN resources r ON s.kind = 'resource' AND r.id = s.target_id
+       LEFT JOIN works rw ON rw.id = r.work_id
+       LEFT JOIN removed_works remw ON remw.id = r.work_id
+       LEFT JOIN works w ON s.kind = 'work' AND w.id = s.target_id
+       LEFT JOIN removed_works remw2 ON s.kind = 'work' AND remw2.id = s.target_id
+       WHERE s.project_id IS NULL OR p.status = 'active'`)) {
+      const id = String(row.id);
+      const kind = String(row.kind);
+      const projectId = row.k ? String(row.k) : null;
+      if (!scan.listedSession({ id, kind, projectId })) continue;
+      if (kind === "resource" && row.targetId && !scan.openable(String(row.targetId))) continue;
+      const isTopic = kind === "shared" || kind === "project" || (projectId === null && (kind === "work" || kind === "resource"));
+      let title = String(row.title);
+      let detail: string | null = null;
+      let workLabel: string | null = null;
+      if (row.resourceTitle) {
+        const raw = String(row.resourceTitle);
+        const parent = row.resourceWorkTitle ? workTitle(row.resourceWorkTitle, row.resourceWorkProjection) : null;
+        const ordinal = row.resourceOrdinal ? String(row.resourceOrdinal) : null;
+        const formatted = formatResourceDisplayName({ resourceTitle: raw, workTitle: parent, ordinalLabel: ordinal });
+        workLabel = parent ?? formatted;
+        if (projectId === null && title !== raw && title !== formatted) {
+          detail = formatted;
+        } else {
+          title = formatted;
+          detail = resourceDetail(raw, title, parent, ordinal);
+        }
+      } else if (row.workTitle) {
+        const wTitle = workTitle(row.workTitle, row.workProjection);
+        workLabel = wTitle;
+        if (projectId === null && title !== wTitle) {
+          detail = wTitle;
+        } else {
+          title = wTitle;
+        }
+      }
+      const owner: SidebarOwner = projectId !== null
+        ? { kind: "project", label: projectNames.get(projectId) ?? null }
+        : kind === "work" || kind === "resource"
+          ? { kind: "work", label: workLabel }
+          : { kind: "free", label: null };
+      if (filter !== "all" && owner.kind !== filter) continue;
+
+      const dockPlace: SidebarPlace | undefined = kind === "project" && projectId
+        ? { kind: "project", id: projectId }
+        : projectId === null && kind === "work" && row.liveWork
+          ? { kind: "work", id: String(row.targetId), mediaKind: row.liveWorkMedia ? String(row.liveWorkMedia) : null }
+          : projectId === null && kind === "resource" && row.resourceKind && !row.resourceWork
+            ? { kind: "resource", id: String(row.targetId), mediaKind: String(row.resourceKind) }
+            : undefined;
+      const place: Place = projectId
+        ? { key: projectId, id: projectId, kind: "project", name: projectNames.get(projectId) ?? null }
+        : { key: "", id: null, kind: "recent", name: null };
+      entries.push({
+        at: String(row.updatedAt),
+        item: this.item(place, {
+          key: `conversation:${id}`,
+          type: "conversation",
+          title,
+          detail,
+          owner,
+          open: { kind: "conversation", id, general: isTopic, ...(dockPlace ? { place: dockPlace } : {}) },
+          updatedAt: String(row.updatedAt),
+          running: scan.active().has(id),
+        }),
+      });
+    }
+    entries.sort(byActivity);
+    return { entries, projects };
   }
 
   private downloads(cursor: string | undefined, limit: number): SidebarSection {
@@ -425,40 +601,82 @@ export class SidebarService {
     return result;
   }
 
-  /** The sidebar of one view (`workspace.sidebar`). */
-  sidebar(input: { view: RailView; perGroup?: number; open?: ContextId[] }): SidebarView {
+  /** The sidebar of one view (`workspace.sidebar`, A-157). */
+  sidebar(input: { view: RailView; perGroup?: number; open?: ContextId[]; contextId?: ContextId; noteFilter?: NoteSidebarFilter; conversationFilter?: ConversationSidebarFilter }): SidebarView {
     const perGroup = input.perGroup ?? sidebarShown(input.view);
-    if (input.view === "downloads") return { view: input.view, groups: [], downloads: this.downloads(undefined, perGroup) };
+    if (input.view === "downloads") return { view: input.view, groups: [], conversations: null, downloads: this.downloads(undefined, perGroup) };
     const scan = new Scan(this.store);
+    if (input.view === "note") {
+      const buckets = this.noteBuckets(scan, input.noteFilter ?? "all", input.contextId ?? null);
+      const groups: SidebarGroup[] = buckets.map((bucket) => {
+        const { items, next } = cut(bucket.entries, undefined, perGroup);
+        return {
+          contextId: null,
+          kind: bucket.kind,
+          groupId: bucket.groupId,
+          ...(bucket.kind === "work" ? { mediaKind: bucket.mediaKind } : {}),
+          name: bucket.name,
+          sections: [{ type: "note", total: bucket.entries.length, items, loaded: true, nextCursor: next }],
+        };
+      });
+      return { view: input.view, groups, conversations: null, downloads: null };
+    }
+    if (input.view === "conversation") {
+      const { entries, projects } = this.conversationEntries(scan, input.conversationFilter ?? "all");
+      const { items, next } = cut(entries, undefined, perGroup);
+      return {
+        view: input.view,
+        groups: [],
+        conversations: { type: "conversation", total: entries.length, items, loaded: true, nextCursor: next },
+        projects,
+        downloads: null,
+      };
+    }
     const own = itemTypeOfView(input.view);
+    const homeOnly = input.view === "home";
     const places = this.places();
-    const lists = this.lists(own ? [own] : SIDEBAR_ITEM_TYPES, new Map(places.map((place) => [place.key, place])), scan);
+    const lists = this.lists(own ? [own] : HOME_ITEM_TYPES, new Map(places.map((place) => [place.key, place])), scan, undefined, homeOnly);
     const wanted = input.open ? new Set(input.open.map(contextKey)) : null;
     const groups: SidebarGroup[] = [];
     for (const place of places) {
       // The objects of a project belong to the project: a view of them has no "最近".
       if (place.kind === "recent" && own && isObjectType(own)) continue;
-      // The home lists every kind in one list (A-103); a view of one kind lists the place even when it is empty, so it can say so.
+      // The home lists top-level kinds in one mixed list (A-103, A-157); a view of one kind lists the place even when it is empty, so it can say so.
       const type: SidebarItemType | "all" = own ?? "all";
       const list = lists.get(place.key)?.get(type) ?? [];
       const open = wanted === null || wanted.has(place.key);
       const { items, next } = open ? cut(list, undefined, perGroup) : { items: [], next: null };
       groups.push({ contextId: place.id, kind: place.kind, name: place.name ?? RECENT_NAME, sections: [{ type, total: list.length, items, loaded: open || list.length === 0, nextCursor: next }] });
     }
-    return { view: input.view, groups, downloads: null };
+    return { view: input.view, groups, conversations: null, downloads: null };
   }
 
-  /** More of one list (`workspace.items`). A project that is gone answers with an empty list: what was asked for may have been deleted a moment ago. */
-  items(input: { view: RailView; contextId: ContextId; type?: SidebarItemType; limit: number; cursor?: string }): { type: SidebarItemType | "download" | "all"; contextId: ContextId; total: number; items: SidebarItem[]; nextCursor: string | null } {
+  /** More of one list (`workspace.items`, A-157). A project or group that is gone answers with an empty list. */
+  items(input: { view: RailView; contextId: ContextId; type?: SidebarItemType; groupId?: string; conversationFilter?: ConversationSidebarFilter; limit: number; cursor?: string }): { type: SidebarItemType | "download" | "all"; contextId: ContextId; total: number; items: SidebarItem[]; nextCursor: string | null } {
     if (input.view === "downloads") {
       const section = this.downloads(input.cursor, input.limit);
       return { type: "download", contextId: null, total: section.total, items: section.items, nextCursor: section.nextCursor };
     }
+    const scan = new Scan(this.store);
+    if (input.view === "note") {
+      if (!input.groupId) return { type: "note", contextId: input.contextId, total: 0, items: [], nextCursor: null };
+      const bucket = this.noteBuckets(scan, "all", null).find((item) => item.groupId === input.groupId);
+      if (!bucket) return { type: "note", contextId: input.contextId, total: 0, items: [], nextCursor: null };
+      const { items, next } = cut(bucket.entries, input.cursor, input.limit);
+      return { type: "note", contextId: input.contextId, total: bucket.entries.length, items, nextCursor: next };
+    }
+    if (input.view === "conversation") {
+      const { entries } = this.conversationEntries(scan, input.conversationFilter ?? "all");
+      const { items, next } = cut(entries, input.cursor, input.limit);
+      return { type: "conversation", contextId: input.contextId, total: entries.length, items, nextCursor: next };
+    }
     const own = itemTypeOfView(input.view) ?? input.type ?? null;
     const type: SidebarItemType | "all" = own ?? "all";
+    const homeOnly = input.view === "home";
+    if (homeOnly && own === "note") return { type: "note", contextId: input.contextId, total: 0, items: [], nextCursor: null };
     const place = this.place(input.contextId);
     if (!place || (place.kind === "recent" && own && isObjectType(own))) return { type, contextId: input.contextId, total: 0, items: [], nextCursor: null };
-    const list = this.lists(own ? [own] : SIDEBAR_ITEM_TYPES, new Map([[place.key, place]]), new Scan(this.store), place.key).get(place.key)?.get(type) ?? [];
+    const list = this.lists(own ? [own] : HOME_ITEM_TYPES, new Map([[place.key, place]]), scan, place.key, homeOnly).get(place.key)?.get(type) ?? [];
     const { items, next } = cut(list, input.cursor, input.limit);
     return { type, contextId: input.contextId, total: list.length, items, nextCursor: next };
   }

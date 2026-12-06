@@ -40,7 +40,7 @@ export type Openers = {
   projectMaterial(material: { kind: string; targetId: string; opens?: { resourceId: string; mediaKind: string; workId: string | null; position?: { kind: "temporal"; startMs: number } | { kind: "image"; pageId: string } } }): void;
   embed(item: { targetKind: string; targetId: string; locator: { blockId?: string; nodeId?: string } }): Promise<void>;
   /** A conversation as a tab; one of another context makes that context the one on screen first. */
-  conversation(sessionId: string, options?: { contextId?: string | null; title?: string }): Promise<void>;
+  conversation(sessionId: string, options?: { contextId?: string | null; title?: string; background?: boolean }): Promise<void>;
   /** A conversation of the history is continued: it becomes the context's current one and opens as a tab. */
   resumeConversation(sessionId: string): Promise<void>;
   /** Something the sidebar or the search found, in the context it belongs to and as the tab of its kind (交互设计 2.10); one of another context makes that context the one on screen first. */

@@ -22,10 +22,24 @@ export const workDetail = (id: string, kind: "video" | "comic", title: string, r
 export type ContextRow = { contextId: string | null; kind: "recent" | "project"; name: string; status?: "active" | "archived"; conversationCount?: number; tabCount?: number; lastActivityAt?: string | null };
 
 /** A thing the synthetic sidebar lists besides the conversations (which come from the session table): a work, a note, a whiteboard … */
-export type HostItem = { type: "novel" | "comic" | "video" | "note" | "whiteboard" | "mindmap" | "draft" | "roughcut"; id: string; title: string; contextId?: string | null; updatedAt?: string; detail?: string | null; coverId?: string | null; progress?: SidebarProgress | null; place?: SidebarPlace };
+export type HostItem = {
+  type: "novel" | "comic" | "video" | "note" | "whiteboard" | "mindmap" | "draft" | "roughcut";
+  id: string;
+  title: string;
+  contextId?: string | null;
+  updatedAt?: string;
+  detail?: string | null;
+  coverId?: string | null;
+  progress?: SidebarProgress | null;
+  place?: SidebarPlace;
+  workId?: string | null;
+  workTitle?: string | null;
+  mediaKind?: string | null;
+};
 
 const OPEN_KIND: Record<HostItem["type"], string> = { novel: "work", comic: "work", video: "work", note: "note", whiteboard: "whiteboard", mindmap: "mindmap", draft: "draft", roughcut: "roughcut" };
 const ITEM_TYPES: ReadonlyArray<"conversation" | HostItem["type"]> = ["conversation", "novel", "comic", "video", "note", "whiteboard", "mindmap", "draft", "roughcut"];
+const HOME_ITEM_TYPES: ReadonlyArray<"conversation" | HostItem["type"]> = ["conversation", "novel", "comic", "video", "whiteboard", "mindmap", "draft", "roughcut"];
 
 export type HostOptions = {
   overrides?: Record<string, Handler>;
@@ -95,13 +109,24 @@ export function contextHandlers(options: Pick<HostOptions, "facets" | "projects"
 
   // ---- what the sidebar lists: the conversations of the session table, and the items the test gave ----
   const projectName = (id: string | null) => (options.projects ?? []).find((project) => project.id === id)?.name ?? null;
-  const itemOf = (type: (typeof ITEM_TYPES)[number], id: string) => {
+  const itemOf = (type: (typeof ITEM_TYPES)[number], id: string, includeOwner = false) => {
     if (type === "conversation") {
       const row = sessions.find((session) => session.sessionId === id)!;
       const contextId = (row.contextId as string | null) ?? null;
+      const kind = String(row.kind);
+      const isTopic = kind === "shared" || kind === "project" || (contextId === null && (kind === "work" || kind === "resource"));
+      const owner = includeOwner
+        ? ((row.owner as { kind: "project" | "work" | "free"; label: string | null } | undefined)
+          ?? (contextId !== null
+            ? { kind: "project" as const, label: projectName(contextId) }
+            : kind === "work" || kind === "resource"
+              ? { kind: "work" as const, label: (row.detail as string | null | undefined) ?? String(row.title) }
+              : { kind: "free" as const, label: null }))
+        : undefined;
       return {
         key: `conversation:${id}`, type, title: String(row.title), detail: (row.detail as string | null | undefined) ?? null,
-        open: { kind: "conversation", id, general: row.kind === "shared" || row.kind === "project", ...(row.place ? { place: row.place as SidebarPlace } : {}) }, contextId, contextName: projectName(contextId),
+        ...(owner ? { owner } : {}),
+        open: { kind: "conversation", id, general: isTopic, ...(row.place ? { place: row.place as SidebarPlace } : {}) }, contextId, contextName: projectName(contextId),
         updatedAt: String(row.updatedAt ?? "2026-01-01T00:00:00.000Z"), running: row.activeRunStatus === "running", materialId: null, coverId: null, progress: null,
       };
     }
@@ -113,22 +138,93 @@ export function contextHandlers(options: Pick<HostOptions, "facets" | "projects"
       updatedAt: found.updatedAt ?? "2026-01-01T00:00:00.000Z", running: false, materialId: contextId ? `mat_${id}` : null, coverId: found.coverId ?? null, progress: found.progress ?? null,
     };
   };
-  /** The ids of one kind in one context, newest first. A conversation is listed when it is a general one or something was asked in it, and not when it is about a file that is outside every library path (`openState: "outside"`). */
-  const idsOf = (type: (typeof ITEM_TYPES)[number], contextId: string | null) => {
+  /** The ids of one kind in one context, newest first. Home (`homeOnly`) keeps only top-level project/free conversations and excludes notes (A-157). */
+  const idsOf = (type: (typeof ITEM_TYPES)[number], contextId: string | null, homeOnly = false) => {
     if (type === "conversation") {
       return sessions
-        .filter((row) => ((row.contextId as string | null) ?? null) === contextId && row.openState !== "outside" && (row.kind === "shared" || row.kind === "project" || Number(row.runCount ?? 0) > 0))
+        .filter((row) => {
+          if (((row.contextId as string | null) ?? null) !== contextId) return false;
+          if (row.openState === "outside") return false;
+          if (homeOnly) {
+            if (contextId !== null && row.kind !== "project") return false;
+            if (contextId === null && row.kind !== "shared") return false;
+          }
+          return row.kind === "shared" || row.kind === "project" || (contextId === null && (row.kind === "work" || row.kind === "resource")) || Number(row.runCount ?? 0) > 0;
+        })
         .sort((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")))
         .map((row) => String(row.sessionId));
     }
+    if (homeOnly && type === "note") return [];
     return (options.items ?? []).filter((item) => item.type === type && (item.contextId ?? null) === contextId).sort((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? ""))).map((item) => item.id);
   };
-  /** The things of a list: one kind, or (`all`, the home) every kind by latest activity, as the main process lists them (A-103). */
-  const listOf = (type: (typeof ITEM_TYPES)[number] | "all", contextId: string | null) => (type === "all"
-    ? ITEM_TYPES.flatMap((kind) => idsOf(kind, contextId).map((id) => itemOf(kind, id))).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)) || a.key.localeCompare(b.key))
-    : idsOf(type, contextId).map((id) => itemOf(type, id)));
-  const sectionOf = (type: (typeof ITEM_TYPES)[number] | "all", contextId: string | null, wanted: boolean, perGroup: number) => {
-    const all = listOf(type, contextId);
+  /** The things of a list: one kind, or (`all`, the home) top-level kinds by latest activity (A-103, A-157). */
+  const listOf = (type: (typeof ITEM_TYPES)[number] | "all", contextId: string | null, homeOnly = false) => (type === "all"
+    ? HOME_ITEM_TYPES.flatMap((kind) => idsOf(kind, contextId, true).map((id) => itemOf(kind, id))).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)) || a.key.localeCompare(b.key))
+    : idsOf(type, contextId, homeOnly).map((id) => itemOf(type, id)));
+  const noteBuckets = (noteFilter: string, contextId: string | null) => {
+    const filterByProject = noteFilter === "project" && Boolean(contextId);
+    const allowedWorks = new Set<string>();
+    if (filterByProject && contextId) {
+      for (const item of options.items ?? []) {
+        if ((item.contextId ?? null) !== contextId) continue;
+        if (item.type === "novel" || item.type === "comic" || item.type === "video") {
+          allowedWorks.add(item.workId ?? item.id);
+        }
+      }
+    }
+    const seen = new Set<string>();
+    const workBuckets = new Map<string, { groupId: string; kind: "work"; mediaKind: string | null; name: string; items: ReturnType<typeof itemOf>[] }>();
+    const scratchpad: ReturnType<typeof itemOf>[] = [];
+    for (const item of options.items ?? []) {
+      if (item.type !== "note" || seen.has(item.id)) continue;
+      seen.add(item.id);
+      const workId = item.workId ?? (item.place?.kind === "work" ? item.place.id : null);
+      const mediaKind = item.mediaKind ?? (item.place?.kind === "work" ? (item.place.mediaKind ?? null) : null);
+      const workName = item.workTitle ?? item.detail ?? (workId ? `作品 ${workId}` : null);
+      const built = {
+        ...itemOf("note", item.id),
+        contextId: null,
+        contextName: null,
+        materialId: null,
+        detail: workId ? workName : null,
+      };
+      if (workId) {
+        if (filterByProject && !allowedWorks.has(workId)) continue;
+        const bucket = workBuckets.get(workId) ?? { groupId: workId, kind: "work" as const, mediaKind, name: workName ?? workId, items: [] };
+        bucket.items.push(built);
+        workBuckets.set(workId, bucket);
+      } else if (!filterByProject) {
+        scratchpad.push(built);
+      }
+    }
+    const sortNotes = (list: ReturnType<typeof itemOf>[]) => list.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)) || a.key.localeCompare(b.key));
+    const groups: Array<{ groupId: string; kind: "work" | "scratchpad"; mediaKind: string | null; name: string; items: ReturnType<typeof itemOf>[] }> = [];
+    for (const bucket of workBuckets.values()) {
+      sortNotes(bucket.items);
+      groups.push(bucket);
+    }
+    groups.sort((a, b) => String(b.items[0]?.updatedAt ?? "").localeCompare(String(a.items[0]?.updatedAt ?? "")) || a.groupId.localeCompare(b.groupId));
+    if (scratchpad.length > 0) {
+      sortNotes(scratchpad);
+      groups.push({ groupId: "scratchpad", kind: "scratchpad", mediaKind: null, name: "随手记", items: scratchpad });
+    }
+    return groups;
+  };
+  const conversationList = (filter: string) => {
+    const activeIds = new Set((options.projects ?? []).map((p) => p.id));
+    return sessions
+      .filter((row) => {
+        const ctx = (row.contextId as string | null) ?? null;
+        if (ctx !== null && !activeIds.has(ctx)) return false;
+        if (row.openState === "outside") return false;
+        return row.kind === "shared" || row.kind === "project" || (ctx === null && (row.kind === "work" || row.kind === "resource")) || Number(row.runCount ?? 0) > 0;
+      })
+      .map((row) => itemOf("conversation", String(row.sessionId), true))
+      .filter((item) => filter === "all" || item.owner?.kind === filter)
+      .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)) || a.key.localeCompare(b.key));
+  };
+  const sectionOf = (type: (typeof ITEM_TYPES)[number] | "all", contextId: string | null, wanted: boolean, perGroup: number, homeOnly = false) => {
+    const all = listOf(type, contextId, homeOnly);
     const first = all.slice(0, perGroup);
     return { type, total: all.length, items: wanted ? first : [], loaded: wanted || all.length === 0, nextCursor: wanted && all.length > first.length ? String(first.length) : null };
   };
@@ -136,23 +232,67 @@ export function contextHandlers(options: Pick<HostOptions, "facets" | "projects"
     const view = String(input.view);
     const perGroup = Number(input.perGroup ?? sidebarShown(view as RailView));
     const open = input.open as Array<string | null> | undefined;
+    if (view === "downloads") return { view, groups: [], conversations: null, downloads: { type: "download", total: 0, items: [], loaded: true, nextCursor: null } };
+    if (view === "note") {
+      const buckets = noteBuckets(String(input.noteFilter ?? "all"), (input.contextId as string | null | undefined) ?? null);
+      return {
+        view,
+        groups: buckets.map((bucket) => {
+          const first = bucket.items.slice(0, perGroup);
+          return {
+            contextId: null,
+            kind: bucket.kind,
+            groupId: bucket.groupId,
+            ...(bucket.kind === "work" ? { mediaKind: bucket.mediaKind } : {}),
+            name: bucket.name,
+            sections: [{ type: "note", total: bucket.items.length, items: first, loaded: true, nextCursor: bucket.items.length > first.length ? String(first.length) : null }],
+          };
+        }),
+        conversations: null,
+        downloads: null,
+      };
+    }
+    if (view === "conversation") {
+      const all = conversationList(String(input.conversationFilter ?? "all"));
+      const first = all.slice(0, perGroup);
+      return {
+        view,
+        groups: [],
+        conversations: { type: "conversation", total: all.length, items: first, loaded: true, nextCursor: all.length > first.length ? String(first.length) : null },
+        projects: options.projects ?? [],
+        downloads: null,
+      };
+    }
     const type = view === "home" ? "all" as const : (view as (typeof ITEM_TYPES)[number]);
+    const homeOnly = view === "home";
     const place = (contextId: string | null, kind: "recent" | "project", name: string) => {
       const wanted = !open || open.some((key) => (key ?? null) === contextId);
-      return { contextId, kind, name, sections: [sectionOf(type, contextId, wanted, perGroup)] };
+      return { contextId, kind, name, sections: [sectionOf(type, contextId, wanted, perGroup, homeOnly)] };
     };
-    if (view === "downloads") return { view, groups: [], downloads: { type: "download", total: 0, items: [], loaded: true, nextCursor: null } };
     const isObject = ["whiteboard", "mindmap", "draft", "roughcut"].includes(view);
     const projectGroups = (options.projects ?? []).map((project) => place(project.id, "project", project.name));
-    return { view, groups: isObject ? projectGroups : [...projectGroups, place(null, "recent", "最近")], downloads: null };
+    return { view, groups: isObject ? projectGroups : [...projectGroups, place(null, "recent", "最近")], conversations: null, downloads: null };
   };
   const handlers: Record<string, Handler> = {
     "workspace.sidebar": sidebar,
     "workspace.items": (input) => {
-      const type = (input.type ?? (input.view === "home" ? "all" : input.view)) as (typeof ITEM_TYPES)[number] | "all";
-      const all = listOf(type, (input.contextId as string | null) ?? null);
+      const view = String(input.view);
       const start = Number(input.cursor ?? 0);
       const limit = Number(input.limit ?? 20);
+      if (view === "note") {
+        const groupId = input.groupId ? String(input.groupId) : "";
+        const bucket = groupId ? noteBuckets("all", null).find((item) => item.groupId === groupId) : undefined;
+        const all = bucket?.items ?? [];
+        const page = all.slice(start, start + limit);
+        return { type: "note", total: all.length, items: page, nextCursor: start + page.length < all.length ? String(start + page.length) : null };
+      }
+      if (view === "conversation") {
+        const all = conversationList(String(input.conversationFilter ?? "all"));
+        const page = all.slice(start, start + limit);
+        return { type: "conversation", total: all.length, items: page, nextCursor: start + page.length < all.length ? String(start + page.length) : null };
+      }
+      const type = (input.type ?? (view === "home" ? "all" : view)) as (typeof ITEM_TYPES)[number] | "all";
+      const all = listOf(type, (input.contextId as string | null) ?? null, view === "home");
       const page = all.slice(start, start + limit);
       return { type, total: all.length, items: page, nextCursor: start + page.length < all.length ? String(start + page.length) : null };
     },

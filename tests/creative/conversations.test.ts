@@ -167,8 +167,8 @@ describe("AT-127 a conversation is named by the first thing said in it (A-127)",
     const named = (await current(ctx, null))!;
     expect(named.title).toBe("这一集 里的反派 动机是什么？为什么他最…");
     // The sidebar and the tab read the same name.
-    const listed = ok<{ groups: Array<{ sections: Array<{ items: Array<{ open: { id: string }; title: string }> }> }> }>(await run(ctx, "workspace.sidebar", { view: "conversation" }));
-    expect(listed.groups.flatMap((group) => group.sections.flatMap((section) => section.items)).find((item) => item.open.id === first.sessionId)?.title).toBe(named.title);
+    const listed = ok<{ conversations: { items: Array<{ open: { id: string }; title: string }> } | null }>(await run(ctx, "workspace.sidebar", { view: "conversation" }));
+    expect(listed.conversations?.items.find((item) => item.open.id === first.sessionId)?.title).toBe(named.title);
     // The second message does not rename it.
     await say(ctx, first.sessionId, "再问一句");
     expect((await current(ctx, null))!.title).toBe(named.title);
