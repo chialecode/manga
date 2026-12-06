@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Background, BackgroundVariant, ConnectionMode, Controls, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState, useReactFlow, type Connection, type OnSelectionChangeParams } from "@xyflow/react";
+import { Background, BackgroundVariant, ConnectionMode, Controls, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState, useReactFlow, type Connection, type FitViewOptions, type OnSelectionChangeParams } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowDownToLine, ArrowUpToLine, BoxSelect, Group, Hand, Grid3x3, Link2, Plus, Redo2, StickyNote, Trash2, Type, Undo2, Ungroup } from "lucide-react";
 import type { WhiteboardActionInput } from "@manga/contracts/canvas";
@@ -28,6 +28,8 @@ const BOARD_KIND: DocKind<BoardSummary> = {
   defaultTitle: (n, ctx) => ctx.t("whiteboard.defaultTitle", { n }),
   words: { list: "whiteboard.boards", empty: "whiteboard.empty", create: "whiteboard.new", rename: "whiteboard.rename", remove: "whiteboard.delete", confirm: "whiteboard.deleteConfirm", titleLabel: "whiteboard.titleLabel" },
 };
+// @xyflow/react v13 treats numeric fitView padding as pixels (flooring 0.2 to 0); use percentage strings.
+const WHITEBOARD_FIT_VIEW: FitViewOptions = { padding: "10%" };
 
 /** The whiteboards of one project: the list on the left and the board on show filling the rest. */
 export function WhiteboardTab({ ctx }: { ctx: ProjectTabContext }) {
@@ -290,7 +292,7 @@ function BoardView({ ctx, boardId, onChanged }: { ctx: ProjectTabContext; boardI
             onlyRenderVisibleElements={many} nodesConnectable elevateNodesOnSelect={false} proOptions={{ hideAttribution: true }}
           >
             <Background variant={BackgroundVariant.Dots} gap={24} size={1.4} />
-            <Controls showInteractive={false} position="bottom-right" fitViewOptions={{ padding: 0.2 }} />
+            <Controls showInteractive={false} position="bottom-right" fitViewOptions={WHITEBOARD_FIT_VIEW} />
           </ReactFlow>
           {!nodes.length ? <p className="wb-hint detail-muted" data-testid="whiteboard-hint">{t("whiteboard.hint")}</p> : null}
         </div>
