@@ -403,9 +403,9 @@ export function DockNotesTab(props: {
     tags: Array.isArray(item.tags) ? item.tags : [],
   })), [items, t]);
   useEffect(() => {
-    if (!batchActive || !onVisibleChange) return;
+    if (!batchActive || !onVisibleChange || status !== "ready") return;
     onVisibleChange(selectableItems);
-  }, [batchActive, onVisibleChange, selectableItems]);
+  }, [batchActive, onVisibleChange, status, selectableItems]);
 
   return (
     <div className="dock-tab-pane" data-testid="dock-notes-pane">

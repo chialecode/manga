@@ -305,9 +305,9 @@ export function DockVoiceTab(props: {
     tags: Array.isArray(item.tags) ? item.tags : [],
   })) : []), [items, s.voiceOn, t]);
   useEffect(() => {
-    if (!batchActive || !onVisibleChange) return;
+    if (!batchActive || !onVisibleChange || status !== "ready") return;
     onVisibleChange(selectableItems);
-  }, [batchActive, onVisibleChange, selectableItems]);
+  }, [batchActive, onVisibleChange, status, selectableItems]);
 
   if (!s.voiceOn) {
     return (

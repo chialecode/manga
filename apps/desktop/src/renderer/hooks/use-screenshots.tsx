@@ -41,6 +41,7 @@ export function useScreenshots(deps: {
   const [shown, setShown] = useState<{ shot: ShotRef; image: string | null; tags: string[] } | null>(null);
   const [target, setTarget] = useState<"note" | "board" | "mindmap" | null>(null);
   const tagPopoverOpen = useRef(false);
+  const holdMindmapEscape = useRef(false);
 
   const save = useCallback(async (input: ShotInput): Promise<boolean> => {
     const saved = await attempt<{ screenshot: { id: string; title: string; tags?: string[] } }>("screenshot.save", input);
@@ -49,6 +50,7 @@ export function useScreenshots(deps: {
     void autoAddMaterial(contextId, "screenshot", shot.id, shot.title);
     const image = await attempt<{ url: string }>("screenshot.image", { screenshotId: shot.id });
     tagPopoverOpen.current = false;
+    holdMindmapEscape.current = false;
     setShown({ shot: { id: shot.id, title: shot.title }, image: image.ok ? image.value.url : null, tags: Array.isArray(shot.tags) ? shot.tags : [] });
     setTarget(null);
     return true;
@@ -64,11 +66,11 @@ export function useScreenshots(deps: {
       kind="shot"
       title={t("popout.shot.title", { title: shot.title })}
       closeLabel={t("common.close")}
-      onClose={() => { tagPopoverOpen.current = false; setShown(null); setTarget(null); }}
+      onClose={() => { tagPopoverOpen.current = false; holdMindmapEscape.current = false; setShown(null); setTarget(null); }}
       testId="shot-popout"
       focus={false}
       role="region"
-      holdEscape={() => tagPopoverOpen.current}
+      holdEscape={() => tagPopoverOpen.current || holdMindmapEscape.current}
     >
       {target === "mindmap" ? (
         <AddToMindmapDialog
@@ -76,9 +78,10 @@ export function useScreenshots(deps: {
           items={[{ kind: "screenshot", id: shot.id, title: shot.title }]}
           contextId={contextId}
           frame="inline"
-          onClose={() => setTarget(null)}
-          onError={(message) => { setTarget(null); setError(message); }}
-          onDone={(message) => { tagPopoverOpen.current = false; setShown(null); setTarget(null); setNotice(message); }}
+          onHoldEscapeChange={(hold) => { holdMindmapEscape.current = hold; }}
+          onClose={() => { holdMindmapEscape.current = false; setTarget(null); }}
+          onError={(message) => { holdMindmapEscape.current = false; setTarget(null); setError(message); }}
+          onDone={(message) => { tagPopoverOpen.current = false; holdMindmapEscape.current = false; setShown(null); setTarget(null); setNotice(message); }}
         />
       ) : target ? (
         <ScreenshotTargetDialog

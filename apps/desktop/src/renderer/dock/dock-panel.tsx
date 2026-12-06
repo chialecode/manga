@@ -104,7 +104,7 @@ export function DockPanel(props: {
   const [mindmapDialog, setMindmapDialog] = useState<{ items: readonly MindmapInsertItem[]; fromBatch: boolean } | null>(null);
   // Every card request gets a number never used before: a list that stays mounted has already used up the earlier ones.
   const focusCount = useRef(0);
-  const visibleSigRef = useRef("");
+  const visibleSigRef = useRef<string | null>(null);
   const addProjectRef = useRef<HTMLDivElement>(null);
   const chipsRef = useRef<HTMLDivElement>(null);
 
@@ -114,7 +114,7 @@ export function DockPanel(props: {
     setBatchMode(false);
     setSelectedMap(new Map());
     setVisibleItems([]);
-    visibleSigRef.current = "";
+    visibleSigRef.current = null;
   }, [scopeKey]);
 
   const effectiveRecordsVersion = props.recordsVersion + batchVersion;
@@ -177,26 +177,26 @@ export function DockPanel(props: {
   useEffect(() => {
     setSelectedMap(new Map());
     setVisibleItems([]);
-    visibleSigRef.current = "";
+    visibleSigRef.current = null;
     if (!canBatch) setBatchMode(false);
   }, [shownKind, canBatch]);
 
   const toggleBatchMode = useCallback(() => {
-    setBatchMode((prev) => {
-      if (prev) {
-        setSelectedMap(new Map());
-        setVisibleItems([]);
-        visibleSigRef.current = "";
-      }
-      return !prev;
-    });
-  }, []);
+    if (batchMode) {
+      setBatchMode(false);
+      setSelectedMap(new Map());
+      setVisibleItems([]);
+      visibleSigRef.current = null;
+    } else {
+      setBatchMode(true);
+    }
+  }, [batchMode]);
 
   const exitBatchMode = useCallback(() => {
     setBatchMode(false);
     setSelectedMap(new Map());
     setVisibleItems([]);
-    visibleSigRef.current = "";
+    visibleSigRef.current = null;
   }, []);
 
   const toggleBatchItem = useCallback((item: BatchRecordRef) => {
@@ -214,18 +214,23 @@ export function DockPanel(props: {
     if (sig === visibleSigRef.current) return;
     visibleSigRef.current = sig;
     setVisibleItems([...items]);
-    // Keep tag metadata fresh for items already selected so the remove-tag popover stays accurate.
+    // Prune items that left the visible list (filter change, tag removal, or deletion) and sync fresh tags.
+    const visibleByKey = new Map(items.map((item) => [`${item.kind}:${item.id}`, item]));
     setSelectedMap((prev) => {
       if (prev.size === 0) return prev;
       let changed = false;
-      const next = new Map(prev);
-      for (const item of items) {
-        const key = `${item.kind}:${item.id}`;
-        const existing = next.get(key);
-        if (!existing) continue;
-        if (existing.tags.length !== item.tags.length || existing.tags.some((tag, idx) => tag !== item.tags[idx])) {
-          next.set(key, item);
+      const next = new Map<string, BatchRecordRef>();
+      for (const [key, existing] of prev) {
+        const current = visibleByKey.get(key);
+        if (!current) {
           changed = true;
+          continue;
+        }
+        if (existing.tags.length !== current.tags.length || existing.tags.some((tag, idx) => tag !== current.tags[idx])) {
+          next.set(key, current);
+          changed = true;
+        } else {
+          next.set(key, existing);
         }
       }
       return changed ? next : prev;

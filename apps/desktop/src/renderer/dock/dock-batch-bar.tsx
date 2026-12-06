@@ -117,18 +117,19 @@ export function DockBatchBar(props: {
         items: selected.map((item) => ({ kind: item.kind, id: item.id })),
         ...(mode === "add" ? { add: tags } : { remove: tags }),
       };
-      const res = await attempt<{ items?: BatchTagResultItem[] }>("records.batchTags", payload);
+      const res = await attempt<{ updated?: number; items?: BatchTagResultItem[] }>("records.batchTags", payload);
       if (!mounted.current) return;
       if (!res.ok) {
         props.onError(res.error.message);
         return;
       }
       props.onTagged(asArray<BatchTagResultItem>(res.value.items));
+      const affected = typeof res.value.updated === "number" && res.value.updated > 0 ? res.value.updated : selected.length;
       const label = tags.join("、");
       props.onNotice(
         mode === "add"
-          ? t("dock.batch.tagged", { count: selected.length, tag: label })
-          : t("dock.batch.untagged", { count: selected.length, tag: label }),
+          ? t("dock.batch.tagged", { count: affected, tag: label })
+          : t("dock.batch.untagged", { count: affected, tag: label }),
       );
       setPopover(null);
       setDraft("");

@@ -74,11 +74,13 @@ export function AddToMindmapDialog(props: {
   contextId?: string | null;
   /** `inline` draws it in place inside `shot-popout`, with a back button instead of a modal overlay. */
   frame?: "modal" | "inline";
+  /** Signals an enclosing `PopoutWindow` to yield `Escape` while an inline sub-input is open. */
+  onHoldEscapeChange?: (hold: boolean) => void;
   onDone: (message: string) => void;
   onError: (message: string) => void;
   onClose: () => void;
 }) {
-  const { t, items, contextId } = props;
+  const { t, items, contextId, onHoldEscapeChange } = props;
   const [projects, setProjects] = useState<ProjectOption[] | null>(null);
   const [projectId, setProjectId] = useState("");
   const [maps, setMaps] = useState<MapOption[] | null>(null);
@@ -91,11 +93,20 @@ export function AddToMindmapDialog(props: {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const mounted = useRef(true);
+  const onHoldEscapeChangeRef = useRef(onHoldEscapeChange);
+  onHoldEscapeChangeRef.current = onHoldEscapeChange;
 
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
+    return () => {
+      mounted.current = false;
+      onHoldEscapeChangeRef.current?.(false);
+    };
   }, []);
+
+  useEffect(() => {
+    onHoldEscapeChangeRef.current?.(creating);
+  }, [creating]);
 
   // Load active projects once; prefer the current workspace project context if active.
   useEffect(() => {
@@ -295,6 +306,7 @@ export function AddToMindmapDialog(props: {
                       event.preventDefault();
                       void createMap();
                     } else if (event.key === "Escape") {
+                      event.preventDefault();
                       event.stopPropagation();
                       setCreating(false);
                       setNewMapTitle("");
@@ -376,7 +388,7 @@ export function AddToMindmapDialog(props: {
               type="button"
               className="primary-button"
               data-testid="mindmap-insert-confirm"
-              disabled={busy || !mapId || !nodeId || dedupedItems.length === 0}
+              disabled={busy || maps === null || nodes === null || !mapId || !nodeId || dedupedItems.length === 0}
               onClick={() => void confirm()}
             >
               {t("mindmap.insert.confirm")}

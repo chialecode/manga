@@ -181,9 +181,9 @@ export function DockAllList(props: {
   }, [kind, rows]);
 
   useEffect(() => {
-    if (!batchActive || !onVisibleChange) return;
+    if (!batchActive || !onVisibleChange || records.status !== "ready") return;
     onVisibleChange(selectableItems);
-  }, [batchActive, onVisibleChange, selectableItems]);
+  }, [batchActive, onVisibleChange, records.status, selectableItems]);
 
   const loading = (kind === "all" && records.status === "loading" && records.items.length === 0)
     || (showConversations && props.conversationsStatus === "loading" && props.conversations.length === 0);

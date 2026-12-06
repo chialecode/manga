@@ -125,9 +125,9 @@ export function DockScreenshotsTab(props: {
     tags: Array.isArray(item.tags) ? item.tags : [],
   })), [items, t]);
   useEffect(() => {
-    if (!batchActive || !onVisibleChange) return;
+    if (!batchActive || !onVisibleChange || status !== "ready") return;
     onVisibleChange(selectableItems);
-  }, [batchActive, onVisibleChange, selectableItems]);
+  }, [batchActive, onVisibleChange, status, selectableItems]);
 
   const activeShot = focusedShot && dockScope.resourceId === focusedShot.resourceId ? focusedShot : null;
   const shotKey = activeShot

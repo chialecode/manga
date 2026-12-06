@@ -1333,7 +1333,10 @@ describe("Right Dock Chat and All Tabs", () => {
     const highlightChip = await within(filterBar).findByTestId("dock-tag-filter-高光");
     expect(highlightChip.textContent).toContain("3");
 
-    // 3. Batch remove tag "旧标签" via remove popover.
+    // 3. Pruning regression: narrowing the tag filter to "旧标签" hides cap_a and prunes it from selectedMap
+    // so hidden items are never mutated; removing the active filter tag then empties the list and prunes to 0.
+    fireEvent.click(within(filterBar).getByTestId("dock-tag-filter-旧标签"));
+    await waitFor(() => expect(dock().getByTestId("dock-batch-count").textContent).toContain("2"));
     fireEvent.click(dock().getByTestId("dock-batch-remove-tag"));
     const removePop = await dock().findByTestId("dock-batch-remove-popover");
     fireEvent.click(within(removePop).getByTestId("dock-batch-remove-pick-旧标签"));
@@ -1342,10 +1345,16 @@ describe("Right Dock Chat and All Tabs", () => {
       items: [
         { kind: "screenshot", id: "shot_a" },
         { kind: "note", id: "note_b" },
-        { kind: "recording", id: "cap_a" },
       ],
       remove: ["旧标签"],
     });
+    await waitFor(() => expect(dock().getByTestId("dock-batch-count").textContent).toContain("0"));
+
+    // Clear filter and use "全选" to re-select all 3 visible items for mindmap insertion.
+    fireEvent.click(within(filterBar).getByTestId("dock-tag-filter-all"));
+    await waitFor(() => expect(dock().getByTestId("dock-all-open-recording-cap_a")).toBeTruthy());
+    fireEvent.click(await dock().findByTestId("dock-batch-select-all"));
+    await waitFor(() => expect(dock().getByTestId("dock-batch-count").textContent).toContain("3"));
 
     // 4. Batch "放进导图节点": project has no mindmaps yet -> create one inline -> pick child node -> confirm!
     fireEvent.click(dock().getByTestId("dock-batch-mindmap"));
@@ -1369,8 +1378,8 @@ describe("Right Dock Chat and All Tabs", () => {
       label: "addRef",
       actions: [
         { type: "addRef", nodeId: "mmn_child", kind: "screenshot", targetId: "shot_a" },
-        { type: "addRef", nodeId: "mmn_child", kind: "note", targetId: "note_b" },
         { type: "addRef", nodeId: "mmn_child", kind: "recording", targetId: "cap_a" },
+        { type: "addRef", nodeId: "mmn_child", kind: "note", targetId: "note_b" },
       ],
     });
     // Batch mode closes automatically after inserting into mindmap.
@@ -1451,6 +1460,14 @@ describe("Right Dock Chat and All Tabs", () => {
       const shotPopout = await within(foreignDoc.body).findByTestId("shot-popout");
       fireEvent.click(within(shotPopout).getByTestId("shot-popout-mindmap"));
       const inlineDialog = await within(shotPopout).findByTestId("mindmap-insert-dialog");
+      // Opening inline new-map input holds Escape inside shot-popout so Escape closes the input instead of the whole popout.
+      fireEvent.click(within(inlineDialog).getByTestId("mindmap-insert-new-toggle"));
+      const inlineNewTitle = await within(inlineDialog).findByTestId("mindmap-insert-new-title");
+      fireEvent.keyDown(foreignWin, { key: "Escape" });
+      expect(within(foreignDoc.body).getByTestId("shot-popout")).toBeTruthy();
+      fireEvent.keyDown(inlineNewTitle, { key: "Escape" });
+      await waitFor(() => expect(within(inlineDialog).queryByTestId("mindmap-insert-new-title")).toBeNull());
+      expect(within(foreignDoc.body).getByTestId("shot-popout")).toBeTruthy();
       fireEvent.click(await within(inlineDialog).findByTestId("mindmap-insert-node-mmn_root"));
       fireEvent.click(within(inlineDialog).getByTestId("mindmap-insert-confirm"));
       await waitFor(() => expect(popoutEdits).toHaveLength(1));
