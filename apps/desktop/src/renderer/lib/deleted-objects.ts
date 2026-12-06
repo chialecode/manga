@@ -22,3 +22,8 @@ export function markObjectDeleted(kind: string, id: string): void {
 export function isObjectDeleted(kind: string, id: string): boolean {
   return Boolean(kind && id) && deleted.has(keyOf(kind, id));
 }
+
+/** Clears tracked deletions between tests so static fixture ids do not leak across cases. */
+export function resetDeletedObjects(): void {
+  deleted.clear();
+}

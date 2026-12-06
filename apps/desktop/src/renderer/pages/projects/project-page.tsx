@@ -53,6 +53,8 @@ export type ProjectTabContext = {
   onCloseTab?: () => void;
   /** Changes when object lists may have changed elsewhere, so ProjectHome object lists refresh. */
   listsVersion?: number;
+  /** Changes when the project or its objects may have changed elsewhere, so ProjectHome object lists refresh immediately. */
+  projectVersion?: number;
   /** The modules that are on, for a tab to offer what depends on another one (searching by meaning needs the semantic index). */
   facets: ReadonlySet<string>;
   /** A passage the semantic search found, opened at its place: the book at the locator, the note at its block, the recording at its review. */
@@ -144,7 +146,7 @@ export function ProjectPage(props: {
     focus: props.focus, onFocus: props.onFocus, onTab: props.onTab, onOpenMaterial: props.onOpenMaterial,
     onOpenObject: props.onOpenObject, standalone: Boolean(props.only), objectId: props.objectId ?? null,
     onTitle: props.onTitle, onRetarget: props.onRetarget, onOpenProject: props.onOpenProject, onCloseTab: props.onCloseTab,
-    listsVersion: props.listsVersion,
+    listsVersion: props.listsVersion, projectVersion: props.version,
     facets: props.facets, onOpenHit: props.onOpenHit, onOpenSettings: props.onOpenSettings,
     webSearch: props.connections.some((connection) => connection.purpose === "search" && connection.account?.available !== false),
   };

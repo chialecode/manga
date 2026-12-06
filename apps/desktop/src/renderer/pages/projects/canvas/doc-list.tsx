@@ -52,7 +52,7 @@ export function ProjectObjectList<S extends DocSummary>(props: { ctx: ProjectTab
     setRenaming((current) => (current && list.some((doc) => doc.id === current) ? current : null));
   }, [projectId, guard]);
 
-  useEffect(() => { void reload(); }, [reload, ctx.listsVersion]);
+  useEffect(() => { void reload(); }, [reload, ctx.listsVersion, ctx.projectVersion]);
 
   useEffect(() => {
     const off = window.manga?.onNotice?.((notice) => {
@@ -60,7 +60,6 @@ export function ProjectObjectList<S extends DocSummary>(props: { ctx: ProjectTab
         void reload();
       } else if (notice.topic === "proposal.changed" && notice.payload.status === "applied" && (!notice.payload.projectId || notice.payload.projectId === projectId)) {
         void reload();
-        ctxRef.current.reload();
       } else if (kindRef.current.prefix === "mindmap" && notice.topic === "mindmap.changed" && (!notice.payload.projectId || notice.payload.projectId === projectId)) {
         void reload();
       }

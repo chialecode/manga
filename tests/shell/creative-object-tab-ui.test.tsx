@@ -1,10 +1,14 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createTranslator } from "@manga/i18n";
 import { App } from "../../apps/desktop/src/renderer/App.tsx";
 import { resetCovers } from "../../apps/desktop/src/renderer/lib/covers.ts";
+import { resetDeletedObjects } from "../../apps/desktop/src/renderer/lib/deleted-objects.ts";
 import { readerContext } from "../../apps/desktop/src/renderer/lib/reader-context.ts";
 import { shelfMemory } from "../../apps/desktop/src/renderer/lib/shelf-memory.ts";
+import { renderCreativeTab } from "../../apps/desktop/src/renderer/pages/projects/creative-tabs.tsx";
+import { ProjectPage } from "../../apps/desktop/src/renderer/pages/projects/project-page.tsx";
 import { installHost } from "../helpers/app-host.ts";
 import { startApp } from "../helpers/app.ts";
 import { installMatchMedia, installMediaElement, installPointerEvent, removeMatchMedia } from "../helpers/dom.ts";
@@ -32,6 +36,7 @@ beforeEach(() => {
   installPointerEvent();
   installMatchMedia({ reducedMotion: true });
   resetCovers();
+  resetDeletedObjects();
   shelfMemory.reset();
   readerContext.reset();
   try { window.localStorage.clear(); } catch { /* ignore */ }
@@ -41,6 +46,7 @@ afterEach(() => {
   media.restore();
   vi.restoreAllMocks();
   removeMatchMedia();
+  resetDeletedObjects();
   readerContext.reset();
 });
 
@@ -96,6 +102,11 @@ function creativeHost(options: Parameters<typeof installHost>[0] = {}) {
     "draft.list": () => ({
       drafts: [...drafts.values()].map((d) => ({ id: d.id, projectId: d.projectId, title: d.title, version: d.version, chars: d.text.length, pending: 0, updatedAt: "2026-10-01T10:00:00.000Z" })),
     }),
+    "draft.create": (input) => {
+      const created = { id: `drf_${drafts.size + 1}`, projectId: String(input.projectId), title: String(input.title), text: String(input.text ?? ""), version: 1 };
+      drafts.set(created.id, created);
+      return { draft: { ...created, createdAt: "2026-10-01T10:00:00.000Z", updatedAt: "2026-10-01T10:00:00.000Z" } };
+    },
     "draft.get": (input) => {
       const found = drafts.get(String(input.draftId));
       if (!found) throw Object.assign(new Error("the draft does not exist"), { code: "NOT_FOUND" });
@@ -262,6 +273,63 @@ describe("standalone creative object tabs across all four kinds (A-158)", () => 
     fireEvent.click(screen.getByTestId("whiteboard-new"));
     await screen.findByTestId("whiteboard-board");
     await waitFor(() => expect(focusedTitle()).toBe("白板 1"));
+  });
+
+  it("refreshes an already-mounted ProjectHome object list when projectsVersion bumps externally", async () => {
+    // 1. Direct ProjectPage check with listsVersion fixed at 0 and no object.changed notice: bumping `version` alone reloads ProjectObjectList.
+    const { boards } = creativeHost();
+    const i18n = createTranslator("zh-CN");
+    const pageProps = {
+      t: i18n.t,
+      formatDate: i18n.formatDate,
+      projectId: "prj_1",
+      tab: "whiteboard" as const,
+      facets: new Set(FACETS),
+      connections: [],
+      listsVersion: 0,
+      focus: null,
+      onFocus: () => undefined,
+      onTab: () => undefined,
+      onChanged: () => undefined,
+      onOpenMaterial: () => undefined,
+      onError: () => undefined,
+      onNotice: () => undefined,
+      renderTab: renderCreativeTab,
+    };
+    const direct = render(<ProjectPage {...pageProps} version={0} />);
+    await screen.findByTestId("whiteboard-board-wbd_1");
+    expect(screen.queryByTestId("whiteboard-board-wbd_2")).toBeNull();
+
+    boards.set("wbd_2", { id: "wbd_2", projectId: "prj_1", title: "侧栏新建白板" });
+    direct.rerender(<ProjectPage {...pageProps} version={1} />);
+    await screen.findByTestId("whiteboard-board-wbd_2");
+    expect(screen.getByTestId("whiteboard-board-wbd_2").textContent).toContain("侧栏新建白板");
+    direct.unmount();
+
+    // 2. Full App ProjectHome check: converting a pending note to a draft refreshes the mounted draft sub-tab via projectsVersion.
+    let pending = [{ materialId: "mat_1", objectId: "nte_1", title: "灵感随手记", preview: "第二集提纲", updatedAt: "2026-10-01T10:00:00.000Z" }];
+    creativeHost({
+      overrides: {
+        "project.get": (input) => ({
+          project: { id: String(input.projectId), name: "合集解说", goal: "", status: "active", modelConnectionId: null, counts: {} },
+          materials: [],
+          terms: [],
+          sessions: [],
+          pendingNotes: pending,
+        }),
+        "notes.get": () => ({ title: "灵感随手记", document: { blocks: [{ text: "第二集正文" }] } }),
+        "project.removeMaterial": () => { pending = []; return { ok: true }; },
+      },
+    });
+    render(<App />);
+    await screen.findByTestId("project-tabs");
+    fireEvent.click(screen.getByTestId("project-tab-draft"));
+    await screen.findByTestId("draft-draft-drf_1");
+    expect(screen.queryByTestId("draft-draft-drf_2")).toBeNull();
+
+    fireEvent.click(await screen.findByTestId("pending-note-draft-nte_1"));
+    await screen.findByTestId("draft-draft-drf_2");
+    expect(screen.getByTestId("draft-draft-drf_2").textContent).toContain("灵感随手记");
   });
 });
 
