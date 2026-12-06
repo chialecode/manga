@@ -186,6 +186,17 @@ Agent 的待审操作与门禁提速这一阶段开始时与门禁前各盘点�
 | `jsdom`（主版本，PR `#25`） | 30.1.3 | 保持 30.1.3 | **单独试用 31.0.1 后回退。** 命令 `pnpm exec vitest run tests/voice/record-ui.test.tsx` 在 `the hold button records while pressed and stops on release`（`tests/voice/record-ui.test.tsx:171`）报 `Expected: "idle", Received: "recording"`（按钮切入录音态卸载后，在 jsdom 31.0.1 的 `node.isConnected` 变更下对脱离文档节点派发的 `pointerUp` 不再冒泡至 `window`；其余 119 个测试文件均通过）。复查条件：下一阶段评估测试改由 `window` 派发释放事件或待上游兼容后复试，并关闭 PR `#25` 说明原因 |
 | 漏洞（`--audit`） | 3 条已登记例外 | 0 条未处理 | 3 条例外（`ip`、`glob`、`minimatch`，复查日期 `2027-02-14`）有效且无新增漏洞 |
 
+## 2026-12-06 依赖盘点与安全修复
+
+按[开发流程第 6 节](../dev-rules/development-workflow.md#weekly)执行 `node scripts/deps.mjs --audit` 与 `node scripts/deps.mjs --json`（严格遵守 `minimumReleaseAge: 10080` 7 天最小发行龄，不绕过、零豁免），按单锁文件 PR 顺序先合入安全修复（PR `#220`），再汇总全部满 7 天的同主版本直接依赖更新（替代 Dependabot PR `#188`、`#189`）：
+
+| 项 | 前 | 后 | 结果 |
+| --- | --- | --- | --- |
+| 漏洞修复与审计例外（PR `#220`，已合并） | 30 条 advisory（28 条未处理、2 条例外） | 0 条未处理（23 条开发/构建期及不可达例外） | 新增 5 条满 7 天同主版本安全覆盖（`cross-spawn@7: 7.1.2`、`ws@8: 8.23.1`、`dompurify@3: 3.5.0`、`terser@5: 5.51.4`、`tar@7: 7.5.24`），关闭 `#181` 并替代 `#215`；移除 `cross-spawn` 过期例外，保留 `ip` 例外，新增 22 条构建期例外（`minimatch@11.0.10` 未满 7 天暂记至 `2026-12-08` 并建 `#221` 跟踪；`glob@7.2.3` 与 20 条仅 `tar@8` 修复的构建期漏洞受限于 `@electron/asar@3.4.1` / `rimraf@2.6.3` / `node-gyp` 接口兼容） |
+| 同主版本 24 项满 7 天直接依赖（替代 `#188`、`#189` 并补齐新满龄项） | `@types/node 26.6.6`、`@types/react 19.3.0`、`vitest 5.1.1`、`knip 6.46.1`、`electron 45.4.1`、`vite 8.3.8`、`dockview-react 8.9.1`、`@earendil-works/pi-ai 1.5.2`、`@napi-rs/canvas 1.1.1`、`sharp 0.35.5`、`mdast-util-to-markdown 2.2.3`、`sherpa-onnx-node` 与 `sherpa-onnx-win-x64 2.0.2`、Tiptap 五件 `3.34.0`、`@codemirror/commands 6.11.1`、`@codemirror/view 6.43.15`、`@tanstack/react-virtual 3.14.26`、`lucide-react 1.76.0`、`mermaid 12.3.0`、`tailwind-merge 3.7.0` | `@types/node 26.6.11`、`@types/react 19.3.3`、`vitest 5.1.2`、`knip 6.49.0`、`electron 45.5.0`、`vite 8.4.0`、`dockview-react 8.10.0`（同步 `dockview` / `dockview-core 8.10.0`）、`@earendil-works/pi-ai 1.7.0`、`@napi-rs/canvas 1.2.1`、`sharp 0.35.6`、`mdast-util-to-markdown 2.2.5`、`sherpa-onnx-node` 与 `sherpa-onnx-win-x64 2.0.3`、Tiptap 五件 `3.35.1`、`@codemirror/commands 6.11.2`、`@codemirror/view 6.44.2`、`@tanstack/react-virtual 3.14.29`、`lucide-react 1.84.0`、`mermaid 12.4.0`、`tailwind-merge 3.7.1` | 全部同主版本升级。执行 `pnpm dedupe` 合并 `@codemirror/view` 为单一 `6.44.2` 实例，消除 `apps/desktop` 类型检查中 `KeyBinding` 跨实例冲突；`deps.mjs` 确认剩余满龄同主版本直接依赖为 0，`deps.mjs --audit` 通过 |
+| `@xyflow/react`（主版本，PR `#190`） | 12.12.1 | 保持 12.12.1 | 主版本 `13.0.3` 已满 7 天，按高风险清单留待独立 `risk:high` PR 升级与验证 |
+| `jsdom`（主版本） | 30.1.3 | 保持 30.1.3 | 主版本 `31.0.1` 留待独立 `risk:high` PR 评估（复查条件同 2026-11-21 记录） |
+
 ## 2026-11-13 依赖盘点与语音输入选型
 
 语音输入、本地语音引擎与二次元词典阶段开始时按 A-35 执行 `pnpm outdated -r`（基准时间 2026-11-13，最小发行龄 `minimumReleaseAge: 20160` 分钟不绕过、零豁免）：
