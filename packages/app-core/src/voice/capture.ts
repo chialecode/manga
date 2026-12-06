@@ -17,6 +17,7 @@ import { readRecordingSettings } from "./settings.ts";
 import { relativeWithin } from "../library-locations.ts";
 import { virtualCoordsForResource } from "../domain/virtual-entry.ts";
 import { escapeLike } from "../shared/utils.ts";
+import { addedTagsOf, normalizeTags, parseTagsJson, recordRecentTags } from "../tags.ts";
 import { WorkFolders } from "../work-folders.ts";
 
 export { VOICE_MODULE };
@@ -63,6 +64,7 @@ export type SessionRow = {
   vad_json: string | null;
   error_json: string | null;
   updated_at: string | null;
+  tags_json?: string;
 };
 
 export type VadSummary = {
@@ -113,6 +115,7 @@ export type SessionView = {
   error: { code: string; message: string } | null;
   segments: { total: number; done: number; failed: number; pending: number; noSpeech: number };
   speechMs: number | null;
+  tags: string[];
 };
 
 const parseJson = <T>(raw: string | null | undefined): T | null => {
@@ -276,7 +279,23 @@ export class CaptureService {
       error: parseJson<{ code: string; message: string }>(row.error_json),
       segments: { total, done: by("done"), failed: by("failed"), pending: by("pending") + by("uploaded"), noSpeech: by("no_speech") },
       speechMs: vad ? vad.speechMs : null,
+      tags: parseTagsJson(row.tags_json),
     };
+  }
+
+  setTags(sessionId: string, rawTags: readonly string[]): SessionView {
+    this.assertCurrent();
+    const row = this.row(sessionId);
+    const prev = parseTagsJson(row.tags_json);
+    const tags = normalizeTags(rawTags);
+    const added = addedTagsOf(prev, tags);
+    const now = new Date().toISOString();
+    this.db.transaction(() => {
+      this.db.prepare("UPDATE capture_sessions SET tags_json = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(tags), now, sessionId);
+      if (added.length > 0) recordRecentTags(this.deps.store, added, now);
+    })();
+    this.deps.notify("capture.changed", { sessionId, tags });
+    return this.view(this.row(sessionId));
   }
 
   status(sessionId?: string): { active: SessionView | null; session: SessionView | null } {
@@ -285,7 +304,7 @@ export class CaptureService {
     return { active, session: this.view(this.row(sessionId)) };
   }
 
-  list(input: { resourceId?: string; workId?: string; before?: string; limit?: number }): { sessions: SessionView[] } {
+  list(input: { resourceId?: string; workId?: string; tag?: string; before?: string; limit?: number }): { sessions: SessionView[] } {
     const limit = input.limit ?? 50;
     const where: string[] = [];
     const params: Array<string | number> = [];
@@ -295,6 +314,11 @@ export class CaptureService {
     } else if (input.workId) {
       where.push("s.work_id = ?");
       params.push(input.workId);
+    }
+    const tag = input.tag?.trim() || "";
+    if (tag) {
+      where.push("json_valid(s.tags_json) AND EXISTS (SELECT 1 FROM json_each(s.tags_json) WHERE value = ?)");
+      params.push(tag);
     }
     if (input.before) {
       where.push("s.created_at < ?");

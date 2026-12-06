@@ -41,8 +41,8 @@ Feature `voice`；Facet `service`/`ui`；硬依赖 `manga.library`。识别支�
 
 ## 2. 数据与公开能力
 
-- **数据表（Schema v16）：**
-  - 录音笔记：`capture_sessions`、`capture_events`、`transcript_segments`、`capture_drafts`、`work_terms`（阶段：`recording → recorded → filtering → awaiting_asr → transcribing → done`，及 `pending`、`no_speech`、`failed`、`cancelled`）。
+- **数据表（Schema v16 / v20）：**
+  - 录音笔记：`capture_sessions`（Schema v20 新增 `tags_json` 支持 `capture.tags` 与按标签筛选，A-154）、`capture_events`、`transcript_segments`、`capture_drafts`、`work_terms`（阶段：`recording → recorded → filtering → awaiting_asr → transcribing → done`，及 `pending`、`no_speech`、`failed`、`cancelled`）。
   - 词库与补全：`dictionary_terms`（保留 `heard` 列兼容旧资料包，新增 `category`、`disabled`、`blocked_json`）、`dictionary_aliases`（级联外键关联 `dictionary_terms`）、`dictionary_suggestions`（`pending` / `accepted` / `ignored`）、`bangumi_details`（按 `(kind, external_id)` 缓存角色与人物详情）。
   - 听写记录：`dictation_history`（保留最近 30 天，记录引擎、档位、`raw_text`、`corrected_text`、`final_text`、`fallback_reason`、各步耗时 `timings_json`、替换依据 `replacements_json` 及可选 24 小时音频相对路径 `audio_rel_path` 与 `audio_expires_at`；阶段：`recording → trimming → recognizing → correcting → polishing → done | no_speech | failed | cancelled`）。
 - **从修改中学词（`LearnFromEditsService`）：** 插入后 60 秒窗口（失焦或计时器触发）内，若用户在同一输入处将一段 2—16 字文本改为词典未收录的新写法且音素相似度 `≥ 0.6`（`dictionary.observeEdit`），生成 `pending` 建议词；用户点“加入词典”（`dictionary.suggestions.decide` 的 `accept`）才写入当前作品或全局词典，点“忽略”（`ignore`）后同一组不再提示。
@@ -51,7 +51,7 @@ Feature `voice`；Facet `service`/`ui`；硬依赖 `manga.library`。识别支�
 
 ## 3. Agent 与界面
 
-- **严格的权限隔离：** `capture.*`、`dictation.*`、`asrModel.*`、`dictionary.*` 与 `dictionary.suggestions.*` 全部属于 `OWNER_COMMANDS`（命令入口强制核验 `owner(envelope)`），不暴露给任何 Agent 工具或提议；`dictation_history` 不建 FTS 索引、不进 `library.search`、不进上下文材料与会话流，Agent 既不能启动听写或录音，也不能读取听写音频与历史记录。
+- **严格的权限隔离：** `capture.*`（含 `capture.tags`）、`dictation.*`、`asrModel.*`、`dictionary.*` 与 `dictionary.suggestions.*` 全部属于 `OWNER_COMMANDS`（命令入口强制核验 `owner(envelope)`），不暴露给任何 Agent 工具或提议；`dictation_history` 不建 FTS 索引、不进 `library.search`、不进上下文材料与会话流，Agent 既不能启动听写或录音，也不能读取听写音频与历史记录。
 - **应用内听写界面：** 覆盖六个可输入表面（对话栏/悬浮胶囊输入框、笔记富文本 Tiptap 与源码 CodeMirror 6、文稿编辑器、白板卡片文字、思维导图节点文字、搜索框）。按住 `RightAlt` ≥ 250 ms 开始说话、松手插入（单独按放 `RightAlt` 时抑制菜单栏抢焦点，不拦截 `Alt+字母`）；`< 350 ms` 双击锁定免提（胶囊提供“结束”按钮）；`Esc` 立即取消且零插入、零请求；IME `compositionstart` 期间按键排队至 `compositionend` 后启动。对话栏麦克风在“问 Agent”模式下走听写（填入输入框、不自动发送），在“笔记”模式下保持带位置的录音笔记。焦点所在分栏底部居中显示紧凑 `DictationCapsule`（使用语义主题 token，不显示麦克风设备名，支持 `prefers-reduced-motion` 有声/无声两档切换与 `aria-live="polite"` 播报，按钮 `onMouseDown` 阻止抢走原编辑器焦点）；原输入处关闭时弹出带“复制”按钮的通知保留结果。插入后若发生替换或润色，就近浮现 10 秒 `DictationPill`（“已润色 · 恢复原文”、点击展开本次替换依据词条、失焦后若产生学词建议就地提供确认/忽略），编辑器把“插入原文”与“替换为润色结果”记为独立撤销步，支持 `Ctrl+Z` 逐级退回。
 - **五节“设置 › 语音转录”：** 按“听写”（快捷键、插入方式、润色档位、自定义提示词、简繁转换）、“识别引擎”（听写与录音各自选择引擎、三款本地模型的大小/语言/热词支持/许可展示、确认下载、暂停续传、本地导入、删除与闲置卸载时长）、“声音”（输入设备与电平测试、回声消除、消除其他应用声音、浏览器降噪、环境降噪、播放压低、录音保留策略）、“词典”（全局/作品词条、类别筛选、别名与屏蔽词编辑、批量导入、Bangumi 角色详情补全进度与待确认建议词）、“听写记录”（最近 30 天记录、复制/删除/清空、24 小时音频保留开关与换引擎重转写）组织。
 

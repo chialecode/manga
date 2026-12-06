@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { BookOpen, Camera, FileText, FolderKanban, FolderPlus, Globe, LayoutList, MessageSquare, Mic, StickyNote } from "lucide-react";
+import { BookOpen, Camera, FileText, FolderKanban, FolderPlus, Globe, LayoutList, MessageSquare, Mic, StickyNote, Tag } from "lucide-react";
 import type { DockKind, DockTab, SessionRefInput, SessionRefView } from "@manga/contracts";
 import type { Translator } from "@manga/i18n";
 import type { DockScope } from "../agent-surface.ts";
@@ -93,15 +93,24 @@ export function DockPanel(props: {
   const [addProjectOpen, setAddProjectOpen] = useState(false);
   const [projects, setProjects] = useState<ProjectOption[] | null>(null);
   const [filterMode, setFilterMode] = useState<DockRecordFilterMode>("all");
+  const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [cardFocus, setCardFocus] = useState<(DockCardFocus & { kind: DockKind }) | null>(null);
   // Every card request gets a number never used before: a list that stays mounted has already used up the earlier ones.
   const focusCount = useRef(0);
   const addProjectRef = useRef<HTMLDivElement>(null);
   const chipsRef = useRef<HTMLDivElement>(null);
 
+  const scopeKey = dockScope.scope.kind === "global" ? "global" : `${dockScope.scope.kind}:${dockScope.scope.id}`;
+  useEffect(() => {
+    setSelectedTag(null);
+  }, [scopeKey]);
+
   const mode = effectiveFilterMode(filterMode, dockScope);
-  const countsFilter = useMemo(() => recordsFilter(mode, dockScope, "all"), [mode, dockScope.workId, dockScope.resourceId]);
-  const counts = useScopeRecordCounts(dockScope.scope, countsFilter, {
+  const countsFilter = useMemo(
+    () => recordsFilter(mode, dockScope, "all", { tag: selectedTag ?? undefined }),
+    [mode, dockScope.workId, dockScope.resourceId, selectedTag],
+  );
+  const { counts, availableTags } = useScopeRecordCounts(dockScope.scope, countsFilter, {
     version: s.shelfKey + props.recordsVersion + s.listsVersion,
     conversationVersion: s.conversationVersion,
   });
@@ -152,7 +161,7 @@ export function DockPanel(props: {
   // Every count follows the shared filter, so a chip never promises rows its list will not show.
   const kindCount = (kind: DockKind): number => {
     const recordings = s.voiceOn ? counts.recording : 0;
-    const convs = conversationsOn && conversationsInFilter(mode, dockScope) ? conversations.items.length : 0;
+    const convs = conversationsOn && conversationsInFilter(mode, dockScope, selectedTag) ? conversations.items.length : 0;
     switch (kind) {
       case "all": return counts.note + recordings + counts.screenshot + convs;
       case "conversation": return convs;
@@ -167,6 +176,14 @@ export function DockPanel(props: {
     setCardFocus(null);
     onSelectTab(view);
   };
+  const toggleSelectedTag = useCallback((tag: string | null) => {
+    const next = tag === null || selectedTag === tag ? null : tag;
+    setSelectedTag(next);
+    if (next && shownKind === "conversation") {
+      setCardFocus(null);
+      onSelectTab("all");
+    }
+  }, [selectedTag, shownKind, onSelectTab]);
 
   const onTabListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "ArrowRight" || event.key === "ArrowLeft" || event.key === "Home" || event.key === "End") {
@@ -215,6 +232,7 @@ export function DockPanel(props: {
     if (!showNote || shownNote.current === showNote.nonce) return;
     shownNote.current = showNote.nonce;
     setFilterMode("all");
+    setSelectedTag(null);
     setCardFocus({ kind: "note", id: showNote.id, nonce: ++focusCount.current });
     onSelectTab("note");
     onNoteShown?.();
@@ -263,11 +281,60 @@ export function DockPanel(props: {
         </div>
         <ScopeFilterSelect t={t} dockScope={dockScope} mode={filterMode} onChange={setFilterMode} />
       </div>
+      {(availableTags.length > 0 || selectedTag) ? (
+        <div
+          className="dock-tag-filter-bar"
+          role="toolbar"
+          aria-label={t("dock.tags.filterLabel")}
+          data-testid="dock-tag-filter-bar"
+        >
+          <button
+            type="button"
+            className={`dock-filter-chip dock-tag-filter-chip ${selectedTag === null ? "is-active" : ""}`}
+            data-testid="dock-tag-filter-all"
+            aria-pressed={selectedTag === null}
+            onClick={() => toggleSelectedTag(null)}
+          >
+            {t("dock.tags.all")}
+          </button>
+          {availableTags.map(({ tag, count }) => {
+            const active = selectedTag === tag;
+            return (
+              <button
+                key={tag}
+                type="button"
+                className={`dock-filter-chip dock-tag-filter-chip ${active ? "is-active" : ""}`}
+                data-testid={`dock-tag-filter-${tag}`}
+                aria-pressed={active}
+                onClick={() => toggleSelectedTag(tag)}
+              >
+                <Tag size={11} aria-hidden="true" />
+                <span>{tag}</span>
+                <span className="dock-tab-count">{count}</span>
+              </button>
+            );
+          })}
+          {selectedTag && !availableTags.some((entry) => entry.tag === selectedTag) ? (
+            <button
+              type="button"
+              className="dock-filter-chip dock-tag-filter-chip is-active"
+              data-testid={`dock-tag-filter-${selectedTag}`}
+              aria-pressed={true}
+              onClick={() => toggleSelectedTag(null)}
+            >
+              <Tag size={11} aria-hidden="true" />
+              <span>{selectedTag}</span>
+              <span className="dock-tab-count">0</span>
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {shownKind === "all" || shownKind === "conversation" ? (
         <DockAllList
           dockScope={dockScope}
           kind={shownKind}
           filterMode={mode}
+          selectedTag={selectedTag}
           quickCapture={props.quickCapture}
           citedKeys={citedKeys}
           onCiteToChat={toggleCite}
@@ -288,6 +355,8 @@ export function DockPanel(props: {
           onCiteToChat={toggleCite}
           recordsVersion={props.recordsVersion}
           filterMode={mode}
+          selectedTag={selectedTag}
+          onSelectTag={(tag) => toggleSelectedTag(tag)}
           focus={focusFor("note")}
           onFocusConsumed={consumeFocus}
         />
@@ -300,6 +369,8 @@ export function DockPanel(props: {
           onCiteToChat={toggleCite}
           recordsVersion={props.recordsVersion}
           filterMode={mode}
+          selectedTag={selectedTag}
+          onSelectTag={(tag) => toggleSelectedTag(tag)}
           focus={focusFor("voice")}
           onFocusConsumed={consumeFocus}
         />
@@ -312,6 +383,8 @@ export function DockPanel(props: {
           onCiteToChat={toggleCite}
           recordsVersion={props.recordsVersion}
           filterMode={mode}
+          selectedTag={selectedTag}
+          onSelectTag={(tag) => toggleSelectedTag(tag)}
           focus={focusFor("screenshot")}
           onFocusConsumed={consumeFocus}
         />
