@@ -183,6 +183,8 @@ export const zhCNShell = {
   "objects.empty": "还没有这类内容",
   "objects.emptyFound": "没有名字匹配的内容",
   "objects.name": "名称",
+  "objects.missing": "这个内容已经不存在。",
+  "objects.openProject": "打开项目主页",
 
   // ---- the search box (A-100, 交互设计 2.11) ----
   "search.box.label": "搜索",

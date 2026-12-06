@@ -588,6 +588,18 @@ export class WorkspaceController {
     return done;
   }
 
+  /** Updates the title of every matching tab across loaded contexts (including background tabs and inactive contexts). */
+  retitleMatching(match: (tab: WorkspaceTab) => boolean, title: string): number {
+    const ids: string[] = [];
+    for (const ctx of this.contexts.values()) {
+      for (const tab of ctx.tabs) {
+        if (match(tab) && tab.title !== title) ids.push(tab.id);
+      }
+    }
+    for (const id of ids) this.retitle(id, title);
+    return ids.length;
+  }
+
   closeFocused(): void {
     const id = this.focusedTabId();
     if (id) this.closeTab(id);

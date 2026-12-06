@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CommandError, asArray, attempt } from "../../../lib/api.ts";
+import { isObjectDeleted } from "../../../lib/deleted-objects.ts";
 import { useAsyncGuard } from "../../../hooks/use-async-guard.ts";
 import type { ProjectTabContext } from "../project-page.tsx";
-import { DocWorkspace, type DocKind } from "../canvas/doc-workspace.tsx";
+import { CreativeObjectMissing, CreativeObjectShell, ProjectObjectList, type DocKind } from "../canvas/doc-list.tsx";
 import { DraftEditor } from "./draft-editor.tsx";
 import { SuggestForm, SuggestionList, SuggestionView } from "./draft-suggestions.tsx";
 import { VersionsPanel } from "./draft-versions.tsx";
@@ -12,7 +13,7 @@ const SAVE_DELAY_MS = 900;
 const POLL_MS = 1500;
 
 const DRAFT_KIND: DocKind<DraftSummary> = {
-  prefix: "draft", item: "draft", focusKind: "draft",
+  prefix: "draft", item: "draft",
   commands: { list: "draft.list", create: "draft.create", rename: "draft.rename", delete: "draft.delete" },
   idField: "draftId", listField: "drafts", createdField: "draft",
   meta: (draft, ctx) => ctx.t("draft.counts", { chars: draft.chars, version: draft.version }) + (draft.pending ? ` · ${ctx.t("draft.status.pending")} ${draft.pending}` : ""),
@@ -20,9 +21,21 @@ const DRAFT_KIND: DocKind<DraftSummary> = {
   words: { list: "draft.drafts", empty: "draft.empty", create: "draft.new", rename: "draft.rename", remove: "draft.delete", confirm: "draft.deleteConfirm" },
 };
 
-/** The drafts of one project: the list on the left, the draft on show with its suggestions and versions. */
+/** Context B (`ProjectHome`): the project's list of drafts; clicking or creating opens a standalone draft tab (A-158). */
 export function DraftTab({ ctx }: { ctx: ProjectTabContext }) {
-  return <DocWorkspace ctx={ctx} kind={DRAFT_KIND} render={(draftId, refresh) => <DraftView key={draftId} ctx={ctx} draftId={draftId} onChanged={refresh} />} />;
+  return <ProjectObjectList ctx={ctx} kind={DRAFT_KIND} />;
+}
+
+/** Context A (standalone tab): a single draft rendered full-bleed with no embedded object-list sidebar (A-158). */
+export function DraftView({ ctx, draftId }: { ctx: ProjectTabContext; draftId?: string | null }) {
+  return (
+    <CreativeObjectShell
+      ctx={ctx}
+      kind={DRAFT_KIND}
+      objectId={draftId ?? ctx.objectId ?? null}
+      render={(id) => <DraftPane key={id} ctx={ctx} draftId={id} />}
+    />
+  );
 }
 
 type Loaded = { draft: DraftDoc; versions: VersionItem[]; suggestions: SuggestionItem[] };
@@ -31,9 +44,10 @@ type Loaded = { draft: DraftDoc; versions: VersionItem[]; suggestions: Suggestio
  * One draft: the text on the left, which saves itself as it is typed, and on the right the suggestions asked for and the versions kept. A
  * suggestion only ever shows a difference; the text changes when it is taken, and taking it can be undone.
  */
-function DraftView({ ctx, draftId, onChanged }: { ctx: ProjectTabContext; draftId: string; onChanged: () => void }) {
+function DraftPane({ ctx, draftId }: { ctx: ProjectTabContext; draftId: string }) {
   const { t } = ctx;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [missing, setMissing] = useState(false);
   const [epoch, setEpoch] = useState(0);
   const [panel, setPanelState] = useState<"suggest" | "versions">("suggest");
   const panelRef = useRef<"suggest" | "versions">("suggest");
@@ -50,19 +64,34 @@ function DraftView({ ctx, draftId, onChanged }: { ctx: ProjectTabContext; draftI
   const inFlight = useRef<Promise<boolean> | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const alive = useRef(true);
+  const deleted = useRef(false);
+  const draftIdRef = useRef(draftId);
+  draftIdRef.current = draftId;
   const loadGuard = useAsyncGuard();
   const onErrorRef = useRef(ctx.onError);
   onErrorRef.current = ctx.onError;
-  const onChangedRef = useRef(onChanged);
-  onChangedRef.current = onChanged;
+  const onTitleRef = useRef(ctx.onTitle);
+  onTitleRef.current = ctx.onTitle;
 
   const load = useCallback(async (resetText: boolean) => {
     const token = loadGuard.next();
     const result = await attempt<Loaded>("draft.get", { draftId });
     if (!loadGuard.isCurrent(token)) return;
-    if (!result.ok) { onErrorRef.current(result.error.message); return; }
+    if (!result.ok) {
+      if (result.error.code === "NOT_FOUND") {
+        deleted.current = true;
+        dirty.current = false;
+        window.clearTimeout(timer.current);
+        setMissing(true);
+        return;
+      }
+      onErrorRef.current(result.error.message);
+      return;
+    }
+    setMissing(false);
     const value = { draft: result.value.draft, versions: asArray<VersionItem>(result.value.versions), suggestions: asArray<SuggestionItem>(result.value.suggestions) };
     setLoaded(value);
+    onTitleRef.current?.(value.draft.title);
     if (resetText || (!initialized.current && !dirty.current)) {
       initialized.current = true;
       window.clearTimeout(timer.current);
@@ -75,8 +104,10 @@ function DraftView({ ctx, draftId, onChanged }: { ctx: ProjectTabContext; draftI
 
   /** Writes the text that is on screen. Resolves false when it could not be saved, so a suggestion is never made from text the server does not have. */
   const flush = useCallback(async (): Promise<boolean> => {
+    if (deleted.current || isObjectDeleted("draft", draftId)) return false;
     window.clearTimeout(timer.current);
     while (inFlight.current) await inFlight.current;
+    if (deleted.current || isObjectDeleted("draft", draftId)) return false;
     if (!dirty.current) return stateRef.current !== "conflict" && stateRef.current !== "error";
     const attemptSave = (async () => {
       const sent = text.current;
@@ -92,7 +123,6 @@ function DraftView({ ctx, draftId, onChanged }: { ctx: ProjectTabContext; draftI
       if (!alive.current) return true;
       if (dirty.current) { timer.current = window.setTimeout(() => { void flushRef.current(); }, SAVE_DELAY_MS); setState("saving"); } else setState("saved");
       setLoaded((current) => current ? { ...current, draft: { ...current.draft, version: result.value.draft.version, text: sent } } : current);
-      onChangedRef.current();
       // The list of versions follows the text while it is on show (the version being edited is the one marked current).
       if (panelRef.current === "versions") void load(false);
       return true;
@@ -109,7 +139,7 @@ function DraftView({ ctx, draftId, onChanged }: { ctx: ProjectTabContext; draftI
     return () => {
       window.clearTimeout(timer.current);
       alive.current = false;
-      if (dirty.current) void flushRef.current();
+      if (dirty.current && !deleted.current && !isObjectDeleted("draft", draftIdRef.current)) void flushRef.current();
     };
   }, []);
 
@@ -130,12 +160,29 @@ function DraftView({ ctx, draftId, onChanged }: { ctx: ProjectTabContext; draftI
     setLoaded((current) => current ? { ...current, draft: { ...current.draft, ...draft } } : current);
   }
 
-  const reload = useCallback(async () => { await load(false); onChanged(); }, [load, onChanged]);
+  const reload = useCallback(async () => { await load(false); }, [load]);
 
   // A suggestion being written reports itself; a slow poll covers a notice that never arrived.
+  // Rename/delete notices update title in memory without clobbering dirty editor text or firing doomed saves on unmount.
   const running = loaded?.suggestions.some((item) => item.status === "running") ?? false;
   useEffect(() => {
-    const off = window.manga.onNotice?.((notice) => { if (notice.topic === "draft.suggestion" && notice.payload.draftId === draftId) void load(false); });
+    const off = window.manga?.onNotice?.((notice) => {
+      if (notice.topic === "draft.suggestion" && notice.payload.draftId === draftId) {
+        void load(false);
+        return;
+      }
+      if (notice.topic === "object.changed" && notice.payload.kind === "draft" && notice.payload.id === draftId) {
+        if (notice.payload.action === "renamed" && typeof notice.payload.title === "string") {
+          const title = notice.payload.title;
+          setLoaded((current) => (current ? { ...current, draft: { ...current.draft, title } } : current));
+          onTitleRef.current?.(title);
+        } else if (notice.payload.action === "deleted") {
+          deleted.current = true;
+          dirty.current = false;
+          window.clearTimeout(timer.current);
+        }
+      }
+    });
     return () => { off?.(); };
   }, [draftId, load]);
   useEffect(() => {
@@ -144,6 +191,7 @@ function DraftView({ ctx, draftId, onChanged }: { ctx: ProjectTabContext; draftI
     return () => window.clearInterval(poll);
   }, [running, load]);
 
+  if (missing) return <CreativeObjectMissing ctx={ctx} prefix="draft" />;
   if (!loaded) return <div className="draft-view" aria-busy="true" data-testid="draft-view" />;
   const stamp = (id: string) => { const item = loaded.suggestions.find((candidate) => candidate.id === id); return item ? `${item.status}:${item.updatedAt}` : ""; };
   return (

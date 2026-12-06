@@ -65,6 +65,21 @@
 .material-gone { color: var(--color-subtle); text-decoration: line-through; }
 .chip-warn { background: var(--color-accent-soft); color: var(--color-accent); }
 .add-to-project-list { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.project-doc-tab { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.project-doc-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.project-doc-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.project-doc-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); padding: 4px 10px 4px 4px; min-width: 0; }
+.project-doc-main { flex: 1 1 180px; min-width: 0; padding: 6px 8px; }
+.project-doc-open { flex: 1 1 180px; display: grid; gap: 2px; text-align: left; padding: 8px 12px; min-width: 0; background: transparent; border: 0; border-radius: 8px; }
+.project-doc-open:hover, .project-doc-open:focus-visible { background: var(--color-muted); }
+.project-doc-title { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-doc-meta { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-doc-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; margin-left: auto; }
+.project-doc-rename { display: flex; width: 100%; min-width: 0; }
+.project-doc-rename-input { width: 100%; min-width: 0; padding: 5px 8px; border: 1px solid var(--color-accent); border-radius: 8px; background: var(--color-surface); color: var(--color-text); font-size: 13px; }
+.project-doc-fallback { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 24px; max-width: 520px; }
+.project-doc-fallback p { margin: 0; }
+.project-doc-fallback-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .danger-button { background: #B3261E; border-color: #B3261E; color: #fff; }
 
 @media (max-width: 720px) {

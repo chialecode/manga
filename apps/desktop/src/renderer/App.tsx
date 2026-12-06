@@ -19,6 +19,7 @@ import { createPatchQueue, type PatchQueue } from "./lib/patch-queue.ts";
 import { WorksCacheContext, type WorksCache } from "./lib/use-works.ts";
 import { useKeyBindings } from "./hooks/use-key-bindings.ts";
 import { onListsChanged } from "./lib/lists-changed.ts";
+import { markObjectDeleted } from "./lib/deleted-objects.ts";
 import { KeyTableProvider } from "./lib/key-table.tsx";
 import { SETTINGS_PAGES, type SettingsPageId } from "./lib/shell-model.ts";
 import { WorkspaceController } from "./workspace/controller.ts";
@@ -27,7 +28,7 @@ import { Drafts, DraftsContext } from "./workspace/drafts.ts";
 import { installIntent } from "./workspace/intent.ts";
 import { createOpeners, libraryTitle } from "./workspace/openers.ts";
 import { ServicesProvider, type Services } from "./workspace/services.tsx";
-import type { OpenRequest } from "./workspace/model.ts";
+import { str, type OpenRequest } from "./workspace/model.ts";
 import { ShellState, ShellStateProvider } from "./shell-state.ts";
 import { RailContext, createSidebarCache } from "./sidebar-data.ts";
 import { Workbench } from "./workbench.tsx";
@@ -282,6 +283,23 @@ export function App() {
         const gone = new Set(asArray<string>(item.payload.sessionIds));
         controller.closeMatching((tab) => tab.kind === "conversation" && gone.has(String(tab.target.sessionId ?? "")));
         setConversationVersion((value) => value + 1);
+      }
+      if (item.topic === "object.changed") {
+        const kind = str(item.payload.kind);
+        const id = str(item.payload.id);
+        const action = str(item.payload.action);
+        if ((kind === "whiteboard" || kind === "mindmap" || kind === "draft" || kind === "roughcut") && id) {
+          if (action === "renamed") {
+            const title = str(item.payload.title);
+            if (title) controller.retitleMatching((tab) => tab.kind === kind && str(tab.target.objectId) === id, title);
+            setListsVersion((value) => value + 1);
+          } else if (action === "deleted") {
+            markObjectDeleted(kind, id);
+            controller.closeMatching((tab) => tab.kind === kind && str(tab.target.objectId) === id);
+            setListsVersion((value) => value + 1);
+            setProjectsVersion((value) => value + 1);
+          }
+        }
       }
     });
     return () => { off?.(); };

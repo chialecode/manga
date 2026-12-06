@@ -2,11 +2,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createTranslator } from "@manga/i18n";
 import { AddToRoughcut } from "../../apps/desktop/src/renderer/components/add-to-roughcut.tsx";
-import { RoughcutTab } from "../../apps/desktop/src/renderer/pages/projects/roughcut/roughcut-tab.tsx";
+import { RoughcutTab, RoughcutView } from "../../apps/desktop/src/renderer/pages/projects/roughcut/roughcut-tab.tsx";
 import {
   DEFAULT_CHOICE, choiceSummary, exportSummary, lengthText, moveTarget, nextKeyframe, optionsOf, prevKeyframe, problemText, readRange, secondsText, snapToKeyframe, stepText, tickPath, toggleAudio, toggleSubtitle, trackLabel,
 } from "../../apps/desktop/src/renderer/pages/projects/roughcut/roughcut-model.ts";
@@ -47,9 +47,9 @@ async function makeCut(b: Booted, title: string, clips: Array<{ id: string; reso
   if (clips.length) await b.run("roughcut.edit", { cutId, actions: clips.map((clip) => ({ type: "add", ...clip })) });
   return cutId;
 }
-function mount(projectId: string) {
-  const tab = tabContext(projectId, { facets: new Set(["roughcut"]) });
-  render(<RoughcutTab ctx={tab.ctx} />);
+function mount(projectId: string, cutId: string, extra?: Parameters<typeof tabContext>[1]) {
+  const tab = tabContext(projectId, { facets: new Set(["roughcut"]), ...extra });
+  render(<RoughcutView ctx={tab.ctx} cutId={cutId} />);
   return tab;
 }
 const order = () => [...screen.getByTestId("rc-clips").children].map((item) => item.getAttribute("data-testid")!.replace("rc-clip-", ""));
@@ -112,18 +112,42 @@ describe("rough cut words and rules the page keeps (CLIP-01/02)", () => {
 });
 
 describe("the rough cut tab", () => {
-  it("starts empty, makes a sequence, and says an empty sequence cannot be exported", async () => {
+  it("lists sequences in ProjectHome, creates and opens a standalone tab, and shows empty-sequence / live-rename / missing states cleanly", async () => {
     const b = await boot();
-    mount(b.projectId);
+    const onOpenObject = vi.fn();
+    const listTab = tabContext(b.projectId, { facets: new Set(["roughcut"]), onOpenObject });
+    const listView = render(<RoughcutTab ctx={listTab.ctx} />);
     expect(await screen.findByTestId("roughcut-empty")).toBeTruthy();
+    expect(document.querySelector(".wb-boards")).toBeNull();
+    expect(screen.queryByTestId("rc-view")).toBeNull();
+
     fireEvent.click(screen.getByTestId("roughcut-new"));
+    await waitFor(() => expect(onOpenObject).toHaveBeenCalledWith("roughcut", expect.any(String), "粗剪 1"));
+    const cutId = onOpenObject.mock.calls[0]![1] as string;
+    expect(await screen.findByTestId(`roughcut-cut-${cutId}`)).toBeTruthy();
+    expect((await b.run("roughcut.list", { projectId: b.projectId })).cuts).toHaveLength(1);
+    listView.unmount();
+
+    const onTitle = vi.fn();
+    mount(b.projectId, cutId, { onTitle });
     await screen.findByTestId("rc-no-clips");
+    expect(document.querySelector(".wb-boards")).toBeNull();
     expect(screen.getByTestId("rc-title").textContent).toBe("粗剪 1");
+    expect(onTitle).toHaveBeenCalledWith("粗剪 1");
     await waitFor(() => expect(screen.getByTestId("rc-plan-verdict").textContent).toBe("现在不能导出，原因见下。"));
     expect(within(screen.getByTestId("rc-problems")).getByText("序列是空的。")).toBeTruthy();
     expect((screen.getByTestId("rc-export") as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByTestId("rc-undo")).toHaveProperty("disabled", true);
-    expect((await b.run("roughcut.list", { projectId: b.projectId })).cuts).toHaveLength(1);
+
+    await b.run("roughcut.rename", { cutId, title: "定剪序列" });
+    await waitFor(() => expect(screen.getByTestId("rc-title").textContent).toBe("定剪序列"));
+    expect(onTitle).toHaveBeenLastCalledWith("定剪序列");
+
+    cleanup();
+    await b.run("roughcut.delete", { cutId });
+    const missingTab = mount(b.projectId, cutId, { onOpenProject: () => undefined, onCloseTab: () => undefined });
+    await screen.findByTestId("roughcut-missing");
+    expect(missingTab.errors).toEqual([]);
   });
 
   it("lists the clips with their times, and a typed time becomes one edit that can be undone", async () => {
@@ -131,7 +155,7 @@ describe("the rough cut tab", () => {
     const a = seedVideo(b.ctx.app, { title: "视频甲", durationMs: 12_000, probe: true });
     const v = seedVideo(b.ctx.app, { title: "视频乙", durationMs: 8_000, probe: true });
     const cutId = await makeCut(b, "第一版", [{ id: "c1", resourceId: a.resourceId, inMs: 1000, outMs: 3500 }, { id: "c2", resourceId: v.resourceId, inMs: 0, outMs: 2000 }]);
-    mount(b.projectId);
+    mount(b.projectId, cutId);
     await screen.findByTestId("rc-clips");
     expect(order()).toEqual(["c1", "c2"]);
     expect(screen.getByTestId("rc-clip-c1").textContent).toContain("视频甲");
@@ -160,8 +184,8 @@ describe("the rough cut tab", () => {
   it("refuses a time that is not a time, or a clip that ends before it starts, and makes no edit", async () => {
     const b = await boot();
     const a = seedVideo(b.ctx.app, { title: "视频甲", durationMs: 12_000, probe: true });
-    await makeCut(b, "第一版", [{ id: "c1", resourceId: a.resourceId, inMs: 1000, outMs: 3500 }]);
-    mount(b.projectId);
+    const cutId = await makeCut(b, "第一版", [{ id: "c1", resourceId: a.resourceId, inMs: 1000, outMs: 3500 }]);
+    mount(b.projectId, cutId);
     await screen.findByTestId("rc-clips");
     const before = edits(b).length;
     type("rc-in-c1", "抱歉");
@@ -184,7 +208,7 @@ describe("the rough cut tab", () => {
     const b = await boot();
     const a = seedVideo(b.ctx.app, { title: "视频甲", durationMs: 12_000, probe: true });
     const cutId = await makeCut(b, "第一版", ["c1", "c2", "c3"].map((id, i) => ({ id, resourceId: a.resourceId, inMs: i * 1000, outMs: i * 1000 + 500 })));
-    mount(b.projectId);
+    mount(b.projectId, cutId);
     await screen.findByTestId("rc-clips");
     expect((screen.getByTestId("rc-up-c1") as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByTestId("rc-down-c3") as HTMLButtonElement).disabled).toBe(true);
@@ -208,8 +232,8 @@ describe("the rough cut tab", () => {
   it("says why clips whose videos cannot be found cannot be exported, naming each, and keeps the clip", async () => {
     const b = await boot();
     const a = seedVideo(b.ctx.app, { title: "视频甲", durationMs: 12_000, probe: true });
-    await makeCut(b, "第一版", [{ id: "c1", resourceId: a.resourceId, inMs: 0, outMs: 1000 }]);
-    mount(b.projectId);
+    const cutId = await makeCut(b, "第一版", [{ id: "c1", resourceId: a.resourceId, inMs: 0, outMs: 1000 }]);
+    mount(b.projectId, cutId);
     await screen.findByTestId("rc-clips");
     expect(screen.getByTestId("rc-missing-c1").textContent).toBe("视频找不到文件");
     expect(screen.getByTestId("rc-clip-c1").getAttribute("data-missing")).toBe("true");
@@ -222,8 +246,8 @@ describe("the rough cut tab", () => {
   it("checks again a moment after the sequence changed, not after every keystroke", async () => {
     const b = await boot();
     const a = seedVideo(b.ctx.app, { title: "视频甲", durationMs: 12_000, probe: true });
-    await makeCut(b, "第一版", ["c1", "c2"].map((id, i) => ({ id, resourceId: a.resourceId, inMs: i * 1000, outMs: i * 1000 + 500 })));
-    mount(b.projectId);
+    const cutId = await makeCut(b, "第一版", ["c1", "c2"].map((id, i) => ({ id, resourceId: a.resourceId, inMs: i * 1000, outMs: i * 1000 + 500 })));
+    mount(b.projectId, cutId);
     await screen.findByTestId("rc-clips");
     await waitFor(() => expect(screen.getByTestId("rc-plan").getAttribute("data-planning")).toBe("false"));
     const base = plans(b);
@@ -252,8 +276,8 @@ describe.skipIf(mediaPrerequisitesAbsent)("the rough cut tab with real videos (A
     const picked = { pathHandle: b.ctx.app.registerPath("directory", out), name: "输出", mode: "directory" };
     (window.manga as unknown as { pick: () => Promise<unknown> }).pick = async () => picked;
     const a = await importSample(b, "a.mp4");
-    await makeCut(b, "试剪", [{ id: "c1", resourceId: a, inMs: 2500, outMs: 5500 }, { id: "c2", resourceId: a, inMs: 3000, outMs: 5000 }]);
-    mount(b.projectId);
+    const cutId = await makeCut(b, "试剪", [{ id: "c1", resourceId: a, inMs: 2500, outMs: 5500 }, { id: "c2", resourceId: a, inMs: 3000, outMs: 5000 }]);
+    mount(b.projectId, cutId);
     await screen.findByTestId("rc-clips");
     await waitFor(() => expect(screen.getByTestId("rc-plan-verdict").textContent).toBe("可以直接拼接导出，不重新编码。"), { timeout: 15_000 });
     const first = screen.getByTestId("rc-plan-clip-c1");
@@ -288,8 +312,8 @@ describe.skipIf(mediaPrerequisitesAbsent)("the rough cut tab with real videos (A
     const b = await boot();
     const a = await importSample(b, "a.mp4");
     const c = await importSample(b, "c-resolution.mp4");
-    await makeCut(b, "混编", [{ id: "c1", resourceId: a, inMs: 0, outMs: 2000 }, { id: "c2", resourceId: c, inMs: 0, outMs: 2000 }]);
-    mount(b.projectId);
+    const cutId = await makeCut(b, "混编", [{ id: "c1", resourceId: a, inMs: 0, outMs: 2000 }, { id: "c2", resourceId: c, inMs: 0, outMs: 2000 }]);
+    mount(b.projectId, cutId);
     await screen.findByTestId("rc-clips");
     await waitFor(() => expect(screen.getByTestId("rc-plan-verdict").textContent).toBe("现在不能导出，原因见下。"), { timeout: 15_000 });
     const list = screen.getByTestId("rc-problems");
@@ -307,7 +331,7 @@ describe.skipIf(mediaPrerequisitesAbsent)("the rough cut tab with real videos (A
     (window.manga as unknown as { pick: () => Promise<unknown> }).pick = async () => ({ pathHandle: b.ctx.app.registerPath("directory", out), name: "输出", mode: "directory" });
     const a = await importSample(b, "a.mp4");
     const cutId = await makeCut(b, "长一些", Array.from({ length: 40 }, (_, i) => ({ id: `k${i}`, resourceId: a, inMs: (i % 10) * 1000, outMs: (i % 10) * 1000 + 800 })));
-    mount(b.projectId);
+    mount(b.projectId, cutId);
     await screen.findByTestId("rc-clips");
     await waitFor(() => expect((screen.getByTestId("rc-export") as HTMLButtonElement).disabled).toBe(false), { timeout: 30_000 });
     fireEvent.click(screen.getByTestId("rc-export"));
@@ -330,8 +354,8 @@ describe.skipIf(mediaPrerequisitesAbsent)("the rough cut tab with real videos (A
   it("previews the requested stretch of a clip from the video's own handle, and closes the preview again", async () => {
     const b = await boot();
     const a = await importSample(b, "a.mp4");
-    await makeCut(b, "试看", [{ id: "c1", resourceId: a, inMs: 2500, outMs: 5500 }]);
-    mount(b.projectId);
+    const cutId = await makeCut(b, "试看", [{ id: "c1", resourceId: a, inMs: 2500, outMs: 5500 }]);
+    mount(b.projectId, cutId);
     await screen.findByTestId("rc-clips");
     fireEvent.click(screen.getByTestId("rc-preview-c1"));
     const video = (await screen.findByTestId("rc-video", {}, { timeout: 10_000 })) as HTMLVideoElement;
@@ -496,7 +520,7 @@ describe.skipIf(mediaPrerequisitesAbsent)("the rough cut tab by tracks, files an
     const b = await boot();
     const resourceId = await show(b);
     const cutId = await makeCut(b, "分集", [{ id: "c1", resourceId, inMs: 1000, outMs: 6000 }, { id: "c2", resourceId, inMs: 8000, outMs: 11_000 }]);
-    mount(b.projectId);
+    mount(b.projectId, cutId);
     await screen.findByTestId("rc-options", {}, { timeout: 20_000 });
     expect(screen.getByTestId("rc-audio").textContent).toContain("1. aac · 1 声道 · jpn · Japanese 2.0");
     expect(screen.getByTestId("rc-audio").textContent).toContain("2. aac · 1 声道 · chi · Chinese 2.0");
@@ -549,7 +573,7 @@ describe.skipIf(mediaPrerequisitesAbsent)("the rough cut tab by tracks, files an
     const a = await importFrom(b, "video-roughcut", "a.mp4", "a.mp4");
     const c = await importFrom(b, "video-roughcut", "c-resolution.mp4", "c-resolution.mp4");
     const cutId = await makeCut(b, "混编", [{ id: "c1", resourceId: a, inMs: 0, outMs: 2000 }, { id: "c2", resourceId: c, inMs: 0, outMs: 2000 }]);
-    mount(b.projectId);
+    mount(b.projectId, cutId);
     await waitFor(() => expect(screen.getByTestId("rc-plan-verdict").textContent).toBe("现在不能导出，原因见下。"), { timeout: 20_000 });
     expect(screen.getByTestId("rc-plan-separate-only").textContent).toBe("这些片段拼不成一个文件，但可以改成“每段一个文件”导出。");
     expect((screen.getByTestId("rc-export") as HTMLButtonElement).disabled).toBe(true);
@@ -574,8 +598,8 @@ describe.skipIf(mediaPrerequisitesAbsent)("the rough cut tab by tracks, files an
   it("shows the keyframes of the video, jumps between them, marks the start on a keyframe and the end where it is, and snaps a typed start", async () => {
     const b = await boot();
     const a = await importFrom(b, "video-roughcut", "a.mp4", "a.mp4");
-    await makeCut(b, "标记", [{ id: "c1", resourceId: a, inMs: 2500, outMs: 5500 }]);
-    mount(b.projectId);
+    const cutId = await makeCut(b, "标记", [{ id: "c1", resourceId: a, inMs: 2500, outMs: 5500 }]);
+    mount(b.projectId, cutId);
     await screen.findByTestId("rc-clips");
     await waitFor(() => expect(b.bridge.calls.some((call) => call.commandId === "video.keyframes")).toBe(true), { timeout: 20_000 });
     fireEvent.click(screen.getByTestId("rc-preview-c1"));
