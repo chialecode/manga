@@ -24,20 +24,48 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
+      - name: Detect change scope
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/ci-scope.mjs
+      - name: Run documentation-only verification
+        if: steps.scope.outputs.docs_only == 'true'
+        run: node scripts/verify.mjs --docs-only
       - name: Enable pnpm via Corepack
+        if: steps.scope.outputs.docs_only != 'true'
         run: |
           corepack enable
           corepack prepare pnpm@11.24.0 --activate
+      - name: Get pnpm store directory
+        id: pnpm-store
+        if: steps.scope.outputs.docs_only != 'true'
+        shell: bash
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - name: Cache pnpm store
+        if: steps.scope.outputs.docs_only != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-
       - name: Install locked workspace dependencies
+        if: steps.scope.outputs.docs_only != 'true'
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
         run: pnpm install --frozen-lockfile
       # This runner has no pinned Windows FFmpeg, voice model or synthetic media samples; the tests that need them
       # are reported as skipped. Local verify and the stage entry run them.
       - name: Run local verification entry point
+        if: steps.scope.outputs.docs_only != 'true'
         env:
           MANGA_MEDIA_PREREQUISITES: absent
         run: node scripts/verify.mjs

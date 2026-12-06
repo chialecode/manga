@@ -280,36 +280,157 @@ export function readGitWeeklyReleaseInputs(cwd = process.cwd()) {
   return { tags, commitsSinceTag, headSha };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const alwaysBuild = process.argv.includes("--build-check");
-  const inputs = readGitWeeklyReleaseInputs(process.cwd());
-  const decision = decideWeeklyRelease({
-    ...inputs,
-    repository: process.env.GITHUB_REPOSITORY || "chialecode/manga",
-    ciMode: true,
-    alwaysBuild,
-  });
+/**
+ * Option A heavy-job gate for weekly Release Build Check (`release.yml`):
+ * - `workflow_dispatch` ALWAYS runs heavy Windows `check` + `build`.
+ * - `schedule` checks prior completed successful runs of `release.yml` on `main` (excluding `currentRunId`);
+ *   if the latest successful run already verified the exact same `headSha`, skips heavy Windows jobs (`runHeavy: false`)
+ *   while cheap Linux `tool-links` + `deps.mjs --audit` still run unconditionally.
+ * - Missing inputs, API errors, or no prior successful run fail OPEN (`runHeavy: true`).
+ */
+export function decideHeavyReleaseRun({
+  eventName = "",
+  headSha = "",
+  currentRunId = "",
+  priorRuns = null,
+  apiError = null,
+} = {}) {
+  const normalizedEvent = String(eventName ?? "").trim();
+  const normalizedHead = String(headSha ?? "").trim().toLowerCase();
+  const normalizedRunId = String(currentRunId ?? "").trim();
 
-  if (process.env.GITHUB_OUTPUT) {
-    const outLines = [
-      `should_release=${decision.shouldRelease ? "true" : "false"}`,
-      `version=${decision.version ?? ""}`,
-      `tag=${decision.tag ?? ""}`,
-      `previous_tag=${decision.previousTag ?? ""}`,
-      `reason=${decision.reason}`,
-    ];
-    fs.appendFileSync(process.env.GITHUB_OUTPUT, `${outLines.join("\n")}\n`, "utf8");
+  if (normalizedEvent === "workflow_dispatch") {
+    return { runHeavy: true, lastSuccessSha: null, reason: "manual workflow_dispatch always runs full Windows check and build" };
+  }
+  if (apiError) {
+    return { runHeavy: true, lastSuccessSha: null, reason: `failed open after GitHub API error: ${String(apiError)}` };
+  }
+  if (!/^[0-9a-f]{40}$/.test(normalizedHead)) {
+    return { runHeavy: true, lastSuccessSha: null, reason: "failed open: missing or invalid 40-char HEAD SHA" };
+  }
+  if (!Array.isArray(priorRuns)) {
+    return { runHeavy: true, lastSuccessSha: null, reason: "failed open: workflow run history unavailable" };
   }
 
-  console.log(JSON.stringify({
-    check: "release-decide",
-    alwaysBuild,
-    shouldRelease: decision.shouldRelease,
-    version: decision.version,
-    tag: decision.tag,
-    previousTag: decision.previousTag,
-    reason: decision.reason,
-    commitsCount: decision.commits.length,
-    pullRequestsCount: decision.pullRequests.length,
-  }));
+  const eligible = priorRuns.filter((run) => (
+    run
+    && typeof run === "object"
+    && String(run.id ?? "") !== normalizedRunId
+    && String(run.status ?? "").toLowerCase() === "completed"
+    && String(run.conclusion ?? "").toLowerCase() === "success"
+    && /^[0-9a-f]{40}$/i.test(String(run.head_sha ?? ""))
+  ));
+  if (eligible.length === 0) {
+    return { runHeavy: true, lastSuccessSha: null, reason: "no prior successful release.yml run on main" };
+  }
+  const latest = eligible[0];
+  const lastSuccessSha = String(latest.head_sha).toLowerCase();
+  if (lastSuccessSha === normalizedHead) {
+    return {
+      runHeavy: false,
+      lastSuccessSha,
+      reason: `main HEAD ${normalizedHead.slice(0, 7)} already passed Release Build Check in run ${latest.id ?? "previous"}`,
+    };
+  }
+  return {
+    runHeavy: true,
+    lastSuccessSha,
+    reason: `main HEAD changed (${lastSuccessSha.slice(0, 7)} -> ${normalizedHead.slice(0, 7)})`,
+  };
+}
+
+export async function queryAndDecideHeavyRun({ env = process.env, cwd = process.cwd(), fetchImpl = fetch } = {}) {
+  const eventName = String(env.GITHUB_EVENT_NAME ?? "").trim();
+  const currentRunId = String(env.GITHUB_RUN_ID ?? "").trim();
+  let headSha = String(env.GITHUB_SHA ?? "").trim();
+  if (!headSha) {
+    const headRes = spawnSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8", windowsHide: true });
+    if (headRes.status === 0 && headRes.stdout) headSha = headRes.stdout.trim();
+  }
+  if (eventName === "workflow_dispatch") {
+    return decideHeavyReleaseRun({ eventName, headSha, currentRunId });
+  }
+  const repo = String(env.GITHUB_REPOSITORY ?? "").trim();
+  const token = String(env.GITHUB_TOKEN ?? "").trim();
+  if (!repo || !token) {
+    return decideHeavyReleaseRun({ eventName, headSha, currentRunId, apiError: "missing GITHUB_REPOSITORY or GITHUB_TOKEN" });
+  }
+  const apiBase = String(env.GITHUB_API_URL || "https://api.github.com").replace(/\/+$/, "");
+  const url = `${apiBase}/repos/${repo}/actions/workflows/release.yml/runs?branch=main&status=success&per_page=10`;
+  try {
+    const response = await fetchImpl(url, {
+      headers: {
+        Accept: "application/vnd.github+json",
+        Authorization: `Bearer ${token}`,
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "manga-release-decide",
+      },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) {
+      return decideHeavyReleaseRun({ eventName, headSha, currentRunId, apiError: `HTTP ${response.status}` });
+    }
+    const payload = await response.json();
+    const priorRuns = Array.isArray(payload?.workflow_runs) ? payload.workflow_runs : null;
+    return decideHeavyReleaseRun({ eventName, headSha, currentRunId, priorRuns });
+  } catch (error) {
+    return decideHeavyReleaseRun({
+      eventName,
+      headSha,
+      currentRunId,
+      apiError: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.argv.includes("--heavy-gate")) {
+    const heavy = await queryAndDecideHeavyRun();
+    if (process.env.GITHUB_OUTPUT) {
+      const safeReason = heavy.reason.replace(/[\r\n]+/g, " ");
+      fs.appendFileSync(
+        process.env.GITHUB_OUTPUT,
+        `run_heavy=${heavy.runHeavy ? "true" : "false"}\nheavy_reason=${safeReason}\n`,
+        "utf8",
+      );
+    }
+    console.log(JSON.stringify({
+      check: "release-heavy-gate",
+      runHeavy: heavy.runHeavy,
+      lastSuccessSha: heavy.lastSuccessSha,
+      reason: heavy.reason,
+    }));
+  } else {
+    const alwaysBuild = process.argv.includes("--build-check");
+    const inputs = readGitWeeklyReleaseInputs(process.cwd());
+    const decision = decideWeeklyRelease({
+      ...inputs,
+      repository: process.env.GITHUB_REPOSITORY || "chialecode/manga",
+      ciMode: true,
+      alwaysBuild,
+    });
+
+    if (process.env.GITHUB_OUTPUT) {
+      const outLines = [
+        `should_release=${decision.shouldRelease ? "true" : "false"}`,
+        `version=${decision.version ?? ""}`,
+        `tag=${decision.tag ?? ""}`,
+        `previous_tag=${decision.previousTag ?? ""}`,
+        `reason=${decision.reason}`,
+      ];
+      fs.appendFileSync(process.env.GITHUB_OUTPUT, `${outLines.join("\n")}\n`, "utf8");
+    }
+
+    console.log(JSON.stringify({
+      check: "release-decide",
+      alwaysBuild,
+      shouldRelease: decision.shouldRelease,
+      version: decision.version,
+      tag: decision.tag,
+      previousTag: decision.previousTag,
+      reason: decision.reason,
+      commitsCount: decision.commits.length,
+      pullRequestsCount: decision.pullRequests.length,
+    }));
+  }
 }

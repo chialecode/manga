@@ -591,6 +591,7 @@ export function installerConfig(channel, { output, include, version, testIdentit
       include,
       artifactName: `${meta.dirName}-setup-\${version}.\${ext}`,
     },
+    ...(testIdentity ? { compression: "store" } : {}),
     publish: null,
   };
 }
@@ -602,6 +603,7 @@ export function checkInstallerConfig(channel, config, includeText, { testIdentit
   if (config.appId !== meta.appId) problems.push(`appId ${config.appId}`);
   if (config.productName !== meta.productName) problems.push(`productName ${config.productName}`);
   if (config.nsis?.guid !== meta.uninstallKey) problems.push(`uninstall key ${config.nsis?.guid}`);
+  if (!testIdentity && config.compression === "store") problems.push("store compression is reserved for test-identity builds");
   if (!includeText.includes(UNINSTALL_LOCATION_NSIS)) problems.push("uninstall entry without InstallLocation");
   if (config.nsis?.perMachine !== false) problems.push("not per user");
   if (config.nsis?.oneClick !== false) problems.push("one-click");
@@ -693,12 +695,56 @@ export async function applyExecutableMetadata(exePath, {
  * installs, `app-update.yml` with `publisherName: ["chialecode"]` is written for the release channel, and the executable carries the channel's name,
  * icon and version metadata so the installations tell each other apart.
  */
-export async function buildInstaller({ appDir, channel, workDir, version, commit, testIdentity = false }) {
+export async function buildInstaller({ appDir, channel, workDir, version, commit, testIdentity = false, cacheDir = null, appDigest = null }) {
   const meta = installMeta(channel, { testIdentity });
   const suffix = testIdentity ? `${channel}-test` : channel;
   const existingBuild = readBuildInfoIfPresent(path.join(appDir, "resources"));
   const effectiveVersion = version?.trim() || existingBuild?.version || resolveBuildVersion(channel, { cwd: repoRoot });
   const workRoot = path.resolve(workDir);
+  const nextBuildInfo = createBuildInfo({
+    channel,
+    version: effectiveVersion,
+    commit: commit ?? existingBuild?.commit,
+    builtAt: existingBuild?.builtAt,
+    schemaVersion: existingBuild?.schemaVersion,
+    cwd: repoRoot,
+  });
+  const includeText = `\uFEFF${installerInclude(channel, { testIdentity })}`;
+  const expectedAppUpdate = channel === "release" ? appUpdateYaml() : undefined;
+  const include = path.join(workDir, `installer-${suffix}.nsh`);
+  const output = path.join(workDir, `out-${suffix}`);
+  const config = installerConfig(channel, { output, include, version: effectiveVersion, testIdentity });
+  const preflightProblems = checkInstallerConfig(channel, config, includeText, {
+    testIdentity,
+    ...(expectedAppUpdate !== undefined ? { appUpdateText: expectedAppUpdate } : {}),
+  });
+  if (preflightProblems.length) throw new Error(`installer configuration of ${suffix}: ${preflightProblems.join(", ")}`);
+  // Reuse an identical test-identity NSIS installer built from the same packaged directory digest
+  // (e.g. `stage package` observeInstallerInfo -> `stage installer` 0.1.1 release test build).
+  let cacheSlot = null;
+  let cacheKey = null;
+  if (testIdentity && cacheDir && appDigest) {
+    cacheSlot = path.join(path.resolve(cacheDir), `${suffix}-${effectiveVersion}`);
+    cacheKey = createHash("sha256").update(JSON.stringify({
+      appDigest,
+      channel,
+      version: effectiveVersion,
+      commit: nextBuildInfo.commit,
+      builtAt: nextBuildInfo.builtAt,
+      schemaVersion: nextBuildInfo.schemaVersion,
+      config: { ...config, directories: undefined, nsis: { ...config.nsis, include: undefined } },
+      includeText,
+      appUpdate: expectedAppUpdate ?? null,
+    })).digest("hex");
+    try {
+      const stamp = JSON.parse(fs.readFileSync(path.join(cacheSlot, "stamp.json"), "utf8"));
+      const cachedExe = path.join(cacheSlot, stamp.fileName);
+      if (stamp.cacheKey === cacheKey && fs.existsSync(cachedExe) && fs.statSync(cachedExe).size === stamp.bytes
+        && createHash("sha256").update(fs.readFileSync(cachedExe)).digest("hex") === stamp.sha256) {
+        return { installer: cachedExe, bytes: stamp.bytes, ms: 0, config, version: effectiveVersion, buildInfo: nextBuildInfo, testIdentity, reused: true };
+      }
+    } catch { /* cache miss */ }
+  }
   const staged = path.join(workRoot, `app-${suffix}`);
   if (path.dirname(staged) !== workRoot) throw new Error("installer staging escaped its named work directory");
   fs.rmSync(staged, { recursive: true, force: true });
@@ -707,22 +753,10 @@ export async function buildInstaller({ appDir, channel, workDir, version, commit
   fs.mkdirSync(resourcesDir, { recursive: true });
   const channelPayload = testIdentity ? { channel, testIdentity: true } : { channel };
   fs.writeFileSync(path.join(resourcesDir, "channel.json"), `${JSON.stringify(channelPayload)}\n`);
-  const buildInfo = writeBuildInfo(
-    resourcesDir,
-    createBuildInfo({
-      channel,
-      version: effectiveVersion,
-      commit: commit ?? existingBuild?.commit,
-      builtAt: existingBuild?.builtAt,
-      schemaVersion: existingBuild?.schemaVersion,
-      cwd: repoRoot,
-    }),
-  );
-  let appUpdateText;
+  const buildInfo = writeBuildInfo(resourcesDir, nextBuildInfo);
   const appUpdatePath = path.join(resourcesDir, "app-update.yml");
-  if (channel === "release") {
-    appUpdateText = appUpdateYaml();
-    fs.writeFileSync(appUpdatePath, appUpdateText);
+  if (expectedAppUpdate !== undefined) {
+    fs.writeFileSync(appUpdatePath, expectedAppUpdate);
   } else {
     fs.rmSync(appUpdatePath, { force: true });
   }
@@ -753,23 +787,27 @@ export async function buildInstaller({ appDir, channel, workDir, version, commit
     executableName: meta.executableName,
     version: effectiveVersion,
   });
-  const include = path.join(workDir, `installer-${suffix}.nsh`);
   // With a BOM: makensis reads an include without one in the ANSI code page, and the type names are Chinese.
-  fs.writeFileSync(include, `\uFEFF${installerInclude(channel, { testIdentity })}`);
-  const output = path.join(workDir, `out-${suffix}`);
-  const config = installerConfig(channel, { output, include, version: effectiveVersion, testIdentity });
-  const problems = checkInstallerConfig(channel, config, fs.readFileSync(include, "utf8"), {
-    testIdentity,
-    ...(channel === "release" ? { appUpdateText: fs.readFileSync(appUpdatePath, "utf8") } : {}),
-  });
-  if (problems.length) throw new Error(`installer configuration of ${suffix}: ${problems.join(", ")}`);
+  fs.writeFileSync(include, includeText);
   const { build, Platform, Arch } = await import("electron-builder");
   const started = Date.now();
   const made = await build({ targets: Platform.WINDOWS.createTarget("nsis", Arch.x64), prepackaged: staged, config, publish: "never" });
   const installer = made.find((file) => file.endsWith(".exe") && !file.endsWith("__uninstaller.exe"));
   if (!installer) throw new Error("electron-builder made no installer");
   fs.rmSync(staged, { recursive: true, force: true });
-  return { installer, bytes: fs.statSync(installer).size, ms: Date.now() - started, config, version: effectiveVersion, buildInfo, testIdentity };
+  const bytes = fs.statSync(installer).size;
+  if (cacheSlot && cacheKey) {
+    try {
+      fs.rmSync(cacheSlot, { recursive: true, force: true });
+      fs.mkdirSync(cacheSlot, { recursive: true });
+      const fileName = path.basename(installer);
+      const cachedExe = path.join(cacheSlot, fileName);
+      fs.copyFileSync(installer, cachedExe);
+      const sha256 = createHash("sha256").update(fs.readFileSync(cachedExe)).digest("hex");
+      fs.writeFileSync(path.join(cacheSlot, "stamp.json"), `${JSON.stringify({ cacheKey, fileName, bytes, sha256 }, null, 2)}\n`);
+    } catch { /* best-effort cache write */ }
+  }
+  return { installer, bytes, ms: Date.now() - started, config, version: effectiveVersion, buildInfo, testIdentity };
 }
 
 /** Use electron-builder's content-defined chunker, the same block map its updater consumes. */

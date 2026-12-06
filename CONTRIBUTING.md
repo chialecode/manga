@@ -29,7 +29,7 @@ MANGA 已有可运行的桌面应用与每周例行的正式版构建检查，�
 
 ## 协作与发布
 
-采用 issue 驱动、任务分支与 PR、squash 合并、0 个强制外部审批的单人维护流程；`main` 的规则、CI 触发、本地 hook 配置与低频操作见 [Git 与 GitHub 协作规则](docs/dev-rules/git-and-github.md)。不要覆盖他人修改或重写无关历史。正式版由每周构建检查工作流（`Release Build Check`）无条件构建、签名、演练并保留 7 天制品，不自动发布 GitHub Release；对外正式发布须经人工授权执行。
+采用 issue 驱动、任务分支与 PR、squash 合并、0 个强制外部审批的单人维护流程；`main` 的规则、CI 触发、本地 hook 配置与低频操作见 [Git 与 GitHub 协作规则](docs/dev-rules/git-and-github.md)。不要覆盖他人修改或重写无关历史。正式版由每周构建检查工作流（`Release Build Check`）每周检查工具链接与依赖漏洞，在 `main` 有新提交或手动触发时构建、签名、演练并保留 7 天制品，不自动发布 GitHub Release；对外正式发布须经人工授权执行。
 
 只有协作者能建 issue 和 PR。外部反馈、缺陷和建议请使用 [Discussions](https://github.com/chialecode/manga/discussions)，有价值的由维护者整理成 issue。
 
