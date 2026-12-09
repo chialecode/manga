@@ -252,20 +252,20 @@ describe("a view of one kind", () => {
     expect(manualItem.title).toBe("相反的你和我 · 第 3 集");
     expect(manualItem.detail).toBe(manualFile);
     expect(manualItem.autoAdded).toBeUndefined();
-    // The ungrouped solo file has no ordinal label, keeps its title verbatim, and carries `autoAdded: true` (A-155).
+    // The ungrouped solo file has no ordinal label, keeps its title verbatim, and omits the removed `autoAdded` badge field (revised A-155).
     const soloItem = videoSection.items.find((item) => item.key === `resource:${solo.resourceId}`)!;
     expect(soloItem.title).toBe("孤立单集素材");
     expect(soloItem.detail).toBeNull();
-    expect(soloItem.autoAdded).toBe(true);
+    expect(soloItem.autoAdded).toBeUndefined();
     expect(videoSection.items.find((item) => item.key === `work:${workA.workId}`)!.autoAdded).toBeUndefined();
-    // Home mixed view agrees on the exact collapsed count and items.
+    // Home mixed view agrees on the exact collapsed count and items, with no `autoAdded` flag.
     const homeSection = group(await sidebar(ctx, "home"), p).sections[0]!;
     expect(homeSection.total).toBe(3);
     expect(homeSection.items.some((item) => item.key === `resource:${workA.resourceId}` || item.key === `resource:${workB.resourceId}`)).toBe(false);
-    expect(homeSection.items.find((item) => item.key === `resource:${solo.resourceId}`)!.autoAdded).toBe(true);
+    expect(homeSection.items.find((item) => item.key === `resource:${solo.resourceId}`)!.autoAdded).toBeUndefined();
     expect(homeSection.items.find((item) => item.key === `work:${workA.workId}`)!.autoAdded).toBeUndefined();
 
-    // Auto-added whole work carries `autoAdded: true` in both home and media views; recent rows never do (A-155).
+    // Neither `origin: "auto"` nor `origin: "manual"` project works emit `autoAdded` (revised A-155: "自动" badge removed).
     const autoComic = seedComic(ctx.app, { title: "自动加入的漫画", pageCount: 2 });
     const manualComic = seedComic(ctx.app, { title: "手动加入的漫画", pageCount: 2 });
     ok(await run(ctx, "project.addMaterial", { projectId: p, kind: "work", targetId: autoComic.workId, origin: "auto" }));
@@ -273,11 +273,11 @@ describe("a view of one kind", () => {
     ok(await run(ctx, "progress.setPage", { contextId: null, resourceId: autoComic.resourceId, resourceRevisionId: autoComic.revisionId, pageId: autoComic.pageIds[0]! }));
     const comicView = await sidebar(ctx, "comic");
     const projectComics = group(comicView, p).sections[0]!.items;
-    expect(projectComics.find((item) => item.key === `work:${autoComic.workId}`)!.autoAdded).toBe(true);
+    expect(projectComics.find((item) => item.key === `work:${autoComic.workId}`)!.autoAdded).toBeUndefined();
     expect(projectComics.find((item) => item.key === `work:${manualComic.workId}`)!.autoAdded).toBeUndefined();
     expect(group(comicView, null).sections[0]!.items.find((item) => item.key === `work:${autoComic.workId}`)!.autoAdded).toBeUndefined();
     const homeWithComics = group(await sidebar(ctx, "home"), p).sections[0]!.items;
-    expect(homeWithComics.find((item) => item.key === `work:${autoComic.workId}`)!.autoAdded).toBe(true);
+    expect(homeWithComics.find((item) => item.key === `work:${autoComic.workId}`)!.autoAdded).toBeUndefined();
     expect(homeWithComics.find((item) => item.key === `work:${manualComic.workId}`)!.autoAdded).toBeUndefined();
 
     // Resource-bound conversations and workspace.find also format episode titles with raw filename in `detail`.
@@ -314,6 +314,49 @@ describe("a view of one kind", () => {
     await material(ctx, pRemoved, "resource", plainOrdinal.resourceId);
     const plainItem = group(await sidebar(ctx, "video"), pRemoved).sections[0]!.items.find((item) => item.key === `resource:${plainOrdinal.resourceId}`)!;
     expect(plainItem).toMatchObject({ title: "相反的你和我 · 第 4 集", detail: null });
+  });
+
+  it("sorts re-added project works and resources by max(seenAt, addedAt) so stale project progress does not bury them behind the 8-item Home cutoff", async () => {
+    const ctx = await boot();
+    const p = await project(ctx, "重开排序项目");
+    const anime = seedVideo(ctx.app, { title: "尼古喵喵" });
+    const solo = seedVideo(ctx.app, { title: "独立片段" });
+    sql(ctx).prepare("UPDATE resources SET work_id = NULL WHERE id = ?").run(solo.resourceId);
+
+    // Record older project progress for both the anime work and the standalone resource, then remove & re-add them later.
+    ok(await run(ctx, "progress.setTime", { contextId: p, resourceId: anime.resourceId, resourceRevisionId: anime.revisionId, timeMs: 3_000 }));
+    ok(await run(ctx, "progress.setTime", { contextId: p, resourceId: solo.resourceId, resourceRevisionId: solo.revisionId, timeMs: 2_000 }));
+    sql(ctx).prepare("UPDATE progress SET last_interaction_at = ? WHERE context_id = ?").run("2026-10-01T00:00:00.000Z", p);
+
+    // Fill the project with 8 newer whiteboards so a stale timestamp would be hidden past the 8-item Home page.
+    for (let i = 1; i <= 8; i += 1) {
+      const board = ok<{ board: { id: string } }>(await run(ctx, "whiteboard.create", { projectId: p, title: `白板 ${i}` })).board;
+      sql(ctx).prepare("UPDATE whiteboards SET updated_at = ? WHERE id = ?").run(`2026-10-05T00:00:0${i}.000Z`, board.id);
+    }
+
+    const workMatId = await material(ctx, p, "work", anime.workId);
+    const soloMatId = await material(ctx, p, "resource", solo.resourceId);
+    sql(ctx).prepare("UPDATE project_materials SET added_at = ? WHERE id = ?").run("2026-10-10T00:00:02.000Z", workMatId);
+    sql(ctx).prepare("UPDATE project_materials SET added_at = ? WHERE id = ?").run("2026-10-10T00:00:01.000Z", soloMatId);
+
+    const homeSection = group(await sidebar(ctx, "home"), p).sections[0]!;
+    expect(homeSection.total).toBe(10);
+    expect(homeSection.items).toHaveLength(8);
+    expect(homeSection.items.slice(0, 2).map((item) => item.key)).toEqual([
+      `work:${anime.workId}`,
+      `resource:${solo.resourceId}`,
+    ]);
+    expect(homeSection.items[0]!.updatedAt).toBe("2026-10-10T00:00:02.000Z");
+    expect(homeSection.items[1]!.updatedAt).toBe("2026-10-10T00:00:01.000Z");
+
+    // Once newer playback occurs after `added_at`, the newer `seenAt` takes over.
+    sql(ctx).prepare("UPDATE progress SET last_interaction_at = ? WHERE context_id = ? AND resource_id = ?").run("2026-10-12T00:00:00.000Z", p, solo.resourceId);
+    const updatedHome = group(await sidebar(ctx, "home"), p).sections[0]!;
+    expect(updatedHome.items.slice(0, 2).map((item) => item.key)).toEqual([
+      `resource:${solo.resourceId}`,
+      `work:${anime.workId}`,
+    ]);
+    expect(updatedHome.items[0]!.updatedAt).toBe("2026-10-12T00:00:00.000Z");
   });
 
   it("notes: groups by work (merging Bangumi siblings and deduplicating across projects), puts work-less notes in bottom 随手记, and filters by 当前项目 (A-157)", async () => {

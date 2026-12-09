@@ -1104,19 +1104,19 @@ describe("sidebar active row highlight: single-context and 1-to-1 work vs resour
   });
 });
 
-describe("A-155 auto-added project materials badge and undo toast", () => {
+describe("A-155 opening works/episodes in projects vs 最近 and removing the 自动 badge", () => {
   const makeItem = (item: Pick<SidebarItem, "key" | "type" | "title" | "open"> & Partial<SidebarItem>): SidebarItem => ({
     detail: null, contextId: null, contextName: null, updatedAt: "2026-01-05T00:00:00.000Z", running: false, materialId: null, coverId: null, progress: null,
     ...item,
   });
 
-  it("marks auto-added works with 自动 in both home list and media cover views, and omits it on manual works and recent rows", async () => {
+  it("never renders the 自动 badge in home list, media cover/list views, or hover cards even if legacy items carry autoAdded", async () => {
     const projectItems: SidebarItem[] = [
-      makeItem({ key: "work:wc_auto", type: "comic", title: "自动加入漫画", contextId: "prj_a", contextName: "合集解说", materialId: "mat_auto", autoAdded: true, open: { kind: "work", id: "wc_auto", mediaKind: "comic" } }),
-      makeItem({ key: "work:wc_manual", type: "comic", title: "手动加入漫画", contextId: "prj_a", contextName: "合集解说", materialId: "mat_manual", open: { kind: "work", id: "wc_manual", mediaKind: "comic" } }),
+      makeItem({ key: "work:wc_auto", type: "comic", title: "作品甲", contextId: "prj_a", contextName: "合集解说", materialId: "mat_auto", autoAdded: true, open: { kind: "work", id: "wc_auto", mediaKind: "comic" } }),
+      makeItem({ key: "work:wc_manual", type: "comic", title: "作品乙", contextId: "prj_a", contextName: "合集解说", materialId: "mat_manual", open: { kind: "work", id: "wc_manual", mediaKind: "comic" } }),
     ];
     const recentItems: SidebarItem[] = [
-      makeItem({ key: "work:wc_auto", type: "comic", title: "自动加入漫画", contextId: null, contextName: null, open: { kind: "resource", id: "res_c1", workId: "wc_auto", mediaKind: "comic" } }),
+      makeItem({ key: "work:wc_auto", type: "comic", title: "作品甲", contextId: null, contextName: null, open: { kind: "resource", id: "res_c1", workId: "wc_auto", mediaKind: "comic" } }),
     ];
     start({
       overrides: {
@@ -1140,28 +1140,35 @@ describe("A-155 auto-added project materials badge and undo toast", () => {
     const groupRecent = await screen.findByTestId("context-recent");
     await waitFor(() => expect(within(groupA).getByTestId("sidebar-item-work-wc_auto")).toBeTruthy());
 
-    // Home list view: auto-added work shows both 自动 badge and kind pill; manual work and 最近 show no 自动 badge.
+    // Home list view: keeps kind pill only; never renders any 自动 badge.
     const autoRow = within(groupA).getByTestId("sidebar-item-work-wc_auto");
     const manualRow = within(groupA).getByTestId("sidebar-item-work-wc_manual");
     const recentRow = within(groupRecent).getByTestId("sidebar-item-resource-res_c1");
-    expect(within(autoRow).getByTestId("sidebar-auto-badge").textContent).toBe("自动");
+    expect(within(autoRow).queryByTestId("sidebar-auto-badge")).toBeNull();
+    expect(autoRow.textContent).not.toContain("自动");
     expect(within(autoRow).getByTestId("sidebar-pill").textContent).toBe("漫画");
     expect(within(manualRow).queryByTestId("sidebar-auto-badge")).toBeNull();
     expect(within(manualRow).getByTestId("sidebar-pill").textContent).toBe("漫画");
     expect(within(recentRow).queryByTestId("sidebar-auto-badge")).toBeNull();
 
-    // Comic view defaults to cover grid: 自动 badge still renders on the auto-added cover, not on the manual cover.
+    // Media cover grid and list mode: no 自动 badge anywhere.
     fireEvent.click(screen.getByTestId("nav-comic"));
     const comicGroupA = await screen.findByTestId("context-prj_a");
     if (screen.getByTestId("context-toggle-prj_a").getAttribute("aria-expanded") !== "true") {
       fireEvent.click(screen.getByTestId("context-toggle-prj_a"));
     }
     await waitFor(() => expect(within(comicGroupA).getByTestId("sidebar-covers-prj_a")).toBeTruthy());
-    expect(within(within(comicGroupA).getByTestId("sidebar-item-work-wc_auto")).getByTestId("sidebar-auto-badge").textContent).toBe("自动");
+    const coverBtn = within(comicGroupA).getByTestId("sidebar-item-work-wc_auto");
+    expect(within(coverBtn).queryByTestId("sidebar-auto-badge")).toBeNull();
+    expect(coverBtn.getAttribute("aria-label") ?? "").not.toContain("自动");
     expect(within(within(comicGroupA).getByTestId("sidebar-item-work-wc_manual")).queryByTestId("sidebar-auto-badge")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("sidebar-display"));
+    await waitFor(() => expect(within(comicGroupA).queryByTestId("sidebar-covers-prj_a")).toBeNull());
+    expect(within(within(comicGroupA).getByTestId("sidebar-item-work-wc_auto")).queryByTestId("sidebar-auto-badge")).toBeNull();
   });
 
-  it("shows an undo toast when opening a new work in a project, removes and excludes it on undo, and does not re-toast already-present works", async () => {
+  it("adds an opened work to the selected project without an 自动 badge, supports undo, and re-adds it when explicitly reopened in that project", async () => {
     let materials: Array<{ id: string; kind: string; targetId: string; label: string; origin: "manual" | "auto" }> = [];
     const excluded = new Set<string>();
     const workList = [
@@ -1177,7 +1184,7 @@ describe("A-155 auto-added project materials badge and undo toast", () => {
           const sectionType = view === "home" ? "all" : view;
           const items: SidebarItem[] = materials.map((entry) => makeItem({
             key: `work:${entry.targetId}`, type: "comic", title: entry.label, contextId: "prj_a", contextName: "合集解说",
-            materialId: entry.id, ...(entry.origin === "auto" ? { autoAdded: true } : {}),
+            materialId: entry.id,
             open: { kind: "work", id: entry.targetId, mediaKind: "comic" },
           }));
           return {
@@ -1210,6 +1217,7 @@ describe("A-155 auto-added project materials badge and undo toast", () => {
           const existing = materials.find((entry) => entry.kind === kind && entry.targetId === targetId);
           if (existing) return { ...existing, state: "ok", addedAt: "2026-01-01T00:00:00.000Z", created: false };
           if (origin === "auto" && excluded.has(`${kind}:${targetId}`)) return { skipped: "excluded" };
+          if (origin === "manual") excluded.delete(`${kind}:${targetId}`);
           const added = { id: `mat_${materials.length + 1}`, kind, targetId, label: String(input.label ?? targetId), origin };
           materials = [...materials, added];
           return { ...added, state: "ok", addedAt: "2026-01-01T00:00:00.000Z", created: true };
@@ -1232,13 +1240,16 @@ describe("A-155 auto-added project materials badge and undo toast", () => {
     await waitFor(() => expect(screen.getByTestId("open-res_cnew")).toBeTruthy());
     fireEvent.click(screen.getByTestId("open-res_cnew"));
 
-    // Toast announces auto-add with "撤销" button, and sidebar shows the auto-added work with "自动".
-    await waitFor(() => expect(screen.getByTestId("toast-notice").textContent).toContain("已自动将《新打开漫画》加入当前项目"));
+    // Toast announces project addition (without "自动") + "撤销", and sidebar shows the work without any "自动" badge.
+    await waitFor(() => expect(screen.getByTestId("toast-notice").textContent).toContain("已将《新打开漫画》加入当前项目"));
+    expect(screen.getByTestId("toast-notice").textContent).not.toContain("自动");
     const undoBtn = screen.getByTestId("toast-notice-action");
     expect(undoBtn.textContent).toBe("撤销");
     await waitFor(() => {
       const groupA = screen.getByTestId("context-prj_a");
-      expect(within(within(groupA).getByTestId("sidebar-item-work-wc_new")).getByTestId("sidebar-auto-badge").textContent).toBe("自动");
+      const row = within(groupA).getByTestId("sidebar-item-work-wc_new");
+      expect(within(row).queryByTestId("sidebar-auto-badge")).toBeNull();
+      expect(row.textContent).not.toContain("自动");
     });
 
     // Clicking "撤销" calls project.removeMaterial and removes the work from prj_a.
@@ -1246,29 +1257,137 @@ describe("A-155 auto-added project materials badge and undo toast", () => {
     await waitFor(() => expect(host.of("project.removeMaterial")).toHaveLength(1));
     await waitFor(() => expect(within(screen.getByTestId("context-prj_a")).queryByTestId("sidebar-item-work-wc_new")).toBeNull());
 
-    // Going back and reopening the undone work does NOT re-add it or show the toast again; opening an already-present work also does not toast.
+    // Explicitly reopening the previously removed work while prj_a is selected adds it right back under prj_a!
     fireEvent.click(screen.getByTestId("work-back"));
     await waitFor(() => expect(screen.getByTestId("open-res_cnew")).toBeTruthy());
     fireEvent.click(screen.getByTestId("open-res_cnew"));
     await waitFor(() => expect(screen.getByTestId("detail-title").textContent).toBe("新打开漫画"));
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    expect(screen.queryByTestId("toast-notice")).toBeNull();
-    expect(within(screen.getByTestId("context-prj_a")).queryByTestId("sidebar-item-work-wc_new")).toBeNull();
+    await waitFor(() => expect(within(screen.getByTestId("context-prj_a")).getByTestId("sidebar-item-work-wc_new")).toBeTruthy());
+    expect(within(within(screen.getByTestId("context-prj_a")).getByTestId("sidebar-item-work-wc_new")).queryByTestId("sidebar-auto-badge")).toBeNull();
 
+    // Opening an already-present work does not re-toast.
     fireEvent.click(screen.getByTestId("work-back"));
     await waitFor(() => expect(screen.getByTestId("open-res_ckept")).toBeTruthy());
+    // Dismiss current toast before opening wc_kept so we assert no new toast appears.
+    const closeToast = screen.queryByTestId("toast-notice-close");
+    if (closeToast) fireEvent.click(closeToast);
     fireEvent.click(screen.getByTestId("open-res_ckept"));
     await waitFor(() => expect(screen.getByTestId("detail-title").textContent).toBe("已有漫画"));
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(screen.queryByTestId("toast-notice")).toBeNull();
   });
 
-  it("shows an undo toast for a newly auto-added standalone resource when opened in a reader inside a project, and suppresses it when already present or skipped", async () => {
+  it("adds the parent anime work when opening an anime or episode inside a selected project, and does not add to any project when opened under 最近", async () => {
+    let materials: Array<{ id: string; kind: string; targetId: string; label: string; origin: "manual" | "auto" }> = [];
+    const excluded = new Set<string>(["work:wv_cat"]);
+    const animeWork = {
+      id: "wv_cat", title: "尼古喵喵", mediaKind: "video", author: null, shelf: "none", coverId: null,
+      lastResource: { id: "res_cat_ep3", title: "第 3 集 [LoliHouse] 尼古喵喵 - 03 [WebRip 1080p HEVC-10bit AAC]" },
+      progress: 0, finishedCount: 0, resourceCount: 3, versionCount: 1, outsideCount: 0, missingCount: 0, linked: false,
+      createdAt: "2026-01-01T00:00:00.000Z", lastOpenedAt: null,
+    };
+
+    const host = start({
+      overrides: {
+        "workspace.sidebar": (input) => {
+          const view = String(input.view);
+          const sectionType = view === "home" ? "all" : view;
+          const items: SidebarItem[] = materials.map((entry) => makeItem({
+            key: `work:${entry.targetId}`, type: "video", title: entry.label, contextId: "prj_a", contextName: "合集解说",
+            materialId: entry.id,
+            open: { kind: "work", id: entry.targetId, mediaKind: "video" },
+          }));
+          return {
+            view,
+            groups: [
+              { contextId: "prj_a", kind: "project", name: "合集解说", sections: [{ type: sectionType, total: items.length, items, loaded: true, nextCursor: null }] },
+              { contextId: null, kind: "recent", name: "最近", sections: [{ type: sectionType, total: 0, items: [], loaded: true, nextCursor: null }] },
+            ],
+            downloads: null,
+          };
+        },
+        "works.list": (input) => {
+          const items = input.kind === "video" || !input.kind ? [animeWork] : [];
+          return { items, total: items.length, nextCursor: null };
+        },
+        "works.get": () => ({
+          ...animeWork,
+          originalTitle: animeWork.title, fields: {}, override: { fields: {}, locked: [], cleared: [] }, links: [], snapshots: [],
+          coverState: "auto", coverCount: 0,
+          resources: [{ id: "res_cat_ep3", title: animeWork.lastResource.title, kind: "video", ordinalLabel: "第 3 集", revisionId: "rev_cat_3", available: true, outside: false, total: 1440_000, progress: { percent: 0, completion: "new", locator: null, lastInteractionAt: null } }],
+        }),
+        "works.open": () => ({ workId: "wv_cat", resourceId: "res_cat_ep3", shelf: "reading", promoted: false }),
+        "library.openable": () => ({ state: "open" }),
+        "video.probe": () => ({ resourceId: "res_cat_ep3", revisionId: "rev_cat_3", available: true, probe: { durationMs: 1440_000 } }),
+        "video.audioTracks": () => ({ audio: [] }),
+        "video.subtitles": () => ({ tracks: [] }),
+        "video.frameMap": () => ({ status: "idle" }),
+        "danmaku.list": () => ({ comments: [], matched: false }),
+        "project.addMaterial": (input) => {
+          const kind = String(input.kind);
+          const targetId = String(input.targetId);
+          const origin = (input.origin === "auto" ? "auto" : "manual") as "auto" | "manual";
+          const existing = materials.find((entry) => entry.kind === kind && entry.targetId === targetId);
+          if (existing) return { ...existing, state: "ok", addedAt: "2026-01-01T00:00:00.000Z", created: false };
+          if (origin === "auto" && excluded.has(`${kind}:${targetId}`)) return { skipped: "excluded" };
+          if (origin === "manual") excluded.delete(`${kind}:${targetId}`);
+          const added = { id: `mat_${materials.length + 1}`, kind, targetId, label: String(input.label ?? targetId), origin };
+          materials = [...materials, added];
+          return { ...added, state: "ok", addedAt: "2026-01-01T00:00:00.000Z", created: true };
+        },
+        "project.removeMaterial": (input) => {
+          const removed = materials.find((entry) => entry.id === input.materialId);
+          if (removed) {
+            excluded.add(`${removed.kind}:${removed.targetId}`);
+            materials = materials.filter((entry) => entry.id !== input.materialId);
+          }
+          return { projectId: input.projectId, materialId: input.materialId };
+        },
+      },
+    });
+
+    const activeHost = () => document.querySelector<HTMLElement>('[data-testid="context-host"][data-active="true"]')!;
+    // 1. In "最近" (`contextId === null`): opening the anime and its episode does NOT add it to any project.
+    await waitFor(() => expect(screen.getByTestId("context-recent").getAttribute("data-current")).toBe("true"));
+    await waitFor(() => expect(within(activeHost()).getByTestId("open-res_cat_ep3")).toBeTruthy());
+    fireEvent.click(within(activeHost()).getByTestId("open-res_cat_ep3"));
+    await waitFor(() => expect(within(activeHost()).getByTestId("detail-title").textContent).toBe("尼古喵喵"));
+    fireEvent.click(within(activeHost()).getByTestId("work-read"));
+    await waitFor(() => expect(host.of("video.probe")).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(host.of("project.addMaterial")).toHaveLength(0);
+
+    // 2. Switch to project prj_a (where wv_cat was previously excluded) and open the anime:
+    // the parent anime WORK (`kind: "work"`) is added to prj_a and immediately appears under prj_a without any "自动" badge.
+    fireEvent.click(screen.getByTestId("context-open-prj_a"));
+    await waitFor(() => expect(screen.getByTestId("context-prj_a").getAttribute("data-current")).toBe("true"));
+    fireEvent.click(screen.getByTestId("sidebar-entry-library"));
+    await waitFor(() => expect(within(activeHost()).getByTestId("open-res_cat_ep3")).toBeTruthy());
+    fireEvent.click(within(activeHost()).getByTestId("open-res_cat_ep3"));
+    await waitFor(() => expect(within(screen.getByTestId("context-prj_a")).getByTestId("sidebar-item-work-wv_cat")).toBeTruthy());
+    const addedCalls = host.of("project.addMaterial");
+    expect(addedCalls.some((c) => c.input.projectId === "prj_a" && c.input.kind === "work" && c.input.targetId === "wv_cat" && c.input.origin === "manual")).toBe(true);
+
+    // Now remove wv_cat from prj_a while WorkHome stays open, then click Episode 3 inside WorkHome:
+    // opening the episode directly adds the parent anime WORK (`kind: "work"`) back to prj_a (not a flat `resource` row).
+    materials = [];
+    excluded.add("work:wv_cat");
+    fireEvent.click(within(activeHost()).getByTestId("work-read"));
+    await waitFor(() => expect(host.of("video.probe")).toHaveLength(2));
+    await waitFor(() => expect(host.of("project.addMaterial").at(-1)?.input).toMatchObject({
+      projectId: "prj_a", kind: "work", targetId: "wv_cat", label: "尼古喵喵", origin: "manual",
+    }));
+    await waitFor(() => expect(within(screen.getByTestId("context-prj_a")).getByTestId("sidebar-item-work-wv_cat")).toBeTruthy());
+    expect(within(within(screen.getByTestId("context-prj_a")).getByTestId("sidebar-item-work-wv_cat")).queryByTestId("sidebar-auto-badge")).toBeNull();
+  });
+
+  it("handles passive vs explicit autoAddMaterial, truncates labels over 200 chars, and stays silent when already present, skipped, or in 最近", async () => {
     const host = start({
       overrides: {
         "project.addMaterial": (input) => {
-          if (input.targetId === "res_new") return { id: "mat_r1", kind: "resource", targetId: "res_new", label: "独立资源", state: "ok", addedAt: "2026-01-01T00:00:00.000Z", origin: "auto", created: true };
+          if (input.targetId === "res_new") return { id: "mat_r1", kind: "resource", targetId: "res_new", label: String(input.label ?? "独立资源"), state: "ok", addedAt: "2026-01-01T00:00:00.000Z", origin: input.origin ?? "manual", created: true };
           if (input.targetId === "res_existing") return { id: "mat_r2", kind: "resource", targetId: "res_existing", label: "已有资源", state: "ok", addedAt: "2026-01-01T00:00:00.000Z", origin: "auto", created: false };
+          if (input.targetId === "res_excluded" && input.origin === "manual") return { id: "mat_r3", kind: "resource", targetId: "res_excluded", label: "已排除资源", state: "ok", addedAt: "2026-01-01T00:00:00.000Z", origin: "manual", created: true };
           return { skipped: "excluded" };
         },
         "project.removeMaterial": (input) => ({ projectId: input.projectId, materialId: input.materialId }),
@@ -1280,19 +1399,73 @@ describe("A-155 auto-added project materials badge and undo toast", () => {
     const i18n = createTranslator("zh-CN");
     const feedback = { t: i18n.t, setNotice: (text?: string, action?: { label: string; onClick: () => void }) => { notices.push({ text, action }); } };
 
-    // Newly auto-added resource triggers toast with "撤销"; clicking undo calls project.removeMaterial.
-    await autoAddMaterial("prj_a", "resource", "res_new", "独立资源", feedback);
+    // Long (>200 chars) label is safely truncated to <=200 chars so project.addMaterial validation never fails.
+    const longTitle = "超长番剧名称".repeat(50);
+    await autoAddMaterial("prj_a", "resource", "res_new", longTitle, { ...feedback, explicit: true });
+    expect(String(host.of("project.addMaterial").at(-1)?.input.label ?? "").length).toBe(200);
+    expect(host.of("project.addMaterial").at(-1)?.input.origin).toBe("manual");
     expect(notices).toHaveLength(1);
-    expect(notices[0]!.text).toContain("独立资源");
+    expect(notices[0]!.text).not.toContain("自动");
     expect(notices[0]!.action?.label).toBe("撤销");
     notices[0]!.action!.onClick();
     await waitFor(() => expect(host.of("project.removeMaterial").at(-1)?.input).toEqual({ projectId: "prj_a", materialId: "mat_r1" }));
 
-    // Existing (`created: false`), excluded (`{ skipped: "excluded" }`), and "最近" (`contextId: null`) do not toast.
+    // Existing (`created: false`), passive restore of excluded (`origin: "auto"`), and "最近" (`contextId: null`) do not toast.
     await autoAddMaterial("prj_a", "resource", "res_existing", "已有资源", feedback);
     await autoAddMaterial("prj_a", "resource", "res_excluded", "已排除资源", feedback);
-    await autoAddMaterial(null, "work", "wc_new", "最近作品", feedback);
+    await autoAddMaterial(null, "work", "wc_new", "最近作品", { ...feedback, explicit: true });
     expect(notices).toHaveLength(1);
+
+    // Explicit reopen (`explicit: true`) sends `origin: "manual"` and lifts prior exclusion.
+    await autoAddMaterial("prj_a", "resource", "res_excluded", "已排除资源", { ...feedback, explicit: true });
+    expect(host.of("project.addMaterial").at(-1)?.input.origin).toBe("manual");
+    expect(notices).toHaveLength(2);
+  });
+
+  it("does not leak explicitPending into a subsequent passive open after a failed explicit video open", async () => {
+    const host = installHost({
+      facets: FACETS,
+      projects: [{ id: "prj_a", name: "合集解说" }],
+      overrides: {
+        "video.probe": (input) => {
+          if (input.resourceId === "res_broken") throw new Error("probe failed");
+          return { resourceId: String(input.resourceId), revisionId: "rev_ok", available: true, probe: { durationMs: 60_000 } };
+        },
+        "video.audioTracks": () => ({ audio: [] }),
+        "works.open": () => ({ workId: "wv_passive", resourceId: "res_ok", shelf: "reading", promoted: false }),
+        "works.get": () => ({ id: "wv_passive", title: "被动恢复番剧", resources: [{ id: "res_ok", title: "第 1 集", kind: "video", ordinalLabel: "第 1 集", available: true }] }),
+        "project.addMaterial": () => ({ skipped: "excluded" }),
+      },
+    });
+    const { useVideo } = await import("../../apps/desktop/src/renderer/hooks/use-video.ts");
+    const { createTranslator } = await import("@manga/i18n");
+    const i18n = createTranslator("zh-CN");
+    let handle!: ReturnType<typeof useVideo>;
+    function Harness() {
+      handle = useVideo({
+        i18n,
+        setError: () => {},
+        setNotice: () => {},
+        contextId: "prj_a",
+        tabId: "tab_v1",
+        openNote: () => {},
+        refresh: async () => {},
+      });
+      return null;
+    }
+    render(<Harness />);
+
+    // First: explicit open fails at video.probe (must clear explicitPending).
+    await act(async () => { await handle.open("res_broken", { explicit: true }); });
+    // Second: passive open (no explicit flag) must send `origin: "auto"`, NOT leak `origin: "manual"`.
+    await act(async () => { await handle.open("res_ok"); });
+    await waitFor(() => expect(host.of("project.addMaterial")).toHaveLength(1));
+    expect(host.of("project.addMaterial")[0]!.input).toMatchObject({
+      projectId: "prj_a",
+      kind: "work",
+      targetId: "wv_passive",
+      origin: "auto",
+    });
   });
 });
 
