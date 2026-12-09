@@ -54,7 +54,7 @@ export const WorkFileCommandInputs = {
   "screenshot.delete": z.object({ screenshotId: id, deleteFile: z.boolean().optional() }).strict(),
   "tags.recent": z.object({ limit: z.number().int().min(1).max(100).optional() }).strict(),
   "records.batchTags": z.object({
-    items: z.array(z.object({ kind: z.enum(["note", "recording", "screenshot"]), id }).strict()).min(1).max(200),
+    items: z.array(z.object({ kind: z.enum(["note", "recording", "screenshot", "clip"]), id }).strict()).min(1).max(200),
     add: z.array(z.string().trim().min(1).max(64)).max(NOTE_TAG_MAX).optional(),
     remove: z.array(z.string().trim().min(1).max(64)).max(NOTE_TAG_MAX).optional(),
   }).strict().refine(

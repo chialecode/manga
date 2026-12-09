@@ -77,9 +77,9 @@ function seedV19(dir: string): void {
 }
 
 describe("schema v20 migration (A-154, #192)", () => {
-  it("keeps PRODUCT_SCHEMA_VERSION and BUILD_SCHEMA_VERSION in sync at 20", () => {
-    expect(PRODUCT_SCHEMA_VERSION).toBe(20);
-    expect(BUILD_SCHEMA_VERSION).toBe(20);
+  it("keeps PRODUCT_SCHEMA_VERSION and BUILD_SCHEMA_VERSION in sync at 21", () => {
+    expect(PRODUCT_SCHEMA_VERSION).toBe(21);
+    expect(BUILD_SCHEMA_VERSION).toBe(21);
   });
 
   it("backs up v19 with sensitive tables scrubbed, adds tags_json to screenshots and capture_sessions, preserves existing rows, and is idempotent", () => {
@@ -90,12 +90,12 @@ describe("schema v20 migration (A-154, #192)", () => {
     try {
       expect(store.migration).toMatchObject({
         from: 19,
-        to: 20,
+        to: 21,
         mediaTags: {
           addedColumns: 2,
         },
       });
-      expect(store.getMeta("schemaVersion")).toBe("20");
+      expect(store.getMeta("schemaVersion")).toBe("21");
 
       const backupPath = path.join(dir, "manga.sqlite.premigrate-v19");
       expect(fs.existsSync(backupPath)).toBe(true);
@@ -120,7 +120,7 @@ describe("schema v20 migration (A-154, #192)", () => {
     const again = new DrizzleStore({ profileDir: dir, hostId: "reopen-v20" });
     try {
       expect(again.migration).toBeNull();
-      expect(again.getMeta("schemaVersion")).toBe("20");
+      expect(again.getMeta("schemaVersion")).toBe("21");
       expect(again.sqlite.prepare("SELECT tags_json FROM screenshots WHERE id = 'shot_legacy'").get()).toEqual({ tags_json: "[]" });
       expect(again.sqlite.prepare("SELECT tags_json FROM capture_sessions WHERE id = 'cap_legacy'").get()).toEqual({ tags_json: "[]" });
     } finally {
@@ -170,7 +170,7 @@ describe("schema v20 migration (A-154, #192)", () => {
     }
     const recovered = new DrizzleStore({ profileDir: crashDir, hostId: "recover-v20" });
     try {
-      expect(recovered.getMeta("schemaVersion")).toBe("20");
+      expect(recovered.getMeta("schemaVersion")).toBe("21");
       expect(columnsOf(recovered.sqlite, "screenshots")).toContain("tags_json");
       expect(columnsOf(recovered.sqlite, "capture_sessions")).toContain("tags_json");
     } finally {
@@ -181,7 +181,7 @@ describe("schema v20 migration (A-154, #192)", () => {
     const failDir = tempDir("rollback");
     seedV19(failDir);
     const db = new Database(path.join(failDir, "manga.sqlite"));
-    db.exec("CREATE TRIGGER fail_v20 BEFORE UPDATE ON schema_meta WHEN NEW.key = 'schemaVersion' AND NEW.value = '20' BEGIN SELECT RAISE(ABORT, 'simulated v20 failure'); END;");
+    db.exec("CREATE TRIGGER fail_v20 BEFORE UPDATE ON schema_meta WHEN NEW.key = 'schemaVersion' AND NEW.value = '21' BEGIN SELECT RAISE(ABORT, 'simulated v20 failure'); END;");
     db.close();
     expect(() => new DrizzleStore({ profileDir: failDir, hostId: "fail-v20" })).toThrow(/simulated v20 failure/);
     const afterFail = new Database(path.join(failDir, "manga.sqlite"));
@@ -194,7 +194,7 @@ describe("schema v20 migration (A-154, #192)", () => {
     }
     const retried = new DrizzleStore({ profileDir: failDir, hostId: "retry-v20" });
     try {
-      expect(retried.getMeta("schemaVersion")).toBe("20");
+      expect(retried.getMeta("schemaVersion")).toBe("21");
     } finally {
       retried.close();
     }
@@ -213,7 +213,7 @@ describe("schema v20 migration (A-154, #192)", () => {
     }
 
     const future = new Database(path.join(failDir, "manga.sqlite"));
-    future.prepare("UPDATE schema_meta SET value = '21' WHERE key = 'schemaVersion'").run();
+    future.prepare("UPDATE schema_meta SET value = ? WHERE key = 'schemaVersion'").run(String(PRODUCT_SCHEMA_VERSION + 1));
     future.close();
     try {
       new DrizzleStore({ profileDir: failDir, hostId: "future-v21" });

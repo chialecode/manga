@@ -168,9 +168,9 @@ function seedV17(dir: string): void {
 }
 
 describe("schema v18 migration", () => {
-  it("keeps PRODUCT_SCHEMA_VERSION and BUILD_SCHEMA_VERSION in sync at 20", () => {
-    expect(PRODUCT_SCHEMA_VERSION).toBe(20);
-    expect(BUILD_SCHEMA_VERSION).toBe(20);
+  it("keeps PRODUCT_SCHEMA_VERSION and BUILD_SCHEMA_VERSION in sync at 21", () => {
+    expect(PRODUCT_SCHEMA_VERSION).toBe(21);
+    expect(BUILD_SCHEMA_VERSION).toBe(21);
   });
 
   it("backs up v17 with sensitive tables scrubbed, backfills 5 tables, cleans 0-run zombies, converts non-empty bound sessions, and is idempotent on reopen", () => {
@@ -181,7 +181,7 @@ describe("schema v18 migration", () => {
     try {
       expect(store.migration).toMatchObject({
         from: 17,
-        to: 20,
+        to: 21,
         virtualEntry: {
           backfilledAnchors: 2,
           backfilledBookmarks: 2,
@@ -267,7 +267,7 @@ describe("schema v18 migration", () => {
     const again = new DrizzleStore({ profileDir: dir, hostId: "reopen-v18" });
     try {
       expect(again.migration).toBeNull();
-      expect(again.getMeta("schemaVersion")).toBe("20");
+      expect(again.getMeta("schemaVersion")).toBe("21");
       expect(again.sqlite.prepare("SELECT COUNT(*) AS n FROM agent_session_refs").get()).toEqual({ n: 5 });
     } finally {
       again.close();
@@ -294,7 +294,7 @@ describe("schema v18 migration", () => {
 
     const recovered = new DrizzleStore({ profileDir: dir, hostId: "recover-v18" });
     try {
-      expect(recovered.getMeta("schemaVersion")).toBe("20");
+      expect(recovered.getMeta("schemaVersion")).toBe("21");
       expect(recovered.sqlite.prepare("SELECT COUNT(*) AS n FROM agent_session_refs").get()).toEqual({ n: 5 });
       expect(recovered.sqlite.prepare("SELECT COUNT(*) AS n FROM agent_sessions").get()).toEqual({ n: 7 });
     } finally {
@@ -306,7 +306,7 @@ describe("schema v18 migration", () => {
     const dir = tempDir("rollback");
     seedV17(dir);
     const db = new Database(path.join(dir, "manga.sqlite"));
-    db.exec("CREATE TRIGGER fail_v18_version BEFORE UPDATE ON schema_meta WHEN NEW.key = 'schemaVersion' AND NEW.value = '20' BEGIN SELECT RAISE(ABORT, 'simulated failure'); END;");
+    db.exec("CREATE TRIGGER fail_v18_version BEFORE UPDATE ON schema_meta WHEN NEW.key = 'schemaVersion' AND NEW.value = '21' BEGIN SELECT RAISE(ABORT, 'simulated failure'); END;");
     db.close();
 
     expect(() => new DrizzleStore({ profileDir: dir, hostId: "fail-v18" })).toThrow(/simulated failure/);

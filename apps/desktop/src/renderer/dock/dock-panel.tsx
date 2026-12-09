@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { BookOpen, Camera, CheckSquare, FileText, FolderKanban, FolderPlus, Globe, LayoutList, MessageSquare, Mic, StickyNote, Tag } from "lucide-react";
+import { BookOpen, Camera, CheckSquare, FileText, Film, FolderKanban, FolderPlus, Globe, LayoutList, MessageSquare, Mic, StickyNote, Tag } from "lucide-react";
 import type { DockKind, DockTab, SessionRefInput, SessionRefView } from "@manga/contracts";
 import type { Translator } from "@manga/i18n";
 import type { DockScope } from "../agent-surface.ts";
@@ -54,6 +54,7 @@ function KindIcon(props: { kind: DockKind }) {
     case "note": return <StickyNote size={13} aria-hidden="true" />;
     case "voice": return <Mic size={13} aria-hidden="true" />;
     case "screenshot": return <Camera size={13} aria-hidden="true" />;
+    case "clip": return <Film size={13} aria-hidden="true" />;
   }
 }
 
@@ -279,6 +280,7 @@ export function DockPanel(props: {
       case "note": return counts.note;
       case "voice": return recordings;
       case "screenshot": return counts.screenshot;
+      case "clip": return 0;
     }
   };
   const kinds = KINDS.filter((entry) => entry.kind !== "conversation" || conversationsOn);
