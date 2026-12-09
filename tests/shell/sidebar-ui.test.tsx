@@ -551,7 +551,6 @@ describe("AT-199 the home opens a conversation at its place (A-148), while Note 
     fireEvent.contextMenu(screen.getByTestId("note-group-toggle-wv"), { clientX: 40, clientY: 120 });
     fireEvent.click(await screen.findByText("打开作品主页"));
     await waitFor(() => expect(focusedTitle()).toBe("合成动画"));
-    fireEvent.click(dock().getByTestId("dock-tab-assets"));
     fireEvent.click(await dock().findByTestId("dock-tab-note"));
     fireEvent.click(await dock().findByTestId("dock-note-edit-note_w"));
     const dockHint = await dock().findByTestId("dock-note-shared-hint-note_w");
@@ -632,7 +631,6 @@ describe("AT-199 the home opens a conversation at its place (A-148), while Note 
     await waitFor(() => expect(focusedTitle()).toBe("库外动画"));
     await waitFor(() => expect(screen.getByTestId("work-outside").textContent).toContain("这部作品的文件不在资源库位置里"));
     expect(screen.getByTestId("work-outside-add").textContent).toContain("把文件夹加为资源库位置");
-    fireEvent.click(dock().getByTestId("dock-tab-assets"));
     fireEvent.click(await dock().findByTestId("dock-tab-note"));
     await waitFor(() => expect(dock().getByTestId("dock-note-card-note_out")).toBeTruthy());
 

@@ -6,8 +6,18 @@ import type { DockRecordFilterMode } from "./use-scope-records.ts";
 
 type T = Translator["t"];
 
-/** A request to bring one card of a kind view into sight (a row of the `全部` list was clicked). */
+/** A request to bring one card of a peer tab into sight (a row of the `全部` list or a toast action was clicked). */
 export type DockCardFocus = { id: string; nonce: number };
+
+/** A video moment or interval sent from a dock card (note, screenshot, or clip) to the `AddToRoughcut` dialog. */
+export type DockRoughcutTarget = {
+  resourceId: string;
+  revisionId?: string | null;
+  title: string;
+  durationMs: number | null;
+  currentMs: number;
+  interval: { startMs: number; endMs: number } | null;
+};
 
 /** The filter mode that can actually apply in this scope: `当前集` needs an open resource, `当前作品` a work. */
 export function effectiveFilterMode(mode: DockRecordFilterMode, dockScope: DockScope): DockRecordFilterMode {

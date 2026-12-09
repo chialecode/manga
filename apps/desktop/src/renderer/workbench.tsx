@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { chordLabel, chordOf } from "@manga/contracts/keys";
-import { moveRailView, railOrder, type DockTab, type RailView, type SessionRefInput } from "@manga/contracts";
+import { moveRailView, railOrder, type DockTab, type RailView, type RoughcutDockTab, type SessionRefInput } from "@manga/contracts";
 import type { MessageKey } from "@manga/i18n";
 import type { ShellPreference } from "@manga/contracts/reading";
 import { MAIN_FLOOR } from "../../../../packages/app-core/src/domain/shell-layout.ts";
@@ -52,7 +52,7 @@ import { captureBus } from "./voice/capture-bus.ts";
 export type Notice = { text: string; n: number; action?: { label: string; onClick: () => void } };
 
 type Side = "sidebar" | "dock";
-type ShellPatch = { kind: "side"; side: Side; patch: { visible?: boolean; width?: number; tab?: DockTab } };
+type ShellPatch = { kind: "side"; side: Side; patch: { visible?: boolean; width?: number; tab?: DockTab; roughcutTab?: RoughcutDockTab } };
 
 const COLUMN_ACTIONS = ["global.column1", "global.column2", "global.column3", "global.column4"] as const;
 
@@ -135,15 +135,20 @@ export function Workbench(props: {
   useEffect(() => {
     sideQueueRef.current?.hydrate(shellRef.current);
   }, [shellKey]);
-  const changeSide = useCallback((side: Side, patch: { visible?: boolean; width?: number; tab?: DockTab }) => {
+  const changeSide = useCallback((side: Side, patch: { visible?: boolean; width?: number; tab?: DockTab; roughcutTab?: RoughcutDockTab }) => {
     const queue = sideQueueRef.current!;
     void queue.enqueue({ kind: "side", side, patch }).then(() => {
       if (!queue.hasPending()) void sRef.current.refresh();
     });
   }, []);
-  const dockTab: DockTab = pref.dock.tab ?? "chat";
+  const rawDockTab = pref.dock.tab;
+  const dockTab: DockTab = rawDockTab === "conversation" ? "chat" : (rawDockTab ?? "all");
   const setDockTab = useCallback((tab: DockTab) => {
     changeSide("dock", { tab });
+  }, [changeSide]);
+  const roughcutTab: RoughcutDockTab = pref.dock.roughcutTab ?? "clip";
+  const setRoughcutTab = useCallback((tab: RoughcutDockTab) => {
+    changeSide("dock", { roughcutTab: tab });
   }, [changeSide]);
 
   // Project display names for the right dock's scope header (`项目《…》`).
@@ -192,7 +197,20 @@ export function Workbench(props: {
   );
 
   const [recordsVersion, setRecordsVersion] = useState(0);
+  const [roughcutVersion, setRoughcutVersion] = useState(0);
   const bumpRecords = useCallback(() => setRecordsVersion((v) => v + 1), []);
+  const bumpRoughcut = useCallback(() => setRoughcutVersion((v) => v + 1), []);
+
+  useEffect(() => {
+    return window.manga?.onNotice?.((notice) => {
+      if (notice.topic === "clip.changed") {
+        setRecordsVersion((v) => v + 1);
+        setRoughcutVersion((v) => v + 1);
+      } else if (notice.topic === "roughcut.changed") {
+        setRoughcutVersion((v) => v + 1);
+      }
+    });
+  }, []);
   const draftsStore = useContext(DraftsContext);
   const quickCapture = useQuickCapture({
     i18n: s.i18n,
@@ -329,6 +347,13 @@ export function Workbench(props: {
     });
   }, []);
 
+  const dockModeRef = useRef(dockScope?.dockMode);
+  dockModeRef.current = dockScope?.dockMode;
+  const selectChatTab = useCallback(() => {
+    if (dockModeRef.current === "roughcut") setRoughcutTab("chat");
+    else setDockTab("chat");
+  }, [setDockTab, setRoughcutTab]);
+
   // "问 Agent" with what was picked. In either full screen the right dock does not come over the picture (A-149): the
   // conversation opens in its own window, and the picture stays as it was.
   const askAgentWithTag = useCallback((tag: QuoteTag) => {
@@ -337,10 +362,10 @@ export function Workbench(props: {
       openChatOut();
       return;
     }
-    setDockTab("chat");
+    selectChatTab();
     chrome.current?.ensureDockVisible();
     focusDockInput("agent-composer");
-  }, [agent, setDockTab, focusDockInput, immersive, chatOut, openChatOut]);
+  }, [agent, selectChatTab, focusDockInput, immersive, chatOut, openChatOut]);
 
   const saveQuickNote = useCallback(async (text: string, items: readonly FrozenQuickNoteItem[], tags?: readonly string[]): Promise<boolean> => {
     const frozenTags = items.map((item) => item.tag).filter((tag): tag is QuoteTag => tag !== undefined);
@@ -362,13 +387,13 @@ export function Workbench(props: {
         s.setNotice(t("dock.citedNotice", { label }), {
           label: t("dock.citedGoChat"),
           onClick: () => {
-            setDockTab("chat");
+            selectChatTab();
             focusDockInput("agent-composer");
           },
         });
       }
     });
-  }, [dockScope?.chatHidden, convBridge, agent.citeRef, s, t, setDockTab, focusDockInput]);
+  }, [dockScope?.chatHidden, convBridge, agent.citeRef, s, t, selectChatTab, focusDockInput]);
 
   const unciteFromChat = useCallback((input: SessionRefInput, label: string) => {
     const targetUncite = dockScope?.chatHidden && convBridge ? convBridge.unciteRef : agent.unciteRef;
@@ -385,34 +410,45 @@ export function Workbench(props: {
       return;
     }
     if (sessionId !== agent.sessionId) void agent.selectSession(sessionId);
-    setDockTab("chat");
+    selectChatTab();
     focusDockInput("agent-composer");
-  }, [dockScope?.chatHidden, dockScope?.activeConversationSessionId, dockScope?.contextId, agent, s, setDockTab, focusDockInput]);
-
-  const newDockConversation = useCallback(() => {
-    void agent.startNew();
-    setDockTab("chat");
-    focusDockInput("agent-composer");
-  }, [agent, setDockTab, focusDockInput]);
+  }, [dockScope?.chatHidden, dockScope?.activeConversationSessionId, dockScope?.contextId, agent, s, selectChatTab, focusDockInput]);
 
   // What the home asked the dock to show at the place it opened (A-148): the conversation, which its place already takes as the current one, in `对话`;
   // the note, as its card in `笔记`. Each ask is shown once; one made before this workbench was drawn is not.
   const dockAsk = snapshot.dock;
   const shownDockAsk = useRef(dockAsk.n);
   const [noteAsk, setNoteAsk] = useState<{ id: string; nonce: number } | null>(null);
+  const clipAskSeq = useRef(0);
+  const [clipAsk, setClipAsk] = useState<{ id: string; nonce: number } | null>(null);
   useEffect(() => {
     if (dockAsk.n === shownDockAsk.current || !dockAsk.ask) return;
     shownDockAsk.current = dockAsk.n;
     const ask = dockAsk.ask;
     if (ask.kind === "conversation") {
-      setDockTab("chat");
+      selectChatTab();
       chrome.current?.ensureDockVisible();
       focusDockInput("agent-composer");
       return;
     }
     setNoteAsk({ id: ask.objectId, nonce: dockAsk.n });
     chrome.current?.ensureDockVisible();
-  }, [dockAsk, setDockTab, focusDockInput]);
+  }, [dockAsk, selectChatTab, focusDockInput]);
+
+  // Focus right dock `片段` tab when requested (e.g. from the "存为片段" toast action in VideoPlayer).
+  useEffect(() => {
+    const onFocusClip = (event: Event) => {
+      const detail = (event as CustomEvent<{ clipId?: string }>).detail;
+      if (dockModeRef.current === "roughcut") setRoughcutTab("clip");
+      else setDockTab("clip");
+      chrome.current?.ensureDockVisible();
+      if (detail?.clipId) {
+        setClipAsk({ id: detail.clipId, nonce: ++clipAskSeq.current });
+      }
+    };
+    window.addEventListener("manga:dock-focus-clip", onFocusClip);
+    return () => window.removeEventListener("manga:dock-focus-clip", onFocusClip);
+  }, [setDockTab, setRoughcutTab]);
 
   const toggleRecording = useCallback(() => {
     if (!s.voiceOn) return;
@@ -614,8 +650,10 @@ export function Workbench(props: {
       currentMs={roughcutVideo.positionMs}
       readCurrentMs={() => captureBridge.getExactVideoMs(roughcutVideo.resourceId)}
       interval={roughcutVideo.interval ?? null}
+      contextId={context}
       onError={s.setError}
       onNotice={s.setNotice}
+      onAdded={bumpRoughcut}
       trigger={null}
       openRequest={roughcutAsk}
     />
@@ -659,18 +697,23 @@ export function Workbench(props: {
       dockScope={dockScope}
       activeTab={dockTab}
       onSelectTab={setDockTab}
+      roughcutTab={roughcutTab}
+      onSelectRoughcutTab={setRoughcutTab}
       chatPane={agent.pane}
       activeRefs={dockScope.chatHidden && convBridge ? convBridge.refs : agent.refs}
       quickCapture={quickCapture}
       onCiteToChat={citeToChat}
       onUnciteFromChat={unciteFromChat}
       recordsVersion={recordsVersion}
+      roughcutVersion={roughcutVersion}
+      onRoughcutChanged={bumpRoughcut}
       currentSessionId={(dockScope.chatHidden ? dockScope.activeConversationSessionId : agent.sessionId) ?? null}
       onOpenConversation={openDockConversation}
-      onNewConversation={newDockConversation}
       chatAway={chatPopout ? { onBack: () => { setChatOut(false); focusDockInput("agent-composer"); } } : null}
       showNote={noteAsk}
       onNoteShown={() => setNoteAsk(null)}
+      showClip={clipAsk}
+      onClipShown={() => setClipAsk(null)}
     />
   ) : null;
 

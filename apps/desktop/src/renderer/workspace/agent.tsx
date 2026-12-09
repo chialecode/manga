@@ -353,18 +353,6 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     return true;
   }, [setBoundSession]);
 
-  const moveWorkSessionToProject = useCallback(async (targetSessionId: string, targetTitle: string): Promise<boolean> => {
-    const projectId = surfaceRef.current.scope.kind === "project" ? surfaceRef.current.scope.id : null;
-    if (!projectId) return false;
-    const originSubject = subjectRef.current;
-    const moved = await attempt("conversation.move", { sessionId: targetSessionId, scope: { kind: "project", id: projectId } });
-    if (!moved.ok) { sRef.current.setError(moved.error.message); return false; }
-    sRef.current.changedProjects();
-    if (subjectRef.current === originSubject) await selectSessionInDock(targetSessionId);
-    sRef.current.setNotice(sRef.current.t("dock.chat.workTopicMoved", { title: targetTitle }));
-    return true;
-  }, [selectSessionInDock]);
-
   const promoteConversationToProject = useCallback(async (targetSessionId: string): Promise<boolean> => {
     const res = await attempt<{ project: { id: string; name: string }; conversation: { sessionId: string } }>("conversation.promoteToProject", { sessionId: targetSessionId });
     if (!res.ok) { sRef.current.setError(res.error.message); return false; }
@@ -817,19 +805,12 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
         fallbackTitle={shown.label || ""}
         version={s.conversationVersion}
         formatDate={i18n.formatDate}
-        workId={shown.workId ?? null}
-        resourceId={shown.resourceId ?? null}
         canProjects={canProjects}
         onSelectSession={selectSessionInDock}
         onNewSession={startNewInDock}
         onRenameSession={renameSessionInDock}
         onDeleteSession={deleteSessionInDock}
         onExpandToTab={(sid, tabTitle) => { void s.open.conversation(sid, { contextId: shown.contextId, title: tabTitle }); }}
-        onCiteWorkSession={async (sid, topicTitle, wId) => {
-          const ok = await addRef({ kind: "conversation", targetId: sid, ...(wId ? { workId: wId } : {}) }, topicTitle);
-          if (ok) s.setNotice(t("dock.chat.workTopicCited", { title: topicTitle }));
-        }}
-        onMoveWorkSessionToProject={moveWorkSessionToProject}
         onPromoteToProject={(sid) => promoteConversationToProject(sid)}
         onMoveToProject={moveOutsideSessionToProject}
         onError={s.setError}

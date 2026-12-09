@@ -2,17 +2,21 @@ import { contextKey, type ConversationScope, type WorkspaceTab } from "@manga/co
 import { PROJECT_OBJECT_KINDS, str } from "./workspace/model.ts";
 
 /**
- * Two-layer conversation scope binding for the right dock and conversation tabs:
- * - Explicit Project layer: any tab inside a project (`contextId !== null`) or any project/creative object tab binds to
+ * Contextual scope binding for the right dock and conversation tabs:
+ * - Focused work / reader / work-scoped note tabs bind directly to `{ kind: "work", id: workId }`
+ *   (or `{ kind: "resource", id: resourceId }` for standalone files) EVEN when `contextId` is a Project,
+ *   so work notes, screenshots, clips, recordings, and discussions travel with the work everywhere while
+ *   `contextId` stays on `DockScope` for target dialogs (`加入粗剪` / `加入导图` / `截图目标`).
+ * - Focused project home and creative object tabs (`whiteboard`, `mindmap`, `draft`, `roughcut`) bind to
  *   `{ kind: "project", id: projectId }`.
- * - Implicit Work / File layer (outside any project, i.e., "最近"):
- *   - Reading any episode/volume of a work or viewing the work's detail page binds to `{ kind: "work", id: workId }`,
- *     so switching episodes continues one topic conversation seamlessly.
- *   - Reading a standalone file with no work binds to `{ kind: "resource", id: resourceId }`.
- *   - Library overview, settings, records, downloads, etc. bind to `{ kind: "global" }`.
+ * - Library overview, settings, records, downloads, etc. bind to `{ kind: "project", id: contextId }` when
+ *   inside a project, or `{ kind: "global" }` in "最近".
  * Conversations are NEVER eagerly created on tab mount/focus; the dock reads `conversation.current({ scope })` and
  * lazily creates a session only when sending a message or clicking "+ 新对话".
  */
+
+export type DockMode = "work" | "roughcut" | "project" | "standard";
+export type DockMediaKind = "video" | "comic" | "novel";
 
 export type AgentSurface = {
   /** The workspace context: a project id, or null for "最近". */
@@ -44,24 +48,24 @@ export type SurfaceFacts = {
 
 const PAGE_FOR_MEDIA: Record<string, string> = { novel: "reading", comic: "comic", video: "video" };
 
+function normalizeMediaKind(raw: string | null | undefined): DockMediaKind | null {
+  return raw === "video" || raw === "comic" || raw === "novel" ? raw : null;
+}
+
 const scopeKey = (scope: ConversationScope): string =>
   scope.kind === "global" ? "global" : `${scope.kind}:${scope.id}`;
 
 const draftKeyOf = (contextId: string | null, subject: string): string => `${contextKey(contextId)}:${subject}`;
 
-/** Computes the canonical two-layer `ConversationScope` for a tab in a workspace context. */
+/** Computes the contextual `ConversationScope` for a tab in a workspace context. */
 export function scopeOfTab(tab: WorkspaceTab | undefined, contextId: string | null, facts: SurfaceFacts = {}): ConversationScope {
   if (!tab) return contextId ? { kind: "project", id: contextId } : { kind: "global" };
   const target = tab.target;
-  const tabProjectId = tab.kind === "project" || (PROJECT_OBJECT_KINDS as readonly string[]).includes(tab.kind)
-    ? str(target.projectId) || contextId
-    : null;
-  const effectiveProjectId = tabProjectId || contextId;
-  if (effectiveProjectId) return { kind: "project", id: effectiveProjectId };
 
+  // Work / standalone-file focused surfaces bind directly to their own shared scope even inside a project.
   if (tab.kind === "reader") {
     const resourceId = str(target.resourceId);
-    if (!resourceId) return { kind: "global" };
+    if (!resourceId) return contextId ? { kind: "project", id: contextId } : { kind: "global" };
     const live = facts.reading?.resourceId === resourceId ? facts.reading : null;
     const workId = str(target.workId) || live?.workId || "";
     return workId ? { kind: "work", id: workId } : { kind: "resource", id: resourceId };
@@ -75,6 +79,13 @@ export function scopeOfTab(tab: WorkspaceTab | undefined, contextId: string | nu
     const resourceId = str(target.resourceId);
     if (resourceId) return { kind: "resource", id: resourceId };
   }
+
+  const tabProjectId = tab.kind === "project" || (PROJECT_OBJECT_KINDS as readonly string[]).includes(tab.kind)
+    ? str(target.projectId) || contextId
+    : null;
+  const effectiveProjectId = tabProjectId || contextId;
+  if (effectiveProjectId) return { kind: "project", id: effectiveProjectId };
+
   return { kind: "global" };
 }
 
@@ -85,6 +96,7 @@ export function surfaceOfTab(tab: WorkspaceTab | undefined, contextId: string | 
   const target = tab.target;
   const scope = scopeOfTab(tab, contextId, facts);
   const effectiveContextId = scope.kind === "project" ? scope.id : contextId;
+  const draftContextId = scope.kind === "work" || scope.kind === "resource" ? null : effectiveContextId;
 
   if (tab.kind === "reader") {
     const resourceId = str(target.resourceId);
@@ -100,7 +112,7 @@ export function surfaceOfTab(tab: WorkspaceTab | undefined, contextId: string | 
       resourceTitle: live?.title ?? tab.title,
       ...(workId ? { workId } : {}),
       label: live?.title ?? tab.title,
-      draftKey: draftKeyOf(effectiveContextId, scopeKey(scope)),
+      draftKey: draftKeyOf(draftContextId, scopeKey(scope)),
     };
   }
   if (tab.kind === "library" && target.page === "work" && str(target.workId)) {
@@ -113,7 +125,7 @@ export function surfaceOfTab(tab: WorkspaceTab | undefined, contextId: string | 
       workId,
       ...(author ? { author } : {}),
       label: tab.title,
-      draftKey: draftKeyOf(effectiveContextId, scopeKey(scope)),
+      draftKey: draftKeyOf(draftContextId, scopeKey(scope)),
     };
   }
   if (tab.kind === "note" && str(target.objectId)) {
@@ -128,7 +140,7 @@ export function surfaceOfTab(tab: WorkspaceTab | undefined, contextId: string | 
       ...(resourceId ? { resourceId } : {}),
       ...(workId ? { workId } : {}),
       label: tab.title,
-      draftKey: draftKeyOf(effectiveContextId, `note:${objectId}`),
+      draftKey: draftKeyOf(draftContextId, `note:${objectId}`),
     };
   }
   if (scope.kind === "project" && (tab.kind === "project" || (PROJECT_OBJECT_KINDS as readonly string[]).includes(tab.kind))) {
@@ -136,7 +148,7 @@ export function surfaceOfTab(tab: WorkspaceTab | undefined, contextId: string | 
       contextId: scope.id,
       scope,
       page: "projects",
-      label: facts.projectName ?? (tab.kind === "project" ? tab.title : undefined),
+      label: tab.kind === "roughcut" ? (tab.title || facts.projectName) : (facts.projectName ?? (tab.kind === "project" ? tab.title : undefined)),
       draftKey: draftKeyOf(scope.id, scopeKey(scope)),
     };
   }
@@ -163,23 +175,27 @@ export function sameSurface(a: AgentSurface | null, b: AgentSurface | null): boo
 }
 
 /**
- * Right-dock scope metadata derived for ANY focused tab, including full-screen `conversation` tabs.
- * When `chatHidden` is true (a full-screen conversation tab is focused), the right dock stays open for asset browsing & citation
- * (`笔记` / `录音` / `截图`) while hiding the duplicate `对话` tab.
+ * Contextual right-dock scope metadata derived for ANY focused tab, including full-screen `conversation` and `roughcut` tabs.
+ * `contextId` preserves the active project workspace even when `scope` binds to a work/resource so target dialogs
+ * (`加入粗剪` / `加入导图` / `截图目标`) default to the active project.
  */
 export type DockScope = {
   scope: ConversationScope;
   contextId: string | null;
-  /** Human-readable name for the scope header (project name, work title, file title, or empty for global). */
+  /** Contextual right-dock layout mode (`work`, `roughcut`, `project`, or `standard`). */
+  dockMode: DockMode;
+  /** Human-readable name for the scope header (project name, roughcut title, work title, file title, or empty for global). */
   label: string;
-  /** Active work id when focused on a work page or a work's reader episode. */
+  /** Active work id when focused on a work page, reader episode, or work-scoped note. */
   workId: string | null;
   /** Active resource id when focused on a media reader or note with a source resource. */
   resourceId: string | null;
   /** Active revision id when focused on a live reader. */
   resourceRevisionId: string | null;
-  /** Active media kind when focused on a reader (`video` | `comic` | `novel`). */
-  mediaKind: string | null;
+  /** Active media kind when focused on a reader, work home, or work-scoped note (`video` | `comic` | `novel`). */
+  mediaKind: DockMediaKind | null;
+  /** Focused object id for contextual tabs (e.g. `cutId` on a Rough Cut tab, or `objectId` on a creative/note tab). */
+  activeObjectId: string | null;
   /** True when the main area focuses a full-screen conversation tab so the dock hides its duplicate `对话` tab. */
   chatHidden: boolean;
   /** Active full-screen conversation session id when `chatHidden` is true, so asset cards can cite directly into it. */
@@ -188,7 +204,7 @@ export type DockScope = {
   draftKey: string;
 };
 
-/** Derives the right dock's scope for any focused tab (null only when no tab exists). */
+/** Derives the right dock's contextual scope for any focused tab (null only when no tab exists). */
 export function dockScopeOfTab(
   tab: WorkspaceTab | undefined,
   contextId: string | null,
@@ -206,11 +222,13 @@ export function dockScopeOfTab(
     return {
       scope,
       contextId: effectiveContextId,
+      dockMode: "standard",
       label,
       workId: scope.kind === "work" ? scope.id : null,
       resourceId: scope.kind === "resource" ? scope.id : null,
       resourceRevisionId: null,
       mediaKind: null,
+      activeObjectId: sessionId,
       chatHidden: true,
       activeConversationSessionId: sessionId,
       draftKey: draftKeyOf(effectiveContextId, scopeKey(scope)),
@@ -218,17 +236,49 @@ export function dockScopeOfTab(
   }
   const surface = surfaceOfTab(tab, contextId, facts);
   if (!surface) return null;
-  const label = surface.scope.kind === "project"
-    ? (facts.projectName ?? surface.label ?? "")
-    : (surface.label ?? surface.resourceTitle ?? "");
+  const target = tab.target;
+  const isWorkHome = tab.kind === "library" && target.page === "work" && Boolean(str(target.workId));
+  const isWorkScopedNote = tab.kind === "note" && (surface.scope.kind === "work" || surface.scope.kind === "resource");
+  const isRoughcut = tab.kind === "roughcut";
+  const isProjectSurface = (tab.kind === "project" && Boolean(str(target.projectId)))
+    || tab.kind === "whiteboard"
+    || tab.kind === "mindmap"
+    || tab.kind === "draft";
+
+  let dockMode: DockMode = "standard";
+  if (isRoughcut) dockMode = "roughcut";
+  else if (tab.kind === "reader" || isWorkHome || isWorkScopedNote) dockMode = "work";
+  else if (isProjectSurface) dockMode = "project";
+
+  let mediaKind: DockMediaKind | null = null;
+  if (tab.kind === "reader") {
+    mediaKind = normalizeMediaKind(str(target.mediaKind));
+  } else if (isWorkHome) {
+    mediaKind = normalizeMediaKind(str(target.kind) || str(target.mediaKind));
+  } else if (isWorkScopedNote) {
+    mediaKind = normalizeMediaKind(str(target.mediaKind) || str(target.kind));
+  }
+
+  const activeObjectId = isRoughcut || (PROJECT_OBJECT_KINDS as readonly string[]).includes(tab.kind) || tab.kind === "note"
+    ? (str(target.objectId) || null)
+    : null;
+
+  const label = isRoughcut
+    ? (tab.title || facts.projectName || "")
+    : surface.scope.kind === "project"
+      ? (facts.projectName ?? surface.label ?? "")
+      : (surface.label ?? surface.resourceTitle ?? "");
+
   return {
     scope: surface.scope,
     contextId: surface.contextId,
+    dockMode,
     label,
     workId: surface.workId ?? (surface.scope.kind === "work" ? surface.scope.id : null),
     resourceId: surface.resourceId ?? (surface.scope.kind === "resource" ? surface.scope.id : null),
     resourceRevisionId: surface.resourceRevisionId ?? null,
-    mediaKind: tab.kind === "reader" ? (str(tab.target.mediaKind) || null) : null,
+    mediaKind,
+    activeObjectId,
     chatHidden: false,
     activeConversationSessionId: null,
     draftKey: surface.draftKey,

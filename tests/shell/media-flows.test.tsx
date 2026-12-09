@@ -200,6 +200,7 @@ describe("media pages in the app", () => {
   it("turns a marked interval into a tag in the dock, and a note typed there into a time-located note, without leaving the player", async () => {
     const calls = host({ "notes.create": () => ({ objectId: "n9" }) });
     await openVideo();
+    openDockKind("chat");
     const pane = () => within(screen.getByTestId("shell-dock"));
     act(() => { media.state(element()).time = 10; media.advance(element(), 0); });
     fireEvent.keyDown(window, { key: "i" });
@@ -394,8 +395,8 @@ describe("recording in the app", () => {
     expect(screen.queryByTestId("chat-mic")).toBeNull();
     expect(screen.queryByTestId("record-start")).toBeNull();
     const pane = () => within(screen.getByTestId("shell-dock"));
-    openDockKind("voice");
-    await waitFor(() => expect(pane().getByTestId("dock-voice-pane")).toBeTruthy());
+    // Module gating hides the flat 录音 peer tab entirely while the voice module is off.
+    expect(pane().queryByTestId("dock-tab-voice")).toBeNull();
     expect(pane().queryByTestId("dock-voice-record-toggle")).toBeNull();
   });
 

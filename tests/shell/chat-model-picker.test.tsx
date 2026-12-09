@@ -22,6 +22,7 @@ function host() {
   const state = { connections: [flash], chat: { connectionId: null as string | null, reasoningEffort: null as string | null, contextWindow: null as number | null } };
   const installed = installHost({
     facets: ["agent", "library", "settings", "plugins"],
+    dock: { visible: true, tab: "chat" },
     overrides: {
       "settings.get": () => ({ needsSetup: false, recoveryJobs: [], aiRuntime: "native", connections: state.connections }),
       "settings.getAgent": () => ({ chat: state.chat }),
@@ -106,7 +107,7 @@ describe("the model picker of the conversation page (A-137)", () => {
       const titles: Record<string, string> = { ses_a: "对话甲", ses_b: "对话乙", ses_c: "对话丙" };
       const installed = installHost({
         facets: ["agent", "library", "settings", "plugins"],
-        dock: { visible: true },
+        dock: { visible: true, tab: "chat" },
         overrides: {
           "settings.get": () => ({ needsSetup: false, recoveryJobs: [], aiRuntime: "native", connections: [flash, pro] }),
           "settings.getAgent": () => ({ chat: chatState, disabledTools: [] }),
@@ -169,7 +170,7 @@ describe("the model picker of the conversation page (A-137)", () => {
         facets: ["agent", "library", "settings", "plugins", "projects"],
         projects: [{ id: "prj_1", name: "项目甲" }],
         lastContext: "prj_1",
-        dock: { visible: true },
+        dock: { visible: true, tab: "chat" },
         overrides: {
           "settings.get": () => ({ needsSetup: false, recoveryJobs: [], aiRuntime: "native", connections: [flash, pro] }),
           "settings.getAgent": () => ({ chat: { connectionId: flash.id, reasoningEffort: null, contextWindow: null }, disabledTools: [] }),
@@ -251,7 +252,7 @@ describe("the model picker of the conversation page (A-137)", () => {
         facets: ["agent", "library", "settings", "plugins", "metadata", "research", "projects"],
         projects: [{ id: "prj_1", name: "项目甲" }],
         lastContext: "prj_1",
-        dock: { visible: true },
+        dock: { visible: true, tab: "chat" },
         overrides: {
           "settings.get": () => ({ needsSetup: false, recoveryJobs: [], aiRuntime: "native", connections: [flashSearch, proNoSearch] }),
           "settings.getAgent": () => ({ chat: chatState, disabledTools: [] }),
