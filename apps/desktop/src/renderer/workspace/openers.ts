@@ -95,12 +95,13 @@ export function createOpeners(get: () => OpenerDeps): Openers {
     async resource(input, given = {}) {
       const options = withIntent(given);
       if (!(await gate(input.resourceId, options.silent))) return;
+      const launch = options.silent ? options.launch : { ...(options.launch ?? {}), explicitOpen: true };
       c().open({
         kind: "reader",
         target: { resourceId: input.resourceId, mediaKind: input.mediaKind ?? "novel", workId: input.workId ?? null },
         ...(options.title ? { title: options.title } : {}),
         ...how(options),
-        ...(options.launch ? { launch: options.launch } : {}),
+        ...(launch ? { launch } : {}),
       });
     },
 
@@ -113,7 +114,10 @@ export function createOpeners(get: () => OpenerDeps): Openers {
     async episode(tabId, resourceId) {
       if (!(await gate(resourceId))) return;
       const tab = c().tabById(tabId);
-      if (tab) c().navigate(tabId, { ...tab.target, resourceId }, tab.title);
+      if (tab) {
+        c().navigate(tabId, { ...tab.target, resourceId }, tab.title);
+        c().launch(tabId, { explicitOpen: true });
+      }
     },
 
     work(workId, given = {}) {
@@ -124,10 +128,11 @@ export function createOpeners(get: () => OpenerDeps): Openers {
       const existing = options.mode ? undefined : libraryTabFor(target);
       if (existing) {
         if (JSON.stringify(existing.target) !== JSON.stringify(target)) c().navigate(existing.id, target, title);
+        c().launch(existing.id, { explicitOpen: true });
         if (!options.background) c().focusTab(existing.id);
         return;
       }
-      c().open({ kind: "library", target, title, mode: "new", ...(options.background ? { background: true } : {}) });
+      c().open({ kind: "library", target, title, mode: "new", ...(options.background ? { background: true } : {}), launch: { explicitOpen: true } });
     },
 
     library(page = "overview", given = {}) {

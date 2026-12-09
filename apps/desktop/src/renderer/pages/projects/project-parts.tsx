@@ -236,7 +236,6 @@ export function MaterialsTab(props: {
           {props.materials.map((material) => (
             <li key={material.id} data-testid={`material-${material.id}`} data-state={material.state} data-kind={material.kind}>
               <span className="chip">{t(`projects.materials.kind.${material.kind}` as "projects.materials.kind.work")}</span>
-              {material.origin === "auto" ? <span className="chip chip-muted" data-testid={`material-origin-${material.id}`}>{t("sidebar.autoAdded")}</span> : null}
               {material.state === "ok"
                 ? <button type="button" className="link-button" data-testid={`material-open-${material.id}`} onClick={() => props.onOpen(material)}>{material.label}</button>
                 : <span className="material-gone">{material.label}</span>}

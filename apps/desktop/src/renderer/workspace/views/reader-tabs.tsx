@@ -21,6 +21,7 @@ type Locator = { kind?: string; pageId?: string; region?: unknown; startMs?: num
 type Launched = {
   anchor?: { resourceId: string; resourceRevisionId: string | null; locator: Locator };
   fromNote?: { probe: never; objectId: string; blockId: string | null };
+  explicitOpen?: boolean;
 };
 
 function Loading(props: { text: string; testId: string }) {
@@ -62,14 +63,20 @@ function NovelBody({ env }: { env: TabEnv }) {
   useEffect(() => {
     let cancelled = false;
     const launch = envRef.current.takeLaunch() as (Launched & { n: number }) | undefined;
+    const explicit = launch?.explicitOpen === true;
     void (async () => {
       const book = novelRef.current;
       if (launch?.fromNote) {
         loadedFor.current = resourceId;
-        await book.openNoteSource(launch.fromNote.objectId, launch.fromNote.blockId ?? undefined);
+        await book.openNoteSource(launch.fromNote.objectId, launch.fromNote.blockId ?? undefined, { explicit });
         return;
       }
-      if (loadedFor.current !== resourceId) { loadedFor.current = resourceId; await book.openResource(resourceId); }
+      if (loadedFor.current !== resourceId) {
+        loadedFor.current = resourceId;
+        await book.openResource(resourceId, { explicit });
+      } else if (explicit) {
+        book.ensureMaterial(true);
+      }
       if (cancelled) return;
       const locator = launch?.anchor?.locator;
       if (locator?.partId) await novelRef.current.openSlice(locator.partId, Math.max(0, (locator.range?.start ?? 0) - 100), { highlight: locator.range ?? null, revisionId: launch?.anchor?.resourceRevisionId ?? undefined });
@@ -150,20 +157,26 @@ function ComicBody({ env }: { env: TabEnv }) {
   const loadedFor = useRef<string | null>(null);
   useEffect(() => {
     const launch = envRef.current.takeLaunch() as (Launched & { n: number }) | undefined;
+    const explicit = launch?.explicitOpen === true;
     void (async () => {
       const book = comicRef.current;
       if (launch?.fromNote) {
         loadedFor.current = resourceId;
-        await book.openFromNote(launch.fromNote.probe, launch.fromNote.objectId, launch.fromNote.blockId ?? undefined);
+        await book.openFromNote(launch.fromNote.probe, launch.fromNote.objectId, launch.fromNote.blockId ?? undefined, { explicit });
         return;
       }
       const at = launch?.anchor?.locator;
       if (at?.pageId) {
         loadedFor.current = resourceId;
-        await book.open(resourceId, { revisionId: launch?.anchor?.resourceRevisionId ?? undefined, focus: { pageId: at.pageId, ...(at.region ? { region: at.region as never } : {}) } });
+        await book.open(resourceId, { revisionId: launch?.anchor?.resourceRevisionId ?? undefined, focus: { pageId: at.pageId, ...(at.region ? { region: at.region as never } : {}) }, explicit });
         return;
       }
-      if (loadedFor.current !== resourceId) { loadedFor.current = resourceId; await book.open(resourceId, { workId: workIdRef.current }); }
+      if (loadedFor.current !== resourceId) {
+        loadedFor.current = resourceId;
+        await book.open(resourceId, { workId: workIdRef.current, explicit });
+      } else if (explicit) {
+        book.ensureMaterial(true);
+      }
     })();
   }, [resourceId, env.launchN]);
 
@@ -213,20 +226,26 @@ function VideoBody({ env }: { env: TabEnv }) {
   const loadedFor = useRef<string | null>(null);
   useEffect(() => {
     const launch = envRef.current.takeLaunch() as (Launched & { n: number }) | undefined;
+    const explicit = launch?.explicitOpen === true;
     void (async () => {
       const player = videoRef.current;
       if (launch?.fromNote) {
         loadedFor.current = resourceId;
-        await player.openFromNote(launch.fromNote.probe, launch.fromNote.objectId, launch.fromNote.blockId ?? undefined);
+        await player.openFromNote(launch.fromNote.probe, launch.fromNote.objectId, launch.fromNote.blockId ?? undefined, { explicit });
         return;
       }
       const at = launch?.anchor?.locator;
       if (at && at.kind === "temporal" && typeof at.startMs === "number") {
         loadedFor.current = resourceId;
-        await player.open(resourceId, { revisionId: launch?.anchor?.resourceRevisionId ?? undefined, focus: { startMs: at.startMs, ...(at.endMs !== undefined ? { endMs: at.endMs } : {}) } });
+        await player.open(resourceId, { revisionId: launch?.anchor?.resourceRevisionId ?? undefined, focus: { startMs: at.startMs, ...(at.endMs !== undefined ? { endMs: at.endMs } : {}) }, explicit });
         return;
       }
-      if (loadedFor.current !== resourceId) { loadedFor.current = resourceId; await player.open(resourceId, { workId: workIdRef.current }); }
+      if (loadedFor.current !== resourceId) {
+        loadedFor.current = resourceId;
+        await player.open(resourceId, { workId: workIdRef.current, explicit });
+      } else if (explicit) {
+        player.ensureMaterial(true);
+      }
     })();
   }, [resourceId, env.launchN]);
 

@@ -129,7 +129,7 @@ export const SidebarItemSchema = z.object({
   running: z.boolean(),
   /** A material of a project (a work, a resource or a note): its id, so it can be taken out of the project. */
   materialId: z.string().nullable(),
-  /** True when a project work or resource was added automatically on open rather than manually (A-155). */
+  /** Deprecated optional wire field kept for backward compatibility (the "自动" badge was removed per revised A-155). */
   autoAdded: z.boolean().optional(),
   /** A work's cover, or the cover of the work a resource belongs to (A-105); null when there is none. */
   coverId: z.string().nullable(),

@@ -35,7 +35,8 @@ export function AddToProject(props: {
   }
 
   async function addMaterial(projectId: string) {
-    const result = await attempt("project.addMaterial", { projectId, kind: props.kind, targetId: props.targetId, ...(props.label ? { label: props.label } : {}) });
+    const label = props.label?.trim().slice(0, 200);
+    const result = await attempt("project.addMaterial", { projectId, kind: props.kind, targetId: props.targetId, ...(label ? { label } : {}) });
     if (!result.ok) { props.onError(result.error.message); return; }
     setOpen(false);
     props.onNotice(t("projects.materials.added"));

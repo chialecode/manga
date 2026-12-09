@@ -36,6 +36,7 @@ type OpenOptions = {
   focus?: { startMs: number; endMs?: number; play?: boolean };
   card?: SourceCard | null;
   returnTo?: { objectId: string; blockId: string | null } | null;
+  explicit?: boolean;
 };
 
 type ResourceRow = { id: string; title: string; kind: string; ordinalLabel: string | null; available: boolean };
@@ -83,6 +84,8 @@ export function useVideo(deps: VideoDeps) {
   const [sourceCard, setSourceCard] = useState<SourceCard | null>(null);
   const [returnTo, setReturnTo] = useState<{ objectId: string; blockId: string | null } | null>(null);
   const workId = useRef<string | null>(null);
+  const workTitleRef = useRef<string | null>(null);
+  const explicitPending = useRef(false);
   const docRef = useRef<VideoDoc | null>(null);
   const nonce = useRef(0);
   const progressChain = useRef<Promise<void>>(Promise.resolve());
@@ -113,13 +116,43 @@ export function useVideo(deps: VideoDeps) {
     return () => { stop?.(); void flushSettingsRef.current(); };
   }, []);
 
+  function addOpenedToProject(
+    request: number,
+    target: { workId: string | null; workTitle: string | null; resourceId: string; heading: string },
+    explicit: boolean,
+  ) {
+    const kind = target.workId ? "work" : "resource";
+    const targetId = target.workId ?? target.resourceId;
+    const label = (target.workId ? target.workTitle : target.heading) || target.heading || undefined;
+    void autoAddMaterial(contextId, kind, targetId, label, {
+      t: i18n.t,
+      setNotice,
+      setError,
+      onUndone: deps.changedProjects,
+      isActive: () => request === viewRequest.current,
+      explicit,
+    });
+  }
+
+  function ensureMaterial(explicit = true) {
+    const current = docRef.current;
+    if (!current) {
+      if (explicit) explicitPending.current = true;
+      return;
+    }
+    const heading = [current.title, current.episodeLabel].filter(Boolean).join(" ");
+    addOpenedToProject(viewRequest.current, { workId: current.workId ?? null, workTitle: workTitleRef.current ?? current.title, resourceId: current.resourceId, heading }, explicit);
+  }
+
   async function open(resourceId: string, options: OpenOptions = {}) {
     const request = ++viewRequest.current;
+    explicitPending.current = Boolean(options.explicit);
     setStatus("loading");
     setError(undefined);
     const probed = await attempt<{ resourceId: string; revisionId: string; available: boolean; probe: { durationMs: number } }>("video.probe", { resourceId, revisionId: options.revisionId });
     if (request !== viewRequest.current) return;
     if (!probed.ok) {
+      explicitPending.current = false;
       setStatus("error");
       setDoc(null);
       docRef.current = null;
@@ -137,6 +170,7 @@ export function useVideo(deps: VideoDeps) {
     workId.current = options.workId ?? (touched.ok ? touched.value.workId : null) ?? null;
     const work = workId.current ? await attempt<{ title?: string; resources?: ResourceRow[] }>("works.get", { workId: workId.current }) : null;
     if (request !== viewRequest.current) return;
+    workTitleRef.current = (work?.ok ? work.value.title : undefined) ?? null;
     const rows = work?.ok ? asArray<ResourceRow>(work.value.resources).filter((row) => row.kind === "video") : [];
     const mine = rows.find((row) => row.id === resourceId);
     const episodes: EpisodeItem[] = rows.map((row) => ({ resourceId: row.id, label: resourceLabel(row), available: row.available !== false }));
@@ -169,17 +203,13 @@ export function useVideo(deps: VideoDeps) {
     setStatus("ready");
     const heading = [loaded.title, loaded.episodeLabel].filter(Boolean).join(" ");
     deps.onFacts?.({ workId: workId.current, heading });
-    void autoAddMaterial(contextId, "resource", resourceId, heading || undefined, {
-      t: i18n.t,
-      setNotice,
-      setError,
-      onUndone: deps.changedProjects,
-      isActive: () => request === viewRequest.current,
-    });
+    const isExplicit = Boolean(options.explicit) || explicitPending.current;
+    explicitPending.current = false;
+    addOpenedToProject(request, { workId: workId.current, workTitle: workTitleRef.current ?? loaded.title, resourceId, heading }, isExplicit);
   }
 
   /** A note's source at a time: open that video there, with the interval it framed. */
-  async function openFromNote(value: TemporalSource, objectId: string, blockId?: string) {
+  async function openFromNote(value: TemporalSource, objectId: string, blockId?: string, options?: { explicit?: boolean }) {
     if (!value.resourceId || value.locator?.kind !== "temporal") return;
     const locator = value.locator;
     await open(value.resourceId, {
@@ -187,6 +217,7 @@ export function useVideo(deps: VideoDeps) {
       focus: { startMs: locator.startMs, ...(locator.endMs !== undefined ? { endMs: locator.endMs } : {}) },
       card: value.card ?? { status: value.status ?? "unresolved" },
       returnTo: value.returnTo ?? { objectId, blockId: blockId ?? null },
+      explicit: options?.explicit,
     });
   }
 
@@ -198,6 +229,8 @@ export function useVideo(deps: VideoDeps) {
   function close() {
     void flushSettings();
     viewRequest.current += 1;
+    workTitleRef.current = null;
+    explicitPending.current = false;
     docRef.current = null;
     reached.current = null;
     setDoc(null);
@@ -265,5 +298,5 @@ export function useVideo(deps: VideoDeps) {
 
   const resumeMs = reached.current && doc && reached.current.resourceId === doc.resourceId ? reached.current.ms : startMs;
 
-  return { doc, status, elsewhere, dismissElsewhere: () => setElsewhere(null), startMs: resumeMs, focusApplied, clearFocus, settings, next, focus, sourceCard, visible: doc !== null, open, openFromNote, playRange, close, backToNote, repair, changeSettings, recordProgress, settled };
+  return { doc, status, elsewhere, dismissElsewhere: () => setElsewhere(null), startMs: resumeMs, focusApplied, clearFocus, settings, next, focus, sourceCard, visible: doc !== null, open, openFromNote, ensureMaterial, playRange, close, backToNote, repair, changeSettings, recordProgress, settled };
 }

@@ -32,6 +32,7 @@ type OpenOptions = {
   focus?: { pageId: string; region?: Region };
   card?: SourceCard | null;
   returnTo?: { objectId: string; blockId: string | null } | null;
+  explicit?: boolean;
 };
 
 type ResourceRow = { id: string; title: string; kind: string; ordinalLabel: string | null; available: boolean };
@@ -74,6 +75,8 @@ export function useComic(deps: ComicDeps) {
   const [sourceCard, setSourceCard] = useState<SourceCard | null>(null);
   const [returnTo, setReturnTo] = useState<{ objectId: string; blockId: string | null } | null>(null);
   const workId = useRef<string | null>(null);
+  const workTitleRef = useRef<string | null>(null);
+  const explicitPending = useRef(false);
   const docRef = useRef<ComicDoc | null>(null);
   const nonce = useRef(0);
   const progressChain = useRef<Promise<void>>(Promise.resolve());
@@ -87,13 +90,42 @@ export function useComic(deps: ComicDeps) {
     return () => { stop?.(); };
   }, []);
 
+  function addOpenedToProject(
+    request: number,
+    target: { workId: string | null; workTitle: string | null; resourceId: string; heading: string },
+    explicit: boolean,
+  ) {
+    const kind = target.workId ? "work" : "resource";
+    const targetId = target.workId ?? target.resourceId;
+    const label = (target.workId ? target.workTitle : target.heading) || target.heading || undefined;
+    void autoAddMaterial(contextId, kind, targetId, label, {
+      t: i18n.t,
+      setNotice,
+      setError,
+      onUndone: deps.changedProjects,
+      isActive: () => request === viewRequest.current,
+      explicit,
+    });
+  }
+
+  function ensureMaterial(explicit = true) {
+    const current = docRef.current;
+    if (!current) {
+      if (explicit) explicitPending.current = true;
+      return;
+    }
+    addOpenedToProject(viewRequest.current, { workId: current.workId ?? null, workTitle: workTitleRef.current, resourceId: current.resourceId, heading: current.title }, explicit);
+  }
+
   async function open(resourceId: string, options: OpenOptions = {}) {
     const request = ++viewRequest.current;
+    explicitPending.current = Boolean(options.explicit);
     setStatus("loading");
     setError(undefined);
     const pages = await attempt<{ resourceId: string; revisionId: string; title: string; direction: "ltr" | "rtl" | null; available: boolean; warnings: string[]; pages: ComicDoc["pages"] }>("comic.pages", { resourceId, revisionId: options.revisionId });
     if (request !== viewRequest.current) return;
     if (!pages.ok) {
+      explicitPending.current = false;
       setStatus("error");
       setDoc(null);
       docRef.current = null;
@@ -118,8 +150,9 @@ export function useComic(deps: ComicDeps) {
     ]);
     if (request !== viewRequest.current) return;
     workId.current = options.workId ?? (touched.ok ? touched.value.workId : null) ?? null;
-    const work = workId.current ? await attempt<{ resources?: ResourceRow[] }>("works.get", { workId: workId.current }) : null;
+    const work = workId.current ? await attempt<{ title?: string; resources?: ResourceRow[] }>("works.get", { workId: workId.current }) : null;
     if (request !== viewRequest.current) return;
+    workTitleRef.current = (work?.ok ? work.value.title : undefined) ?? null;
     const rows = work?.ok ? asArray<ResourceRow>(work.value.resources).filter((row) => row.kind === "comic") : [];
     const following = nextResource(rows, resourceId);
     if (saved.ok && saved.value.comic) setSettings({ ...DEFAULT_COMIC_SETTINGS, ...saved.value.comic, ...pendingSettings.current });
@@ -140,17 +173,13 @@ export function useComic(deps: ComicDeps) {
     setNext(following ? { resourceId: following.id, title: resourceLabel(following) } : null);
     setStatus("ready");
     deps.onFacts?.({ workId: workId.current, heading: loaded.title });
-    void autoAddMaterial(contextId, "resource", loaded.resourceId, loaded.title, {
-      t: i18n.t,
-      setNotice,
-      setError,
-      onUndone: deps.changedProjects,
-      isActive: () => request === viewRequest.current,
-    });
+    const isExplicit = Boolean(options.explicit) || explicitPending.current;
+    explicitPending.current = false;
+    addOpenedToProject(request, { workId: workId.current, workTitle: workTitleRef.current, resourceId: loaded.resourceId, heading: loaded.title }, isExplicit);
   }
 
   /** A note's source on a page: open that book at that page, with the region it framed. */
-  async function openFromNote(value: ImageSource, objectId: string, blockId?: string) {
+  async function openFromNote(value: ImageSource, objectId: string, blockId?: string, options?: { explicit?: boolean }) {
     if (!value.resourceId || value.locator?.kind !== "image") return;
     const locator = value.locator;
     await open(value.resourceId, {
@@ -158,11 +187,14 @@ export function useComic(deps: ComicDeps) {
       focus: { pageId: locator.pageId, ...(locator.region ? { region: locator.region } : {}) },
       card: value.card ?? { status: value.status ?? "unresolved" },
       returnTo: value.returnTo ?? { objectId, blockId: blockId ?? null },
+      explicit: options?.explicit,
     });
   }
 
   function close() {
     viewRequest.current += 1;
+    workTitleRef.current = null;
+    explicitPending.current = false;
     docRef.current = null;
     reached.current = null;
     setDoc(null);
@@ -235,5 +267,5 @@ export function useComic(deps: ComicDeps) {
 
   const resumePageId = reached.current && doc && reached.current.resourceId === doc.resourceId ? reached.current.pageId : startPageId;
 
-  return { doc, status, elsewhere, dismissElsewhere: () => setElsewhere(null), startPageId: resumePageId, focusApplied, settings, next, focus, sourceCard, visible: doc !== null, open, openFromNote, close, backToNote, repair, changeSettings, recordPages, settled };
+  return { doc, status, elsewhere, dismissElsewhere: () => setElsewhere(null), startPageId: resumePageId, focusApplied, settings, next, focus, sourceCard, visible: doc !== null, open, openFromNote, ensureMaterial, close, backToNote, repair, changeSettings, recordPages, settled };
 }
