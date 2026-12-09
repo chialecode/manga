@@ -524,6 +524,7 @@ export function moveResource(store: DrizzleStore, envelope: CommandEnvelope, inp
   // What was made from the resource (screenshots, rough cuts, notes written beside it) belongs to the work it is in now.
   mutations.push({ sql: "UPDATE work_files SET work_id = ? WHERE resource_id = ?", params: [target, input.resourceId] });
   mutations.push({ sql: "UPDATE screenshots SET work_id = ? WHERE resource_id = ?", params: [target, input.resourceId] });
+  mutations.push({ sql: "UPDATE video_clips SET work_id = ? WHERE resource_id = ?", params: [target, input.resourceId] });
   mutations.push({ sql: "UPDATE content_objects SET work_id = ? WHERE type = 'notes.document' AND json_extract(scope_json, '$.resourceId') = ?", params: [target, input.resourceId] });
   mutations.push(workKindMutation(target, now));
   // The source work keeps its covers, links and overrides while it still has resources. When the last one leaves, a work that holds

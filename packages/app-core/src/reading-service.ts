@@ -14,6 +14,7 @@ import {
   type WorkMediaKind,
   type SearchHit,
   type RailPatch,
+  type RoughcutDockTab,
   type ShellPreference,
   type SourceLocator,
 } from "@manga/contracts";
@@ -45,7 +46,7 @@ export function readShell(store: DrizzleStore): ShellPreference {
 export function writeShell(store: DrizzleStore, current: ShellPreference, patch: {
   spoilerGuard?: boolean;
   sidebar?: { visible?: boolean; width?: number };
-  dock?: { visible?: boolean; width?: number; tab?: DockTab };
+  dock?: { visible?: boolean; width?: number; tab?: DockTab; roughcutTab?: RoughcutDockTab };
   lastContext?: string | null;
   rail?: RailPatch;
   window?: Partial<ShellPreference["window"]>;

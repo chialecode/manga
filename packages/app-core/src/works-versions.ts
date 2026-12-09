@@ -114,6 +114,7 @@ export const resourceUserContentSql = (alias: string) => `(EXISTS (SELECT 1 FROM
   OR EXISTS (SELECT 1 FROM refs urf JOIN anchors ua ON ua.id = urf.to_id JOIN content_objects uco2 ON uco2.id = urf.from_object_id WHERE urf.to_kind = 'anchor' AND ua.resource_id = ${alias}.id AND uco2.deleted_at IS NULL)
   OR EXISTS (SELECT 1 FROM capture_events uce JOIN capture_sessions ucs ON ucs.id = uce.session_id WHERE uce.resource_id = ${alias}.id AND ucs.stage NOT IN ('cancelled', 'no_speech'))
   OR EXISTS (SELECT 1 FROM screenshots ush WHERE ush.resource_id = ${alias}.id)
+  OR EXISTS (SELECT 1 FROM video_clips uvc WHERE uvc.resource_id = ${alias}.id)
   OR EXISTS (SELECT 1 FROM rough_cut_clips urcc WHERE urcc.resource_id = ${alias}.id)
   OR EXISTS (SELECT 1 FROM work_files uwf WHERE uwf.resource_id = ${alias}.id)
   OR EXISTS (SELECT 1 FROM agent_sessions uas WHERE uas.kind = 'resource' AND uas.target_id = ${alias}.id AND EXISTS (SELECT 1 FROM agent_runs uar WHERE uar.session_id = uas.id))

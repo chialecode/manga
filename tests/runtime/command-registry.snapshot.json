@@ -478,6 +478,60 @@
       "noteContent": false
     },
     {
+      "commandId": "clip.create",
+      "moduleId": "manga.video",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
+      "commandId": "clip.delete",
+      "moduleId": "manga.video",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
+      "commandId": "clip.get",
+      "moduleId": "manga.video",
+      "owner": true,
+      "agent": true,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
+      "commandId": "clip.list",
+      "moduleId": "manga.video",
+      "owner": true,
+      "agent": true,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
+      "commandId": "clip.tags",
+      "moduleId": "manga.video",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
+      "commandId": "clip.update",
+      "moduleId": "manga.video",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
       "commandId": "comic.pageHandle",
       "moduleId": "manga.comic",
       "owner": true,
@@ -2639,6 +2693,15 @@
     },
     {
       "commandId": "roughcut.cancel",
+      "moduleId": "manga.roughcut",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
+      "commandId": "roughcut.candidates",
       "moduleId": "manga.roughcut",
       "owner": true,
       "agent": false,

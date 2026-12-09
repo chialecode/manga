@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { contextKey, MangaError, ProfileConfigSchema, createId, validateCommandInput, type Actor, type AgentStreamEvent, type AsrEngineSelection, type CommandEnvelope, type CommandResult, type ContextId, type LocationLayout, type RoughcutExportView, type ScopeGrant, type UpdateBusyReason } from "@manga/contracts";
+import { contextKey, MangaError, ProfileConfigSchema, createId, validateCommandInput, type Actor, type AgentStreamEvent, type AsrEngineSelection, type CommandEnvelope, type CommandResult, type ContextId, type LocationLayout, type RoughcutExportView, type ScopeGrant, type UpdateBusyReason, type VideoClipTaskView, type VideoClipView } from "@manga/contracts";
 import { MangaRuntime } from "@manga/kernel";
 import { DrizzleStore, acquireHostLock, releaseHostLock } from "@manga/storage-drizzle";
 import type { ChatMessage } from "@manga/model-protocol";
@@ -11,6 +11,7 @@ import { readLayout } from "./domain/revision-layout.ts";
 import { WorkFolders } from "./work-folders.ts";
 import { NoteFiles } from "./note-files.ts";
 import { ScreenshotService, type ScreenshotView } from "./screenshots.ts";
+import { VideoClipService } from "./video-clips.ts";
 import { displayTitle } from "./works-service.ts";
 import { assertLocatorFits } from "./domain/media-anchors.ts";
 import { PluginService } from "./plugins/service.ts";
@@ -229,6 +230,7 @@ export class MangaProductApp {
   readonly workFolders: WorkFolders;
   readonly noteFiles: NoteFiles;
   readonly screenshots: ScreenshotService;
+  readonly videoClips: VideoClipService;
   readonly pathResolved = new Map<string, string>();
   readonly secrets = new Map<string, string>();
   readonly builtinDanmakuCredentials: DandanCredentials | null;
@@ -277,6 +279,7 @@ export class MangaProductApp {
     this.workFolders = new WorkFolders(this.store);
     this.noteFiles = new NoteFiles(this.store, this.workFolders, { onError: (reason) => this.reportWorkFiles(reason) });
     this.screenshots = new ScreenshotService(this.store, this.workFolders, (topic, payload) => this.notify(topic, payload));
+    this.videoClips = new VideoClipService(this.store, (topic, payload) => this.notify(topic, payload));
     this.grants = new GrantRegistry(this.store);
     this.media = new MediaServices({ cacheDir: this.layout.partitions.cache, resourcesPath: options.resourcesPath, tools: options.ffmpegTools });
     this.comics = new ComicService(this.store, this.media);
@@ -1316,6 +1319,33 @@ export class MangaProductApp {
   /** What a task is told about a screenshot: where it is from and what was on screen, never the file or where it is on this machine. */
   screenshotForTask(shot: ScreenshotView) {
     return { id: shot.id, title: shot.title, resourceId: shot.resourceId, resourceRevisionId: shot.resourceRevisionId, workId: shot.workId, mediaKind: shot.mediaKind, positionMs: shot.positionMs, frame: shot.frame, pageId: shot.pageId, pageLabel: shot.pageLabel, spread: shot.spread, region: shot.region, width: shot.width, height: shot.height, subtitleText: shot.subtitleText, tags: shot.tags, capturedAt: shot.capturedAt };
+  }
+
+  /** Whether a task may read a saved video clip: with the spoiler guard on, the clip's end (`outMs`) must lie within the watched frontier. */
+  clipVisible(clip: Pick<VideoClipView, "resourceId" | "resourceRevisionId" | "outMs">): boolean {
+    if (!readShell(this.store).spoilerGuard) return true;
+    let consumed: Array<{ start: number; end: number }> = [];
+    try { consumed = frontierConsumed(this.store, clip.resourceId, clip.resourceRevisionId); } catch { /* no progress: nothing has been watched */ }
+    return subtitleLimit({ positionMs: clip.outMs, consumed, guard: true }).limitMs >= clip.outMs;
+  }
+
+  /** What a task is told about a saved video clip: metadata only, never host paths. */
+  clipForTask(clip: VideoClipView): VideoClipTaskView {
+    return {
+      id: clip.id,
+      workId: clip.workId,
+      resourceId: clip.resourceId,
+      resourceRevisionId: clip.resourceRevisionId,
+      inMs: clip.inMs,
+      outMs: clip.outMs,
+      durationMs: clip.durationMs,
+      title: clip.title,
+      note: clip.note,
+      tags: clip.tags,
+      unitLabel: clip.unitLabel,
+      sourceDurationMs: clip.sourceDurationMs,
+      createdAt: clip.createdAt,
+    };
   }
 
   search(envelope: CommandEnvelope) {

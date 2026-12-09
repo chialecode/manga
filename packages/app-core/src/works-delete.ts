@@ -100,6 +100,7 @@ export function deleteEntry(store: DrizzleStore, envelope: CommandEnvelope, inpu
   mutations.push({ sql: `UPDATE resources SET work_id = NULL, left_work_at = ? WHERE work_id IN (${inWorks})`, params: [now, ...ids] });
   mutations.push({ sql: `UPDATE work_files SET work_id = NULL WHERE resource_id IS NOT NULL AND work_id IN (${inWorks})`, params: ids });
   mutations.push({ sql: `UPDATE screenshots SET work_id = NULL WHERE work_id IN (${inWorks})`, params: ids });
+  mutations.push({ sql: `UPDATE video_clips SET work_id = NULL WHERE work_id IN (${inWorks})`, params: ids });
   mutations.push({ sql: `UPDATE content_objects SET work_id = NULL WHERE work_id IN (${inWorks}) AND json_extract(scope_json, '$.resourceId') IN (SELECT id FROM resources)`, params: ids });
   mutations.push({ sql: `UPDATE capture_sessions SET work_id = NULL WHERE work_id IN (${inWorks}) AND EXISTS (SELECT 1 FROM capture_events e WHERE e.session_id = capture_sessions.id AND e.resource_id IS NOT NULL)`, params: ids });
   mutations.push({ sql: `DELETE FROM works WHERE id IN (${inWorks})`, params: ids });
