@@ -338,7 +338,8 @@ export async function waitDrawn(view: BrowserWindow, testId: string, timeoutMs =
  */
 export async function openDockKind(view: BrowserWindow, kind: "all" | "conversation" | "note" | "voice" | "screenshot" | "clip" | "chat", timeoutMs = 4000): Promise<boolean> {
   const target = kind === "conversation" ? "chat" : kind;
-  return clickTestId(view, `dock-tab-${target}`, timeoutMs);
+  if (!(await clickTestId(view, `dock-tab-${target}`, timeoutMs))) return false;
+  return waitDrawn(view, `dock-tabpanel-${target}`, timeoutMs);
 }
 
 /**

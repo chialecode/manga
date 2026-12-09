@@ -256,7 +256,7 @@ export async function runReadingLoopSmoke(appService: MangaProductApp, grant: st
     // The note goes with the question as an @ reference, cited from the dock's notes (A-146).
     await openDockKind(view, "note");
     await clickTestId(view, `dock-note-cite-${recorded.id}`, 8000);
-    await clickTestId(view, "dock-tab-chat");
+    await openDockKind(view, "chat");
     await setField(view, "agent-composer", ASK_TEXT);
     await waitUntil(view, `(document.querySelector('[data-testid="agent-composer"]')?.value ?? "") === ${JSON.stringify(ASK_TEXT)}`, 3000);
     await clickTestId(view, "agent-send");

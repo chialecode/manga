@@ -3,7 +3,7 @@ import http from "node:http";
 import path from "node:path";
 import type { BrowserWindow } from "electron";
 import type { MangaProductApp } from "@manga/app-core";
-import { clickTestId, closeTabs, DRAWN, ensureSidebar, openFromShelf, pressChord, railTo, setField, sleep, tabsOf, viaSidebar, waitFrames, waitUntil } from "./driver.ts";
+import { clickTestId, closeTabs, DRAWN, ensureSidebar, openDockKind, openFromShelf, pressChord, railTo, setField, sleep, tabsOf, viaSidebar, waitFrames, waitUntil } from "./driver.ts";
 import { seedLongSession, value, type Call } from "./fixtures.ts";
 import { caller, capturePage, ensureDock, js, openSettingsPage, leaveSettings, toRail, type FlowResult } from "./common.ts";
 
@@ -198,7 +198,7 @@ async function longSession(appService: MangaProductApp, call: Call, view: Browse
     await clickTestId(view, "chat-scroll-bottom", 3000);
     await waitUntil(view, `(() => { const s = ${SCROLLER}; return s.scrollHeight - s.scrollTop - s.clientHeight <= 1; })()`, 5000);
     await waitFrames(view, 2);
-    await clickTestId(view, "dock-tab-chat", 3000);
+    await openDockKind(view, "chat", 3000);
     await setField(view, "agent-composer", "流式回答的时候贴着底部吗？");
     const sent = await clickTestId(view, "agent-send", 3000);
     const live = sent && await waitUntil(view, `${DOCK}?.querySelector('[data-testid^="bubble-agent-"][data-status="running"]')`, 10_000);
