@@ -195,15 +195,18 @@ describe("one project's page (AT-25)", () => {
   });
 
   it("adds a note as a material from the list of notes", async () => {
-    let materials: unknown[] = [];
+    let materials: unknown[] = [{ id: "mat_auto", kind: "work", targetId: "w_auto", label: "尼古喵喵", state: "ok", origin: "auto", addedAt: "2026-10-01T00:00:00.000Z" }];
     const host = installHost({
       "project.get": () => detail({ materials }),
       "notes.list": () => [{ objectId: "n1", title: "第一条笔记", revision: 1, tags: [], preview: "", resourceId: null, anchorId: null, updatedAt: "2026-10-01T00:00:00.000Z" }],
-      "project.addMaterial": (input) => { materials = [{ id: "mat1", kind: input.kind, targetId: input.targetId, label: "第一条笔记", state: "ok", addedAt: "2026-10-01T00:00:00.000Z" }]; return {}; },
+      "project.addMaterial": (input) => { materials = [...materials, { id: "mat1", kind: input.kind, targetId: input.targetId, label: "第一条笔记", state: "ok", origin: "manual", addedAt: "2026-10-01T00:00:00.000Z" }]; return {}; },
     });
     const notices: string[] = [];
-    render(<Page detail={detail()} facets={new Set(["copywriting"])} notices={notices} />);
-    await waitFor(() => expect(screen.getByTestId("materials-empty")).toBeTruthy());
+    render(<Page detail={detail({ materials })} facets={new Set(["copywriting"])} notices={notices} />);
+    await waitFor(() => expect(screen.getByTestId("material-mat_auto")).toBeTruthy());
+    // Revised A-155: Project Materials never renders an "自动" origin badge.
+    expect(screen.queryByTestId("material-origin-mat_auto")).toBeNull();
+    expect(screen.getByTestId("material-mat_auto").textContent).not.toContain("自动");
     expect((screen.getByTestId("material-add") as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByTestId("material-kind"), { target: { value: "note" } });
     await waitFor(() => expect(within(screen.getByTestId("material-note")).getAllByRole("option").length).toBe(2));

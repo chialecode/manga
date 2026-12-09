@@ -83,6 +83,13 @@ class Scan {
 
 /** A thing a list offers and the time of its latest activity, which orders the list (A-103, A-157). */
 type Entry = { at: string; item: SidebarItem };
+/** The later of a material's latest context activity and its `added_at` timestamp, so a re-added work rises to the top even with older progress. */
+const latestMaterialAt = (seenAt: unknown, addedAt: unknown): string => {
+  const seen = seenAt ? String(seenAt) : "";
+  const added = String(addedAt);
+  return seen > added ? seen : added;
+};
+
 /** Newest activity first; the same time is ordered by the stable key, so paging neither repeats nor skips. */
 const byActivity = (a: Entry, b: Entry) => (a.at === b.at ? (a.item.key < b.item.key ? -1 : a.item.key > b.item.key ? 1 : 0) : a.at < b.at ? 1 : -1);
 
@@ -280,7 +287,7 @@ export class SidebarService {
         const place = places.get(String(row.k));
         if (!place) continue;
         const targetId = String(row.targetId);
-        const at = String(row.seenAt ?? row.addedAt);
+        const at = latestMaterialAt(row.seenAt, row.addedAt);
         let covered = coveredWorks.get(place.key);
         if (!covered) {
           covered = new Set<string>();
@@ -289,7 +296,7 @@ export class SidebarService {
         for (const familyId of resolveWorkFamily(this.store, targetId)) covered.add(familyId);
         add(place.key, this.item(place, {
           key: `work:${targetId}`, type, title: workTitle(row.wTitle, row.wProjection), open: { kind: "work", id: targetId, mediaKind: type }, updatedAt: at,
-          materialId: String(row.materialId), ...(row.materialOrigin === "auto" ? { autoAdded: true } : {}),
+          materialId: String(row.materialId),
           coverId: row.wCover ? String(row.wCover) : null, progress: this.progressOf(place.key, null, targetId),
         }), at);
       }
@@ -302,7 +309,7 @@ export class SidebarService {
         const rWork = row.rWork ? String(row.rWork) : null;
         if (row.materialOrigin === "auto" && rWork && coveredWorks.get(place.key)?.has(rWork)) continue;
         if (!scan.openable(targetId)) continue;
-        const at = String(row.seenAt ?? row.addedAt);
+        const at = latestMaterialAt(row.seenAt, row.addedAt);
         const parent = rWork && row.rwTitle ? workTitle(row.rwTitle, row.rwProjection) : null;
         const ordinal = row.rOrdinal ? String(row.rOrdinal) : null;
         const raw = String(row.rTitle);
@@ -310,7 +317,6 @@ export class SidebarService {
         add(place.key, this.item(place, {
           key: `resource:${targetId}`, type, title, detail: resourceDetail(raw, title, parent, ordinal),
           open: { kind: "resource", id: targetId, workId: rWork, mediaKind: type }, updatedAt: at, materialId: String(row.materialId),
-          ...(row.materialOrigin === "auto" ? { autoAdded: true } : {}),
           coverId: row.rwCover ? String(row.rwCover) : null, progress: this.progressOf(place.key, targetId, null),
         }), at);
       }

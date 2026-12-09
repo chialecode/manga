@@ -71,6 +71,8 @@ export function WorkHome(props: {
   onNotice: (message: string, action?: { label: string; onClick: () => void }) => void;
   /** Current workspace context (`null` for "最近"), so "继续" resumes that context's own resource when it has one (A-96, A-129). */
   context?: string | null;
+  /** Monotonic nonce bumped on each explicit user open in this tab, so opening a previously removed work adds it back to the active project. */
+  explicitOpenNonce?: number;
 }) {
   const { t, formatDate } = props;
   const metadataOn = props.facets.has("metadata");
@@ -94,6 +96,7 @@ export function WorkHome(props: {
   const creditsGuard = useAsyncGuard();
   const prevWorkIdRef = useRef(props.workId);
   const autoAddedKeyRef = useRef<string | null>(null);
+  const handledExplicitNonceRef = useRef(0);
   const onNoticeRef = useRef(props.onNotice);
   onNoticeRef.current = props.onNotice;
   const onErrorRef = useRef(props.onError);
@@ -123,21 +126,25 @@ export function WorkHome(props: {
     if (detail && loaded) loaded({ workId: detail.id, title: detail.title, author: detail.author ?? null, mediaKind: detail.mediaKind });
   }, [detail?.id, detail?.title, detail?.author, detail?.mediaKind, loaded]);
 
-  // Opening a work inside a project adds it automatically with an undo toast (A-155); outside-library/unavailable works are skipped.
+  // Opening a work inside a project adds it to that project with an undo toast (A-155); outside-library/unavailable works are skipped.
   const hasOpenableResource = Boolean(detail && detail.resources.some((row) => row.available !== false && row.outside !== true));
   useEffect(() => {
     if (!props.context || !detail || !hasOpenableResource) return;
     const key = `${props.context}:${detail.id}`;
-    if (autoAddedKeyRef.current === key) return;
+    const nonce = props.explicitOpenNonce ?? 0;
+    const isExplicit = nonce > 0 && nonce !== handledExplicitNonceRef.current;
+    if (!isExplicit && autoAddedKeyRef.current === key) return;
     autoAddedKeyRef.current = key;
+    if (isExplicit) handledExplicitNonceRef.current = nonce;
     void autoAddMaterial(props.context, "work", detail.id, detail.title, {
       t,
       setNotice: (message, action) => { if (message) onNoticeRef.current(message, action); },
       setError: (message) => { if (message) onErrorRef.current(message); },
       onUndone: () => onProjectsChangedRef.current?.(),
       isActive: () => creditsGuard.isAlive() && autoAddedKeyRef.current === key,
+      explicit: isExplicit,
     });
-  }, [props.context, detail, hasOpenableResource, t, creditsGuard]);
+  }, [props.context, detail, hasOpenableResource, props.explicitOpenNonce, t, creditsGuard]);
 
   const coverIds = useMemo(() => state.covers?.covers.map((cover) => cover.id) ?? [], [state.covers]);
   const thumb = useCovers([detail?.coverId, ...coverIds], "detail");

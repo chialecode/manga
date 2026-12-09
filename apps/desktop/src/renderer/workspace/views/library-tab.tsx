@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { attempt } from "../../lib/api.ts";
 import { Shelf } from "../../pages/shelf.tsx";
 import { WorkHome } from "../../pages/work-home.tsx";
@@ -22,6 +23,21 @@ export function LibraryTab() {
   const target = env.model?.target ?? {};
   const page = str(target.page) || "overview";
   const workId = str(target.workId);
+  const [explicitOpen, setExplicitOpen] = useState<{ workId: string; n: number } | null>(null);
+  const envRef = useRef(env);
+  envRef.current = env;
+  useEffect(() => {
+    const launch = envRef.current.takeLaunch();
+    if (page !== "work" || !workId) {
+      setExplicitOpen(null);
+      return;
+    }
+    if (launch?.explicitOpen === true) {
+      setExplicitOpen({ workId, n: launch.n });
+    } else {
+      setExplicitOpen((prev) => (prev && prev.workId !== workId ? null : prev));
+    }
+  }, [env.launchN, page, workId]);
   const go = (next: Record<string, unknown>, title: string) => env.controller.navigate(env.tabId, next, title);
   async function setShelf(id: string, state: string) {
     const result = await attempt("works.setShelf", { workId: id, state });
@@ -57,6 +73,7 @@ export function LibraryTab() {
         onError={(message) => s.setError(message)}
         onNotice={s.setNotice}
         context={tab.contextId}
+        explicitOpenNonce={explicitOpen?.workId === workId ? explicitOpen.n : 0}
       />
     );
   }

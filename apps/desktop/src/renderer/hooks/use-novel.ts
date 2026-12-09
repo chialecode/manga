@@ -65,6 +65,9 @@ export function useNovel(deps: NovelDeps) {
   const [workId, setWorkId] = useState<string | null>(null);
   /** The work's own name, and whether it has more than one resource: the title bar names the work, not a chapter file. */
   const [work, setWork] = useState<{ title: string; many: boolean } | null>(null);
+  const workIdRef = useRef<string | null>(null);
+  const workTitleRef = useRef<string | null>(null);
+  const explicitPending = useRef(false);
   const readingRef = useRef<ReadingDocument | null>(null);
   /** The range on screen (a page, or the window when scrolling): progress, bookmarks and the conversation use it (A-115). */
   const [position, setPosition] = useState<{ partId: string; start: number; end: number } | null>(null);
@@ -141,11 +144,40 @@ export function useNovel(deps: NovelDeps) {
     setReading(next);
   }
 
-  async function openResource(resourceId: string) {
+  function addOpenedToProject(
+    request: number,
+    target: { workId: string | null; workTitle: string | null; resourceId: string; heading?: string },
+    explicit: boolean,
+  ) {
+    const kind = target.workId ? "work" : "resource";
+    const targetId = target.workId ?? target.resourceId;
+    const label = (target.workId ? target.workTitle : target.heading) || target.heading;
+    void autoAddMaterial(contextId, kind, targetId, label, {
+      t: i18n.t,
+      setNotice,
+      setError,
+      onUndone: deps.changedProjects,
+      isActive: () => request === viewRequest.current,
+      explicit,
+    });
+  }
+
+  function ensureMaterial(explicit = true) {
+    const current = readingRef.current;
+    if (!current) {
+      if (explicit) explicitPending.current = true;
+      return;
+    }
+    const heading = readerHeading(current.title, workTitleRef.current ? { title: workTitleRef.current, many: false } : null);
+    addOpenedToProject(viewRequest.current, { workId: workIdRef.current, workTitle: workTitleRef.current, resourceId: current.resourceId, heading }, explicit);
+  }
+
+  async function openResource(resourceId: string, options: { explicit?: boolean } = {}) {
     const request = ++viewRequest.current;
+    explicitPending.current = Boolean(options.explicit);
     const result = await run("library.read", { resourceId, contextId });
     if (request !== viewRequest.current) return;
-    if (result.status === "error") { setError(result.error?.message); return; }
+    if (result.status === "error") { explicitPending.current = false; setError(result.error?.message); return; }
     const document = (result.value ?? null) as ReadingDocument | null;
     publishReading(document);
     setHighlight(null);
@@ -160,20 +192,18 @@ export function useNovel(deps: NovelDeps) {
     if (touched.status === "ok") announceCommand("works.open", { resourceId, contextId });
     if (request !== viewRequest.current) return;
     const ownerWork = touched.status === "ok" ? ((touched.value as { workId?: string | null } | undefined)?.workId ?? null) : null;
+    workIdRef.current = ownerWork;
     setWorkId(ownerWork);
     const named = ownerWork ? await run("works.get", { workId: ownerWork }) : null;
     if (request !== viewRequest.current) return;
     const info = named?.status === "ok" ? (named.value as { title?: string; resources?: unknown[] } | undefined) : undefined;
+    workTitleRef.current = info?.title ?? null;
     setWork(info?.title ? { title: info.title, many: asArray(info.resources).length > 1 } : null);
     const heading = document ? readerHeading(document.title, info?.title ? { title: info.title, many: asArray(info.resources).length > 1 } : null) : info?.title;
     if (document) deps.onFacts?.({ workId: ownerWork, heading: heading ?? document.title });
-    void autoAddMaterial(contextId, "resource", resourceId, heading, {
-      t: i18n.t,
-      setNotice,
-      setError,
-      onUndone: deps.changedProjects,
-      isActive: () => request === viewRequest.current,
-    });
+    const isExplicit = Boolean(options.explicit) || explicitPending.current;
+    explicitPending.current = false;
+    addOpenedToProject(request, { workId: ownerWork, workTitle: info?.title ?? null, resourceId, heading }, isExplicit);
     await loadBookmarks(resourceId);
     if (request !== viewRequest.current) return;
     if (document) await loadAssets(document, request);
@@ -445,11 +475,12 @@ export function useNovel(deps: NovelDeps) {
     });
   }
 
-  async function openNoteSource(objectId: string, blockId?: string) {
+  async function openNoteSource(objectId: string, blockId?: string, options: { explicit?: boolean } = {}) {
     const request = ++viewRequest.current;
+    explicitPending.current = Boolean(options.explicit);
     const result = await run("notes.openSource", { objectId, blockId });
     if (request !== viewRequest.current) return;
-    if (result.status === "error") { setError(result.error?.message); return; }
+    if (result.status === "error") { explicitPending.current = false; setError(result.error?.message); return; }
     const value = result.value as {
       status?: string;
       resourceId?: string;
@@ -467,11 +498,28 @@ export function useNovel(deps: NovelDeps) {
       if (request !== viewRequest.current) return;
       if (read.status === "error") {
         // A source whose resource is gone must say so instead of leaving the previous book on screen.
+        explicitPending.current = false;
         setError(read.error?.message);
       } else {
         const document = (read.value ?? null) as ReadingDocument | null;
         publishReading(document);
         setOriginalBytes(null);
+        const touched = await run("works.open", { resourceId: value.resourceId, contextId });
+        if (touched.status === "ok") announceCommand("works.open", { resourceId: value.resourceId, contextId });
+        if (request !== viewRequest.current) return;
+        const ownerWork = touched.status === "ok" ? ((touched.value as { workId?: string | null } | undefined)?.workId ?? null) : null;
+        workIdRef.current = ownerWork;
+        setWorkId(ownerWork);
+        const named = ownerWork ? await run("works.get", { workId: ownerWork }) : null;
+        if (request !== viewRequest.current) return;
+        const info = named?.status === "ok" ? (named.value as { title?: string; resources?: unknown[] } | undefined) : undefined;
+        workTitleRef.current = info?.title ?? null;
+        setWork(info?.title ? { title: info.title, many: asArray(info.resources).length > 1 } : null);
+        const heading = document ? readerHeading(document.title, info?.title ? { title: info.title, many: asArray(info.resources).length > 1 } : null) : info?.title;
+        if (document) deps.onFacts?.({ workId: ownerWork, heading: heading ?? document.title });
+        const isExplicit = Boolean(options.explicit) || explicitPending.current;
+        explicitPending.current = false;
+        addOpenedToProject(request, { workId: ownerWork, workTitle: info?.title ?? null, resourceId: value.resourceId, heading }, isExplicit);
         await loadBookmarks(value.resourceId);
         if (request !== viewRequest.current) return;
         if (document) await loadAssets(document, request);
@@ -511,6 +559,8 @@ export function useNovel(deps: NovelDeps) {
           setHighlight({ start: range.start, end: range.end });
         }
       }
+    } else {
+      explicitPending.current = false;
     }
     if (request !== viewRequest.current) return;
     // A jump that cannot be placed must not keep an unrelated card on screen.
@@ -601,6 +651,9 @@ export function useNovel(deps: NovelDeps) {
     setSearched(false);
     setAgentSelection(null);
     setBookmarks([]);
+    workIdRef.current = null;
+    workTitleRef.current = null;
+    explicitPending.current = false;
     setWorkId(null);
     setWork(null);
   }
@@ -627,7 +680,7 @@ export function useNovel(deps: NovelDeps) {
   return {
     reading, hits, searched, bookmarks, assetUrls, highlight, originalBytes, sourceCard, returnTo, agentSelection, workId, work,
     setAgentSelection,
-    openResource, openSlice, extendSlice, savePosition, markProgress, selectText, openNoteSource, backToNote, repairNoteSource,
+    openResource, ensureMaterial, openSlice, extendSlice, savePosition, markProgress, selectText, openNoteSource, backToNote, repairNoteSource,
     addBookmark, removeBookmark, openBookmark, closeReader, search, saveStyle,
   };
 }
