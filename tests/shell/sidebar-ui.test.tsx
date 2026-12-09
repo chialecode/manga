@@ -442,14 +442,13 @@ describe("AT-199 the home opens a conversation at its place (A-148), while Note 
     hasSource: false, quote: null, revision: 1,
   };
 
-  it("opens a project's conversation at the project in the right dock, keeps a free one in the main area, and lists work conversations only in Conversation view", async () => {
+  it("opens a project's conversation directly in the main panel from Home (A-159), keeps a free one in the main area, and lists work conversations only in Conversation view", async () => {
     const host = installHost({ facets: FACETS, projects: [{ id: "prj_a", name: "合集解说" }] });
     seed(host);
     host.sessions.push(
       row("ses_w_new", "作品的新话题", "work", null, { targetId: "wv", detail: "合成动画", runCount: 1, place: { kind: "work", id: "wv", mediaKind: "video" }, updatedAt: "2026-01-03T00:00:00.000Z" }),
       row("ses_w_old", "作品的旧话题", "work", null, { targetId: "wv", detail: "合成动画", runCount: 1, place: { kind: "work", id: "wv", mediaKind: "video" }, updatedAt: "2026-01-01T00:00:00.000Z" }),
     );
-    (host.sessions.find((item) => item.sessionId === "ses_proj")!).place = { kind: "project", id: "prj_a" };
     render(<App />);
     await waitFor(() => expect(screen.getByTestId("session-open-ses_old")).toBeTruthy());
 
@@ -457,14 +456,14 @@ describe("AT-199 the home opens a conversation at its place (A-148), while Note 
     expect(screen.queryByTestId("session-open-ses_w_old")).toBeNull();
     expect(screen.queryByTestId("session-open-ses_w_new")).toBeNull();
 
-    // A project's conversation in Home: switches to the project and resumes it in the right dock (A-148).
+    // A project's conversation in Home opens directly in the main panel (A-159), and hides duplicate Chat in the right dock.
     fireEvent.click(screen.getByTestId("context-toggle-prj_a"));
     fireEvent.click(await screen.findByTestId("session-open-ses_proj"));
     await waitFor(() => expect(screen.getByTestId("context-prj_a").getAttribute("data-current")).toBe("true"));
-    await waitFor(() => expect(host.of("conversation.resume").some((call) => call.input.sessionId === "ses_proj")).toBe(true));
-    await waitFor(() => expect(dock().getByTestId("conversation-title").textContent).toBe("合集的一段对话"));
-    expect(screen.getByTestId("shell-dock").getAttribute("data-shell-state")).not.toBe("hidden");
-    expect(tabTitles()).not.toContain("合集的一段对话");
+    await waitFor(() => expect(focusedTitle()).toBe("合集的一段对话"));
+    await waitFor(() => expect(dock().getByTestId("dock-panel").getAttribute("data-chat-hidden")).toBe("true"));
+    expect(dock().queryByTestId("dock-tab-chat")).toBeNull();
+    expect(dock().getByTestId("dock-tab-all")).toBeTruthy();
 
     // A free conversation in Home has no place: it opens in the main area.
     if (screen.getByTestId("context-toggle-recent").getAttribute("aria-expanded") !== "true") {
@@ -557,13 +556,14 @@ describe("AT-199 the home opens a conversation at its place (A-148), while Note 
     expect(dockHint.textContent).toBe("这条笔记属于《合成动画》，其他地方也会看到这次修改");
   });
 
-  it("slides the dock out over the main area when it was put away, and leaves Ctrl + click to the main area", async () => {
+  it("opens a project conversation in the main panel from Home even when the dock is hidden, and leaves Ctrl + click in background (A-159)", async () => {
     const host = installHost({
       facets: FACETS,
       projects: [{ id: "prj_a", name: "合集解说" }],
       dock: { visible: false },
     });
     seed(host);
+    // Even if a legacy item carries a project place, Home opens project conversations in the main area.
     (host.sessions.find((item) => item.sessionId === "ses_proj")!).place = { kind: "project", id: "prj_a" };
     render(<App />);
     await waitFor(() => expect(screen.getByTestId("context-toggle-prj_a")).toBeTruthy());
@@ -571,17 +571,16 @@ describe("AT-199 the home opens a conversation at its place (A-148), while Note 
     await waitFor(() => expect(screen.getByTestId("session-open-ses_proj")).toBeTruthy());
     expect(screen.queryByTestId("shell-dock")?.getAttribute("data-shell-state") ?? null).not.toBe("overlay");
 
-    // Ctrl + click opens it behind, in the main area, and does not resume it into the dock.
+    // Ctrl + click opens it in the main area without forcing the dock open.
     fireEvent.click(screen.getByTestId("session-open-ses_proj"), { ctrlKey: true });
     await waitFor(() => expect(tabTitles()).toContain("合集的一段对话"));
     expect(host.of("conversation.resume").some((call) => call.input.sessionId === "ses_proj")).toBe(false);
 
-    // A plain click on the project conversation in Home: switches to the project and slides the dock out as an overlay with that conversation.
+    // A plain click on the project conversation in Home switches to the project and focuses its main-panel tab without opening a dock overlay.
     fireEvent.click(screen.getByTestId("session-open-ses_proj"));
     await waitFor(() => expect(screen.getByTestId("context-prj_a").getAttribute("data-current")).toBe("true"));
-    await waitFor(() => expect(screen.getByTestId("shell-dock").getAttribute("data-shell-state")).toBe("overlay"));
-    await waitFor(() => expect(within(screen.getByTestId("shell-dock")).getByTestId("conversation-title").textContent).toBe("合集的一段对话"));
-    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(focusedTitle()).toBe("合集的一段对话"));
+    expect(screen.queryByTestId("shell-dock")?.getAttribute("data-shell-state") ?? null).not.toBe("overlay");
   });
 
   it("opens an outside-library work's home with outside guidance from Note view and Conversation view while showing its notes and conversations in the right dock (A-156)", async () => {

@@ -191,7 +191,6 @@ export const zhCNRoughcut = {
   "roughcut.add.fromPosition": "没有标记，起点取当前位置，终点取 5 秒之后",
 
   // ---- rough cut right-sidebar clip bin ----
-  "roughcut.bin.tab": "片段",
   "roughcut.bin.searchPlaceholder": "搜索可加入的片段、笔记、录音或剧集…",
   "roughcut.bin.filter.all": "全部",
   "roughcut.bin.filter.clip": "片段库",
@@ -209,7 +208,6 @@ export const zhCNRoughcut = {
   "roughcut.bin.source.screenshot": "截图",
   "roughcut.bin.source.episode": "剧集",
   "roughcut.bin.add": "加入粗剪",
-  "roughcut.bin.addAgain": "再次加入",
   "roughcut.bin.inCut": "已在粗剪",
   "roughcut.bin.added": "已加入粗剪序列",
   "roughcut.bin.pointWindow": "默认 10 秒",

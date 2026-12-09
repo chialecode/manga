@@ -27,9 +27,6 @@ import "../styles-clips.css";
 
 type T = Translator["t"];
 
-// `dock-batch-bar.tsx` widens `BatchRecordRef["kind"]` to include `"clip"` on the parallel dock branch.
-const BATCH_CLIP_KIND = "clip" as unknown as BatchRecordRef["kind"];
-
 const CLIP_NOTICE_TOPICS = new Set([
   "clip.changed",
   "records.tagsChanged",
@@ -474,7 +471,7 @@ export function DockClipsTab(props: DockClipsTabProps): ReactNode {
   const batchActive = Boolean(props.batch?.active);
   const onVisibleChange = props.batch?.onVisibleChange;
   const selectableItems = useMemo<BatchRecordRef[]>(() => items.map((clip) => ({
-    kind: BATCH_CLIP_KIND,
+    kind: "clip",
     id: clip.id,
     title: clipDisplayTitle(clip),
     tags: Array.isArray(clip.tags) ? clip.tags : [],
@@ -623,7 +620,7 @@ export function DockClipsTab(props: DockClipsTabProps): ReactNode {
               batchMode={batchActive}
               selected={batchActive && Boolean(props.batch?.selectedKeys.has(`clip:${clip.id}`))}
               onToggleSelect={() => props.batch?.onToggle({
-                kind: BATCH_CLIP_KIND,
+                kind: "clip",
                 id: clip.id,
                 title: clipDisplayTitle(clip),
                 tags: Array.isArray(clip.tags) ? clip.tags : [],

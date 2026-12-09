@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WorkspaceTab } from "@manga/contracts";
-import { contextSurface, sameSurface, scopeOfTab, sessionSurface, surfaceOfTab } from "../../apps/desktop/src/renderer/agent-surface.ts";
+import { contextSurface, dockScopeOfTab, sameSurface, scopeOfTab, sessionSurface, surfaceOfTab } from "../../apps/desktop/src/renderer/agent-surface.ts";
 import { makeTab } from "../../apps/desktop/src/renderer/workspace/model.ts";
 
 const tab = (kind: string, target: Record<string, unknown>, title = "标签", id = "t1"): WorkspaceTab => makeTab({ kind, target, title }, id);
@@ -16,10 +16,11 @@ describe("agent surface binding", () => {
     const other = surfaceOfTab(tab("reader", { resourceId: "book-b", mediaKind: "novel" }, "乙"), null, { reading: bookA })!;
     expect(other.draftKey).not.toBe(first.draftKey);
     expect(sameSurface(first, other)).toBe(false);
-    // The same book in a project is a conversation of the project's, with a draft of its own.
+    // Under A-159, the same standalone resource opened inside a project shares its resource-scoped dock & draft across contexts while carrying `contextId` for target dialogs.
     const inProject = surfaceOfTab(tab("reader", { resourceId: "book-a", mediaKind: "novel" }, "甲"), "prj_1", { reading: bookA })!;
     expect(inProject.contextId).toBe("prj_1");
-    expect(inProject.draftKey).not.toBe(first.draftKey);
+    expect(inProject.scope).toEqual({ kind: "resource", id: "book-a" });
+    expect(inProject.draftKey).toBe(first.draftKey);
     expect(sameSurface(first, inProject)).toBe(false);
   });
 
@@ -72,7 +73,8 @@ describe("agent surface binding", () => {
     expect(ep1.scope).toEqual({ kind: "work", id: "wv" });
     expect(ep2.scope).toEqual({ kind: "work", id: "wv" });
     expect(sameSurface(ep1, ep2)).toBe(true);
-    expect(scopeOfTab(tab("reader", { resourceId: "ep-1", workId: "wv", mediaKind: "video" }, "第1集"), "prj_1")).toEqual({ kind: "project", id: "prj_1" });
+    // Under A-159, opening a work episode inside a project binds the dock directly to the shared work scope.
+    expect(scopeOfTab(tab("reader", { resourceId: "ep-1", workId: "wv", mediaKind: "video" }, "第1集"), "prj_1")).toEqual({ kind: "work", id: "wv" });
     // The shelf pages have no open resource, so nothing is frozen from a book left in memory.
     const library = surfaceOfTab(tab("library", { page: "overview" }, "资源库"), null, { reading: bookA })!;
     expect(library.resourceId).toBeUndefined();
@@ -91,8 +93,21 @@ describe("agent surface binding", () => {
       // A project's conversation belongs to the project itself, whichever context its tab was opened from.
       expect(surface.contextId, kind).toBe("prj_1");
       expect(surface.scope, kind).toEqual({ kind: "project", id: "prj_1" });
-      expect(surface.label, kind).toBe("合集解说");
+      expect(surface.label, kind).toBe(kind === "roughcut" ? "对象" : "合集解说");
     }
+    const rcDock = dockScopeOfTab(tab("roughcut", { projectId: "prj_1", objectId: "rc_1" }, "混剪初稿"), "prj_1", { projectName: "合集解说" })!;
+    expect(rcDock.dockMode).toBe("roughcut");
+    expect(rcDock.activeObjectId).toBe("rc_1");
+    expect(rcDock.label).toBe("混剪初稿");
+    const animeDock = dockScopeOfTab(tab("reader", { resourceId: "ep-1", workId: "wv", mediaKind: "video" }, "第1集"), "prj_1", { projectName: "合集解说" })!;
+    expect(animeDock.dockMode).toBe("work");
+    expect(animeDock.scope).toEqual({ kind: "work", id: "wv" });
+    expect(animeDock.contextId).toBe("prj_1");
+    expect(animeDock.mediaKind).toBe("video");
+    const convDock = dockScopeOfTab(tab("conversation", { sessionId: "ses-1" }, "项目对话"), "prj_1", { projectName: "合集解说" })!;
+    expect(convDock.dockMode).toBe("standard");
+    expect(convDock.chatHidden).toBe(true);
+    expect(convDock.activeConversationSessionId).toBe("ses-1");
   });
 
   it("keeps the conversations of two contexts apart: no session or draft key is shared between 最近 and a project", () => {

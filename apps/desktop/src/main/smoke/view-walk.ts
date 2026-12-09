@@ -143,8 +143,8 @@ async function walkLinkage(env: ViewEnv): Promise<void> {
     if (back.video.loads > 0 || back.video.emptied > 0) problems.push(`the episode was loaded again (${back.video.loads} loads, ${back.video.emptied} emptied)`);
     if (Math.abs(back.video.time - left) > 0.6) problems.push(`the episode is at ${back.video.time.toFixed(2)} s, it was left at ${left.toFixed(2)} s`);
   }
-  // Under the Two-Layer Scope Model, tabs inside a project share the project scope while the 正在看 toggle names the episode.
-  if (back.scope !== projectScope) problems.push(`with the episode in front inside the project, the dock scope says "${back.scope}", not "${projectScope}"`);
+  // Under contextual right-dock binding (A-159), an episode focused inside a project binds the right dock directly to its shared work scope while 正在看 names the episode.
+  if (!back.scope.includes(env.titles.video)) problems.push(`with the episode in front inside the project, the dock scope says "${back.scope}", not the work's "${env.titles.video}"`);
   if (!back.watching) problems.push("with the episode in front, the right dock's 正在看 toggle names nothing");
   // The home: both, and side by side.
   await showView(view, "home");

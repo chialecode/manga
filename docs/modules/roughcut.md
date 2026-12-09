@@ -4,8 +4,8 @@
 | --- | --- |
 | 模块 ID / 产品名称 / 负责人 | `manga.roughcut` / 粗剪 / 开发者 |
 | 文档状态 / 实现状态 | 已实现并自检（产品验收 not-run，见[实现现状](../delivery/status.md)）；真实样本的导出手感见[`needs-user` issue](https://github.com/chialecode/manga/issues?q=is%3Aissue+is%3Aopen+label%3Aneeds-user) |
-| 需求 / 设计依据 | CLIP-01、CLIP-02、AT-32、AT-33、AT-98；[领域模型](../design/domain-model.md)、[交互设计](../design/interaction-and-workflows.md) |
-| 包与公开入口 | `packages/app-core/src/creative/roughcut.ts`（序列与编辑）、`roughcut-plan.ts`（切点与兼容性）、`roughcut-export.ts`（导出）；契约 `packages/contracts/src/roughcut.ts`、`inputs-roughcut.ts`；命令 `roughcut.list`、`create`、`get`、`rename`、`delete`、`edit`、`undo`、`redo`、`plan`、`export`、`cancel`、`exports`；界面 `apps/desktop/src/renderer/pages/projects/roughcut/`，“加入粗剪”（`components/add-to-roughcut.tsx`，在播放器区间上方的动作条、右栏速记栏的区间标签旁与右侧把手，A-147；选序列与备注在可以移出应用窗口、记住位置的粗剪小窗口里，A-149） |
+| 需求 / 设计依据 | CLIP-01、CLIP-02、AT-32、AT-33、AT-98；[领域模型](../design/domain-model.md)、[交互设计](../design/interaction-and-workflows.md)、A-159 |
+| 包与公开入口 | `packages/app-core/src/creative/roughcut.ts`（序列与编辑）、`roughcut-candidates.ts`（7 源可加入片段聚合）、`roughcut-plan.ts`（切点与兼容性）、`roughcut-export.ts`（导出）；契约 `packages/contracts/src/roughcut.ts`、`inputs-roughcut.ts`；命令 `roughcut.list`、`create`、`get`、`rename`、`delete`、`edit`、`undo`、`redo`、`plan`、`export`、`cancel`、`exports`、`candidates`；通知 `roughcut.changed`；界面 `apps/desktop/src/renderer/pages/projects/roughcut/`、右侧情境片段池 `apps/desktop/src/renderer/dock/dock-roughcut-clips-tab.tsx`（A-159），“加入粗剪”（`components/add-to-roughcut.tsx`，在播放器区间上方的动作条、右栏速记栏的区间标签旁与右侧把手，A-147；选序列与备注在可以移出应用窗口、记住位置的粗剪小窗口里，A-149） |
 
 ## 1. 责任与依赖
 
@@ -21,7 +21,8 @@ Feature `roughcut`；Facet `service`/`ui`；硬依赖 `manga.projects`，可选�
 - 编辑（`roughcut.edit`）的步骤：`add`（指定资源与区间，不给修订版取最新修订；可指定位置）、`update`（改起止与备注）、`move`、`remove`。一次调用是一次撤销，逆与变更一起保存，重启后仍可撤销与重做。区间必须落在视频范围内（终点在最后一帧之后 1 秒内仍允许，因为结尾处做的标记可能略超过最后一帧的时间），起点小于终点；不合格的步骤使整个调用不生效，连撤销历史也不变。视频被删除的片段保留并标为不可用，计划里说明，而不是悄悄缩短序列。
 - 计划（`roughcut.plan`）：对每个片段给出请求与实际的起止、两端移动了多少、起点是否本来就是关键帧、会含多少视频帧、是否一直剪到文件结尾，并检查这些片段能否无转码相接。不能相接时列出问题，每一条都说明哪个片段、哪一项不同：`empty`（序列为空）、`source-missing`、`no-video`、`range`、`no-keyframe`，以及流参数的差异 `container`、`video-codec`、`video-profile`、`resolution`、`pixel-format`、`frame-rate`、`time-base`、`audio-codec`、`audio-format`、`audio-tracks`。有问题时不导出，界面不提供导出按钮。成品的容器取第一个片段的容器，只在复制能写入时使用相同的扩展名。
 - 导出（`roughcut.export`，参数为序列、宿主对话框选出的目录句柄和可选的文件名）：先在应用的暂存目录里把每个片段复制出来（`cutting`），再接成一个文件（`joining`），再对成品核对（`checking`：时长与帧数与计划是否相符、流是否仍与第一个片段一致），通过后才在所选目录里先写临时名、再改名放进去（`placing`），从不覆盖已有的文件，重名时用下一个空闲名字。核对时长允许的偏差是 100 毫秒再加每个片段 80 毫秒（每个片段末尾可能多带一小段超出最后一幅画面的音频）。核对不符时什么都不留下，只留一条失败记录。导出可以取消，取消、失败与中断后目录里没有临时文件，暂存目录被清掉，序列可以继续编辑再导出。
-- 通知与记录：每一步以通知报告进度；成品只以文件名出现，从不以所在路径出现；日志只记录序列的创建、改名与删除（按标题），不记录每次编辑。
+- 通知与记录：导出每一步以通知报告进度；任何 `roughcut.edit` / `undo` / `redo` 成功写入后推送 `roughcut.changed({ cutId, projectId })` 通知，使已打开的粗剪主面板与右侧片段池实时同步；成品只以文件名出现，从不以所在路径出现；日志只记录序列的创建、改名与删除（按标题），不记录每次编辑。
+- **右侧情境片段池（`roughcut.candidates`，A-159）：** 仅所有者命令（不进 Agent 工具清单）。以当前粗剪序列所属项目的全部视频材料为范围（按 `resolveWorkFamily` 展开同 Bangumi 虚拟条目家族），按优先级聚合 7 类可直接加入当前序列的片段候选：① 已存独立片段（`clip`，`video_clips`）、② 含视频时间区间的笔记（`note_range`）、③ 映射到视频时间轴的录音转写片段（`voice_segment`，复用 `voice/position-map.ts`）、④ 同项目其他粗剪序列中的片段（`sibling_cut`）、⑤ 视频单时间点笔记（`note_point`，默认展开 `[max(0, t-3s), min(dur, t+7s)]`）、⑥ 视频截图（`screenshot`，默认展开 `[max(0, t-3s), min(dur, t+7s)]`）、⑦ 项目视频分集（`episode`，支持跳转打开视频标记或指定起止快速加入）。支持按来源、作品、资源、标签与关键词筛选，标记与当前序列精确重叠的候选为 `alreadyInCut`，点“+ 加入”直接调用 `roughcut.edit(add)` 并借 `roughcut.changed` 实时更新主区与候选状态。
 
 ### 关键帧、轨道、分段导出与章节（A-84）
 
@@ -33,7 +34,7 @@ Feature `roughcut`；Facet `service`/`ui`；硬依赖 `manga.projects`，可选�
 
 ## 3. Agent 与界面
 
-命令在同一个网关注册，界面经这一入口调用。Agent 在本项目的会话里可以读粗剪（`roughcut.list/get`）；编辑与导出仍是所有者命令（A-73）。跨项目的调用在命令层被拒绝（`creative/agent-access.ts`），不只是不在工具清单里；“最近”里的对话与资源、作品、笔记的对话没有这些命令；仍只由所有者操作的部分登记在[实现现状](../delivery/status.md#loop-09)。界面：项目主页的“粗剪”子标签页列出本项目的粗剪序列（新建并打开独立标签页、点击打开独立标签页、内联重命名、删除先确认）；打开单个粗剪序列时以独立标签页全幅显示编辑区（无内嵌左侧对象列表栏，标签标题随序列名实时同步并在被删时自动关闭，A-158），包含片段列表（片段的标题、请求区间，可直接键入时间；上下移动；备注；移除；预览所选区间）、总时长、检查结果（每个片段的请求与实际区间、移动了多少秒、问题清单），以及导出区（选择目录与文件名、进度、取消、历史记录与每次的核对结果和用时）。导出过程中序列被锁定，不能编辑。序列改动后过一小会儿再重新检查，不在每次按键之后检查。播放器里有“加入粗剪”：有标记的区间就加标记，没有标记就从当前位置起取几秒，目标序列可以就地新建，必要时连项目也就地建一个。
+命令在同一个网关注册，界面经这一入口调用。Agent 在本项目的会话里可以读粗剪（`roughcut.list/get`）；编辑、导出与 `roughcut.candidates` 仍是所有者命令（A-73、A-159）。跨项目的调用在命令层被拒绝（`creative/agent-access.ts`），不只是不在工具清单里；“最近”里的对话与资源、作品、笔记的对话没有这些命令；仍只由所有者操作的部分登记在[实现现状](../delivery/status.md#loop-09)。界面：项目主页的“粗剪”子标签页列出本项目的粗剪序列（新建并打开独立标签页、点击打开独立标签页、内联重命名、删除先确认）；打开单个粗剪序列时以独立标签页全幅显示编辑区（无内嵌左侧对象列表栏，标签标题随序列名实时同步并在被删时自动关闭，A-158），包含片段列表（片段的标题、请求区间，可直接键入时间；上下移动；备注；移除；预览所选区间）、总时长、检查结果（每个片段的请求与实际区间、移动了多少秒、问题清单），以及导出区（选择目录与文件名、进度、取消、历史记录与每次的核对结果和用时）；同时右侧停靠栏自动切换为粗剪情境侧栏（仅 `片段`（默认）与 `对话` 两个同级标签，`片段` 页签展示 7 源可加入视频片段池并支持筛选、定位回源视频、单点一键加入当前粗剪与实时同步，A-159）。导出过程中序列被锁定，不能编辑。序列改动后过一小会儿再重新检查，不在每次按键之后检查。播放器里有“加入粗剪”：有标记的区间就加标记，没有标记就从当前位置起取几秒，目标序列可以就地新建，必要时连项目也就地建一个。
 
 ## 4. 生命周期与兼容
 
@@ -41,6 +42,6 @@ Feature `roughcut`；Facet `service`/`ui`；硬依赖 `manga.projects`，可选�
 
 ## 5. 验证与未决
 
-自动：`tests/creative/roughcut-plan.test.ts`（切点、流兼容）、`roughcut.test.ts`（AT-32）、`roughcut-export.test.ts`（AT-33：真实 ffmpeg 生成的合成视频，覆盖关键帧与非关键帧起点、多个来源与同一来源两次、剪到文件结尾、不同容器、安全文件名、不覆盖、取消、核对不符、来源消失、被中断、模块关闭）、`tests/shell/roughcut-ui.test.tsx`。窗口：`creative-roughcut-export`（打包应用里对合成视频导出，逐帧核对成品帧数与计划一致）。基准：`roughcutOverheadMs`（导出总用时中不属于媒体工具的部分），见[实现现状](../delivery/status.md)。
+自动：`tests/creative/roughcut-plan.test.ts`（切点、流兼容）、`roughcut.test.ts`（AT-32）、`roughcut-candidates.test.ts`（7 源候选聚合、Bangumi 家族展开、`alreadyInCut`、筛选与 `roughcut.changed`）、`roughcut-export.test.ts`（AT-33：真实 ffmpeg 生成的合成视频，覆盖关键帧与非关键帧起点、多个来源与同一来源两次、剪到文件结尾、不同容器、安全文件名、不覆盖、取消、核对不符、来源消失、被中断、模块关闭）、`tests/shell/roughcut-ui.test.tsx`、`tests/shell/clips-and-roughcut-dock.test.tsx`。窗口：`creative-roughcut-export`（打包应用里对合成视频导出，逐帧核对成品帧数与计划一致，并走查粗剪情境右栏一键加入与撤销同步）。基准：`roughcutOverheadMs`（导出总用时中不属于媒体工具的部分），见[实现现状](../delivery/status.md)。
 
 限制：起点只能在关键帧上，所以含开放式 GOP 的源在起点处可能带有引用前一组画面的开头图像，已在计划中以请求与实际区间的差表现，但播放器是否显示它们取决于播放器；各片段的参数集（序列与图像参数集）以哈希比较，接起来后以带内参数集出现的变化不检查；只取第一条视频流；音轨与字幕轨默认全部保留，也可以只选其中几条（没有选音轨时各片段的音轨数必须相同；图像字幕放不进 MP4 与 MOV），数据流与元数据不保留，章节只在合并导出且勾选时由各片段生成；容器随第一个片段，不能转封装为别的格式；没有转场、没有变速、没有多轨时间线。
