@@ -131,15 +131,32 @@ export function Workbench(props: {
   }
   const shellRef = useRef(s.shell);
   shellRef.current = s.shell;
+  const sideSyncRef = useRef(0);
+  const skippedHydrateRef = useRef(false);
+  const [sideSyncDone, setSideSyncDone] = useState(0);
   const shellKey = JSON.stringify(s.shell);
   useEffect(() => {
-    sideQueueRef.current?.hydrate(shellRef.current);
-  }, [shellKey]);
+    if (sideSyncRef.current === 0) {
+      skippedHydrateRef.current = false;
+      sideQueueRef.current?.hydrate(shellRef.current);
+    } else {
+      skippedHydrateRef.current = true;
+    }
+  }, [shellKey, sideSyncDone]);
   const changeSide = useCallback((side: Side, patch: { visible?: boolean; width?: number; tab?: DockTab; roughcutTab?: RoughcutDockTab }) => {
     const queue = sideQueueRef.current!;
-    void queue.enqueue({ kind: "side", side, patch }).then(() => {
-      if (!queue.hasPending()) void sRef.current.refresh();
-    });
+    sideSyncRef.current += 1;
+    void queue.enqueue({ kind: "side", side, patch })
+      .then(async () => {
+        if (!queue.hasPending()) await sRef.current.refresh();
+      })
+      .finally(() => {
+        sideSyncRef.current = Math.max(0, sideSyncRef.current - 1);
+        if (sideSyncRef.current === 0 && skippedHydrateRef.current) {
+          skippedHydrateRef.current = false;
+          setSideSyncDone((n) => n + 1);
+        }
+      });
   }, []);
   const rawDockTab = pref.dock.tab;
   const dockTab: DockTab = rawDockTab === "conversation" ? "chat" : (rawDockTab ?? "all");

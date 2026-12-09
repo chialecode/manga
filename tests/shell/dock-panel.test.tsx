@@ -1803,4 +1803,66 @@ describe("Right Dock Flat-Peer Contextual Navigation", () => {
     const noteScopeSelect = dock().getByTestId("dock-filter-scope") as HTMLSelectElement;
     expect([...noteScopeSelect.options].map((o) => o.value)).toEqual(["all", "unit"]);
   });
+
+  it("preserves active DockNotesTab and typed draft when rapid dock tab switches overlap stale refresh responses", async () => {
+    const host = setupDockHost();
+    const manga = (window as unknown as { manga: { command: (p: { commandId: string; input?: Record<string, unknown> }) => Promise<{ status: string; value?: unknown; error?: unknown }> } }).manga;
+    const origCommand = manga.command.bind(manga);
+    let delayWorkspaceGets = false;
+    const pendingWsGets: Array<{ snapshot: Promise<{ status: string; value?: unknown; error?: unknown }>; release: () => void }> = [];
+    manga.command = (payload) => {
+      if (delayWorkspaceGets && payload.commandId === "workspace.get") {
+        // Capture the shell snapshot at call time (just like a slow IPC call in flight before the next setShell).
+        const snapshot = origCommand(payload);
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        pendingWsGets.push({ snapshot, release });
+        return gate.then(() => snapshot);
+      }
+      return origCommand(payload);
+    };
+
+    render(<App />);
+    await openShelf("video");
+    await openWorkPage("open-res_v1");
+    await waitFor(() => expect(dock().getByTestId("dock-tab-chat")).toBeTruthy());
+
+    // Arm delayed workspace.get responses and rapidly click 对话 -> 笔记, then type a note draft.
+    delayWorkspaceGets = true;
+    fireEvent.click(dock().getByTestId("dock-tab-chat"));
+    await waitFor(() => expect(pendingWsGets.length).toBeGreaterThanOrEqual(1));
+
+    fireEvent.click(dock().getByTestId("dock-tab-note"));
+    const input = (await dock().findByTestId("dock-note-input")) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "快速切换不丢草稿" } });
+    expect(input.value).toBe("快速切换不丢草稿");
+    await waitFor(() => expect(pendingWsGets.length).toBeGreaterThanOrEqual(2));
+
+    // Resolve the STALE refresh (from 对话, carrying dock.tab === "chat") BEFORE the newer 笔记 refresh!
+    const staleRefresh = pendingWsGets[0]!;
+    const latestRefresh = pendingWsGets[pendingWsGets.length - 1]!;
+    await act(async () => {
+      staleRefresh.release();
+      await staleRefresh.snapshot;
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    // Stale refresh must NOT bounce the dock back to 对话 or unmount/wipe the typed note draft!
+    expect(dock().getByTestId("dock-tab-note").getAttribute("aria-selected")).toBe("true");
+    expect((dock().getByTestId("dock-note-input") as HTMLTextAreaElement).value).toBe("快速切换不丢草稿");
+    expect((dock().getByTestId("dock-note-save") as HTMLButtonElement).disabled).toBe(false);
+
+    // Release remaining refreshes and verify the draft still saves cleanly.
+    delayWorkspaceGets = false;
+    await act(async () => {
+      for (const item of pendingWsGets) item.release();
+      await latestRefresh.snapshot;
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(dock().getByTestId("dock-tab-note").getAttribute("aria-selected")).toBe("true");
+    expect((dock().getByTestId("dock-note-input") as HTMLTextAreaElement).value).toBe("快速切换不丢草稿");
+    fireEvent.click(dock().getByTestId("dock-note-save"));
+    await waitFor(() => expect(host.of("notes.create")).toHaveLength(1));
+    expect(host.of("notes.create")[0]!.input).toMatchObject({ text: "快速切换不丢草稿", workId: "wv" });
+  });
 });
