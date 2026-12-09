@@ -44,7 +44,21 @@ const keyOf = (clip: { resourceId: string; revisionId: string }) => `${clip.reso
 
 /** Context B (`ProjectHome`): the project's list of rough cut sequences; clicking or creating opens a standalone rough cut tab (A-158). */
 export function RoughcutTab({ ctx }: { ctx: ProjectTabContext }) {
-  return <ProjectObjectList ctx={ctx} kind={CUT_KIND} />;
+  const [changedVersion, setChangedVersion] = useState(0);
+  const projectId = ctx.detail.project.id;
+  useEffect(() => {
+    const off = window.manga?.onNotice?.((notice) => {
+      if (notice.topic !== "roughcut.changed") return;
+      if (notice.payload.projectId && notice.payload.projectId !== projectId) return;
+      setChangedVersion((version) => version + 1);
+    });
+    return () => { off?.(); };
+  }, [projectId]);
+  const listCtx = useMemo(
+    () => (changedVersion === 0 ? ctx : { ...ctx, listsVersion: (ctx.listsVersion ?? 0) + changedVersion }),
+    [ctx, changedVersion],
+  );
+  return <ProjectObjectList ctx={listCtx} kind={CUT_KIND} />;
 }
 
 /** Context A (standalone tab): a single rough cut sequence rendered full-bleed with no embedded object-list sidebar (A-158). */
@@ -165,6 +179,12 @@ function CutView({ ctx, cutId }: { ctx: ProjectTabContext; cutId: string }) {
         }
         return;
       }
+      if (notice.topic === "roughcut.changed" && notice.payload.cutId === cutId) {
+        if (isObjectDeleted("roughcut", cutId)) return;
+        void load();
+        if (notice.payload.action !== "rename") schedulePlan();
+        return;
+      }
       if (notice.topic === "proposal.changed" && notice.payload.status === "applied") {
         if (isObjectDeleted("roughcut", cutId)) return;
         void load();
@@ -179,7 +199,7 @@ function CutView({ ctx, cutId }: { ctx: ProjectTabContext; cutId: string }) {
       if (TERMINAL.has(view.state)) { void load(); }
     });
     return () => { off?.(); };
-  }, [cutId, load, loadExports, runPlan]);
+  }, [cutId, load, loadExports, runPlan, schedulePlan]);
 
   const commit = useCallback((actions: Action[], label?: string): Promise<EditResult | null> => (
     enqueue(async () => {
@@ -191,6 +211,7 @@ function CutView({ ctx, cutId }: { ctx: ProjectTabContext; cutId: string }) {
         await load();
         return null;
       }
+      docGuard.next();
       setDoc(result.value.doc);
       schedulePlan();
       return result.value;
@@ -202,6 +223,7 @@ function CutView({ ctx, cutId }: { ctx: ProjectTabContext; cutId: string }) {
       const result = await attempt<{ doc: CutDoc }>(`roughcut.${direction}`, { cutId });
       if (!docGuard.isAlive()) return;
       if (!result.ok) { if (result.error.code !== "NOT_FOUND") onError.current(result.error.message); await load(); return; }
+      docGuard.next();
       setDoc(result.value.doc);
       schedulePlan();
     });

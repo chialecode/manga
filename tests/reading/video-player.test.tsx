@@ -738,6 +738,32 @@ describe("video player: marks and notes", () => {
     await waitFor(() => expect(screen.queryByTestId("extra-tool")).toBeNull());
   });
 
+  it("offers 存为片段 in SelectionBubble and right-click menu when an A–B interval is marked", async () => {
+    const onSaveClip = vi.fn();
+    await ready({ onSaveClip });
+    openContext();
+    expect(screen.queryByTestId("video-context-save-clip")).toBeNull();
+    fireEvent.mouseDown(window);
+
+    act(() => { media.state(element()).time = 10; media.advance(element(), 0); });
+    fireEvent.keyDown(window, { key: "i" });
+    act(() => { media.state(element()).time = 22; media.advance(element(), 0); });
+    fireEvent.keyDown(window, { key: "o" });
+
+    const bubbleBtn = await screen.findByTestId("selection-bubble-save-clip");
+    expect(bubbleBtn.textContent).toBe("存为片段");
+    fireEvent.click(bubbleBtn);
+    await waitFor(() => expect(onSaveClip).toHaveBeenCalledWith({ startMs: 10_000, endMs: 22_000 }));
+
+    openContext();
+    const ctxBtn = screen.getByTestId("video-context-save-clip");
+    expect(ctxBtn.textContent).toContain("存为片段");
+    expect(ctxBtn.textContent).toContain("0:10–0:22");
+    fireEvent.click(ctxBtn);
+    await waitFor(() => expect(onSaveClip).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId("video-context")).toBeNull();
+  });
+
   it("clears the marks when the tag is removed in the right pane", async () => {
     await ready();
     act(() => media.advance(element(), 20));
