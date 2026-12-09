@@ -38,7 +38,12 @@ export function NoteTab() {
   const { controller, tabId } = env;
   useEffect(() => {
     if (!doc) return;
-    controller.retarget(tabId, { resourceId: doc.resourceId ?? "" });
+    const mediaKind = doc.workMediaKind ?? doc.sources?.[0]?.mediaKind ?? "";
+    controller.retarget(tabId, {
+      resourceId: doc.resourceId ?? "",
+      workId: doc.workId ?? "",
+      mediaKind,
+    });
   }, [controller, tabId, doc]);
 
   return (

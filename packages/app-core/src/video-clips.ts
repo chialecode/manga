@@ -12,6 +12,7 @@ import type { DrizzleStore } from "@manga/storage-drizzle";
 import { formatResourceDisplayName } from "./domain/resource-label.ts";
 import { resolveWorkFamily, virtualCoordsForResource } from "./domain/virtual-entry.ts";
 import { assertOpenable, checkOpenable } from "./library-locations.ts";
+import { buildUnitFilterSpec, coordsMatchUnit } from "./ops/scope-records.ts";
 import { addedTagsOf, normalizeTags, parseTagsJson, recentTagsMutation } from "./tags.ts";
 
 /** A mark made at the very end of a video may sit a little past the last frame's time (matches RoughcutService). */
@@ -40,6 +41,7 @@ export type VideoClipListInput = {
   resourceId?: string;
   workId?: string;
   projectId?: string;
+  matchLogicalUnit?: boolean;
   tag?: string;
   q?: string;
   limit?: number;
@@ -314,6 +316,13 @@ export class VideoClipService {
   list(input: VideoClipListInput = {}): ClipListResult {
     const rows = this.sqlite.prepare("SELECT * FROM video_clips ORDER BY created_at DESC, id DESC").all() as ClipRow[];
     const workFamily = input.workId ? new Set(resolveWorkFamily(this.store, input.workId)) : null;
+    const unitSpec = input.matchLogicalUnit && input.resourceId
+      ? buildUnitFilterSpec(
+        this.store,
+        input.workId ? { kind: "work", id: input.workId } : { kind: "resource", id: input.resourceId },
+        { mode: "unit", resourceId: input.resourceId, ...(input.workId ? { workId: input.workId } : {}) },
+      )
+      : null;
 
     let projectWorks: Set<string> | null = null;
     let projectResources: Set<string> | null = null;
@@ -332,11 +341,6 @@ export class VideoClipService {
           projectClips.add(mat.target_id);
         }
       }
-      for (const row of this.sqlite.prepare(
-        "SELECT DISTINCT rcc.resource_id AS id FROM rough_cut_clips rcc JOIN rough_cuts rc ON rc.id = rcc.cut_id WHERE rc.project_id = ?",
-      ).all(input.projectId) as Array<{ id: string }>) {
-        projectResources.add(row.id);
-      }
       if (projectWorks.size > 0) {
         const ids = [...projectWorks];
         const marks = ids.map(() => "?").join(",");
@@ -350,9 +354,24 @@ export class VideoClipService {
     const q = input.q?.trim() || "";
     const matched: VideoClipView[] = [];
     for (const row of rows) {
-      if (input.resourceId && row.resource_id !== input.resourceId) continue;
+      if (input.resourceId && !unitSpec && row.resource_id !== input.resourceId) continue;
       const view = this.viewOf(row);
-      if (workFamily && (!view.workId || !workFamily.has(view.workId))) continue;
+      if (unitSpec) {
+        const resFallback = !row.unit_kind && row.unit_number === null && !row.unit_label
+          ? virtualCoordsForResource(this.store, { resourceId: row.resource_id })
+          : null;
+        const coords = {
+          resourceId: row.resource_id,
+          workId: view.workId,
+          unitKind: row.unit_kind ?? resFallback?.unitKind ?? null,
+          unitType: row.unit_type ?? resFallback?.unitType ?? null,
+          unitNumber: row.unit_number ?? resFallback?.unitNumber ?? null,
+          unitLabel: row.unit_label ?? resFallback?.unitLabel ?? null,
+        };
+        if (!coordsMatchUnit(coords, unitSpec)) continue;
+      } else if (workFamily && (!view.workId || !workFamily.has(view.workId))) {
+        continue;
+      }
       if (projectWorks && projectResources && projectClips) {
         const inProject = projectClips.has(view.id)
           || (view.workId !== null && projectWorks.has(view.workId))

@@ -140,11 +140,13 @@ function makeServices(overrides: Partial<Services> = {}) {
 const WORK_SCOPE: DockScope = {
   scope: { kind: "work", id: "work_1" },
   contextId: "prj_1",
+  dockMode: "work",
   label: "测试番剧",
   workId: "work_1",
   resourceId: "res_ep1",
   resourceRevisionId: "rev_ep1",
   mediaKind: "video",
+  activeObjectId: null,
   chatHidden: false,
   activeConversationSessionId: null,
   draftKey: "prj_1:work:work_1",
@@ -410,7 +412,7 @@ describe("DockClipsTab", () => {
     await waitFor(() => expect(host.of("clip.create")).toHaveLength(1));
     await waitFor(() => expect(screen.getByTestId("dock-clip-card-vclip_restored")).toBeTruthy());
 
-    // Switching filterMode to "unit" queries clip.list with resourceId.
+    // Switching filterMode to "unit" queries clip.list with resourceId, workId, and matchLogicalUnit for fansub/sibling alignment.
     rerender(
       <ServicesProvider value={env.services}>
         <DockClipsTab
@@ -422,7 +424,7 @@ describe("DockClipsTab", () => {
         />
       </ServicesProvider>,
     );
-    await waitFor(() => expect(host.of("clip.list").some((call) => call.input.resourceId === "res_ep1")).toBe(true));
+    await waitFor(() => expect(host.of("clip.list").some((call) => call.input.resourceId === "res_ep1" && call.input.workId === "work_1" && call.input.matchLogicalUnit === true)).toBe(true));
   });
 
   it("hides + 加入粗剪 when roughcut module is disabled and shows module-off state when video module is disabled", async () => {

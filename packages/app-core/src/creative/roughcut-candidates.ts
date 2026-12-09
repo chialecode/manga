@@ -156,10 +156,6 @@ export function listRoughcutCandidates(store: DrizzleStore, input: RoughcutCandi
   // 1. Collect project video scope (works + Bangumi sibling families + resources + existing cut clips + directly pinned video items)
   const projectWorkIds = new Set<string>();
   const projectResourceIds = new Set<string>();
-  const projectClipIds = new Set<string>();
-  const projectNoteIds = new Set<string>();
-  const projectRecordingIds = new Set<string>();
-  const projectScreenshotIds = new Set<string>();
 
   for (const clip of existingClips) projectResourceIds.add(clip.resource_id);
 
@@ -172,23 +168,19 @@ export function listRoughcutCandidates(store: DrizzleStore, input: RoughcutCandi
       } else if (mat.kind === "resource") {
         projectResourceIds.add(mat.target_id);
       } else if (mat.kind === "clip") {
-        projectClipIds.add(mat.target_id);
         const row = sqlite.prepare("SELECT resource_id FROM video_clips WHERE id = ?").get(mat.target_id) as { resource_id: string } | undefined;
         if (row) projectResourceIds.add(row.resource_id);
       } else if (mat.kind === "note") {
-        projectNoteIds.add(mat.target_id);
         const rows = sqlite.prepare(
           "SELECT DISTINCT a.resource_id FROM refs f JOIN anchors a ON a.id = f.to_id WHERE f.from_object_id = ? AND f.to_kind = 'anchor'",
         ).all(mat.target_id) as Array<{ resource_id: string }>;
         for (const row of rows) projectResourceIds.add(row.resource_id);
       } else if (mat.kind === "recording") {
-        projectRecordingIds.add(mat.target_id);
         const rows = sqlite.prepare(
           "SELECT DISTINCT resource_id FROM capture_events WHERE session_id = ? AND resource_id IS NOT NULL",
         ).all(mat.target_id) as Array<{ resource_id: string }>;
         for (const row of rows) projectResourceIds.add(row.resource_id);
       } else if (mat.kind === "screenshot") {
-        projectScreenshotIds.add(mat.target_id);
         const row = sqlite.prepare("SELECT resource_id FROM screenshots WHERE id = ?").get(mat.target_id) as { resource_id: string } | undefined;
         if (row) projectResourceIds.add(row.resource_id);
       }
@@ -295,7 +287,6 @@ export function listRoughcutCandidates(store: DrizzleStore, input: RoughcutCandi
     }>) {
       const res = videoResources.get(row.resource_id);
       if (!res) continue;
-      if (!projectClipIds.has(row.id) && !videoResources.has(row.resource_id)) continue;
       const workId = row.work_id ?? res.workId;
       clipItems.push({
         id: `clip:${row.id}`,

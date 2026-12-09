@@ -112,7 +112,7 @@ type ResourceMeta = {
   unitLabel: string | null;
 };
 
-type UnitFilterSpec = {
+export type UnitFilterSpec = {
   resourceId: string | null;
   familySet: Set<string>;
   unitKind: "ordinal" | "sole" | null;
@@ -168,7 +168,7 @@ function loadResourceMetaMap(store: DrizzleStore): Map<string, ResourceMeta> {
   return map;
 }
 
-function coordsMatchUnit(
+export function coordsMatchUnit(
   coords: { resourceId: string | null; workId: string | null; unitKind: string | null; unitType: string | null; unitNumber: number | null; unitLabel: string | null },
   spec: UnitFilterSpec,
 ): boolean {
@@ -190,7 +190,7 @@ function coordsMatchUnit(
   return false;
 }
 
-function buildUnitFilterSpec(store: DrizzleStore, scope: ConversationScope, filter: ScopeRecordsFilter): UnitFilterSpec {
+export function buildUnitFilterSpec(store: DrizzleStore, scope: ConversationScope, filter: ScopeRecordsFilter): UnitFilterSpec {
   let workId = filter.workId ?? (scope.kind === "work" ? scope.id : null);
   let unitKind = filter.unitKind ?? null;
   let ordinalType = filter.ordinalType ?? null;

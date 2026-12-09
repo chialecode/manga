@@ -664,4 +664,71 @@ describe("standalone video clips (Schema v21, manga.video)", () => {
       legacyDst.close();
     }
   });
+
+  it("aligns clip.list logical-unit matching and project scope with scope.records, and exposes workMediaKind on notes.get", async () => {
+    const ctx = await startApp();
+    apps.push(ctx);
+
+    // 1. Two Bangumi sibling works representing a fansub swap for Episode 1.
+    const subA = seedVideo(ctx.app, { workTitle: "字幕组A版", title: "EP01-A.mp4", durationMs: 60_000, probe: true });
+    const subB = seedVideo(ctx.app, { workTitle: "字幕组B版", title: "EP01-B.mp4", durationMs: 60_000, probe: true });
+    const now = new Date().toISOString();
+    ctx.app.store.sqlite.prepare("UPDATE resources SET ordinal_type = 'episode', ordinal_number = 1, ordinal_label = '第 1 话' WHERE id IN (?, ?)").run(subA.resourceId, subB.resourceId);
+    ctx.app.store.sqlite.prepare(
+      "INSERT INTO work_links(work_id, provider_id, external_id, snapshot_json, confirmed_at, namespace, subject_type, link_state) VALUES (?, 'bangumi', 'bgm-99100', '{}', ?, '', 2, 'linked'), (?, 'bangumi', 'bgm-99100', '{}', ?, '', 2, 'linked')",
+    ).run(subA.workId, now, subB.workId, now);
+
+    const clipOnA = ok<{ clip: VideoClipView }>(await run(ctx, "clip.create", {
+      resourceId: subA.resourceId,
+      inMs: 1_000,
+      outMs: 5_000,
+      title: "字幕组A第1话高光",
+    })).clip;
+
+    // Exact resourceId query on subB does not see subA's clip, while matchLogicalUnit:true matches scope.records's `unit` filter 1-to-1!
+    const exactB = ok<ClipListResult>(await run(ctx, "clip.list", { resourceId: subB.resourceId, workId: subB.workId }));
+    expect(exactB.items).toHaveLength(0);
+    const unitB = ok<ClipListResult>(await run(ctx, "clip.list", { resourceId: subB.resourceId, workId: subB.workId, matchLogicalUnit: true }));
+    expect(unitB.items.map((c) => c.id)).toEqual([clipOnA.id]);
+    const recUnitB = ok<{ items: Array<{ id: string }>; counts: { clip: number } }>(await run(ctx, "scope.records", {
+      scope: { kind: "work", id: subB.workId },
+      filter: { mode: "unit", resourceId: subB.resourceId, workId: subB.workId, type: "clip" },
+    }));
+    expect(recUnitB.counts.clip).toBe(1);
+    expect(recUnitB.items.map((i) => i.id)).toEqual([clipOnA.id]);
+
+    // 2. Project scope alignment: clip.list({ projectId }) matches scope.records({ scope: { kind: "project" } }).counts.clip
+    //    even when a rough cut in the project references a video outside project_materials.
+    const outside = seedVideo(ctx.app, { workTitle: "项目外动画", title: "OUT01.mp4", durationMs: 60_000, probe: true });
+    ok(await run(ctx, "clip.create", { resourceId: outside.resourceId, inMs: 2_000, outMs: 6_000, title: "项目外片段" }));
+    const projectId = ok<{ id: string }>(await run(ctx, "project.create", { name: "范围一致项目" })).id;
+    ok(await run(ctx, "project.addMaterial", { projectId, kind: "work", targetId: subA.workId }));
+    const cut = ok<{ cut: { id: string } }>(await run(ctx, "roughcut.create", { projectId, title: "混剪" })).cut;
+    ok(await run(ctx, "roughcut.edit", { cutId: cut.id, actions: [{ type: "add", resourceId: outside.resourceId, inMs: 2_000, outMs: 6_000 }] }));
+
+    const prjClips = ok<ClipListResult>(await run(ctx, "clip.list", { projectId }));
+    const prjRecords = ok<{ counts: { clip: number }; items: Array<{ id: string }> }>(await run(ctx, "scope.records", {
+      scope: { kind: "project", id: projectId },
+      filter: { mode: "all", type: "clip" },
+    }));
+    expect(prjClips.total).toBe(prjRecords.counts.clip);
+    expect(prjClips.items.map((c) => c.id)).toEqual([clipOnA.id]);
+
+    // 3. Anchorless work-linked note exposes workMediaKind from notes.get so NoteTab retargets mediaKind accurately.
+    const novelWorkId = "work_novel_note_test";
+    ctx.app.store.sqlite.prepare(
+      "INSERT INTO works(id, title, media_kind, created_at, updated_at) VALUES (?, '星海小说', 'novel', ?, ?)",
+    ).run(novelWorkId, now, now);
+    const createdNote = ok<{ objectId: string }>(await run(ctx, "notes.create", {
+      title: "无锚点小说总评",
+      text: "全书主题总结",
+      workId: novelWorkId,
+    }));
+    const noteView = ok<{ workId: string | null; workMediaKind: string | null; sources: unknown[] }>(
+      await run(ctx, "notes.get", { objectId: createdNote.objectId }),
+    );
+    expect(noteView.workId).toBe(novelWorkId);
+    expect(noteView.workMediaKind).toBe("novel");
+    expect(noteView.sources).toEqual([]);
+  });
 });

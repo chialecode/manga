@@ -106,6 +106,7 @@ export const ClipCommandInputs = {
     resourceId: id.optional(),
     workId: id.optional(),
     projectId: id.optional(),
+    matchLogicalUnit: z.boolean().optional(),
     tag: z.string().trim().min(1).max(64).optional(),
     q: z.string().max(200).optional(),
     limit: z.number().int().min(1).max(200).optional(),

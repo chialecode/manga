@@ -68,6 +68,8 @@ function clipListInput(
   const input: Record<string, unknown> = { limit: 100 };
   if (mode === "unit" && dockScope.resourceId) {
     input.resourceId = dockScope.resourceId;
+    if (dockScope.workId) input.workId = dockScope.workId;
+    input.matchLogicalUnit = true;
   } else if (mode === "work" && dockScope.workId) {
     input.workId = dockScope.workId;
   } else if (dockScope.scope.kind === "project") {

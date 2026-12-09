@@ -830,16 +830,18 @@ export function readNote(store: DrizzleStore, objectId: string): Record<string, 
       if (typeof parsed.resourceId === "string" && parsed.resourceId) scopeResourceId = parsed.resourceId;
     } catch { /* ignore malformed scope_json */ }
   }
-  const scopeWorkId = scopeResourceId
-    ? (store.sqlite.prepare("SELECT work_id AS workId FROM resources WHERE id = ?").get(scopeResourceId) as { workId: string | null } | undefined)?.workId ?? null
-    : null;
+  const scopeResourceRow = scopeResourceId
+    ? (store.sqlite.prepare("SELECT work_id AS workId, kind FROM resources WHERE id = ?").get(scopeResourceId) as { workId: string | null; kind: string } | undefined)
+    : undefined;
+  const scopeWorkId = scopeResourceRow?.workId ?? null;
   const primaryWorkId = meta?.workId ?? sources.find((src) => src.workId)?.workId ?? scopeWorkId ?? null;
   let primaryWorkTitle = primaryWorkId ? (sources.find((src) => src.workId === primaryWorkId && src.workTitle)?.workTitle ?? null) : null;
-  if (primaryWorkId && !primaryWorkTitle) {
+  let primaryMediaKind = sources.find((src) => src.mediaKind)?.mediaKind ?? null;
+  if (primaryWorkId && (!primaryWorkTitle || !primaryMediaKind)) {
     const workRow = store.sqlite.prepare(
-      "SELECT COALESCE(w.title, remw.title) AS title, w.projection_json AS projection FROM (SELECT ? AS id) target LEFT JOIN works w ON w.id = target.id LEFT JOIN removed_works remw ON remw.id = target.id",
-    ).get(primaryWorkId) as { title: string | null; projection: string | null } | undefined;
-    if (workRow?.title) {
+      "SELECT COALESCE(w.title, remw.title) AS title, COALESCE(w.media_kind, remw.media_kind) AS mediaKind, w.projection_json AS projection FROM (SELECT ? AS id) target LEFT JOIN works w ON w.id = target.id LEFT JOIN removed_works remw ON remw.id = target.id",
+    ).get(primaryWorkId) as { title: string | null; mediaKind: string | null; projection: string | null } | undefined;
+    if (!primaryWorkTitle && workRow?.title) {
       let projection: WorkProjection = {};
       if (workRow.projection) {
         try { projection = JSON.parse(workRow.projection) as WorkProjection; } catch { projection = {}; }
@@ -847,7 +849,9 @@ export function readNote(store: DrizzleStore, objectId: string): Record<string, 
       const projected = projectedValue(projection, "title");
       primaryWorkTitle = typeof projected === "string" && projected.trim() ? projected : workRow.title;
     }
+    if (!primaryMediaKind && workRow?.mediaKind) primaryMediaKind = workRow.mediaKind;
   }
+  if (!primaryMediaKind && scopeResourceRow?.kind) primaryMediaKind = scopeResourceRow.kind;
   return {
     objectId,
     revision: row.revision,
@@ -856,6 +860,7 @@ export function readNote(store: DrizzleStore, objectId: string): Record<string, 
     tags: meta?.tagsJson ? JSON.parse(meta.tagsJson) as string[] : [],
     workId: primaryWorkId,
     workTitle: primaryWorkTitle,
+    workMediaKind: primaryMediaKind,
     document,
     sources,
     sourceStatus: describeNoteSource(store, sources),

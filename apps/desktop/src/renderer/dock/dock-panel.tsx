@@ -15,7 +15,7 @@ import { DockClipsTab } from "./dock-clips-tab.tsx";
 import { DockNotesTab } from "./dock-notes-tab.tsx";
 import { DockRoughcutClipsTab } from "./dock-roughcut-clips-tab.tsx";
 import { DockScreenshotsTab } from "./dock-screenshots-tab.tsx";
-import { conversationsInFilter, effectiveFilterMode, recordsFilter, ScopeFilterSelect, type DockCardFocus, type DockRoughcutTarget } from "./dock-shared.tsx";
+import { conversationsInFilter, effectiveFilterMode, recordsFilter, ScopeFilterSelect, shouldShowScopeFilter, type DockCardFocus, type DockRoughcutTarget } from "./dock-shared.tsx";
 import { DockVoiceTab } from "./dock-voice-tab.tsx";
 import { useScopeRecordCounts, type DockRecordFilterMode } from "./use-scope-records.ts";
 
@@ -447,7 +447,7 @@ export function DockPanel(props: {
   }, []);
 
   const heading = scopeHeadingText(t, dockScope);
-  const showScopeSelect = Boolean(dockScope.workId || dockScope.resourceId);
+  const showScopeSelect = shouldShowScopeFilter(dockScope);
   const showAssetControls = isAssetTab && (showScopeSelect || canBatch);
   const roughcutBinVersion = (props.roughcutVersion ?? 0) + effectiveRecordsVersion + s.listsVersion;
 

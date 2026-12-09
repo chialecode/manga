@@ -365,8 +365,14 @@ describe("Right Dock Flat-Peer Contextual Navigation", () => {
     await waitFor(() => expect(dock().getByTestId("dock-note-card-note_1")).toBeTruthy());
     expect(dock().getByTestId("dock-note-card-note_1").getAttribute("data-focused")).toBeNull();
 
-    // One scope filter for every asset peer: 当前集 asks for that unit and leaves the unit-less conversations out of 全部.
-    fireEvent.change(dock().getByTestId("dock-filter-scope"), { target: { value: "unit" } });
+    // One scope filter for every asset peer: on an episode reader (`scope: work`), only 当前作品 (`all`) and 当前集 (`unit`) appear;
+    // 当前集 asks for that unit and leaves the unit-less conversations out of 全部.
+    const scopeSelect = dock().getByTestId("dock-filter-scope") as HTMLSelectElement;
+    expect([...scopeSelect.options].map((o) => [o.value, o.textContent])).toEqual([
+      ["all", t("dock.filter.work")],
+      ["unit", t("dock.filter.unit")],
+    ]);
+    fireEvent.change(scopeSelect, { target: { value: "unit" } });
     await waitFor(() => expect(host.of("scope.records").some((c) => c.input.filter?.type === "note" && c.input.filter?.mode === "unit" && c.input.filter?.resourceId === "res_v1")).toBe(true));
     openDockKind("all");
     await waitFor(() => expect(host.of("scope.records").some((c) => c.input.filter?.type === "all" && c.input.filter?.mode === "unit")).toBe(true));
@@ -376,11 +382,10 @@ describe("Right Dock Flat-Peer Contextual Navigation", () => {
     await waitFor(() => expect(dock().getByTestId("dock-tab-all-count").textContent).toBe("1"));
     expect(dock().queryByTestId("dock-tab-chat-count")).toBeNull();
     expect(dock().queryByTestId("dock-tab-voice-count")).toBeNull();
-    // 当前作品 in a work scope is the whole scope: its conversations return.
-    fireEvent.change(dock().getByTestId("dock-filter-scope"), { target: { value: "work" } });
+    // Switching back to 当前作品 (`all`) in a work scope restores the whole work and its conversations.
+    fireEvent.change(dock().getByTestId("dock-filter-scope"), { target: { value: "all" } });
     await waitFor(() => expect(dock().getByTestId("dock-all-open-conversation-ses_w1")).toBeTruthy());
     await waitFor(() => expect(dock().getByTestId("dock-tab-chat-count").textContent).toBe("2"));
-    fireEvent.change(dock().getByTestId("dock-filter-scope"), { target: { value: "all" } });
 
     // 全部 cites a clip or screenshot into the dock's conversation in one click.
     fireEvent.click(await dock().findByTestId("dock-all-cite-clip-vclip_1"));
@@ -625,11 +630,9 @@ describe("Right Dock Flat-Peer Contextual Navigation", () => {
     render(<App />);
     await openVideoReader();
 
-    // Notes kind: the shared 整个空间 / 当前作品 / 当前集 filter sends exact scope.records filter modes.
+    // Notes kind: on an episode reader (`scope: work`), the scope filter switches cleanly between 当前作品 (`all`) and 当前集 (`unit`).
     openDockKind("note");
     await waitFor(() => expect(dock().getByTestId("dock-notes-pane")).toBeTruthy());
-    fireEvent.change(dock().getByTestId("dock-filter-scope"), { target: { value: "work" } });
-    await waitFor(() => expect(host.of("scope.records").some((c) => c.input.filter?.type === "note" && c.input.filter?.mode === "work" && c.input.filter?.workId === "wv")).toBe(true));
     fireEvent.change(dock().getByTestId("dock-filter-scope"), { target: { value: "unit" } });
     await waitFor(() => expect(host.of("scope.records").some((c) => c.input.filter?.type === "note" && c.input.filter?.mode === "unit" && c.input.filter?.workId === "wv" && c.input.filter?.resourceId === "res_v1")).toBe(true));
 
@@ -1700,5 +1703,104 @@ describe("Right Dock Flat-Peer Contextual Navigation", () => {
     openDockKind("screenshot");
     await dock().findByTestId("dock-screenshot-card-shot_1");
     expect(dock().queryByTestId("dock-screenshot-roughcut-shot_1")).toBeNull();
+  });
+
+  it("hides redundant ScopeFilterSelect on Work Home, preserves workId/mediaKind on NoteTab retarget, and localizes/opens clip project materials", async () => {
+    // Clip material & whiteboard ref labels exist and do not leak raw i18n keys.
+    expect(t("projects.materials.kind.clip")).toBe("片段");
+    expect(t("whiteboard.ref.kind.clip")).toBe("片段");
+
+    const host = setupDockHost({
+      projects: [{ id: "prj_1", name: "测试项目" }],
+      items: [
+        { type: "note", id: "note_novel_work", title: "小说总评笔记", contextId: "prj_1", workId: "wn", workTitle: "星海游记", mediaKind: "novel", updatedAt: "2026-12-09T09:00:00.000Z" },
+      ],
+      overrides: {
+        "notes.get": (input) => {
+          if (input.objectId === "note_novel_work") {
+            return {
+              objectId: "note_novel_work",
+              revision: 1,
+              title: "小说总评笔记",
+              tags: [],
+              workId: "wn",
+              workTitle: "星海游记",
+              workMediaKind: "novel",
+              document: { blocks: [{ id: "b1", type: "paragraph", text: "无锚点作品级笔记" }] },
+              sources: [],
+              sourceStatus: "none",
+            };
+          }
+          return {
+            objectId: String(input.objectId),
+            revision: 1,
+            title: "第一集伏笔",
+            tags: [],
+            workId: "wv",
+            workTitle: "合成动画",
+            workMediaKind: "video",
+            document: { blocks: [{ id: "b1", type: "paragraph", text: "分镜分析" }] },
+            sources: [{ blockId: "b1", anchorId: "anc_1", resourceId: "res_v1", revisionId: "rev_v1", locator: JSON.stringify({ kind: "temporal", startMs: 12000 }), workId: "wv", workTitle: "合成动画", mediaKind: "video" }],
+            sourceStatus: "linked",
+          };
+        },
+        "project.get": () => ({
+          project: { id: "prj_1", name: "测试项目", status: "active", description: "", modelConnectionId: null },
+          materials: [{
+            id: "mat_clip_1",
+            kind: "clip",
+            targetId: "vclip_1",
+            label: "高能转场片段",
+            state: "ok",
+            opens: { resourceId: "res_v1", mediaKind: "video", workId: "wv", position: { kind: "temporal", startMs: 42000 } },
+          }],
+          objects: { whiteboards: [], mindmaps: [], drafts: [], roughcuts: [] },
+          terms: [],
+          pendingNotesCount: 0,
+        }),
+      },
+    });
+    render(<App />);
+
+    // 1. On Work Home (`scope: work`, `resourceId: null`), ScopeFilterSelect is hidden (no redundant 整个空间 dropdown).
+    await openShelf("video");
+    await openWorkPage("open-res_v1");
+    await waitFor(() => expect(dock().getByTestId("dock-panel").getAttribute("data-dock-mode")).toBe("work"));
+    expect(dock().queryByTestId("dock-filter-scope")).toBeNull();
+
+    // 2. Opening an anchorless Novel work-linked NoteTab retargets workId + mediaKind ("novel") -> 4 flat peers (no 片段/截图), bound to work:wn, and hides ScopeFilterSelect (no resourceId).
+    fireEvent.click(screen.getByTestId("nav-note"));
+    await waitFor(() => expect(screen.getByTestId("sidebar").getAttribute("data-view")).toBe("note"));
+    const novelNoteBtn = await screen.findByText("小说总评笔记");
+    fireEvent.click(novelNoteBtn);
+    await waitFor(() => expect(host.of("notes.get").some((c) => c.input.objectId === "note_novel_work")).toBe(true));
+    await waitFor(() => expect(dock().getByTestId("dock-panel").getAttribute("data-dock-mode")).toBe("work"));
+    await waitFor(() => expect(host.of("scope.records").some((c) => c.input.scope?.kind === "work" && c.input.scope?.id === "wn")).toBe(true));
+    expect(dock().queryByTestId("dock-tab-clip")).toBeNull();
+    expect(dock().queryByTestId("dock-tab-screenshot")).toBeNull();
+    expect(dock().getByTestId("dock-tab-note")).toBeTruthy();
+    expect(dock().queryByTestId("dock-filter-scope")).toBeNull();
+
+    // 3. Switching to project home: clip project material renders "片段" (not raw key) and opens video reader at anchor.
+    fireEvent.click(screen.getByTestId("nav-home"));
+    await waitFor(() => expect(screen.getByTestId("sidebar").getAttribute("data-view")).toBe("home"));
+    fireEvent.click(screen.getByTestId("context-open-prj_1"));
+    await waitFor(() => expect(screen.getByTestId("page-project")).toBeTruthy());
+    const matBtn = await screen.findByTestId("material-open-mat_clip_1");
+    expect(screen.getByTestId("page-project").textContent).toContain("片段");
+    expect(screen.getByTestId("page-project").textContent).not.toContain("projects.materials.kind.clip");
+    fireEvent.click(matBtn);
+    await waitFor(() => expect(screen.getByTestId("video-reader")).toBeTruthy());
+
+    // 4. Opening an episode video note in its own NoteTab preserves workId + mediaKind ("video") -> work scope with 6 peers + 2-option ScopeFilterSelect.
+    openDockKind("note");
+    const openNoteBtn = await dock().findByTestId("dock-note-open-note_1");
+    fireEvent.click(openNoteBtn);
+    await waitFor(() => expect(screen.getByTestId("note-editor")).toBeTruthy());
+    await waitFor(() => expect(dock().getByTestId("dock-panel").getAttribute("data-dock-mode")).toBe("work"));
+    await waitFor(() => expect(host.of("scope.records").some((c) => c.input.scope?.kind === "work" && c.input.scope?.id === "wv")).toBe(true));
+    expect(dock().getByTestId("dock-tab-clip")).toBeTruthy();
+    const noteScopeSelect = dock().getByTestId("dock-filter-scope") as HTMLSelectElement;
+    expect([...noteScopeSelect.options].map((o) => o.value)).toEqual(["all", "unit"]);
   });
 });
