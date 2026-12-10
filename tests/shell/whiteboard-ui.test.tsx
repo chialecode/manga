@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { createTranslator } from "@manga/i18n";
 import { WhiteboardTab, WhiteboardView } from "../../apps/desktop/src/renderer/pages/projects/canvas/whiteboard-tab.tsx";
 import { mergeEdges, mergeNodes, flowNodesOf, groupAt, type WbDelta, type WbNode } from "../../apps/desktop/src/renderer/pages/projects/canvas/whiteboard-model.ts";
+import { creativeRefKey, getWhiteboardBridge, resetCreativeTabBridge } from "../../apps/desktop/src/renderer/lib/creative-tab-bridge.ts";
 import { DEFAULT_TAB, TabProvider, type TabInfo } from "../../apps/desktop/src/renderer/workspace/tab-context.tsx";
 import type { ProjectTabContext } from "../../apps/desktop/src/renderer/pages/projects/project-page.tsx";
 
@@ -54,7 +55,7 @@ function installHost(handlers: Record<string, Handler>) {
     },
   };
 }
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); resetCreativeTabBridge(); vi.restoreAllMocks(); });
 
 const noOps = { canUndo: false, canRedo: false, undoLabel: null, redoLabel: null };
 const node = (id: string, kind: WbNode["kind"], x: number, y: number, data: Record<string, unknown> = {}, extra: Partial<WbNode> = {}): WbNode => ({ id, kind, x, y, w: 200, h: 100, z: 1, parentId: null, data, ...extra });
@@ -365,6 +366,124 @@ describe("the whiteboard tab (AT-26)", () => {
     fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
     await waitFor(() => expect(host.of("whiteboard.undo")).toHaveLength(1));
   });
+
+  it("registers WhiteboardTabBridge, deduplicates & batch-places refs in a viewport grid with clip/screenshot icons, selects created nodes, and unregisters on unmount", async () => {
+    let nextId = 10;
+    const host = installHost({
+      "whiteboard.get": () => doc(),
+      "whiteboard.edit": (input) => {
+        const addedNodes: WbNode[] = [];
+        const addedRefs: Record<string, { state: "ok"; label: string; summary: string; mode: "live" | "snapshot" }> = {};
+        const created: string[] = [];
+        for (const action of input.actions) {
+          if (action.type !== "addNode") continue;
+          const id = `n${nextId++}`;
+          created.push(id);
+          addedNodes.push(node(id, "ref", action.x, action.y, action.data, { w: 260, h: 120 }));
+          addedRefs[id] = { state: "ok", label: String(action.data.label ?? ""), summary: "", mode: action.data.mode === "snapshot" ? "snapshot" : "live" };
+        }
+        return delta({
+          nodes: addedNodes,
+          refs: addedRefs,
+          created,
+          ops: { canUndo: true, canRedo: false, undoLabel: input.label ?? "addNode", redoLabel: null },
+        });
+      },
+    });
+
+    const view = render(<WhiteboardView ctx={context()} boardId="wbd_1" />);
+    await waitFor(() => expect(getWhiteboardBridge("wbd_1")).not.toBeNull());
+    const initialBridge = getWhiteboardBridge("wbd_1")!;
+    expect(initialBridge.boardId).toBe("wbd_1");
+    expect(initialBridge.title).toBe("第一块白板");
+    expect(initialBridge.refKeys.has(creativeRefKey("work", "wrk_1"))).toBe(true);
+
+    // Batch-add 4 items including a duplicate inside the batch; placed in a single undoable edit with label "addRef".
+    let result!: Awaited<ReturnType<typeof initialBridge.addRefs>>;
+    await act(async () => {
+      result = await initialBridge.addRefs([
+        { kind: "note", targetId: "note_1", label: "吐槽笔记" },
+        { kind: "screenshot", targetId: "shot_1", label: "名场面截图" },
+        { kind: "clip", targetId: "clip_1", label: "高光片段" },
+        { kind: "recording", targetId: "rec_1", label: "口述录音" },
+        { kind: "clip", targetId: "clip_1", label: "重复片段" },
+      ]);
+    });
+    expect(result).toEqual({ added: 4, skipped: 1, createdNodeIds: ["n10", "n11", "n12", "n13"] });
+    expect(host.of("whiteboard.edit")).toHaveLength(1);
+    const editInput = host.of("whiteboard.edit")[0]!.input;
+    expect(editInput.label).toBe("addRef");
+    expect(editInput.actions).toHaveLength(4);
+    // 4 items lay out in a 2x2 non-overlapping grid around viewport center.
+    const coords = editInput.actions.map((action: { x: number; y: number }) => `${action.x},${action.y}`);
+    expect(new Set(coords).size).toBe(4);
+    expect(editInput.actions[1].x - editInput.actions[0].x).toBe(284);
+    expect(editInput.actions[2].y - editInput.actions[0].y).toBe(144);
+
+    // Undo tooltip shows localized whiteboard.op.addRef, selection reflects newly created cards, and refKeys update live.
+    await waitFor(() => expect((screen.getByTestId("whiteboard-undo") as HTMLButtonElement).title).toBe("撤销：添加引用"));
+    expect(screen.getByTestId("whiteboard-status").textContent).toBe("已选 4 个");
+    const updatedBridge = getWhiteboardBridge("wbd_1")!;
+    expect(updatedBridge.refKeys.has(creativeRefKey("screenshot", "shot_1"))).toBe(true);
+    expect(updatedBridge.refKeys.has(creativeRefKey("clip", "clip_1"))).toBe(true);
+
+    // Screenshot and clip ref cards render Camera and Film icons with localized kind badges.
+    const shotNode = screen.getByTestId("wb-node-n11");
+    expect(shotNode.getAttribute("data-ref-kind")).toBe("screenshot");
+    expect(shotNode.textContent).toContain("截图");
+    expect(shotNode.querySelector("svg.lucide-camera")).toBeTruthy();
+
+    const clipNode = screen.getByTestId("wb-node-n12");
+    expect(clipNode.getAttribute("data-ref-kind")).toBe("clip");
+    expect(clipNode.textContent).toContain("片段");
+    expect(clipNode.querySelector("svg.lucide-film")).toBeTruthy();
+
+    // Re-adding already-present refs is deduped with zero additional IPC calls.
+    let dupResult!: Awaited<ReturnType<typeof updatedBridge.addRefs>>;
+    await act(async () => {
+      dupResult = await updatedBridge.addRefs([
+        { kind: "screenshot", targetId: "shot_1", label: "名场面截图" },
+        { kind: "clip", targetId: "clip_1", label: "高光片段" },
+      ]);
+    });
+    expect(dupResult).toEqual({ added: 0, skipped: 2, createdNodeIds: [] });
+    expect(host.of("whiteboard.edit")).toHaveLength(1);
+
+    // Unmounting clears the bridge cleanly.
+    view.unmount();
+    expect(getWhiteboardBridge("wbd_1")).toBeNull();
+  });
+
+  it("skips self-echo whiteboard.changed notices within localEditUntil and reloads smoothly on external edits", async () => {
+    let externalAdded = false;
+    const created = node("n9", "card", 100, 100, { title: "本地卡片" });
+    const externalCard = node("n_ext", "card", 220, 160, { title: "Agent 新增卡片" });
+    const host = installHost({
+      "whiteboard.get": () => doc({ nodes: externalAdded ? [...nodes, externalCard] : nodes }),
+      "whiteboard.edit": () => delta({ nodes: [created], created: ["n9"], ops: { canUndo: true, canRedo: false, undoLabel: "addNode", redoLabel: null } }),
+    });
+    render(<WhiteboardView ctx={context()} boardId="wbd_1" />);
+    await waitFor(() => expect(screen.getByTestId("wb-node-n1")).toBeTruthy());
+    expect(host.of("whiteboard.get")).toHaveLength(1);
+
+    // Local edit sets localEditUntil; immediate whiteboard.changed self-echo must NOT trigger a redundant reload.
+    fireEvent.click(screen.getByTestId("whiteboard-add-card"));
+    await waitFor(() => expect(screen.getByTestId("wb-title-n9")).toBeTruthy());
+    act(() => {
+      host.emitNotice("whiteboard.changed", { boardId: "wbd_1", projectId: "prj_1", action: "edited" });
+    });
+    await new Promise((resolve) => setTimeout(resolve, 140));
+    expect(host.of("whiteboard.get")).toHaveLength(1);
+
+    // After the localEditUntil window (~300ms) passes, an external edit reloads the board smoothly.
+    await new Promise((resolve) => setTimeout(resolve, 240));
+    externalAdded = true;
+    act(() => {
+      host.emitNotice("whiteboard.changed", { boardId: "wbd_1", projectId: "prj_1", action: "edited" });
+    });
+    await waitFor(() => expect(screen.getByTestId("wb-node-n_ext").textContent).toContain("Agent 新增卡片"));
+    expect(host.of("whiteboard.get")).toHaveLength(2);
+  });
 });
 
 describe("the ProjectHome whiteboard list tab (A-158)", () => {
@@ -420,6 +539,28 @@ describe("the ProjectHome whiteboard list tab (A-158)", () => {
     render(<WhiteboardTab ctx={context({ focus: { kind: "whiteboard", id: "wbd_2" }, onFocus, onOpenObject })} />);
     await waitFor(() => expect(onOpenObject).toHaveBeenCalledWith("whiteboard", "wbd_2"));
     expect(onFocus).toHaveBeenCalledWith(null);
+  });
+
+  it("refreshes the whiteboard list on matching whiteboard.changed notices and ignores other projects", async () => {
+    let boards = [board];
+    const host = installHost({ "whiteboard.list": () => ({ boards }) });
+    render(<WhiteboardTab ctx={context()} />);
+    await waitFor(() => expect(screen.getByTestId("whiteboard-board-wbd_1").textContent).toContain("3 个对象"));
+
+    // Notice for another project does not trigger a reload.
+    act(() => {
+      host.emitNotice("whiteboard.changed", { boardId: "wbd_other", projectId: "prj_other", action: "edited" });
+    });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(host.of("whiteboard.list")).toHaveLength(1);
+
+    // Notice for this project reloads updated node counts.
+    boards = [{ ...board, nodes: 5 }];
+    act(() => {
+      host.emitNotice("whiteboard.changed", { boardId: "wbd_1", projectId: "prj_1", action: "edited" });
+    });
+    await waitFor(() => expect(screen.getByTestId("whiteboard-board-wbd_1").textContent).toContain("5 个对象"));
+    expect(host.of("whiteboard.list")).toHaveLength(2);
   });
 });
 

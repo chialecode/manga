@@ -5,6 +5,14 @@ import { toPng, toSvg } from "html-to-image";
 import { ChevronDown, ChevronUp, CornerDownRight, Download, Link2, Minus, Plus, Redo2, Trash2, Undo2, X } from "lucide-react";
 import type { MindmapActionInput } from "@manga/contracts/canvas";
 import { attempt } from "../../../lib/api.ts";
+import {
+  MINDMAP_MAX_REFS_PER_NODE,
+  creativeRefKey,
+  registerMindmapBridge,
+  type MindmapBridgeAddResult,
+  type MindmapBridgeNodeOption,
+  type MindmapBridgeRefItem,
+} from "../../../lib/creative-tab-bridge.ts";
 import { isImeEvent, isTypingTarget } from "../../../lib/ime.ts";
 import { useAsyncGuard } from "../../../hooks/use-async-guard.ts";
 import { Popup } from "../../../components/popup.tsx";
@@ -13,7 +21,7 @@ import { CreativeObjectMissing, CreativeObjectShell, ProjectObjectList, type Doc
 import { useCanvasOpQueue } from "./use-canvas-op-queue.ts";
 import { useCanvasFocusRestore, useCanvasShortcuts } from "./use-canvas-shortcuts.ts";
 import { RefPicker, type PickedRef } from "./ref-picker.tsx";
-import { THEMES, THEME_COLORS, buildTree, descendantsOf, flowOf, indexAmong, layoutTree, neighbour, type MindTheme, type MmDoc, type MmRef, type TopicNode } from "./mindmap-model.ts";
+import { THEMES, THEME_COLORS, buildTree, descendantsOf, flowOf, indexAmong, layoutTree, neighbour, type MindTheme, type MmDoc, type MmNode, type MmRef, type TopicNode } from "./mindmap-model.ts";
 
 type MapSummary = { id: string; title: string; theme: string; nodes: number; updatedAt: string };
 type Action = MindmapActionInput;
@@ -122,6 +130,8 @@ function MapView({ ctx, mapId }: { ctx: ProjectTabContext; mapId: string }) {
   const docRef = useRef<MmDoc | null>(null);
   const selectedRef = useRef<string | null>(null);
   const localEditUntil = useRef(0);
+  const bridgeDisposerRef = useRef<(() => void) | null>(null);
+  const selectedRefKeysCacheRef = useRef<{ sig: string; set: ReadonlySet<string> }>({ sig: "", set: new Set() });
   const onError = useRef(ctx.onError);
   onError.current = ctx.onError;
   const onTitle = useRef(ctx.onTitle);
@@ -161,6 +171,7 @@ function MapView({ ctx, mapId }: { ctx: ProjectTabContext; mapId: string }) {
       return;
     }
     setMissing(false);
+    docRef.current = result.value;
     setDoc(result.value);
     setSelectedId((current) => (current && result.value.nodes.some((node) => node.id === current) ? current : result.value.nodes.find((node) => node.parentId === null)?.id ?? null));
     onTitle.current?.(result.value.map.title);
@@ -202,8 +213,10 @@ function MapView({ ctx, mapId }: { ctx: ProjectTabContext; mapId: string }) {
     enqueue(async () => {
       localEditUntil.current = Date.now() + 300;
       const result = await attempt<EditResult>("mindmap.edit", { mapId, actions, ...(label ? { label } : {}) });
+      localEditUntil.current = Date.now() + 300;
       if (!guard.isAlive()) return null;
       if (!result.ok) { onError.current(result.error.code === "VALIDATION_ERROR" && (result.error.details as { reason?: string } | undefined)?.reason === "descendant" ? t("mindmap.cannotMove") : result.error.message); await load(); return null; }
+      docRef.current = result.value.doc;
       if (!hasMore()) setDoc(result.value.doc);
       return result.value;
     })
@@ -213,8 +226,10 @@ function MapView({ ctx, mapId }: { ctx: ProjectTabContext; mapId: string }) {
     await enqueue(async () => {
       localEditUntil.current = Date.now() + 300;
       const result = await attempt<{ doc: MmDoc }>(`mindmap.${direction}`, { mapId });
+      localEditUntil.current = Date.now() + 300;
       if (!guard.isAlive()) return;
       if (!result.ok) { if (result.error.code !== "NOT_FOUND") onError.current(result.error.message); await load(); return; }
+      docRef.current = result.value.doc;
       setDoc(result.value.doc);
       setSelectedId((current) => (current && result.value.doc.nodes.some((node) => node.id === current) ? current : result.value.doc.nodes.find((node) => node.parentId === null)?.id ?? null));
       setEditId((current) => (current && result.value.doc.nodes.some((node) => node.id === current) ? current : null));
@@ -335,8 +350,126 @@ function MapView({ ctx, mapId }: { ctx: ProjectTabContext; mapId: string }) {
     setPicking(false);
     const id = selectedRef.current;
     if (!id) return;
-    await commit([{ type: "addRef", nodeId: id, kind: picked.kind as never, targetId: picked.id, label: picked.label }]);
+    await commit([{ type: "addRef", nodeId: id, kind: picked.kind as never, targetId: picked.id, label: picked.label }], "addRef");
   }, [commit]);
+
+  const bridgeNodes = useMemo<readonly MindmapBridgeNodeOption[]>(() => {
+    if (!doc) return [];
+    const out: MindmapBridgeNodeOption[] = [];
+    const visited = new Set<string>();
+    const walk = (node: MmNode, depth: number) => {
+      if (visited.has(node.id)) return;
+      visited.add(node.id);
+      out.push({ id: node.id, text: node.text, depth, refCount: node.refs.length });
+      for (const child of tree.children.get(node.id) ?? []) {
+        walk(child, depth + 1);
+      }
+    };
+    for (const root of tree.children.get(null) ?? []) walk(root, 0);
+    for (const node of doc.nodes) if (!visited.has(node.id)) walk(node, 0);
+    return out;
+  }, [doc, tree]);
+
+  const selectNode = useCallback((nodeId: string) => {
+    const current = docRef.current;
+    if (!current || !current.nodes.some((item) => item.id === nodeId)) return;
+    setSelectedId(nodeId);
+  }, []);
+
+  const addRefs = useCallback((items: readonly MindmapBridgeRefItem[], nodeId?: string): Promise<MindmapBridgeAddResult> => (
+    enqueue(async () => {
+      if (!guard.isAlive()) return { added: 0, skipped: 0, nodeId: null, nodeText: "", error: "unmounted" };
+      const currentDoc = docRef.current;
+      const targetId = nodeId ?? selectedRef.current ?? currentDoc?.nodes.find((item) => item.parentId === null)?.id ?? null;
+      const target = targetId ? (currentDoc?.nodes.find((item) => item.id === targetId) ?? null) : null;
+      if (!target) {
+        return { added: 0, skipped: 0, nodeId: null, nodeText: "", error: "target node not found" };
+      }
+      const targetText = target.text || t("embed.untitled");
+      if (items.length === 0) {
+        return { added: 0, skipped: 0, nodeId: target.id, nodeText: targetText };
+      }
+      const existing = new Set(target.refs.map((ref) => creativeRefKey(ref.kind, ref.targetId)));
+      const toAdd: MindmapBridgeRefItem[] = [];
+      let skipped = 0;
+      for (const item of items) {
+        const key = creativeRefKey(item.kind, item.targetId);
+        if (existing.has(key)) {
+          skipped += 1;
+          continue;
+        }
+        existing.add(key);
+        toAdd.push(item);
+      }
+      if (toAdd.length === 0) {
+        return { added: 0, skipped, nodeId: target.id, nodeText: targetText };
+      }
+      if (target.refs.length + toAdd.length > MINDMAP_MAX_REFS_PER_NODE) {
+        return { added: 0, skipped, nodeId: target.id, nodeText: targetText, limitReached: true };
+      }
+      localEditUntil.current = Date.now() + 300;
+      const result = await attempt<EditResult>("mindmap.edit", {
+        mapId,
+        label: "addRef",
+        actions: toAdd.map((item) => ({
+          type: "addRef" as const,
+          nodeId: target.id,
+          kind: item.kind,
+          targetId: item.targetId,
+          label: (item.label || t("embed.untitled")).slice(0, 200),
+        })),
+      });
+      localEditUntil.current = Date.now() + 300;
+      if (!guard.isAlive()) return { added: 0, skipped, nodeId: target.id, nodeText: targetText };
+      if (!result.ok) {
+        const reason = (result.error.details as { reason?: string } | undefined)?.reason;
+        await load();
+        if (result.error.code === "VALIDATION_ERROR" && reason === "limit") {
+          return { added: 0, skipped, nodeId: target.id, nodeText: targetText, limitReached: true };
+        }
+        return { added: 0, skipped, nodeId: target.id, nodeText: targetText, error: result.error.message };
+      }
+      docRef.current = result.value.doc;
+      if (!hasMore()) setDoc(result.value.doc);
+      return { added: toAdd.length, skipped, nodeId: target.id, nodeText: targetText };
+    })
+  ), [enqueue, guard, hasMore, load, mapId, t]);
+
+  const effectiveSelected = selectedId ? (tree.byId.get(selectedId) ?? tree.root) : tree.root;
+  const selectedNodeRefKeys = useMemo<ReadonlySet<string>>(() => {
+    const keys = (effectiveSelected?.refs ?? []).map((ref) => creativeRefKey(ref.kind, ref.targetId));
+    const unique = [...new Set(keys)].sort();
+    const sig = unique.join("\0");
+    if (sig === selectedRefKeysCacheRef.current.sig) return selectedRefKeysCacheRef.current.set;
+    const next: ReadonlySet<string> = new Set(unique);
+    selectedRefKeysCacheRef.current = { sig, set: next };
+    return next;
+  }, [effectiveSelected?.refs]);
+
+  useEffect(() => () => {
+    bridgeDisposerRef.current?.();
+    bridgeDisposerRef.current = null;
+  }, [mapId]);
+
+  useEffect(() => {
+    if (!doc || doc.map.id !== mapId || missing) {
+      bridgeDisposerRef.current?.();
+      bridgeDisposerRef.current = null;
+      return;
+    }
+    bridgeDisposerRef.current = registerMindmapBridge({
+      mapId,
+      title: doc.map.title,
+      selectedNodeId: effectiveSelected?.id ?? null,
+      selectedNodeText: effectiveSelected ? (effectiveSelected.text || t("embed.untitled")) : "",
+      selectedNodeRefKeys,
+      selectedNodeRefCount: effectiveSelected?.refs.length ?? 0,
+      maxRefsPerNode: MINDMAP_MAX_REFS_PER_NODE,
+      nodes: bridgeNodes,
+      selectNode,
+      addRefs,
+    });
+  }, [mapId, doc, missing, effectiveSelected, selectedNodeRefKeys, bridgeNodes, selectNode, addRefs, t]);
 
   async function setTheme(next: string) {
     const result = await attempt("mindmap.setTheme", { mapId, theme: next });

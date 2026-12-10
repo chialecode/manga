@@ -5,6 +5,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { createTranslator } from "@manga/i18n";
 import { MindmapTab, MindmapView } from "../../apps/desktop/src/renderer/pages/projects/canvas/mindmap-tab.tsx";
 import { buildTree, descendantsOf, indexAmong, layoutTree, neighbour, visibleOrder, widthOf, type MmDoc, type MmNode } from "../../apps/desktop/src/renderer/pages/projects/canvas/mindmap-model.ts";
+import { AddToMindmapDialog } from "../../apps/desktop/src/renderer/components/add-to-mindmap.tsx";
+import { MINDMAP_MAX_REFS_PER_NODE, creativeRefKey, getMindmapBridge, resetCreativeTabBridge } from "../../apps/desktop/src/renderer/lib/creative-tab-bridge.ts";
 import { DEFAULT_TAB, TabProvider, type TabInfo } from "../../apps/desktop/src/renderer/workspace/tab-context.tsx";
 import type { ProjectTabContext } from "../../apps/desktop/src/renderer/pages/projects/project-page.tsx";
 
@@ -59,7 +61,7 @@ function installHost(handlers: Record<string, Handler>, pick?: () => Promise<unk
     },
   };
 }
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); resetCreativeTabBridge(); vi.restoreAllMocks(); });
 
 const noOps = { canUndo: false, canRedo: false, undoLabel: null, redoLabel: null };
 const node = (id: string, parentId: string | null, sortKey: string, text: string, extra: Partial<MmNode> = {}): MmNode => ({ id, parentId, sortKey, text, collapsed: false, refs: [], ...extra });
@@ -410,6 +412,158 @@ describe("the mind map tab (AT-27)", () => {
     view.rerender(renderWithTab({ ...DEFAULT_TAB, focused: true, visible: true }));
     fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
     await waitFor(() => expect(host.of("mindmap.undo")).toHaveLength(1));
+  });
+
+  it("registers MindmapTabBridge with live selection, outline nodes, direct addRefs with dedupe and MAX_REFS enforcement, and unregisters on unmount", async () => {
+    let refSeq = 1;
+    let currentNodes: MmNode[] = nodes.map((item) => (
+      item.id === "a1"
+        ? { ...item, refs: [{ id: "ref_init", kind: "note", targetId: "note_1", label: "已有笔记", state: "ok" as const, summary: "" }] }
+        : item.id === "b1"
+          ? {
+            ...item,
+            refs: Array.from({ length: MINDMAP_MAX_REFS_PER_NODE }, (_, idx) => ({
+              id: `ref_full_${idx}`,
+              kind: "note",
+              targetId: `note_full_${idx}`,
+              label: `引用 ${idx}`,
+              state: "ok" as const,
+              summary: "",
+            })),
+          }
+          : item
+    ));
+    const host = installHost({
+      "mindmap.get": () => doc({ nodes: currentNodes }),
+      "mindmap.edit": (input) => {
+        for (const action of input.actions) {
+          if (action.type === "addRef") {
+            currentNodes = currentNodes.map((item) => (
+              item.id === action.nodeId
+                ? {
+                  ...item,
+                  refs: [
+                    ...item.refs,
+                    { id: `ref_new_${refSeq++}`, kind: action.kind, targetId: action.targetId, label: action.label ?? "", state: "ok" as const, summary: "" },
+                  ],
+                }
+                : item
+            ));
+          }
+        }
+        return { doc: doc({ nodes: currentNodes, ops: { canUndo: true, canRedo: false, undoLabel: input.label ?? "addRef", redoLabel: null } }), created: [] };
+      },
+    });
+
+    const view = render(<MindmapView ctx={context()} mapId="mmp_1" />);
+    await waitFor(() => expect(getMindmapBridge("mmp_1")).not.toBeNull());
+
+    const initialBridge = getMindmapBridge("mmp_1")!;
+    expect(initialBridge.mapId).toBe("mmp_1");
+    expect(initialBridge.title).toBe("第一张导图");
+    expect(initialBridge.selectedNodeId).toBe("r");
+    expect(initialBridge.selectedNodeText).toBe("漫画");
+    expect(initialBridge.maxRefsPerNode).toBe(MINDMAP_MAX_REFS_PER_NODE);
+    expect(initialBridge.nodes).toEqual([
+      { id: "r", text: "漫画", depth: 0, refCount: 0 },
+      { id: "a", text: "人物", depth: 1, refCount: 0 },
+      { id: "a1", text: "主角", depth: 2, refCount: 1 },
+      { id: "a2", text: "配角", depth: 2, refCount: 0 },
+      { id: "b", text: "剧情", depth: 1, refCount: 0 },
+      { id: "b1", text: "开端", depth: 2, refCount: MINDMAP_MAX_REFS_PER_NODE },
+    ]);
+
+    // Selecting a node through the bridge updates live selection & ref keys.
+    act(() => { initialBridge.selectNode?.("a1"); });
+    await waitFor(() => expect(getMindmapBridge("mmp_1")?.selectedNodeId).toBe("a1"));
+    const a1Bridge = getMindmapBridge("mmp_1")!;
+    expect(a1Bridge.selectedNodeText).toBe("主角");
+    expect(a1Bridge.selectedNodeRefCount).toBe(1);
+    expect(a1Bridge.selectedNodeRefKeys.has(creativeRefKey("note", "note_1"))).toBe(true);
+
+    // Direct addRefs deduplicates existing note_1 and attaches screenshot + clip in ONE undoable edit.
+    let addRes!: Awaited<ReturnType<typeof a1Bridge.addRefs>>;
+    await act(async () => {
+      addRes = await a1Bridge.addRefs([
+        { kind: "note", targetId: "note_1", label: "已有笔记" },
+        { kind: "screenshot", targetId: "shot_9", label: "分镜截图" },
+        { kind: "clip", targetId: "clip_9", label: "打戏片段" },
+      ]);
+    });
+    expect(addRes).toEqual({ added: 2, skipped: 1, nodeId: "a1", nodeText: "主角" });
+    expect(host.of("mindmap.edit")).toHaveLength(1);
+    expect(host.of("mindmap.edit")[0]!.input).toMatchObject({
+      mapId: "mmp_1",
+      label: "addRef",
+      actions: [
+        { type: "addRef", nodeId: "a1", kind: "screenshot", targetId: "shot_9", label: "分镜截图" },
+        { type: "addRef", nodeId: "a1", kind: "clip", targetId: "clip_9", label: "打戏片段" },
+      ],
+    });
+    await waitFor(() => expect(getMindmapBridge("mmp_1")?.selectedNodeRefCount).toBe(3));
+    expect(getMindmapBridge("mmp_1")?.selectedNodeRefKeys.has(creativeRefKey("clip", "clip_9"))).toBe(true);
+
+    // Enforces MINDMAP_MAX_REFS_PER_NODE cleanly on a full target node without issuing a doomed edit.
+    let fullRes!: Awaited<ReturnType<typeof a1Bridge.addRefs>>;
+    await act(async () => {
+      fullRes = await getMindmapBridge("mmp_1")!.addRefs([{ kind: "clip", targetId: "clip_over", label: "超限片段" }], "b1");
+    });
+    expect(fullRes).toEqual({ added: 0, skipped: 0, nodeId: "b1", nodeText: "开端", limitReached: true });
+    expect(host.of("mindmap.edit")).toHaveLength(1);
+
+    // Unmounting clears the registered bridge.
+    view.unmount();
+    expect(getMindmapBridge("mmp_1")).toBeNull();
+  });
+
+  it("pre-selects initialMapId/initialNodeId and attaches clip items in AddToMindmapDialog", async () => {
+    const onDone = vi.fn();
+    const onError = vi.fn();
+    const onClose = vi.fn();
+    const map1Nodes = [node("m1_r", null, "i", "导图一根")];
+    const map2Nodes = [node("m2_r", null, "i", "导图二根"), node("m2_c", "m2_r", "i", "目标子节点")];
+    const host = installHost({
+      "project.list": () => ({ projects: [{ id: "prj_1", name: "项目甲" }] }),
+      "mindmap.list": () => ({ maps: [{ id: "mmp_1", title: "第一张导图" }, { id: "mmp_2", title: "第二张导图" }] }),
+      "mindmap.get": (input) => ({ nodes: input.mapId === "mmp_2" ? map2Nodes : map1Nodes }),
+      "mindmap.edit": () => ({ doc: doc({ nodes: map2Nodes }), created: ["ref_clip"] }),
+    });
+
+    render(
+      <AddToMindmapDialog
+        t={t}
+        items={[{ kind: "clip", id: "clip_42", title: "OP 片段" }]}
+        contextId="prj_1"
+        initialMapId="mmp_2"
+        initialNodeId="m2_c"
+        onDone={onDone}
+        onError={onError}
+        onClose={onClose}
+      />,
+    );
+
+    const mapSelect = await screen.findByTestId("mindmap-insert-map") as HTMLSelectElement;
+    await waitFor(() => expect(mapSelect.value).toBe("mmp_2"));
+    const radiogroup = await screen.findByTestId("mindmap-insert-nodes");
+    expect(radiogroup.getAttribute("aria-label")).toBe("选择目标节点");
+    const targetRadio = screen.getByTestId("mindmap-insert-node-m2_c");
+    expect(targetRadio.getAttribute("aria-checked")).toBe("true");
+
+    // Confirm attaches the clip ref directly to the pre-selected map & node.
+    fireEvent.click(screen.getByTestId("mindmap-insert-confirm"));
+    await waitFor(() => expect(host.of("mindmap.edit")).toHaveLength(1));
+    expect(host.of("mindmap.edit")[0]!.input).toMatchObject({
+      mapId: "mmp_2",
+      label: "addRef",
+      actions: [{ type: "addRef", nodeId: "m2_c", kind: "clip", targetId: "clip_42", label: "OP 片段" }],
+    });
+    expect(onDone).toHaveBeenCalledWith("已将 1 项放进「第二张导图」的「目标子节点」");
+    expect(onError).not.toHaveBeenCalled();
+
+    // Switching to another map manually resets node selection to that map's root.
+    fireEvent.change(mapSelect, { target: { value: "mmp_1" } });
+    const map1Root = await screen.findByTestId("mindmap-insert-node-m1_r");
+    expect(map1Root.getAttribute("aria-checked")).toBe("true");
   });
 });
 
