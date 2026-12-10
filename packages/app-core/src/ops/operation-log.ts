@@ -85,6 +85,7 @@ export const LOGGED_COMMANDS: Readonly<Record<string, string>> = {
   "acquisition.retryPublish": "acquisition", "acquisition.retryImport": "acquisition", "acquisition.restart": "acquisition", "acquisition.setSeeding": "acquisition",
   "danmaku.choose": "danmaku", "danmaku.setCredentials": "danmaku", "danmaku.clearCache": "danmaku",
   "roughcut.create": "roughcut", "roughcut.rename": "roughcut", "roughcut.delete": "roughcut", "roughcut.export": "roughcut", "roughcut.cancel": "roughcut",
+  "clip.create": "clips", "clip.update": "clips", "clip.delete": "clips", "clip.tags": "clips",
   "dictionary.add": "recording", "dictionary.update": "recording", "dictionary.remove": "recording", "dictionary.importMetadata": "recording",
   "update.check": "settings", "update.restartToUpdate": "settings", "update.settings.set": "settings", "update.unskip": "settings",
 };
@@ -208,6 +209,13 @@ export function describeObject(store: DrizzleStore, input: unknown, value: unkno
   const exported = source.export && typeof source.export === "object" ? (source.export as { cutId?: unknown }).cutId : undefined;
   const cutId = pick("cutId") ?? (typeof exported === "string" && exported ? exported : null) ?? nested("cut");
   if (cutId) return { kind: "roughcut", id: cutId, label: label("SELECT title AS label FROM rough_cuts WHERE id = ?", cutId) };
+  const clipId = pick("clipId") ?? nested("clip");
+  if (clipId) {
+    const clipTitle = source.clip && typeof source.clip === "object" && typeof (source.clip as { title?: unknown }).title === "string"
+      ? String((source.clip as { title: string }).title)
+      : null;
+    return { kind: "clip", id: clipId, label: label("SELECT title AS label FROM video_clips WHERE id = ?", clipId) ?? clipTitle };
+  }
   // A plugin is named by its own id (the publisher's), and its label is the name it declares; a trusted key is named by its label.
   const pluginId = pick("pluginId");
   if (pluginId) {

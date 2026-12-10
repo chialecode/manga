@@ -39,6 +39,7 @@ export { FIRST_PARTY_KEYS } from "./plugins/trust.ts";
 export { loadVecExtension } from "./semantic/service.ts";
 export { WorkFolders, safeName, type WorkFile, type WorkFolder, type WorkFileKind } from "./work-folders.ts";
 export { ScreenshotService, embedPngText, readPngText, pngSize, type ScreenshotView } from "./screenshots.ts";
+export { VideoClipService } from "./video-clips.ts";
 export { DandanClient, DANDAN_API_ORIGIN, type DandanClientOptions } from "./danmaku/client.ts";
 export { dandanSignature, dandanHeaders, type DandanCredentials } from "./danmaku/sign.ts";
 export { DanmakuService, cacheTtlMs, CACHE_TTL, REFRESH_MIN_MS } from "./danmaku/service.ts";

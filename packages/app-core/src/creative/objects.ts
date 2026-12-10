@@ -7,7 +7,7 @@ import { inLibrarySql } from "../library-locations.ts";
  * Everything a project, an embed or a package can point at, in one place: whether it exists, what to call it, and which feature owns it
  * (so a switched-off feature shows a placeholder instead of a broken link, while the row stays).
  */
-export type ObjectKind = "work" | "resource" | "anchor" | "note" | "recording" | "excerpt" | "whiteboard" | "mindmap" | "draft" | "roughcut" | "excerptPage" | "screenshot";
+export type ObjectKind = "work" | "resource" | "anchor" | "note" | "recording" | "excerpt" | "whiteboard" | "mindmap" | "draft" | "roughcut" | "excerptPage" | "screenshot" | "clip";
 
 type Spec = { feature: string; table: string; label: string; where?: string };
 
@@ -24,6 +24,7 @@ const SPECS: Record<ObjectKind, Spec> = {
   draft: { feature: "copywriting", table: "drafts", label: "title" },
   roughcut: { feature: "roughcut", table: "rough_cuts", label: "title" },
   screenshot: { feature: "library", table: "screenshots", label: "title" },
+  clip: { feature: "video", table: "video_clips", label: "title" },
 };
 
 export const featureOfKind = (kind: ObjectKind): string => SPECS[kind].feature;
@@ -91,6 +92,15 @@ export function describeObject(store: DrizzleStore, kind: ObjectKind, id: string
     const position = shot?.positionMs !== null && shot?.positionMs !== undefined ? { kind: "temporal" as const, startMs: shot.positionMs } : shot?.pageId ? { kind: "image" as const, pageId: shot.pageId } : undefined;
     return { exists: true, label: String(row.label ?? ""), ...(shot ? { opens: { resourceId: shot.resourceId, mediaKind: shot.mediaKind === "comic" ? "comic" : "video", workId: shot.workId, ...(position ? { position } : {}) } } : {}) };
   }
+  if (kind === "clip") {
+    const clip = store.sqlite.prepare("SELECT resource_id AS resourceId, work_id AS workId, in_ms AS inMs FROM video_clips WHERE id = ?").get(id) as
+      { resourceId: string; workId: string | null; inMs: number } | undefined;
+    return {
+      exists: true,
+      label: String(row.label ?? ""),
+      ...(clip ? { opens: { resourceId: clip.resourceId, mediaKind: "video", workId: clip.workId, position: { kind: "temporal" as const, startMs: clip.inMs } } } : {}),
+    };
+  }
   return { exists: true, label: String(row.label ?? "") };
 }
 
@@ -107,6 +117,7 @@ export function resourcesOf(store: DrizzleStore, kind: ObjectKind, id: string): 
     case "anchor": return column("SELECT resource_id AS id FROM anchors WHERE id = ?", id);
     case "note": return column("SELECT DISTINCT a.resource_id AS id FROM refs r JOIN anchors a ON a.id = r.to_id WHERE r.from_object_id = ? AND r.to_kind = 'anchor'", id);
     case "screenshot": return column("SELECT resource_id AS id FROM screenshots WHERE id = ?", id);
+    case "clip": return column("SELECT resource_id AS id FROM video_clips WHERE id = ?", id);
     case "recording": return column("SELECT DISTINCT resource_id AS id FROM capture_events WHERE session_id = ? AND resource_id IS NOT NULL", id);
     default: return [];
   }

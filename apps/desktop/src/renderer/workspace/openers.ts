@@ -201,12 +201,12 @@ export function createOpeners(get: () => OpenerDeps): Openers {
       if (material.kind === "work") { self.work(material.targetId); return; }
       if (material.kind === "note") { self.note(material.targetId); return; }
       if (material.kind === "recording") { get().reviewRecording({ sessionId: material.targetId }); return; }
-      // A screenshot opens its source at the moment or the page it was taken from.
-      if (material.kind === "screenshot" && material.opens?.position) {
+      // A screenshot or standalone clip opens its source at the moment/interval it came from.
+      if ((material.kind === "screenshot" || material.kind === "clip") && material.opens?.position) {
         void self.anchor({ resourceId: material.opens.resourceId, locator: material.opens.position } as never);
         return;
       }
-      if ((material.kind === "resource" || material.kind === "anchor" || material.kind === "screenshot") && material.opens) {
+      if ((material.kind === "resource" || material.kind === "anchor" || material.kind === "screenshot" || material.kind === "clip") && material.opens) {
         void self.resource({ resourceId: material.opens.resourceId, mediaKind: material.opens.mediaKind as WorkMediaKind, workId: material.opens.workId });
         return;
       }

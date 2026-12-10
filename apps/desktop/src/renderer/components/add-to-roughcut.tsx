@@ -24,13 +24,15 @@ const DEFAULT_LENGTH_MS = 5000;
 export function AddToRoughcut(props: {
   t: T;
   resourceId: string;
-  revisionId: string;
+  revisionId?: string | null;
   title: string;
-  durationMs: number;
+  durationMs: number | null;
   currentMs: number;
   /** The exact clock at the moment the dialog opens, when the caller's `currentMs` is only updated now and then. */
   readCurrentMs?: () => number | null;
   interval: { startMs: number; endMs: number } | null;
+  /** Current workspace project contextId: selects this project by default when active. */
+  contextId?: string | null;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
   onAdded?: (cutId: string) => void;
@@ -78,13 +80,15 @@ export function AddToRoughcut(props: {
     if (!result.ok) { props.onError(result.error.message); return; }
     const list = asArray<Named>(result.value.projects);
     setProjects(list);
-    const first = list[0]?.id ?? NEW;
+    const first = props.contextId && list.some((item) => item.id === props.contextId)
+      ? props.contextId
+      : (list[0]?.id ?? NEW);
     setProjectId(first);
     setProjectName("");
     setCutName("");
     setProblem(null);
     const start = props.interval?.startMs ?? props.readCurrentMs?.() ?? props.currentMs;
-    const end = props.interval?.endMs ?? Math.min(props.durationMs, start + DEFAULT_LENGTH_MS);
+    const end = props.interval?.endMs ?? (props.durationMs !== null ? Math.min(props.durationMs, start + DEFAULT_LENGTH_MS) : start + DEFAULT_LENGTH_MS);
     setInText(formatClockMs(start));
     setOutText(formatClockMs(end));
     setFromMarks(props.interval !== null);
@@ -113,7 +117,17 @@ export function AddToRoughcut(props: {
         if (!made.ok) { props.onError(made.error.message); return; }
         cut = made.value.cut.id;
       }
-      const added = await attempt("roughcut.edit", { cutId: cut, label: t("roughcut.op.add"), actions: [{ type: "add", resourceId: props.resourceId, resourceRevisionId: props.revisionId, inMs: range.inMs, outMs: range.outMs }] });
+      const added = await attempt("roughcut.edit", {
+        cutId: cut,
+        label: t("roughcut.op.add"),
+        actions: [{
+          type: "add",
+          resourceId: props.resourceId,
+          ...(props.revisionId ? { resourceRevisionId: props.revisionId } : {}),
+          inMs: range.inMs,
+          outMs: range.outMs,
+        }],
+      });
       if (!added.ok) {
         const reason = (added.error.details as { reason?: string } | undefined)?.reason;
         props.onError(reason === "range" ? t("roughcut.rangeInvalid") : reason === "busy" ? t("roughcut.busy") : added.error.message);

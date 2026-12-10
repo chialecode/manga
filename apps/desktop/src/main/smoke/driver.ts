@@ -333,15 +333,13 @@ export async function waitDrawn(view: BrowserWindow, testId: string, timeoutMs =
 }
 
 /**
- * Shows one kind of the right dock's `全部` tab (A-144): `全部` / `对话` / `笔记` / `录音` / `截图` are chips inside that
- * tab, so from the dock's `对话` tab the `全部` tab is opened first.
+ * Switches to one peer tab of the right dock (A-159): `all` / `note` / `screenshot` / `clip` / `voice` / `chat`
+ * are flat top-level peer tabs (`conversation` maps to `chat` for legacy smoke callers).
  */
-export async function openDockKind(view: BrowserWindow, kind: "all" | "conversation" | "note" | "voice" | "screenshot", timeoutMs = 4000): Promise<boolean> {
-  const chipDrawn = `${DRAWN}(${PICK}(${JSON.stringify(`dock-tab-${kind}`)}))`;
-  if (!(await view.webContents.executeJavaScript(chipDrawn) as boolean)) {
-    if (!(await clickTestId(view, "dock-tab-assets", Math.min(timeoutMs, 2000)))) return false;
-  }
-  return clickTestId(view, `dock-tab-${kind}`, timeoutMs);
+export async function openDockKind(view: BrowserWindow, kind: "all" | "conversation" | "note" | "voice" | "screenshot" | "clip" | "chat", timeoutMs = 4000): Promise<boolean> {
+  const target = kind === "conversation" ? "chat" : kind;
+  if (!(await clickTestId(view, `dock-tab-${target}`, timeoutMs))) return false;
+  return waitDrawn(view, `dock-tabpanel-${target}`, timeoutMs);
 }
 
 /**

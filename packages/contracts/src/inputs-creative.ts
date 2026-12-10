@@ -20,7 +20,7 @@ const conversationFilter = {
 };
 
 /** What a project can point at. A reference never copies the thing it points at, and deleting the project leaves personal objects where they are (CRE-01). */
-export const PROJECT_MATERIAL_KINDS = ["work", "resource", "anchor", "note", "recording", "excerpt", "whiteboard", "mindmap", "draft", "roughcut", "screenshot"] as const;
+export const PROJECT_MATERIAL_KINDS = ["work", "resource", "anchor", "note", "recording", "excerpt", "whiteboard", "mindmap", "draft", "roughcut", "screenshot", "clip"] as const;
 export type ProjectMaterialKind = (typeof PROJECT_MATERIAL_KINDS)[number];
 export const DICTIONARY_SCOPES = ["global", "work"] as const;
 /** The longest transcription hint the settings page accepts, in characters. The model's own limit may be lower. */

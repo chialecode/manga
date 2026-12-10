@@ -10,7 +10,7 @@ export type ScopeRecordVoiceSourceView = {
 };
 
 export type ScopeRecordItemView = {
-  kind: "note" | "recording" | "screenshot";
+  kind: "note" | "recording" | "screenshot" | "clip";
   id: string;
   title: string;
   preview: string;
@@ -29,6 +29,8 @@ export type ScopeRecordItemView = {
   audioState: string | null;
   durationMs: number | null;
   positionMs: number | null;
+  inMs?: number | null;
+  outMs?: number | null;
   pageId: string | null;
   pageLabel: string | null;
   subtitleText: string | null;
@@ -52,6 +54,7 @@ export type ScopeRecordCounts = {
   note: number;
   recording: number;
   screenshot: number;
+  clip?: number;
 };
 
 export type ScopeRecordTagCount = {
@@ -65,6 +68,7 @@ const RECORD_NOTICE_TOPICS = new Set([
   "screenshot.saved",
   "screenshot.tagged",
   "screenshot.deleted",
+  "clip.changed",
   "note.tagged",
   "records.tagsChanged",
   "capture.changed",
@@ -74,7 +78,7 @@ const RECORD_NOTICE_TOPICS = new Set([
   "proposal.changed",
 ]);
 
-const EMPTY_COUNTS: ScopeRecordCounts = { all: 0, note: 0, recording: 0, screenshot: 0 };
+const EMPTY_COUNTS: ScopeRecordCounts = { all: 0, note: 0, recording: 0, screenshot: 0, clip: 0 };
 
 function scopeSignature(scope: ConversationScope | null | undefined): string {
   if (!scope) return "";
@@ -132,6 +136,7 @@ export function useScopeRecords(
       note: list.filter((i) => i.kind === "note").length,
       recording: list.filter((i) => i.kind === "recording").length,
       screenshot: list.filter((i) => i.kind === "screenshot").length,
+      clip: list.filter((i) => i.kind === "clip").length,
     });
     setAvailableTags(asArray<ScopeRecordTagCount>(result.value.availableTags));
     setError(undefined);

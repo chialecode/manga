@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { BookOpen, Camera, FileText, Film, FolderKanban, Layers, MessageSquare, Mic, StickyNote } from "lucide-react";
+import { BookOpen, Camera, FileText, Film, FolderKanban, Layers, MessageSquare, Mic, Scissors, StickyNote } from "lucide-react";
 import type { ConversationScope, SessionRefInput, SessionRefKind } from "@manga/contracts";
 import type { MessageKey, Translator } from "@manga/i18n";
 import { asArray, attempt } from "../lib/api.ts";
@@ -42,6 +42,7 @@ export function RefKindIcon(props: { kind: SessionRefKind; size?: number }) {
     case "note": return <StickyNote size={size} aria-hidden="true" />;
     case "recording": return <Mic size={size} aria-hidden="true" />;
     case "screenshot": return <Camera size={size} aria-hidden="true" />;
+    case "clip": return <Scissors size={size} aria-hidden="true" />;
     case "conversation": return <MessageSquare size={size} aria-hidden="true" />;
     case "whiteboard":
     case "mindmap": return <Layers size={size} aria-hidden="true" />;

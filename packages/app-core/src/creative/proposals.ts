@@ -146,6 +146,11 @@ export class ProposalService {
       .get(envelope.idempotencyKey, envelope.commandId) as ProposalRow | undefined;
   }
 
+  /** Whether `envelope` is executing as the inner owner command of a proposal currently being applied. */
+  isOwnerProposal(envelope: CommandEnvelope): boolean {
+    return Boolean(this.ownerProposal(envelope));
+  }
+
   private recordReceipt(row: ProposalRow, value: unknown): void {
     this.sqlite.prepare("INSERT OR IGNORE INTO operations(idempotency_key, command_id, result_json, committed_at) VALUES (?, ?, ?, ?)")
       .run(row.id, row.command_id, JSON.stringify({ status: "ok", value }), new Date().toISOString());
@@ -715,6 +720,9 @@ export class ProposalService {
         outcome: "ok",
       });
       this.d.notify?.("proposal.changed", { sessionId: row.session_id, runId: row.run_id, projectId: row.project_id, proposalId: row.id, status: this.getCard(row.id).status });
+      if (row.kind === "editRoughcut") {
+        this.d.notify?.("roughcut.changed", { cutId: target.targetId, projectId: row.project_id, action: "proposal" });
+      }
       return { proposal: this.getCard(row.id), output: result.value };
     }
 

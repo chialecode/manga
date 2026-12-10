@@ -11,7 +11,7 @@ type T = Translator["t"];
 const TAG_CHAR_MAX = 64;
 
 export type BatchRecordRef = {
-  kind: "note" | "recording" | "screenshot";
+  kind: "note" | "recording" | "screenshot" | "clip";
   id: string;
   title: string;
   tags: readonly string[];
@@ -24,7 +24,7 @@ export type DockBatchSelection = {
   onVisibleChange?: (items: readonly BatchRecordRef[]) => void;
 };
 
-type BatchTagResultItem = { kind: "note" | "recording" | "screenshot"; id: string; tags: string[] };
+type BatchTagResultItem = { kind: "note" | "recording" | "screenshot" | "clip"; id: string; tags: string[] };
 
 function parseDraftTags(raw: string): string[] {
   return [...new Set(
@@ -104,6 +104,13 @@ export function DockBatchBar(props: {
       .sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0], "zh-Hans-CN"))
       .map(([tag, count]) => ({ tag, count }));
   }, [selected]);
+
+  const mindmapSelected = useMemo<MindmapInsertItem[]>(
+    () => selected
+      .filter((item): item is BatchRecordRef & { kind: MindmapInsertItem["kind"] } => item.kind !== "clip")
+      .map(({ kind, id, title }) => ({ kind, id, title })),
+    [selected],
+  );
 
   const allVisibleSelected = visibleItems.length > 0 && visibleItems.every((item) =>
     selected.some((picked) => picked.kind === item.kind && picked.id === item.id),
@@ -324,10 +331,10 @@ export function DockBatchBar(props: {
             type="button"
             className="secondary-button dock-batch-btn"
             data-testid="dock-batch-mindmap"
-            disabled={busy || selected.length === 0}
+            disabled={busy || mindmapSelected.length === 0}
             onClick={() => {
               setPopover(null);
-              props.onAddToMindmap!(selected.map(({ kind, id, title }) => ({ kind, id, title })));
+              props.onAddToMindmap!(mindmapSelected);
             }}
           >
             <Network size={12} aria-hidden="true" />

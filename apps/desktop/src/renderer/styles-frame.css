@@ -69,7 +69,7 @@
 .shell-dock[data-shell-state="overlay"] { box-shadow: var(--shadow-popover); }
 .shell-dock-overlay-bar { display: flex; align-items: center; justify-content: flex-end; padding: 6px 12px 2px; border-bottom: 1px solid var(--color-border); background: var(--color-frame); }
 .shell-dock-overlay-close { font-size: 12px; padding: 3px 10px; }
-.shell-dock-body { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; padding: 8px 16px 12px; }
+.shell-dock-body { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; padding: 8px 12px 12px; }
 /* The divider is the one-pixel line between two regions; the pointer's room around it is wider than it looks. */
 .shell-divider { position: relative; flex: 0 0 1px; width: 1px; background: var(--color-border); cursor: col-resize; z-index: 5; touch-action: none; }
 .shell-divider::before { content: ""; position: absolute; top: 0; bottom: 0; left: -4px; right: -4px; }

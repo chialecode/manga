@@ -47,8 +47,8 @@ function seedV16(dir: string): void {
 
 describe("schema v17 migration", () => {
   it("keeps PRODUCT_SCHEMA_VERSION and BUILD_SCHEMA_VERSION at 17", () => {
-    expect(PRODUCT_SCHEMA_VERSION).toBe(20);
-    expect(BUILD_SCHEMA_VERSION).toBe(20);
+    expect(PRODUCT_SCHEMA_VERSION).toBe(21);
+    expect(BUILD_SCHEMA_VERSION).toBe(21);
   });
 
   it("backs up v16, adds the account columns and tables without losing a connection or its key, and does nothing the second time", () => {
@@ -56,7 +56,7 @@ describe("schema v17 migration", () => {
     seedV16(dir);
     const store = new DrizzleStore({ profileDir: dir, hostId: "open-v17" });
     try {
-      expect(store.migration).toMatchObject({ from: 16, to: 20 });
+      expect(store.migration).toMatchObject({ from: 16, to: 21 });
       const backup = new Database(path.join(dir, "manga.sqlite.premigrate-v16"), { readonly: true });
       try {
         expect((backup.prepare("SELECT value FROM schema_meta WHERE key = 'schemaVersion'").get() as { value: string }).value).toBe("16");
@@ -80,7 +80,7 @@ describe("schema v17 migration", () => {
     const again = new DrizzleStore({ profileDir: dir, hostId: "reopen-v17" });
     try {
       expect(again.migration).toBeNull();
-      expect(again.getMeta("schemaVersion")).toBe("20");
+      expect(again.getMeta("schemaVersion")).toBe("21");
     } finally {
       again.close();
     }
@@ -103,7 +103,7 @@ describe("schema v17 migration", () => {
     }
     const recovered = new DrizzleStore({ profileDir: dir, hostId: "recover-v17" });
     try {
-      expect(recovered.getMeta("schemaVersion")).toBe("20");
+      expect(recovered.getMeta("schemaVersion")).toBe("21");
       expect(recovered.sqlite.prepare("SELECT COUNT(*) AS n FROM provider_connections").get()).toEqual({ n: 2 });
     } finally {
       recovered.close();

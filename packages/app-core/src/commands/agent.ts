@@ -33,7 +33,7 @@ import { sessionStream } from "../ops/stream.ts";
 import { endLiveExtras } from "../ops/live-extras.ts";
 import { ConversationService, currentKey, scopeFromInput, titleFrom } from "../conversations.ts";
 import { AGENT_OPT_IN_COMMANDS } from "../commands/access.ts";
-import { CAPTURE_BUDGET, fitImage, IMAGE_BUDGET, publicMedia, renderMedia, WORKS_BUDGET, type AgentMediaInput, type FrozenMedia, type FrozenScreenshotText } from "../agent-materials.ts";
+import { CAPTURE_BUDGET, fitImage, IMAGE_BUDGET, publicMedia, renderMedia, SAVED_CLIP_BUDGET, WORKS_BUDGET, type AgentMediaInput, type FrozenMedia, type FrozenSavedClip, type FrozenScreenshotText } from "../agent-materials.ts";
 import { keepMediaMutations, sha256, sourceStamp } from "../agent-media.ts";
 import { decideClip, decidePdfs } from "../agent-native-input.ts";
 import type { DeliveryNote } from "../agent-trace.ts";
@@ -198,6 +198,7 @@ export function agentModule(app: AgentHost): MangaModule {
           app.runtime.gateway.has("capture.list") ? app.voice : null,
           app.screenshots,
           envelope.input as { scope: ConversationScope; filter?: ScopeRecordsFilter },
+          { includeClips: app.runtime.gateway.has("clip.list") },
         );
       });
       app.runtime.registerCommand("manga.agent", "scope.mentionCandidates", (envelope) => {
@@ -207,6 +208,7 @@ export function agentModule(app: AgentHost): MangaModule {
           app.runtime.gateway.has("capture.list") ? app.voice : null,
           app.screenshots,
           envelope.input as { scope: ConversationScope; q?: string; limit?: number },
+          { includeClips: app.runtime.gateway.has("clip.list") },
         );
       });
       // Deleting conversations (A-89): the list for the records tab ("对话管理") and the two ways to delete. Owner only, and not among the commands a task is given.
@@ -478,6 +480,7 @@ export async function sendAgent(app: AgentHost, envelope: CommandEnvelope, signa
   const explicitRefNoteIds = new Set<string>();
   const explicitRefCaptureIds = new Set<string>();
   const explicitRefScreenshotIds = new Set<string>();
+  const explicitRefClipIds = new Set<string>();
   const refCreativeExcerpts: Array<{ kind: string; id: string; title: string; text: string }> = [];
   for (const ref of refRows) {
     if (ref.kind === "unit") {
@@ -512,6 +515,8 @@ export async function sendAgent(app: AgentHost, envelope: CommandEnvelope, signa
       explicitRefCaptureIds.add(ref.target_id);
     } else if (ref.kind === "screenshot") {
       explicitRefScreenshotIds.add(ref.target_id);
+    } else if (ref.kind === "clip") {
+      explicitRefClipIds.add(ref.target_id);
     } else if (ref.kind === "conversation" || ref.kind === "whiteboard" || ref.kind === "mindmap" || ref.kind === "draft" || ref.kind === "roughcut" || ref.kind === "excerpt") {
       const excerpt = readCreativeRefExcerpt(app, ref.kind, ref.target_id);
       if (excerpt) refCreativeExcerpts.push(excerpt);
@@ -601,6 +606,19 @@ export async function sendAgent(app: AgentHost, envelope: CommandEnvelope, signa
   const mergedCaptureIds = [...new Set([...explicitCaptureIds, ...persistedCaptureIds])].slice(0, CAPTURE_BUDGET.maxSessions);
   if (mergedCaptureIds.length) {
     media.captures = app.materials.freezeCaptures(mergedCaptureIds);
+  }
+  if (explicitRefClipIds.size && app.runtime.gateway.has("clip.get")) {
+    const frozenClips: FrozenSavedClip[] = [];
+    for (const clipId of [...explicitRefClipIds].slice(0, SAVED_CLIP_BUDGET.maxClips)) {
+      const clip = app.videoClips.get(clipId);
+      if (!clip) continue;
+      if (!app.grants.canRead(owner, clip.resourceId)) continue;
+      if (!app.clipVisible(clip)) {
+        throw new MangaError("SCOPE_DENIED", "that video clip is beyond what has been watched", { details: { reason: "spoiler-guard", clipId: clip.id } });
+      }
+      frozenClips.push(await app.materials.freezeSavedClip(owner, clip, signal));
+    }
+    if (frozenClips.length) media.savedClips = frozenClips;
   }
   const runtime = currentRuntime(app);
   const agentSettings = readAgentSettings(app.store);

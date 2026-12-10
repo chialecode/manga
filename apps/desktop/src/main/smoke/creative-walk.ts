@@ -332,10 +332,14 @@ export async function runCreativeSmoke(input: { appService: MangaProductApp; gra
   let stages: Record<string, unknown> = {};
   try {
     const cut = await value<{ cut: { id: string } }>("roughcut.create", { projectId, title: "窗口粗剪" });
+    await value("project.addMaterial", { projectId, kind: "resource", targetId: videos[0]!.resourceId });
     await value("roughcut.edit", { cutId: cut.cut.id, actions: [
       { type: "add", resourceId: videos[0]!.resourceId, inMs: 1200, outMs: 3400 },
       { type: "add", resourceId: videos[1]!.resourceId, inMs: 2000, outMs: 4300 },
     ] });
+    // A-159 (c): Save a standalone video clip via VideoPlayer A-B selection bubble -> verify in Anime 片段 tab -> add into Rough Cut via right-dock Clip Bin with live roughcut.changed refresh.
+    const savedClipTitle = "烟测A-B片段";
+    const clipFromApi = await value<{ clip: { id: string } }>("clip.create", { resourceId: videos[0]!.resourceId, inMs: 500, outMs: 1800, title: savedClipTitle });
     await toRail(view);
     // The project is the window's context, and its home is a tab of it: the home's projects entry opens the list beside it, and the list's button focuses the home.
     const toProjects = await openProjectsPage(view);
@@ -344,8 +348,21 @@ export async function runCreativeSmoke(input: { appService: MangaProductApp; gra
     const inTab = opened && await openTab("roughcut");
     const picked = inTab && await clickTestId(view, `roughcut-cut-${cut.cut.id}`);
     const cutShown = picked && await waitForTestId(view, "rc-view", "data-testid", "rc-view", 8000);
-    stages = { toProjects, opened, inTab, picked, cutShown };
-    const verdict = cutShown && await waitUntil(view, `(document.querySelector('[data-testid="rc-plan-verdict"]')?.textContent ?? "").includes("不重新编码")`, 30_000);
+    // Verify Rough Cut contextual right dock defaults to 片段 Clip Bin, lists the standalone clip, and one-click + 加入粗剪 live-updates rc-clips via roughcut.changed.
+    const binShown = cutShown
+      && await waitUntil(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-panel"]')?.getAttribute("data-dock-mode") === "roughcut" && document.querySelector('[data-testid="shell-dock"] [data-testid="dock-tab-clip"]')?.getAttribute("aria-selected") === "true" && Boolean(document.querySelector('[data-testid="dock-roughcut-clips-pane"]'))`, 6000);
+    const clipCandId = `clip:${clipFromApi.clip.id}`;
+    const clipsBeforeBin = cutShown ? await count('[data-testid="rc-clips"] > li') : 0;
+    const binCardShown = binShown && await waitUntil(view, `Boolean(document.querySelector('[data-testid="dock-rc-add-${clipCandId}"]'))`, 6000);
+    const binAdded = binCardShown && await clickTestId(view, `dock-rc-add-${clipCandId}`, 4000);
+    const binLiveUpdated = binAdded && await waitUntil(view, `document.querySelectorAll('[data-testid="rc-clips"] > li').length === ${clipsBeforeBin + 1}`, 6000);
+    // Remove the extra test clip via undo so the 2-clip export count and timing check stay deterministic.
+    if (binLiveUpdated) {
+      await clickTestId(view, "rc-undo", 4000);
+      await waitUntil(view, `document.querySelectorAll('[data-testid="rc-clips"] > li').length === ${clipsBeforeBin}`, 6000);
+    }
+    stages = { toProjects, opened, inTab, picked, cutShown, binShown, binCardShown, binAdded, binLiveUpdated };
+    const verdict = cutShown && binLiveUpdated && await waitUntil(view, `(document.querySelector('[data-testid="rc-plan-verdict"]')?.textContent ?? "").includes("不重新编码")`, 30_000);
     const outDir = path.join(dir, "roughcut-out");
     fs.mkdirSync(outDir, { recursive: true });
     testHooks.pick = () => outDir;

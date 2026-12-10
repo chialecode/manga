@@ -71,11 +71,10 @@ export async function settle() {
 }
 
 /**
- * Shows one kind of the right dock's `全部` tab (A-144): `全部` / `对话` / `笔记` / `录音` / `截图` are chips inside that tab,
- * so from the dock's `对话` tab the `全部` tab is opened first. Beside a full-screen conversation the chips are there already.
+ * Switches the right dock to one of its flat equal-footing peer tabs (`全部` / `笔记` / `截图` / `片段` / `录音` / `对话`).
  */
-export function openDockKind(kind: "all" | "conversation" | "note" | "voice" | "screenshot") {
+export function openDockKind(kind: "all" | "note" | "screenshot" | "clip" | "voice" | "chat" | "conversation") {
   const dock = within(screen.getByTestId("shell-dock"));
-  if (!dock.queryByTestId(`dock-tab-${kind}`)) fireEvent.click(dock.getByTestId("dock-tab-assets"));
-  fireEvent.click(dock.getByTestId(`dock-tab-${kind}`));
+  const target = kind === "conversation" ? "chat" : kind;
+  fireEvent.click(dock.getByTestId(`dock-tab-${target}`));
 }

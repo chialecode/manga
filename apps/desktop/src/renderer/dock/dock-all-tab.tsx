@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AtSign, Camera, Check, MessageSquare, MessageSquarePlus, Mic, Network, Square, StickyNote } from "lucide-react";
-import type { ConversationScope, DockKind, SessionRefInput, SessionRefKind } from "@manga/contracts";
+import { AtSign, Camera, Check, Film, MessageSquare, Mic, Network, Square, StickyNote } from "lucide-react";
+import type { ConversationScope, SessionRefInput, SessionRefKind } from "@manga/contracts";
 import { chordLabel } from "@manga/contracts/keys";
 import type { Translator } from "@manga/i18n";
 import type { DockScope } from "../agent-surface.ts";
@@ -62,9 +62,9 @@ export function useScopeConversations(
 
 type AllRow =
   | { kind: "conversation"; id: string; title: string; at: string; detail: string; current: boolean }
-  | { kind: "note" | "recording" | "screenshot"; id: string; title: string; at: string; detail: string; item: ScopeRecordItemView };
+  | { kind: "note" | "recording" | "screenshot" | "clip"; id: string; title: string; at: string; detail: string; item: ScopeRecordItemView };
 
-const RECORD_DOCK_KIND = { note: "note", recording: "voice", screenshot: "screenshot" } as const;
+const RECORD_DOCK_KIND = { note: "note", recording: "voice", screenshot: "screenshot", clip: "clip" } as const;
 
 function RowIcon(props: { kind: AllRow["kind"] }) {
   switch (props.kind) {
@@ -72,6 +72,7 @@ function RowIcon(props: { kind: AllRow["kind"] }) {
     case "note": return <StickyNote size={14} aria-hidden="true" />;
     case "recording": return <Mic size={14} aria-hidden="true" />;
     case "screenshot": return <Camera size={14} aria-hidden="true" />;
+    case "clip": return <Film size={14} aria-hidden="true" />;
   }
 }
 
@@ -81,26 +82,36 @@ function rowKindLabel(t: T, kind: AllRow["kind"]): string {
     case "note": return t("dock.tab.note");
     case "recording": return t("dock.tab.voice");
     case "screenshot": return t("dock.tab.screenshot");
+    case "clip": return t("dock.tab.clip");
   }
+}
+
+function clipRangeText(item: ScopeRecordItemView): string {
+  if (typeof item.inMs === "number" && typeof item.outMs === "number") {
+    return `${formatClock(item.inMs)}–${formatClock(item.outMs)}`;
+  }
+  return "";
 }
 
 function recordTitle(t: T, item: ScopeRecordItemView): string {
   if (item.title) return item.title;
+  if (item.kind === "clip") {
+    const range = clipRangeText(item);
+    if (range) return range;
+  }
   if (item.preview) return item.preview;
   if (item.kind === "recording") return `${t("dock.tab.voice")} ${formatClock(item.durationMs ?? 0)}`;
   return rowKindLabel(t, item.kind);
 }
 
 /**
- * The `全部` and `对话` kinds of the dock's `全部` tab: one list of the scope's conversations, notes, recordings and
- * screenshots, newest first, each row ending in its right-aligned kind pill (the sidebar's pill, A-103). A conversation
- * row continues that conversation in the dock's `对话` tab (or in the main area beside a full-screen conversation); any
- * other row opens its kind and brings its card into sight. Conversations belong to the whole scope, so a filter narrower
- * than the scope leaves them out (`conversationsInFilter`). Recordings are left out while the voice module is off.
+ * The unified `全部` peer tab of the right dock: one reverse-chronological timeline of the scope's conversations,
+ * notes, recordings, screenshots, and saved video clips, each ending in a right-aligned kind pill (A-103).
+ * Clicking a conversation row jumps to the `对话` peer tab (or switches the full-screen conversation beside it);
+ * clicking any record row opens its peer tab and highlights its card.
  */
 export function DockAllList(props: {
   dockScope: DockScope;
-  kind: Extract<DockKind, "all" | "conversation">;
   filterMode: DockRecordFilterMode;
   selectedTag?: string | null;
   quickCapture: QuickCaptureHandle;
@@ -111,16 +122,19 @@ export function DockAllList(props: {
   conversationsStatus: "idle" | "loading" | "ready" | "error";
   currentSessionId: string | null;
   onOpenConversation: (sessionId: string, title: string) => void;
-  onNewConversation?: () => void;
-  onOpenRecord: (kind: Exclude<DockKind, "all" | "conversation">, id: string) => void;
+  onOpenRecord: (kind: "note" | "voice" | "screenshot" | "clip", id: string) => void;
   batch?: DockBatchSelection;
   onAddToMindmap?: (items: readonly MindmapInsertItem[]) => void;
 }) {
   const s = useServices();
   const { t, i18n } = s;
-  const { dockScope, kind, selectedTag } = props;
+  const { dockScope, selectedTag } = props;
   const keyTable = useKeyTable();
   const focusedShot = useFocusedScreenshot();
+  const notesOn = s.facets.has("notes");
+  const videoOn = s.facets.has("video");
+  const isNovelWork = dockScope.dockMode === "work" && dockScope.mediaKind === "novel";
+  const isNonVideoWork = dockScope.dockMode === "work" && (dockScope.mediaKind === "comic" || dockScope.mediaKind === "novel");
 
   const filter = useMemo(
     () => recordsFilter(props.filterMode, dockScope, "all", { tag: selectedTag ?? undefined }),
@@ -129,7 +143,7 @@ export function DockAllList(props: {
   const records = useScopeRecords(dockScope.scope, filter, {
     version: s.shelfKey + props.recordsVersion + s.listsVersion,
     conversationVersion: s.conversationVersion,
-    enabled: kind === "all",
+    enabled: true,
   });
 
   const showConversations = conversationsInFilter(props.filterMode, dockScope, selectedTag);
@@ -147,26 +161,27 @@ export function DockAllList(props: {
         });
       }
     }
-    if (kind === "all") {
-      for (const item of records.items) {
-        if (item.kind === "recording" && !s.voiceOn) continue;
-        list.push({
-          kind: item.kind,
-          id: item.id,
-          title: recordTitle(t, item),
-          at: item.at,
-          detail: [item.workTitle, item.resourceLabel].filter(Boolean).join(" · "),
-          item,
-        });
-      }
+    for (const item of records.items) {
+      if (item.kind === "note" && !notesOn) continue;
+      if (item.kind === "recording" && !s.voiceOn) continue;
+      if (item.kind === "screenshot" && isNovelWork) continue;
+      if (item.kind === "clip" && (!videoOn || isNonVideoWork)) continue;
+      const range = item.kind === "clip" ? clipRangeText(item) : "";
+      list.push({
+        kind: item.kind,
+        id: item.id,
+        title: recordTitle(t, item),
+        at: item.at,
+        detail: [item.workTitle, item.resourceLabel, range].filter(Boolean).join(" · "),
+        item,
+      });
     }
     return list.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
-  }, [showConversations, props.conversations, props.currentSessionId, kind, records.items, s.voiceOn, t]);
+  }, [showConversations, props.conversations, props.currentSessionId, records.items, notesOn, s.voiceOn, videoOn, isNovelWork, isNonVideoWork, t]);
 
-  const batchActive = Boolean(props.batch?.active && kind === "all");
+  const batchActive = Boolean(props.batch?.active);
   const onVisibleChange = props.batch?.onVisibleChange;
   const selectableItems = useMemo<BatchRecordRef[]>(() => {
-    if (kind !== "all") return [];
     const out: BatchRecordRef[] = [];
     for (const row of rows) {
       if (row.kind === "conversation") continue;
@@ -178,14 +193,14 @@ export function DockAllList(props: {
       });
     }
     return out;
-  }, [kind, rows]);
+  }, [rows]);
 
   useEffect(() => {
     if (!batchActive || !onVisibleChange || records.status !== "ready") return;
     onVisibleChange(selectableItems);
   }, [batchActive, onVisibleChange, records.status, selectableItems]);
 
-  const loading = (kind === "all" && records.status === "loading" && records.items.length === 0)
+  const loading = (records.status === "loading" && records.items.length === 0)
     || (showConversations && props.conversationsStatus === "loading" && props.conversations.length === 0);
 
   const cite = useCallback((row: Extract<AllRow, { item: ScopeRecordItemView }>) => {
@@ -205,19 +220,17 @@ export function DockAllList(props: {
     : t("record.startKey", { key: s.recorder.settings.toggleKey });
 
   return (
-    <div className="dock-tab-pane" data-testid={kind === "all" ? "dock-all-pane" : "dock-conversations-pane"}>
-      <ul className="dock-scroll-list dock-all-list" data-testid="dock-all-list" aria-label={kind === "all" ? t("dock.tab.all") : t("dock.tab.chat")}>
+    <div className="dock-tab-pane" data-testid="dock-all-pane">
+      <ul className="dock-scroll-list dock-all-list" data-testid="dock-all-list" aria-label={t("dock.tab.all")}>
         {loading ? (
           <li className="dock-empty detail-muted">{t("status.loading")}</li>
         ) : rows.length === 0 ? (
           <li className="dock-empty detail-muted" data-testid="dock-all-empty">
             {selectedTag
               ? t("dock.tags.filteredEmpty")
-              : kind === "all"
-                ? t("dock.all.empty")
-                : showConversations
-                  ? t("dock.conversations.empty")
-                  : t("dock.conversations.filtered")}
+              : videoOn && !isNonVideoWork
+                ? t("dock.all.emptyWithClips")
+                : t("dock.all.empty")}
           </li>
         ) : rows.map((row) => {
           const cited = row.kind !== "conversation" && props.citedKeys.has(`${row.kind}:${row.id}`);
@@ -272,14 +285,14 @@ export function DockAllList(props: {
               </button>
               {!batchActive && row.kind !== "conversation" ? (
                 <>
-                  {props.onAddToMindmap ? (
+                  {props.onAddToMindmap && row.kind !== "clip" ? (
                     <button
                       type="button"
                       className="icon-button dock-card-icon dock-all-cite"
                       data-testid={`dock-all-mindmap-${row.kind}-${row.id}`}
                       aria-label={t("mindmap.insert.action")}
                       title={t("mindmap.insert.action")}
-                      onClick={() => props.onAddToMindmap!([{ kind: row.kind, id: row.id, title: row.title }])}
+                      onClick={() => props.onAddToMindmap!([{ kind: row.kind as MindmapInsertItem["kind"], id: row.id, title: row.title }])}
                     >
                       <Network size={13} aria-hidden="true" />
                     </button>
@@ -302,7 +315,7 @@ export function DockAllList(props: {
         })}
       </ul>
 
-      {kind === "all" && !batchActive ? (
+      {!batchActive && notesOn ? (
         <QuickNoteComposer
           dockScope={dockScope}
           quickCapture={props.quickCapture}
@@ -327,27 +340,22 @@ export function DockAllList(props: {
                   {recording ? <Square size={14} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
                 </button>
               ) : null}
-              <button
-                type="button"
-                className="icon-button dock-bar-icon"
-                data-testid="dock-all-screenshot"
-                aria-label={shotLabel}
-                title={shotLabel}
-                disabled={!activeShot || activeShot.disabled}
-                onClick={() => { if (activeShot) void activeShot.take(); }}
-              >
-                <Camera size={16} aria-hidden="true" />
-              </button>
+              {!isNovelWork ? (
+                <button
+                  type="button"
+                  className="icon-button dock-bar-icon"
+                  data-testid="dock-all-screenshot"
+                  aria-label={shotLabel}
+                  title={shotLabel}
+                  disabled={!activeShot || activeShot.disabled}
+                  onClick={() => { if (activeShot) void activeShot.take(); }}
+                >
+                  <Camera size={16} aria-hidden="true" />
+                </button>
+              ) : null}
             </>
           )}
         />
-      ) : props.onNewConversation ? (
-        <div className="dock-bottom-bar">
-          <button type="button" className="secondary-button dock-new-conversation" data-testid="dock-all-new-conversation" onClick={props.onNewConversation}>
-            <MessageSquarePlus size={15} aria-hidden="true" />
-            <span>{t("conversation.new")}</span>
-          </button>
-        </div>
       ) : null}
     </div>
   );

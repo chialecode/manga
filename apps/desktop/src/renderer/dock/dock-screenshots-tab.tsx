@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AtSign, Camera, Check, FileText, FolderOpen, LayoutGrid, Layers, List, Network, Trash2 } from "lucide-react";
+import { AtSign, Camera, Check, FileText, FolderOpen, LayoutGrid, Layers, List, Network, Scissors, Trash2 } from "lucide-react";
 import type { SessionRefInput } from "@manga/contracts";
 import { chordLabel } from "@manga/contracts/keys";
 import type { DockScope } from "../agent-surface.ts";
@@ -12,7 +12,7 @@ import { useKeyTable } from "../lib/key-table.tsx";
 import { formatClock } from "../readers/video-model.ts";
 import { useServices } from "../workspace/services.tsx";
 import type { BatchRecordRef, DockBatchSelection } from "./dock-batch-bar.tsx";
-import { recordsFilter, useCardFocus, type DockCardFocus } from "./dock-shared.tsx";
+import { recordsFilter, useCardFocus, type DockCardFocus, type DockRoughcutTarget } from "./dock-shared.tsx";
 import { TagStrip } from "./tag-picker.tsx";
 import { useScopeRecords, type DockRecordFilterMode, type ScopeRecordItemView } from "./use-scope-records.ts";
 
@@ -95,6 +95,7 @@ export function DockScreenshotsTab(props: {
   onFocusConsumed?: (nonce: number) => void;
   batch?: DockBatchSelection;
   onAddToMindmap?: (items: readonly MindmapInsertItem[]) => void;
+  onAddToRoughcut?: (target: DockRoughcutTarget) => void;
 }) {
   const s = useServices();
   const { t, i18n } = s;
@@ -290,6 +291,28 @@ export function DockScreenshotsTab(props: {
                       >
                         <Layers size={13} aria-hidden="true" />
                       </button>
+                      {props.onAddToRoughcut && item.resourceId && item.mediaKind === "video" && typeof item.positionMs === "number" ? (
+                        <button
+                          type="button"
+                          className="icon-button dock-card-icon"
+                          data-testid={`dock-screenshot-roughcut-${item.id}`}
+                          aria-label={t("roughcut.add")}
+                          title={t("roughcut.add")}
+                          onClick={() => {
+                            const posMs = Math.max(0, Math.round(item.positionMs!));
+                            props.onAddToRoughcut!({
+                              resourceId: item.resourceId!,
+                              revisionId: item.resourceRevisionId ?? null,
+                              title: item.title || item.resourceLabel || t("dock.tab.screenshot"),
+                              durationMs: null,
+                              currentMs: posMs,
+                              interval: { startMs: Math.max(0, posMs - 3000), endMs: posMs + 7000 },
+                            });
+                          }}
+                        >
+                          <Scissors size={13} aria-hidden="true" />
+                        </button>
+                      ) : null}
                       {props.onAddToMindmap ? (
                         <button
                           type="button"

@@ -1,6 +1,6 @@
 import type { BrowserWindow } from "electron";
 import type { MangaProductApp } from "@manga/app-core";
-import { clickTestId, openFromShelf, openProjectsPage, PICK, pressKey, setField, sleep, viaSidebar, waitDrawn, waitForTestId, waitUntil } from "./driver.ts";
+import { clickTestId, openDockKind, openFromShelf, openProjectsPage, PICK, pressKey, setField, sleep, viaSidebar, waitDrawn, waitForTestId, waitUntil } from "./driver.ts";
 import { caller, capturePage, ensureDock, js, leaveSettings, openSettingsPage, toRail, type FlowResult } from "./common.ts";
 import type { Observation } from "./window-walk.ts";
 
@@ -140,7 +140,7 @@ export async function runDeepSeekSmoke(input: { appService: MangaProductApp; gra
   const onPage = moved && await js<boolean>(view, `(() => { const mark = document.querySelector('[data-testid="reading-body"] mark'); const clip = document.querySelector('.reader-pages-clip') ?? document.querySelector('[data-testid="reading-scroll"]'); if (!mark || !clip) return false; const a = mark.getBoundingClientRect(), b = clip.getBoundingClientRect(); return a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1; })()`);
   await shot("novel-reading", "reading-page");
   // Dictation into the composer: the reading pauses, the words come from the fake DeepSeek recognition, and the reading stays paused.
-  await clickTestId(view, "dock-tab-chat");
+  await openDockKind(view, "chat");
   await setField(view, "agent-composer", "");
   const micAt = await js<number>(view, "Math.round(performance.now())");
   const micOn = await clickTestId(view, "chat-mic", 3000);

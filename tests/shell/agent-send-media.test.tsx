@@ -11,7 +11,7 @@ import { shelfMemory } from "../../apps/desktop/src/renderer/lib/shelf-memory.ts
 import { resetVideoSupport } from "../../apps/desktop/src/renderer/readers/video-support.ts";
 import { installMatchMedia, installMediaElement, installPointerEvent, removeMatchMedia } from "../helpers/dom.ts";
 import { installHost as baseHost, workDetail, type Handler } from "../helpers/app-host.ts";
-import { openShelf, openWorkPage } from "../helpers/workspace-ui.ts";
+import { openDockKind, openShelf, openWorkPage } from "../helpers/workspace-ui.ts";
 
 Element.prototype.scrollIntoView = () => {};
 
@@ -53,6 +53,7 @@ async function openComic() {
   await openFromShelf("comic", "open-res_c1");
   await waitFor(() => expect(screen.getByTestId("comic-reader")).toBeTruthy());
   await waitFor(() => expect(readerContext.get()).toMatchObject({ kind: "comic", pageNumber: 1, pageCount: 6 }));
+  openDockKind("chat");
   await waitFor(() => expect(pane().getByTestId("chat-pane")).toBeTruthy());
 }
 
@@ -62,6 +63,7 @@ async function openVideo() {
   await waitFor(() => expect(element().getAttribute("src")).toBeTruthy());
   act(() => media.loaded(element(), 120));
   await waitFor(() => expect(readerContext.get()).toMatchObject({ kind: "video", positionMs: 65_000 }));
+  openDockKind("chat");
   await waitFor(() => expect(pane().getByTestId("chat-pane")).toBeTruthy());
 }
 

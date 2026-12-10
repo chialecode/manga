@@ -769,6 +769,7 @@ async function walkContexts(env: WorkspaceEnv, opened: Opened): Promise<void> {
   await waitUntil(view, `${HOST}.getAttribute("data-columns") === "4"`, 5000);
   const recent = await settledHost(view);
   await showTab(view, { kind: "library" });
+  await clickTestId(view, "dock-tab-chat", 3000);
   await waitDrawn(view, "agent-composer", 5000);
   await js(view, `(() => { const el = document.querySelector('[data-testid="shell-dock"] [data-testid="agent-composer"]'); if (!el) return false; const set = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")?.set; set?.call(el, "最近的草稿"); el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
   await waitUntil(view, `(document.querySelector('[data-testid="shell-dock"] [data-testid="agent-composer"]')?.value ?? "").includes("最近的草稿")`, 2000);
@@ -968,7 +969,7 @@ async function walkDock(env: WorkspaceEnv, opened: Opened): Promise<void> {
   await waitContext(view, "");
   await closeTabs(view, "all");
   await openLibrary(view, 6000);
-  await waitDrawn(view, "agent-composer", 6000);
+  await waitDrawn(view, "dock-panel", 6000);
   const libraryDock = { drawn: await dockDrawn(), scope: await scopeOfDock() };
   detail.library = libraryDock;
   if (!libraryDock.drawn) problems.push("the dock is not on screen with the library in front");
@@ -1024,11 +1025,13 @@ async function walkDock(env: WorkspaceEnv, opened: Opened): Promise<void> {
   const projectDock = { drawn: await dockDrawn(), scope: await scopeOfDock() };
   detail.project = projectDock;
   if (!projectDock.drawn || !projectDock.scope.includes(projectName)) problems.push(`with the project page in front the dock scope says "${projectDock.scope}", not "${projectName}"`);
-  // Project conversations are lazy; starting a topic in place from the right dock creates a project-scoped session without replacing the project tab.
+  // Project conversations are lazy; starting a topic in place from the right dock's 对话 peer tab creates a project-scoped session without replacing the project tab.
+  await clickTestId(view, "dock-tab-chat", 3000);
   await clickTestId(view, "conversation-new", 3000);
   await waitUntil(view, `Boolean(document.querySelector('[data-testid="shell-dock"] [data-testid="dock-chat-expand"]'))`, 4000);
-  const projectSessions = ((await call("workspace.sessions", { contextId: projectId })).value as Array<{ kind: string; contextId: string | null }> | undefined) ?? [];
-  if (!projectSessions.some((entry) => entry.kind === "project" && entry.contextId === projectId)) problems.push("the project has no conversation of the project kind");
+  const projectSessions = ((await call("workspace.sessions", { contextId: projectId })).value as Array<{ sessionId: string; kind: string; contextId: string | null }> | undefined) ?? [];
+  const projectSession = projectSessions.find((entry) => entry.kind === "project" && entry.contextId === projectId);
+  if (!projectSession) problems.push("the project has no conversation of the project kind");
   // The whiteboard's tab is behind the project page: none of its parts may be drawn through the page (the dock hides a tab by `visibility`, which a part can set back).
   const behind = await js<{ hiddenTabs: number; boardCards: number; drawn: number }>(view, `(() => {
     const hidden = [...document.querySelectorAll('.dv-render-overlay')].filter((overlay) => getComputedStyle(overlay).visibility === "hidden");
@@ -1041,6 +1044,108 @@ async function walkDock(env: WorkspaceEnv, opened: Opened): Promise<void> {
   // The cards are the parts that set `visibility` back; without them behind the page the count above proves nothing.
   if (behind.boardCards === 0) problems.push("the whiteboard's cards are not among the tabs out of sight");
   if (behind.drawn > 0) problems.push(`${behind.drawn} parts of tabs that are out of sight are drawn through the page in front`);
+
+  // A-159 (a): Clicking a project conversation in Home opens it as a main-panel conversation tab (`data-chat-hidden="true"`, no duplicate Chat in dock).
+  if (projectSession) {
+    await railTo(view, "home");
+    await ensureSidebar(view);
+    const toggleExpanded = await js<string | null>(view, `document.querySelector('[data-testid="context-toggle-${projectId}"]')?.getAttribute("aria-expanded") ?? null`);
+    if (toggleExpanded !== "true") await clickTestId(view, `context-toggle-${projectId}`, 3000);
+    const homeConvClicked = await waitDrawn(view, `session-open-${projectSession.sessionId}`, 5000)
+      && await clickTestId(view, `session-open-${projectSession.sessionId}`, 3000);
+    const homeConvMain = homeConvClicked
+      && await waitUntil(view, `Boolean(${HOST}?.querySelector('[data-testid="tab"][data-focused="true"][data-kind="conversation"]'))`, 5000)
+      && await waitUntil(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-panel"]')?.getAttribute("data-chat-hidden") === "true" && !document.querySelector('[data-testid="shell-dock"] [data-testid="dock-tab-chat"]')`, 4000);
+    detail.homeProjectConversation = { clicked: homeConvClicked, mainTab: homeConvMain };
+    if (!homeConvMain) problems.push("clicking a project conversation in Home did not open a main-panel conversation tab with chatHidden dock");
+    await closeTabs(view, ["conversation"]);
+    await showTab(view, { kind: "project" });
+  }
+
+  // A-159 (b): Opening an anime inside a project binds the right dock to work scope with 6 flat peer tabs, no workBridge, and zero horizontal overflow at 320px.
+  if (env.videoId) {
+    const animeOpened = await openReader(env, "video", env.videoId);
+    const animeWorkScope = animeOpened
+      && await waitUntil(view, `(document.querySelector('[data-testid="shell-dock"] [data-testid="dock-scope-header"]')?.textContent ?? "").includes(${JSON.stringify(env.titles.video)})`, 4000);
+    const dragDock = async (dx: number) => {
+      const at = await js<{ x: number; y: number } | null>(view, `(() => {
+        const el = document.querySelector('[data-testid="shell-resize-dock"]');
+        if (!el) return null;
+        const b = el.getBoundingClientRect();
+        return b.width > 0 && b.height > 0 ? { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) } : null;
+      })()`);
+      if (!at || Math.abs(dx) < 1) return;
+      view.webContents.sendInputEvent({ type: "mouseMove", x: at.x, y: at.y });
+      view.webContents.sendInputEvent({ type: "mouseDown", x: at.x, y: at.y, button: "left", clickCount: 1 });
+      for (const step of [dx * 0.25, dx * 0.6, dx]) {
+        view.webContents.sendInputEvent({ type: "mouseMove", x: Math.round(at.x + step), y: at.y, modifiers: ["leftbuttondown"] });
+        await waitFrames(view, 1);
+      }
+      view.webContents.sendInputEvent({ type: "mouseUp", x: Math.round(at.x + dx), y: at.y, button: "left", clickCount: 1 });
+      await waitFrames(view, 2);
+    };
+    const savedWidth = await js<number>(view, `Math.round(document.querySelector('[data-testid="shell-dock"]')?.getBoundingClientRect().width ?? 360)`);
+    if (savedWidth > 320) {
+      await dragDock(savedWidth - 320);
+      await waitUntil(view, `Math.abs((document.querySelector('[data-testid="shell-dock"]')?.getBoundingClientRect().width ?? 0) - 320) <= 4`, 3000);
+    }
+    await waitFrames(view, 2);
+    const animeDock = await js<{ mode: string | null; width: number; peers: string[]; hasBridge: boolean; tabsOverflow: boolean }>(view, `(() => {
+      const shellDock = document.querySelector('[data-testid="shell-dock"]');
+      const dock = shellDock?.querySelector('[data-testid="dock-panel"]');
+      const tabs = dock?.querySelector('[data-testid="dock-tabs"]');
+      const peers = [...(tabs?.querySelectorAll('[role="tab"]') ?? [])].map((el) => el.getAttribute("data-testid") ?? "");
+      return {
+        mode: dock?.getAttribute("data-dock-mode") ?? null,
+        width: Math.round(shellDock?.getBoundingClientRect().width ?? 0),
+        peers,
+        hasBridge: Boolean(dock?.querySelector('[data-testid="dock-work-topics"], [data-testid="dock-open-project-chat"]')),
+        tabsOverflow: Boolean(tabs && tabs.scrollWidth > tabs.clientWidth + 1),
+      };
+    })()`);
+    // Mark an A-B interval in the video player, click 存为片段 (`selection-bubble-save-clip`), and verify it appears in Anime's 片段 tab.
+    const videoReady = await waitUntil(view, `(() => { const v = ${FRONT}?.querySelector('[data-testid="video-element"]'); return Boolean(v) && v.readyState >= 2 && Number.isFinite(v.duration) && v.duration > 1; })()`, 15_000);
+    let clipSavedInDock = false;
+    if (videoReady) {
+      const seekVideo = (seconds: number) => view.webContents.executeJavaScript(`new Promise((resolve) => {
+        const v = ${FRONT}?.querySelector('[data-testid="video-element"]');
+        if (!v) { resolve(false); return; }
+        v.pause();
+        const target = Math.max(0, Math.min(Math.max(0, (v.duration || 2) - 0.1), ${seconds}));
+        const done = () => { v.dispatchEvent(new Event("timeupdate")); resolve(true); };
+        if (Math.abs(v.currentTime - target) < 0.02) { done(); return; }
+        const timer = setTimeout(done, 1500);
+        v.addEventListener("seeked", () => { clearTimeout(timer); done(); }, { once: true });
+        v.currentTime = target;
+      })`) as Promise<boolean>;
+      await js(view, `(() => { const el = document.activeElement; if (el instanceof HTMLElement) el.blur(); })()`);
+      await seekVideo(0.4);
+      await waitFrames(view, 2);
+      await pressKey(view, "i");
+      await seekVideo(1.6);
+      await waitFrames(view, 2);
+      await pressKey(view, "o");
+      const bubbleSave = await waitDrawn(view, "selection-bubble-save-clip", 4000) && await clickTestId(view, "selection-bubble-save-clip", 3000);
+      if (bubbleSave) {
+        await clickTestId(view, "dock-tab-clip", 3000);
+        clipSavedInDock = await waitUntil(view, `Boolean(document.querySelector('[data-testid="shell-dock"] [data-testid^="dock-clip-card-"]'))`, 6000);
+        await waitFrames(view, 2);
+      }
+    }
+    await shot("workspace-dock-anime-narrow");
+    const widthNow = await js<number>(view, `Math.round(document.querySelector('[data-testid="shell-dock"]')?.getBoundingClientRect().width ?? 320)`);
+    if (savedWidth > widthNow + 2) await dragDock(-(savedWidth - widthNow));
+    await closeTabs(view, ["reader"]);
+    await showTab(view, { kind: "project" });
+    await waitUntil(view, `(document.querySelector('[data-testid="shell-dock"] [data-testid="dock-scope-header"]')?.textContent ?? "").includes(${JSON.stringify(projectName)})`, 4000);
+    const expectedPeers = ["dock-tab-all", "dock-tab-note", "dock-tab-screenshot", "dock-tab-clip", "dock-tab-voice", "dock-tab-chat"];
+    detail.animeInProjectDock = { animeWorkScope, ...animeDock, videoReady, clipSavedInDock };
+    if (!animeWorkScope || animeDock.mode !== "work") problems.push(`anime opened inside project did not bind dock to work scope (${JSON.stringify(animeDock)})`);
+    if (JSON.stringify(animeDock.peers) !== JSON.stringify(expectedPeers)) problems.push(`anime right dock peers are ${JSON.stringify(animeDock.peers)}, expected ${JSON.stringify(expectedPeers)}`);
+    if (animeDock.hasBridge) problems.push("anime right dock unexpectedly rendered workBridge / open-project-chat");
+    if (animeDock.tabsOverflow) problems.push("anime 6-peer dock tab strip overflowed horizontally at 320px");
+    if (videoReady && !clipSavedInDock) problems.push("saving an A-B interval via selection-bubble-save-clip did not surface in Anime's 片段 tab");
+  }
   // The dock follows the tabs, and the tabs are not the settings or the search: the dock's tab strip has neither kind. The settings view takes the window and the dock
   // folds away, its conversation kept; leaving the settings brings it back, saying the same.
   const scopeBefore = await scopeOfDock();

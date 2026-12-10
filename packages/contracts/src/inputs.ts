@@ -10,6 +10,7 @@ import { CreativeCommandInputs } from "./inputs-creative.ts";
 import { PluginCommandInputs } from "./inputs-plugins.ts";
 import { AcquisitionCommandInputs } from "./inputs-acquisition.ts";
 import { RoughcutCommandInputs } from "./inputs-roughcut.ts";
+import { ClipCommandInputs } from "./inputs-clips.ts";
 import { ProposalCommandInputs } from "./inputs-proposals.ts";
 import { WorkFileCommandInputs } from "./inputs-works.ts";
 import { DanmakuCommandInputs } from "./inputs-danmaku.ts";
@@ -299,6 +300,7 @@ export const CommandInputs = {
   ...PluginCommandInputs,
   ...AcquisitionCommandInputs,
   ...RoughcutCommandInputs,
+  ...ClipCommandInputs,
   ...ProposalCommandInputs,
   ...WorkFileCommandInputs,
   ...DanmakuCommandInputs,

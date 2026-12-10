@@ -1,4 +1,4 @@
-export const PRODUCT_SCHEMA_VERSION = 20;
+export const PRODUCT_SCHEMA_VERSION = 21;
 export const LEGACY_SCHEMA_VERSION = 1;
 
 export const BASE_SCHEMA_SQL = `
@@ -1608,4 +1608,33 @@ CREATE INDEX IF NOT EXISTS idx_bookmarks_work_unit ON bookmarks(work_id, unit_ki
 CREATE INDEX IF NOT EXISTS idx_screenshots_work_unit ON screenshots(work_id, unit_kind, unit_type, unit_number);
 CREATE INDEX IF NOT EXISTS idx_capture_events_work_unit ON capture_events(work_id, unit_kind, unit_type, unit_number);
 CREATE INDEX IF NOT EXISTS idx_rough_cut_clips_work_unit ON rough_cut_clips(work_id, unit_kind, unit_type, unit_number);
+`;
+
+/**
+ * v21: standalone work/resource-level video clip pool (`video_clips`) for marking A-B video clips
+ * outside rough cuts and reusing them across anime right dock and rough cut clip bins.
+ */
+export const V21_TABLES_SQL = `
+CREATE TABLE IF NOT EXISTS video_clips (
+  id TEXT PRIMARY KEY,
+  work_id TEXT,
+  resource_id TEXT NOT NULL,
+  resource_revision_id TEXT NOT NULL,
+  in_ms INTEGER NOT NULL,
+  out_ms INTEGER NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  unit_kind TEXT,
+  unit_type TEXT,
+  unit_number REAL,
+  unit_label TEXT,
+  source_duration_ms INTEGER,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  CHECK (in_ms >= 0 AND out_ms > in_ms)
+);
+CREATE INDEX IF NOT EXISTS idx_video_clips_work_unit ON video_clips(work_id, unit_kind, unit_type, unit_number);
+CREATE INDEX IF NOT EXISTS idx_video_clips_resource_created ON video_clips(resource_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_video_clips_updated ON video_clips(updated_at DESC);
 `;

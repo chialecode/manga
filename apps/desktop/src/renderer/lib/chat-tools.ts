@@ -12,6 +12,8 @@ const TOOL_KEY_MAP: Record<string, MessageKey> = {
   "notes.get": "chat.tool.name.notes_get",
   "notes.create": "chat.tool.name.notes_create",
   "notes.update": "chat.tool.name.notes_update",
+  "clip.list": "chat.tool.name.clip_list",
+  "clip.get": "chat.tool.name.clip_get",
   "web.search": "chat.tool.name.web_search",
   "webpage.fetch": "chat.tool.name.webpage_fetch",
   "metadata.search": "chat.tool.name.metadata_search",

@@ -43,6 +43,8 @@ export const AGENT_TOOL_DEFINITIONS: readonly AgentToolDefinition[] = [
   def("material.subtitleWindow", "reading", "global", "manga.video"),
   def("screenshot.list", "reading", "global", "manga.library"),
   def("screenshot.get", "reading", "global", "manga.library"),
+  def("clip.list", "reading", "global", "manga.video"),
+  def("clip.get", "reading", "global", "manga.video"),
   def("danmaku.around", "reading", "global", "manga.danmaku"),
   def("inventory.overview", "reading", "global", "manga.inventory"),
   def("library.scan.status", "reading", "global", "manga.library"),

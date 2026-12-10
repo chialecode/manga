@@ -37,6 +37,8 @@ export type AgentCommandHost = CoreCommandHost & Pick<
   | "agentAccess"
   | "builtinDanmakuCredentials"
   | "call"
+  | "clipForTask"
+  | "clipVisible"
   | "closed"
   | "comics"
   | "conversations"
@@ -59,6 +61,7 @@ export type AgentCommandHost = CoreCommandHost & Pick<
   | "runAbort"
   | "screenshotVisible"
   | "suggestedQuery"
+  | "videoClips"
   | "videos"
   | "voice"
 >;

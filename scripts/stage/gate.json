@@ -2733,7 +2733,7 @@
         "^App restore shows the current conversation in the dock, starts a new topic and switches history in place without replacing the main tab, and can expand to a tab \\(AT-75\\)$",
         "^App restore sends from a conversation tab, shows the same conversation in the dock on another page, stops, and restores after remount$",
         "^the dock after its conversation was deleted ",
-        "^Right Dock Chat and All Tabs "
+        "^Right Dock Flat-Peer Contextual Navigation "
       ]
     },
     {

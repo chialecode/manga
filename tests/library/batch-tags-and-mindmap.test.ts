@@ -88,13 +88,13 @@ describe("batch tagging (records.batchTags) and mindmap node material insertion 
       // ProjectHome scope.records filtered by "吐槽点" returns all three records across Work A and Work B.
       const filtered = ok<{
         items: Array<{ kind: string; id: string; tags: string[] }>;
-        counts: { all: number; note: number; recording: number; screenshot: number };
+        counts: { all: number; note: number; recording: number; screenshot: number; clip: number };
         availableTags: Array<{ tag: string; count: number }>;
       }>(await run(ctx, "scope.records", {
         scope: { kind: "project", id: projectId },
         filter: { type: "all", tag: "吐槽点" },
       }));
-      expect(filtered.counts).toEqual({ all: 3, note: 1, recording: 1, screenshot: 1 });
+      expect(filtered.counts).toEqual({ all: 3, note: 1, recording: 1, screenshot: 1, clip: 0 });
       expect(filtered.items.map((item) => item.id).sort()).toEqual([note.objectId, shot.id, started.sessionId].sort());
       expect(filtered.availableTags).toContainEqual({ tag: "吐槽点", count: 3 });
 

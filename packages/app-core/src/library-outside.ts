@@ -92,6 +92,7 @@ export function removeOutside(store: DrizzleStore, envelope: CommandEnvelope, ex
     // listed under "未分类", and a work left with nothing of its own is not listed again for it.
     { sql: `UPDATE work_files SET work_id = NULL WHERE resource_id IN (${marks})`, params: list },
     { sql: `UPDATE screenshots SET work_id = NULL WHERE resource_id IN (${marks})`, params: list },
+    { sql: `UPDATE video_clips SET work_id = NULL WHERE resource_id IN (${marks})`, params: list },
     { sql: `UPDATE content_objects SET work_id = NULL WHERE type = 'notes.document' AND json_extract(scope_json, '$.resourceId') IN (${marks})`, params: list },
     { sql: `UPDATE capture_sessions SET work_id = NULL WHERE EXISTS (SELECT 1 FROM capture_events e WHERE e.session_id = capture_sessions.id AND e.resource_id IN (${marks}))`, params: list },
     // A work keeps its place for what is left in it; its card shows the next resource.
@@ -159,6 +160,7 @@ export function reidentifyResources(store: DrizzleStore, envelope: CommandEnvelo
     mutations.push({ sql: "UPDATE resources SET work_id = ?, left_work_at = NULL WHERE id = ?", params: [workId, resourceId] });
     mutations.push({ sql: "UPDATE work_files SET work_id = ? WHERE resource_id = ?", params: [workId, resourceId] });
     mutations.push({ sql: "UPDATE screenshots SET work_id = ? WHERE resource_id = ?", params: [workId, resourceId] });
+    mutations.push({ sql: "UPDATE video_clips SET work_id = ? WHERE resource_id = ?", params: [workId, resourceId] });
     mutations.push({ sql: "UPDATE content_objects SET work_id = ? WHERE type = 'notes.document' AND json_extract(scope_json, '$.resourceId') = ?", params: [workId, resourceId] });
     touched.add(workId);
     results.push({ resourceId, workId, created });

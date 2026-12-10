@@ -3,15 +3,19 @@ import { SourceLocatorSchema } from "./location.ts";
 import { DEFAULT_RAIL_PREFERENCE, RailPreferenceSchema } from "./sidebar.ts";
 
 /**
- * What the right dock shows (A-144): `chat` is the `对话` tab; every other value is the `全部` tab with that kind chip
- * selected (`all` mixes every kind of the scope; `conversation` / `note` / `voice` / `screenshot` show one kind).
- * New kinds are appended here as chips, so the top of the dock never grows beyond its two tabs.
+ * What the right dock shows: flat equal-footing peer tabs (`all`, `note`, `screenshot`, `clip`, `voice`, `chat`;
+ * `conversation` is retained for backward-compatible reading of persisted shell preferences and maps to `chat`).
  */
-export const DOCK_TABS = ["chat", "all", "conversation", "note", "voice", "screenshot"] as const;
+export const DOCK_TABS = ["chat", "all", "conversation", "note", "voice", "screenshot", "clip"] as const;
 export type DockTab = (typeof DOCK_TABS)[number];
 export const DockTabSchema = z.enum(DOCK_TABS);
-/** The kind chips of the dock's `全部` tab: every dock view except the chat itself. */
+/** Peer views of the dock other than live chat. */
 export type DockKind = Exclude<DockTab, "chat">;
+
+/** Contextual right-dock tab selection for a focused Rough Cut tab (independent of `dock.tab`, defaults to `"clip"`). */
+export const ROUGHCUT_DOCK_TABS = ["clip", "chat"] as const;
+export type RoughcutDockTab = (typeof ROUGHCUT_DOCK_TABS)[number];
+export const RoughcutDockTabSchema = z.enum(ROUGHCUT_DOCK_TABS);
 
 /** Visual shell preference. Distinct from storage-location layout (`settings.setLayout`). */
 export const ShellPanelSchema = z.object({
@@ -19,9 +23,10 @@ export const ShellPanelSchema = z.object({
   width: z.number().int().min(160).max(720),
 }).strict();
 
-/** Right dock shell preference: visibility, width, and persisted active tab (defaults to `"chat"` when absent). */
+/** Right dock shell preference: visibility, width, persisted active tab, and independent Rough Cut tab. */
 export const DockPanelSchema = ShellPanelSchema.extend({
   tab: DockTabSchema.optional(),
+  roughcutTab: RoughcutDockTabSchema.optional(),
 }).strict();
 
 /** Reader backgrounds: white, book yellow, eye-care green, teal and dark. Only the reading column takes the color, never the app shell. */

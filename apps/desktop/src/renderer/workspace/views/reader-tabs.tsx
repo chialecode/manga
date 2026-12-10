@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from "react";
+import { CLIP_TITLE_MAX, type ClipCreateResult } from "@manga/contracts";
 import { readingLabels } from "../../lib/labels.ts";
 import { DEFAULT_SHELL_PREFERENCE, type ReadingStylePatch } from "@manga/contracts/reading";
 import { AddToRoughcut } from "../../components/add-to-roughcut.tsx";
 import { useComic } from "../../hooks/use-comic.ts";
 import { useNovel } from "../../hooks/use-novel.ts";
 import { useVideo } from "../../hooks/use-video.ts";
+import { attempt } from "../../lib/api.ts";
 import { useWorkLinked } from "../../lib/use-work-linked.ts";
 import { ReadingPane } from "../../reading.tsx";
 import { ComicReader } from "../../readers/comic-reader.tsx";
+import { formatClock, type TimeRange } from "../../readers/video-model.ts";
 import { VideoPlayer } from "../../readers/video-player.tsx";
 import { str } from "../model.ts";
 import { ElsewhereBar } from "../elsewhere-bar.tsx";
@@ -254,6 +257,35 @@ function VideoBody({ env }: { env: TabEnv }) {
   const onMatch = doc?.workId && linked === false ? () => s.openMatch(doc.workId!) : undefined;
   const [elsewhere, dismissed] = useDismissable<Elsewhere>(video.elsewhere, doc?.resourceId);
   if (!doc) return <Loading text={t("status.loading")} testId="page-video-loading" />;
+  const saveClip = async (interval: TimeRange) => {
+    const inMs = Math.max(0, Math.round(interval.startMs));
+    const outMs = Math.round(interval.endMs);
+    if (!(outMs > inMs)) return;
+    const rangeLabel = `${formatClock(inMs)}–${formatClock(outMs)}`;
+    const autoTitle = [doc.episodeLabel || doc.title, rangeLabel].filter(Boolean).join(" ").slice(0, CLIP_TITLE_MAX);
+    const res = await attempt<ClipCreateResult>("clip.create", {
+      resourceId: doc.resourceId,
+      resourceRevisionId: doc.revisionId,
+      inMs,
+      outMs,
+      title: autoTitle,
+    });
+    if (!res.ok) {
+      s.setError(res.error.message);
+      return;
+    }
+    const saved = res.value.clip;
+    const displayTitle = saved?.title || autoTitle;
+    s.bump();
+    s.setNotice(t("capture.clipSaved", { title: displayTitle }), {
+      label: t("capture.clipViewInDock"),
+      onClick: () => {
+        window.dispatchEvent(new CustomEvent("manga:dock-focus-clip", {
+          detail: { clipId: saved?.id },
+        }));
+      },
+    });
+  };
   return (
     <div className="tab-reader" data-testid="tab-reader-video">
       {elsewhere ? <ElsewhereBar t={t} elsewhere={elsewhere} onJump={() => { dismissed(); void jumpTo(s, doc.resourceId, elsewhere.locator); }} onDismiss={dismissed} /> : null}
@@ -270,6 +302,7 @@ function VideoBody({ env }: { env: TabEnv }) {
         sourceCard={video.sourceCard}
         next={video.next}
         onMatch={onMatch}
+        onSaveClip={saveClip}
         onBack={() => env.controller.closeTab(env.tabId)}
         onNext={() => { const next = video.next; if (next) void s.open.episode(env.tabId, next.resourceId); }}
         onEpisode={(episode) => void s.open.episode(env.tabId, episode)}

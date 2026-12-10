@@ -426,7 +426,7 @@ describe("a view of one kind", () => {
     expect(withoutScratchpad.groups.map((g) => g.kind)).toEqual(["work", "work"]);
   });
 
-  it("names the place whose right dock shows a conversation or a note (A-148), while Home lists only top-level conversations (A-157)", async () => {
+  it("omits project place so project conversations open in the main panel (A-159), keeps work/resource places, and lists only top-level conversations in Home (A-157)", async () => {
     const ctx = await boot();
     const a = await project(ctx, "项目甲");
     const comic = seedComic(ctx.app, { title: "有作品的漫画", pageCount: 2 });
@@ -441,7 +441,7 @@ describe("a view of one kind", () => {
 
     const conversations = await sidebar(ctx, "conversation", { perGroup: 20 });
     const convPlaceOf = (id: string) => conversations.conversations!.items.find((item) => item.open.id === id)!.open.place;
-    expect(convPlaceOf(inProject)).toEqual({ kind: "project", id: a });
+    expect(convPlaceOf(inProject)).toBeUndefined();
     expect(convPlaceOf(free)).toBeUndefined();
     expect(convPlaceOf(aboutWork)).toEqual({ kind: "work", id: comic.workId, mediaKind: "comic" });
     expect(convPlaceOf(aboutLoose)).toEqual({ kind: "resource", id: loose.resourceId, mediaKind: "comic" });
@@ -461,9 +461,9 @@ describe("a view of one kind", () => {
     expect(notePlaceOf(ofLoose)).toEqual({ kind: "resource", id: loose.resourceId, mediaKind: "comic" });
     expect(notePlaceOf(ofNothing)).toBeUndefined();
     expect(notePlaceOf(held)).toBeUndefined();
-    // Home keeps project conversation (with project place) and free conversation, and excludes notes and work/resource conversations.
+    // Home keeps project conversation (without project place, so it opens in the main panel) and free conversation, and excludes notes and work/resource conversations.
     const home = await sidebar(ctx, "home");
-    expect(group(home, a).sections[0]!.items.find((item) => item.open.id === inProject)!.open.place).toEqual({ kind: "project", id: a });
+    expect(group(home, a).sections[0]!.items.find((item) => item.open.id === inProject)!.open.place).toBeUndefined();
     expect(group(home, null).sections[0]!.items.map((item) => item.open.id)).toEqual([free]);
     expect(group(home, a).sections[0]!.items.some((item) => item.type === "note")).toBe(false);
     expect(group(home, null).sections[0]!.items.some((item) => item.type === "note" || item.open.id === aboutWork || item.open.id === aboutLoose)).toBe(false);

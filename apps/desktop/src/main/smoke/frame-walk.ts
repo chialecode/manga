@@ -315,7 +315,7 @@ export async function runFrameWalk(env: FrameEnv): Promise<void> {
   view.setContentSize(1600, 900);
   await waitUntil(view, `Math.abs(window.innerWidth - 1600) <= 2 && Math.abs(window.innerHeight - 900) <= 2`, 2000);
   await waitFrames(view);
-  await waitDrawn(view, "agent-composer", 6000);
+  await waitDrawn(view, "dock-panel", 6000);
   const resizeProblems: string[] = [];
   const first = await shellSaved();
   const sidebarBase = first.sidebar.width;

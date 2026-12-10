@@ -12,6 +12,7 @@ export const OWNER_COMMANDS = [
   "agent.createSession", "agent.send", "agent.cancel", "agent.retry", "agent.continueRun", "agent.regenerateRun", "agent.editAndResend", "agent.getRun",
   "library.inspectFile", "works.importDirectory", "comic.pages", "comic.pageHandle", "comic.pageHandles",
   "video.probe", "video.subtitles", "video.audioTracks", "video.frameIndex", "video.keyframes", "video.cancelFrameIndex", "video.playbackPlan", "video.playCopy", "video.handle", "video.subtitleHandle", "video.fonts",
+  "clip.create", "clip.update", "clip.delete", "clip.tags", "clip.list", "clip.get",
   "covers.list", "covers.select", "covers.lock", "covers.fromImage", "covers.handles",
   "metadata.providers", "metadata.setProvider", "metadata.search", "metadata.candidates", "metadata.link", "metadata.unlink", "metadata.refresh", "metadata.related", "metadata.findMissing",
   "material.region", "material.frame", "material.subtitleWindow",
@@ -34,7 +35,7 @@ export const OWNER_COMMANDS = [
   "draft.list", "draft.create", "draft.get", "draft.rename", "draft.delete", "draft.save", "draft.checkpoint", "draft.version", "draft.restore",
   "draft.suggest", "draft.suggestions", "draft.suggestion", "draft.cancelSuggestion", "draft.adopt", "draft.undoAdopt", "draft.discardSuggestion", "draft.keepSuggestion",
   "mindmap.list", "mindmap.create", "mindmap.get", "mindmap.rename", "mindmap.delete", "mindmap.setTheme", "mindmap.edit", "mindmap.undo", "mindmap.redo", "mindmap.export",
-  "roughcut.list", "roughcut.create", "roughcut.get", "roughcut.rename", "roughcut.delete", "roughcut.edit", "roughcut.undo", "roughcut.redo", "roughcut.plan", "roughcut.export", "roughcut.cancel", "roughcut.exports",
+  "roughcut.list", "roughcut.create", "roughcut.get", "roughcut.rename", "roughcut.delete", "roughcut.edit", "roughcut.undo", "roughcut.redo", "roughcut.plan", "roughcut.export", "roughcut.cancel", "roughcut.exports", "roughcut.candidates",
   "embed.list", "embed.upsert", "embed.remove", "embed.refresh", "embed.backlinks",
   "semantic.status", "semantic.configure", "semantic.rebuild", "semantic.cancel", "semantic.update", "semantic.clear", "semantic.search",
   "plugin.list", "plugin.bundled", "plugin.inspect", "plugin.install", "plugin.enable", "plugin.disable", "plugin.rollback", "plugin.uninstall", "plugin.exportData", "plugin.deleteData", "plugin.trust.list", "plugin.trust.add", "plugin.trust.remove",
@@ -48,4 +49,4 @@ export const OWNER_COMMANDS = [
 export const NOTE_CONTENT_COMMANDS = new Set(["notes.create", "notes.update", "notes.undo", "notes.split", "notes.merge", "notes.move", "notes.copy", "notes.replace", "notes.insert", "notes.remove", "notes.setType", "notes.restore"]);
 /** Agent commands turned on by the user for one task only (`metadata.search`, `semantic.search`, `webpage.fetch`, `web.search` for "联网搜索"). */
 export const AGENT_OPT_IN_COMMANDS = ["metadata.search", "semantic.search", "webpage.fetch", "web.search"];
-export const AGENT_COMMANDS = ["library.find", "library.list", "library.getResource", "library.read", "library.contextSnapshot", "source.card", "notes.create", "notes.update", "notes.get", "notes.list", "notes.undo", "inventory.overview", "works.list", "works.get", "progress.get", "comic.pages", "material.subtitleWindow", "library.scan.status", "log.query", "screenshot.list", "screenshot.get", "danmaku.around"];
+export const AGENT_COMMANDS = ["library.find", "library.list", "library.getResource", "library.read", "library.contextSnapshot", "source.card", "notes.create", "notes.update", "notes.get", "notes.list", "notes.undo", "inventory.overview", "works.list", "works.get", "progress.get", "comic.pages", "material.subtitleWindow", "library.scan.status", "log.query", "screenshot.list", "screenshot.get", "clip.list", "clip.get", "danmaku.around"];

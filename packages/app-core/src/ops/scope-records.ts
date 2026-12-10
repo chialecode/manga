@@ -9,7 +9,7 @@ import type { DrizzleStore } from "@manga/storage-drizzle";
 import { formatRecordingDisplayName, formatResourceDisplayName } from "../domain/resource-label.ts";
 import { readLayout } from "../domain/revision-layout.ts";
 import { logicalUnitOfResource, resolveWorkFamily } from "../domain/virtual-entry.ts";
-import { inLibrarySql } from "../library-locations.ts";
+import { checkOpenable, inLibrarySql } from "../library-locations.ts";
 import type { ScreenshotService } from "../screenshots.ts";
 import { parseTagsJson, readRecentTagRank } from "../tags.ts";
 import type { VoiceSessionLike } from "./stream-types.ts";
@@ -21,7 +21,7 @@ export type ScopeRecordVoiceSource = {
 };
 
 export type ScopeRecordItem = {
-  kind: "note" | "recording" | "screenshot";
+  kind: "note" | "recording" | "screenshot" | "clip";
   id: string;
   title: string;
   preview: string;
@@ -54,7 +54,7 @@ export type ScopeRecordItem = {
   revision?: number | null;
   /** Primary anchor id for notes. */
   anchorId?: string | null;
-  /** Source revision id for jumping notes or screenshots. */
+  /** Source revision id for jumping notes, screenshots, or video clips. */
   resourceRevisionId?: string | null;
   /** Primary source locator for direct reader jump. */
   locator?: SourceLocator | null;
@@ -66,13 +66,19 @@ export type ScopeRecordItem = {
   segments?: { total: number; done: number; failed: number; pending: number } | null;
   /** Recording segment timestamp anchors for direct jump. */
   sources?: ScopeRecordVoiceSource[];
+  /** Video clip start/end timestamps (ms), optional source duration, note text, and openability flag. */
+  inMs?: number | null;
+  outMs?: number | null;
+  sourceDurationMs?: number | null;
+  note?: string | null;
+  available?: boolean;
 };
 
 export type ScopeRecordsResult = {
   scope: ConversationScope;
   items: ScopeRecordItem[];
   total: number;
-  counts: { all: number; note: number; recording: number; screenshot: number };
+  counts: { all: number; note: number; recording: number; screenshot: number; clip: number };
   availableTags: Array<{ tag: string; count: number }>;
 };
 
@@ -106,7 +112,7 @@ type ResourceMeta = {
   unitLabel: string | null;
 };
 
-type UnitFilterSpec = {
+export type UnitFilterSpec = {
   resourceId: string | null;
   familySet: Set<string>;
   unitKind: "ordinal" | "sole" | null;
@@ -162,7 +168,7 @@ function loadResourceMetaMap(store: DrizzleStore): Map<string, ResourceMeta> {
   return map;
 }
 
-function coordsMatchUnit(
+export function coordsMatchUnit(
   coords: { resourceId: string | null; workId: string | null; unitKind: string | null; unitType: string | null; unitNumber: number | null; unitLabel: string | null },
   spec: UnitFilterSpec,
 ): boolean {
@@ -184,7 +190,7 @@ function coordsMatchUnit(
   return false;
 }
 
-function buildUnitFilterSpec(store: DrizzleStore, scope: ConversationScope, filter: ScopeRecordsFilter): UnitFilterSpec {
+export function buildUnitFilterSpec(store: DrizzleStore, scope: ConversationScope, filter: ScopeRecordsFilter): UnitFilterSpec {
   let workId = filter.workId ?? (scope.kind === "work" ? scope.id : null);
   let unitKind = filter.unitKind ?? null;
   let ordinalType = filter.ordinalType ?? null;
@@ -229,6 +235,7 @@ type ScopeSets = {
   noteIds: Set<string>;
   recordingIds: Set<string>;
   screenshotIds: Set<string>;
+  clipIds: Set<string>;
 };
 
 function expandScopeSets(store: DrizzleStore, scope: ConversationScope): ScopeSets {
@@ -239,6 +246,7 @@ function expandScopeSets(store: DrizzleStore, scope: ConversationScope): ScopeSe
     noteIds: new Set<string>(),
     recordingIds: new Set<string>(),
     screenshotIds: new Set<string>(),
+    clipIds: new Set<string>(),
   };
   if (scope.kind === "global") return sets;
   if (scope.kind === "work") {
@@ -258,6 +266,8 @@ function expandScopeSets(store: DrizzleStore, scope: ConversationScope): ScopeSe
         sets.recordingIds.add(mat.target_id);
       } else if (mat.kind === "screenshot") {
         sets.screenshotIds.add(mat.target_id);
+      } else if (mat.kind === "clip") {
+        sets.clipIds.add(mat.target_id);
       }
     }
   }
@@ -272,7 +282,7 @@ function expandScopeSets(store: DrizzleStore, scope: ConversationScope): ScopeSe
 }
 
 /**
- * Queries notes, recordings, and screenshots in a conversation scope (`project`, `work`, `resource`, `global`),
+ * Queries notes, recordings, screenshots, and standalone video clips in a conversation scope (`project`, `work`, `resource`, `global`),
  * expanding virtual work families via `resolveWorkFamily` and supporting logical `all | work | unit | resource` filtering
  * across fansub swaps and Bangumi sibling versions.
  */
@@ -281,6 +291,7 @@ export function scopeRecords(
   voice: VoiceSessionLike | null,
   _screenshots: ScreenshotService | null,
   input: { scope: ConversationScope; filter?: ScopeRecordsFilter },
+  options: { includeClips?: boolean } = {},
 ): ScopeRecordsResult {
   const filter: ScopeRecordsFilter = input.filter ?? { mode: "all" };
   const mode = filter.mode ?? "all";
@@ -713,6 +724,115 @@ export function scopeRecords(
     });
   }
 
+  // 4. Standalone video clips (gated on active video module)
+  if (options.includeClips !== false) {
+    const openableCache = new Map<string, boolean>();
+    const isResourceOpen = (resourceId: string): boolean => {
+      let open = openableCache.get(resourceId);
+      if (open === undefined) {
+        open = resources.has(resourceId) && checkOpenable(store, resourceId).state === "open";
+        openableCache.set(resourceId, open);
+      }
+      return open;
+    };
+    for (const row of store.sqlite.prepare(
+      `SELECT id, work_id, resource_id, resource_revision_id, in_ms, out_ms, title, note, tags_json,
+              unit_kind, unit_type, unit_number, unit_label, source_duration_ms, created_at
+       FROM video_clips
+       ORDER BY created_at DESC, id DESC`,
+    ).all() as Array<{
+      id: string;
+      work_id: string | null;
+      resource_id: string;
+      resource_revision_id: string;
+      in_ms: number;
+      out_ms: number;
+      title: string;
+      note: string;
+      tags_json?: string;
+      unit_kind: string | null;
+      unit_type: string | null;
+      unit_number: number | null;
+      unit_label: string | null;
+      source_duration_ms: number | null;
+      created_at: string;
+    }>) {
+      const resMeta = resources.get(row.resource_id);
+      const primaryWorkId = row.work_id ?? resMeta?.workId ?? null;
+
+      if (!scopeSets.isGlobal) {
+        const inScope = scopeSets.clipIds.has(row.id)
+          || (primaryWorkId !== null && scopeSets.workIds.has(primaryWorkId))
+          || scopeSets.resourceIds.has(row.resource_id);
+        if (!inScope) continue;
+      }
+
+      if (filterWorkFamily) {
+        if (!primaryWorkId || !filterWorkFamily.has(primaryWorkId)) continue;
+      } else if (filterResourceId) {
+        if (row.resource_id !== filterResourceId) continue;
+      } else if (unitSpec) {
+        const coords = {
+          resourceId: row.resource_id,
+          workId: primaryWorkId,
+          unitKind: row.unit_kind ?? resMeta?.unitKind ?? null,
+          unitType: row.unit_type ?? resMeta?.unitType ?? null,
+          unitNumber: row.unit_number ?? resMeta?.unitNumber ?? null,
+          unitLabel: row.unit_label ?? resMeta?.unitLabel ?? null,
+        };
+        if (!coordsMatchUnit(coords, unitSpec)) continue;
+      }
+
+      if (filter.state) continue;
+
+      const workInfo = primaryWorkId ? works.get(primaryWorkId) : undefined;
+      const resourceLabel = resMeta?.label ?? row.unit_label ?? null;
+      const preview = (row.note ?? "").trim();
+      const tags = parseTagsJson(row.tags_json);
+
+      if (needle) {
+        const hay = `${row.title}\n${preview}\n${tags.join(" ")}\n${workInfo?.title ?? ""}\n${resourceLabel ?? ""}`.toLowerCase();
+        if (!hay.includes(needle)) continue;
+      }
+
+      const unitKindRaw = row.unit_kind ?? resMeta?.unitKind ?? null;
+      items.push({
+        kind: "clip",
+        id: row.id,
+        title: row.title,
+        preview: preview.slice(0, 160),
+        at: row.created_at,
+        workId: primaryWorkId,
+        workTitle: workInfo?.title ?? null,
+        mediaKind: "video",
+        resourceId: row.resource_id,
+        resourceLabel,
+        unitKind: unitKindRaw === "ordinal" || unitKindRaw === "sole" ? unitKindRaw : null,
+        unitType: row.unit_type ?? resMeta?.unitType ?? null,
+        unitNumber: row.unit_number ?? resMeta?.unitNumber ?? null,
+        unitLabel: row.unit_label ?? resMeta?.unitLabel ?? null,
+        tags,
+        stage: null,
+        audioState: null,
+        durationMs: Math.max(1, row.out_ms - row.in_ms),
+        positionMs: row.in_ms,
+        pageId: null,
+        pageLabel: null,
+        subtitleText: null,
+        width: null,
+        height: null,
+        hasSource: true,
+        resourceRevisionId: row.resource_revision_id,
+        locator: { kind: "temporal", startMs: row.in_ms, endMs: row.out_ms },
+        inMs: row.in_ms,
+        outMs: row.out_ms,
+        sourceDurationMs: row.source_duration_ms,
+        note: row.note,
+        available: isResourceOpen(row.resource_id),
+      });
+    }
+  }
+
   items.sort((a, b) => (a.at > b.at ? -1 : a.at < b.at ? 1 : a.id.localeCompare(b.id)));
   const tagCounts = new Map<string, number>();
   for (const item of items) {
@@ -739,6 +859,7 @@ export function scopeRecords(
     note: filtered.filter((item) => item.kind === "note").length,
     recording: filtered.filter((item) => item.kind === "recording").length,
     screenshot: filtered.filter((item) => item.kind === "screenshot").length,
+    clip: filtered.filter((item) => item.kind === "clip").length,
   };
   const type = filter.type ?? "all";
   const typed = type === "all" ? filtered : filtered.filter((item) => item.kind === type);
@@ -761,6 +882,7 @@ export function scopeMentionCandidates(
   voice: VoiceSessionLike | null,
   screenshots: ScreenshotService | null,
   input: { scope: ConversationScope; q?: string; limit?: number },
+  options: { includeClips?: boolean } = {},
 ): { scope: ConversationScope; items: MentionCandidate[] } {
   const limit = Math.max(1, Math.min(100, input.limit ?? 30));
   const needle = input.q?.trim().toLowerCase() ?? "";
@@ -781,14 +903,14 @@ export function scopeMentionCandidates(
     candidates.push(item);
   };
 
-  // In-scope records first (notes, recordings, screenshots)
-  const scopedRecs = scopeRecords(store, voice, screenshots, { scope: input.scope, filter: { mode: "all", q: input.q, limit: 60 } });
+  // In-scope records first (notes, recordings, screenshots, video clips)
+  const scopedRecs = scopeRecords(store, voice, screenshots, { scope: input.scope, filter: { mode: "all", q: input.q, limit: 60 } }, options);
   for (const rec of scopedRecs.items) {
     push({
       kind: rec.kind,
       targetId: rec.id,
       label: rec.title,
-      detail: [rec.workTitle, rec.resourceLabel].filter(Boolean).join(" · ") || (rec.kind === "note" ? "笔记" : rec.kind === "recording" ? "录音" : "截图"),
+      detail: [rec.workTitle, rec.resourceLabel].filter(Boolean).join(" · ") || (rec.kind === "note" ? "笔记" : rec.kind === "recording" ? "录音" : rec.kind === "clip" ? "片段" : "截图"),
       inScope: true,
       workId: rec.workId,
       unitKind: rec.unitKind,
@@ -904,9 +1026,9 @@ export function scopeMentionCandidates(
     }
   }
 
-  // Cross-scope notes/screenshots when user searches with q
+  // Cross-scope notes/screenshots/clips when user searches with q
   if (needle) {
-    const globalRecs = scopeRecords(store, voice, screenshots, { scope: { kind: "global" }, filter: { mode: "all", q: input.q, limit: 40 } });
+    const globalRecs = scopeRecords(store, voice, screenshots, { scope: { kind: "global" }, filter: { mode: "all", q: input.q, limit: 40 } }, options);
     for (const rec of globalRecs.items) {
       push({
         kind: rec.kind,

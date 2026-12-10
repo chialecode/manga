@@ -286,7 +286,7 @@ export async function runDictationSmoke(input: {
     await sleep(300); // real time: 等待录音悬浮窗完成初始加载后再停止录音
     await clickTestId(view, "record-stop");
     await waitUntil(view, `!document.querySelector('[data-testid="record-indicator"]')`, 5000);
-    await clickTestId(view, "dock-tab-chat");
+    await openDockKind(view, "chat");
 
     // 1b. Surface #1 (Chat Composer): solo RightAlt hold >= 250ms, menu bar stays hidden, recognizing capsule screenshot.
     await setField(view, "agent-composer", "");

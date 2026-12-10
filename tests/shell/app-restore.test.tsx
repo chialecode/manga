@@ -22,6 +22,7 @@ function installHost(store: Store, extra: Record<string, (input: Record<string, 
   const work = { id: "w1", title: "合成作品", author: "合成作者", mediaKind: "comic", shelf: "reading", coverId: null, lastResource: null, progress: 0, finishedCount: 0, resourceCount: 0, linked: false, createdAt: "2026-01-01T00:00:00.000Z", lastOpenedAt: null };
   // The sidebar lists the conversation the store holds now: the table the synthetic host answers from follows it.
   const table: SessionRow[] = [];
+  let shell = { ...DEFAULT_SHELL_PREFERENCE, dock: { ...DEFAULT_SHELL_PREFERENCE.dock } };
   const context = contextHandlers({ facets: ["agent", "library", "settings"], sessions: table }).handlers;
   window.manga = {
     async state() {
@@ -44,9 +45,14 @@ function installHost(store: Store, extra: Record<string, (input: Record<string, 
             runs: store.runs,
             notes: [],
             resources: [],
-            shell: DEFAULT_SHELL_PREFERENCE,
+            shell,
           },
         };
+      }
+      if (body.commandId === "settings.setShell") {
+        const next = body.input as { dock?: Partial<typeof shell.dock> } | undefined;
+        if (next?.dock) shell = { ...shell, dock: { ...shell.dock, ...next.dock } };
+        return { status: "ok" as const, value: shell };
       }
       // A library with a work does not send the user to the library paths page at start.
       if (body.commandId === "works.list") return { status: "ok" as const, value: { items: [work], total: 1, nextCursor: null } };
@@ -122,7 +128,7 @@ describe("App restore", () => {
     const dockBesideConv = within(screen.getByTestId("shell-dock"));
     expect(dockBesideConv.getByTestId("dock-panel").getAttribute("data-chat-hidden")).toBe("true");
     expect(dockBesideConv.queryByTestId("dock-tab-chat")).toBeNull();
-    expect(dockBesideConv.getByTestId("dock-tab-all").getAttribute("aria-pressed")).toBe("true");
+    expect(dockBesideConv.getByTestId("dock-tab-all").getAttribute("aria-selected")).toBe("true");
     const agentPage = () => within(screen.getByTestId("page-agent"));
     // Pure AI composer has no mode switcher.
     expect(agentPage().queryByTestId("chat-mode-note")).toBeNull();
@@ -134,6 +140,7 @@ describe("App restore", () => {
     // On another tab the same conversation is the copilot in the dock (the library's overview is one click away on the home view).
     await user.click(screen.getByTestId("sidebar-entry-library"));
     const pane = () => within(screen.getByTestId("shell-dock"));
+    await user.click(pane().getByTestId("dock-tab-chat"));
     await waitFor(() => expect(pane().getByTestId("bubble-user-u-run-1").textContent).toContain("slow-smoke-prompt"));
     await user.click(pane().getByTestId("agent-stop"));
     await waitFor(() => expect(store.run?.status).toBe("cancelled"));
@@ -162,6 +169,7 @@ describe("App restore", () => {
     const user = userEvent.setup();
     render(<App />);
     await waitFor(() => expect(screen.getByTestId("page-library")).toBeTruthy());
+    await user.click(within(screen.getByTestId("shell-dock")).getByTestId("dock-tab-chat"));
     await waitFor(() => expect(screen.getByTestId("conversation-bar")).toBeTruthy());
     expect(screen.queryByTestId("chat-list")).toBeNull();
     expect(screen.queryByTestId("chat-new")).toBeNull();

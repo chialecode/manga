@@ -671,6 +671,16 @@ export class ConversationService {
         }
       } else if (ref.kind === "work") {
         workId ??= ref.targetId;
+      } else if (ref.kind === "clip") {
+        const clip = sqlite.prepare("SELECT work_id, unit_kind, unit_type, unit_number, unit_label FROM video_clips WHERE id = ?").get(ref.targetId) as
+          { work_id: string | null; unit_kind: string | null; unit_type: string | null; unit_number: number | null; unit_label: string | null } | undefined;
+        if (clip) {
+          workId ??= clip.work_id;
+          unitKind ??= clip.unit_kind;
+          ordinalType ??= clip.unit_type;
+          ordinalNumber ??= clip.unit_number;
+          ordinalLabel ??= clip.unit_label;
+        }
       }
 
       normalized.push({

@@ -485,6 +485,9 @@ export function libraryModule(app: LibraryHost): MangaModule {
         if (input.items.some((item) => item.kind === "note") && !app.runtime.gateway.has("notes.tags")) {
           throw new MangaError("CAPABILITY_UNAVAILABLE", "notes module is disabled");
         }
+        if (input.items.some((item) => item.kind === "clip") && !app.runtime.gateway.has("clip.tags")) {
+          throw new MangaError("CAPABILITY_UNAVAILABLE", "video module is disabled");
+        }
         const result = batchUpdateTags(app.store, input);
         if (result.updated > 0) {
           app.notify("records.tagsChanged", {

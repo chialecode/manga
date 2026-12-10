@@ -1021,6 +1021,8 @@ describe("notes in the message list: four kinds of source (A-48)", () => {
         "metadata.candidates": () => ({ candidates: [] }),
       });
       render(<App />);
+      await waitFor(() => expect(screen.getByTestId("shell-dock")).toBeTruthy());
+      openDockKind("chat");
       await waitFor(() => expect(within(screen.getByTestId("shell-dock")).getByTestId("bubble-source-reg")).toBeTruthy());
       fireEvent.click(within(screen.getByTestId("shell-dock")).getByTestId("bubble-source-reg"));
       await waitFor(() => expect(screen.getByTestId("comic-reader")).toBeTruthy());
@@ -1052,6 +1054,7 @@ describe("notes in the message list: four kinds of source (A-48)", () => {
       comicHost([region]);
       render(<App />);
       await waitFor(() => expect(screen.getByTestId("shell-dock")).toBeTruthy());
+      openDockKind("chat");
       const pane = () => within(screen.getByTestId("shell-dock"));
       await waitFor(() => expect(pane().getByTestId("bubble-source-reg")).toBeTruthy());
       const before = tabTitles();
@@ -1209,6 +1212,7 @@ describe("where a note can be written: a resource or a work, never nowhere (A-48
     render(<App />);
     await openShelf("comic");
     const pane = () => within(screen.getByTestId("shell-dock"));
+    openDockKind("chat");
     await waitFor(() => expect(pane().getByTestId("agent-composer")).toBeTruthy());
     expect(pane().queryByTestId("chat-mode-note")).toBeNull();
     expect(pane().getByTestId("agent-send").getAttribute("aria-label")).toBe(t("agent.send"));
