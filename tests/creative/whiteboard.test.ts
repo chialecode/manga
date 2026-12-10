@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { REF_KINDS, type VideoClipView, type WhiteboardChangedNotice } from "@manga/contracts";
 import { describeObject } from "../../packages/app-core/src/creative/objects.ts";
 import { startApp } from "../helpers/app.ts";
 import { seedComic, seedVideo } from "../helpers/media-seed.ts";
@@ -349,5 +350,80 @@ describe("whiteboards (AT-26)", () => {
     db.prepare("DELETE FROM capture_sessions WHERE id = ?").run(capEpisode);
     const afterDelete = await get(ctx, boardId);
     expect(afterDelete.refs["rec-ep"]).toMatchObject({ state: "missing", label: "白板动画 · 第 1 集" });
+  });
+
+  it("supports clip references with temporal opens target, missing fallback, and disabled video module state", async () => {
+    expect(REF_KINDS).toContain("clip");
+    const ctx = await boot();
+    const video = seedVideo(ctx.app, {
+      title: "clip-ep01.mp4",
+      durationMs: 60_000,
+      ordinal: { type: "episode", number: 1, label: "第 1 话" },
+      probe: true,
+    });
+    const clip = ok<{ clip: VideoClipView }>(await run(ctx, "clip.create", {
+      resourceId: video.resourceId,
+      inMs: 12_000,
+      outMs: 25_000,
+      title: "开场打斗镜头",
+    })).clip;
+    const { boardId } = await board(ctx);
+
+    await edit(ctx, boardId, [
+      { type: "addNode", id: "clip-ref", kind: "ref", x: 100, y: 120, data: { refKind: "clip", targetId: clip.id } },
+    ]);
+    const doc = await get(ctx, boardId);
+    expect(doc.refs["clip-ref"]).toMatchObject({
+      state: "ok",
+      label: "开场打斗镜头",
+      opens: {
+        resourceId: video.resourceId,
+        mediaKind: "video",
+        workId: video.workId,
+        position: { kind: "temporal", startMs: 12_000 },
+      },
+    });
+    // Missing clip target is rejected on add.
+    expect((await run(ctx, "whiteboard.edit", {
+      boardId,
+      actions: [{ type: "addNode", kind: "ref", x: 0, y: 0, data: { refKind: "clip", targetId: "vclip_missing" } }],
+    })).error?.code).toBe("NOT_FOUND");
+
+    // Disabling the video module marks clip refs as disabled without losing the node.
+    ok(await run(ctx, "settings.setModule", { featureId: "video", enabled: false }));
+    expect((await get(ctx, boardId)).refs["clip-ref"]).toMatchObject({ state: "disabled", label: "开场打斗镜头" });
+    ok(await run(ctx, "settings.setModule", { featureId: "video", enabled: true }));
+
+    // Deleting the clip marks the ref missing while preserving its stored label.
+    ok(await run(ctx, "clip.delete", { clipId: clip.id }));
+    expect((await get(ctx, boardId)).refs["clip-ref"]).toMatchObject({ state: "missing", label: "开场打斗镜头" });
+  });
+
+  it("emits whiteboard.changed notices on create, edit, undo, redo, rename, and delete", async () => {
+    const ctx = await boot();
+    const notices: WhiteboardChangedNotice[] = [];
+    ctx.app.onNotice((notice) => {
+      if (notice.topic === "whiteboard.changed") {
+        notices.push(notice.payload as unknown as WhiteboardChangedNotice);
+      }
+    });
+
+    const project = ok<{ id: string }>(await run(ctx, "project.create", { name: "通知项目" }));
+    const created = ok<{ board: { id: string } }>(await run(ctx, "whiteboard.create", { projectId: project.id, title: "通知白板" })).board;
+    await edit(ctx, created.id, [card("c1", 20, 40)]);
+    ok(await run(ctx, "whiteboard.setViewport", { boardId: created.id, viewport: { x: 10, y: 20, zoom: 1.5 } }));
+    ok(await run(ctx, "whiteboard.undo", { boardId: created.id }));
+    ok(await run(ctx, "whiteboard.redo", { boardId: created.id }));
+    ok(await run(ctx, "whiteboard.rename", { boardId: created.id, title: "改名白板" }));
+    ok(await run(ctx, "whiteboard.delete", { boardId: created.id }));
+
+    expect(notices).toEqual([
+      { boardId: created.id, projectId: project.id, action: "created" },
+      { boardId: created.id, projectId: project.id, action: "edited" },
+      { boardId: created.id, projectId: project.id, action: "undone" },
+      { boardId: created.id, projectId: project.id, action: "redone" },
+      { boardId: created.id, projectId: project.id, action: "renamed" },
+      { boardId: created.id, projectId: project.id, action: "deleted" },
+    ]);
   });
 });

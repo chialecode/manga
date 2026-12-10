@@ -8,7 +8,8 @@ const size = finite.min(16).max(20_000);
 /** What a board or map can hold a reference to, and what can sit inside another object (CRE-04). */
 export const EMBED_KINDS = ["note", "whiteboard", "mindmap"] as const;
 export type EmbedKind = (typeof EMBED_KINDS)[number];
-export const REF_KINDS = ["work", "resource", "anchor", "note", "recording", "excerpt", "whiteboard", "mindmap", "draft", "roughcut", "screenshot"] as const;
+export const REF_KINDS = ["work", "resource", "anchor", "note", "recording", "excerpt", "whiteboard", "mindmap", "draft", "roughcut", "screenshot", "clip"] as const;
+export type RefKind = (typeof REF_KINDS)[number];
 export const EMBED_MODES = ["live", "snapshot"] as const;
 export const EMBED_STATES = ["valid", "deleted", "disabled", "denied", "cycle"] as const;
 export type EmbedState = (typeof EMBED_STATES)[number];
@@ -89,4 +90,18 @@ export const CanvasCommandInputs = {
   "embed.remove": z.object({ sourceKind: z.enum(EMBED_KINDS), sourceId: id, slot: z.string().min(1).max(256) }).strict(),
   "embed.refresh": z.object({ sourceKind: z.enum(EMBED_KINDS), sourceId: id, slot: z.string().min(1).max(256) }).strict(),
   "embed.backlinks": z.object({ targetKind: z.enum(EMBED_KINDS), targetId: id }).strict(),
+};
+
+/** Real-time notification emitted when a whiteboard is created, edited, undone, redone, renamed, or deleted. */
+export type WhiteboardChangedNotice = {
+  boardId: string;
+  projectId: string | null;
+  action: "created" | "edited" | "undone" | "redone" | "renamed" | "deleted";
+};
+
+/** Real-time notification emitted when a draft is saved, restored, adopted, undone, renamed, or deleted. */
+export type DraftChangedNotice = {
+  draftId: string;
+  projectId: string | null;
+  action: "saved" | "restored" | "adopted" | "undone" | "renamed" | "deleted";
 };
