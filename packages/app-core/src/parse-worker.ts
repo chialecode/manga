@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { createInterface } from "node:readline";
 import { MangaError } from "@manga/contracts";
 import { parseDocument } from "./domain/formats.ts";
-import { decodeTextBuffer, normalizeText } from "./domain/text.ts";
+import { decodeTextBuffer, normalizeText, type TextEncoding } from "./domain/text.ts";
 
 type WorkerMessage = {
   type: string;
@@ -11,7 +11,7 @@ type WorkerMessage = {
   bytes?: number[];
   filePath?: string;
   format?: "txt" | "epub" | "mobi" | "pdf" | "auto";
-  encoding?: "utf-8" | "utf-16le";
+  encoding?: TextEncoding;
   delayMs?: number;
 };
 
@@ -52,9 +52,9 @@ async function handle(job: WorkerMessage, signal: AbortSignal): Promise<unknown>
     return encodeAssets(await parseDocument(bytes, { format: job.format, encoding: job.encoding, signal }));
   }
   const bytes = Uint8Array.from(job.bytes ?? []);
-  const decoded = decodeTextBuffer(bytes, job.encoding ?? "utf-8");
+  const decoded = decodeTextBuffer(bytes, job.encoding ?? "auto");
   const normalized = normalizeText(decoded.text);
-  return { kind: "text", bom: decoded.bom, normalized: normalized.normalized, parserVersion: normalized.parserVersion };
+  return { kind: "text", bom: decoded.bom, encoding: decoded.encoding, normalized: normalized.normalized, parserVersion: normalized.parserVersion };
 }
 
 const rl = createInterface({ input: process.stdin });

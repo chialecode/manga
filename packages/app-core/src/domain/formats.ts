@@ -1,6 +1,7 @@
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { MangaError, NORMALIZATION_V1, PARSER_CANDIDATES } from "@manga/contracts";
-import { codePointLength, normalizeText, sliceCodePoints } from "./text.ts";
+import { codePointLength, decodeTextBuffer, normalizeText, sliceCodePoints, type TextEncoding } from "./text.ts";
+import { splitTxtChapters } from "./txt-chapters.ts";
 import type { PdfPageRender, PdfRenderItem } from "./page-render.ts";
 
 /** One PDF.js text item mapped onto the part's normalized text. `offset` is a code-point index and is omitted when normalization would merge across items. */
@@ -18,6 +19,8 @@ export type ParsedPart = {
   placements?: Array<{ assetId: string; offset: number; width?: number; height?: number }>;
   /** Absolute position of the part in the source document (page number, spine index). */
   index?: number;
+  /** Starting code-point offset in the unsplit normalized TXT document, for legacy "body" migration. */
+  sourceOffset?: number;
   /** Raw markup retained for fixed-layout pages so the renderer can show the actual page. */
   sourceHref?: string;
   /** EPUB fixed-layout page model. PDF pages are drawn by PDF.js and do not store this list. */
@@ -976,35 +979,37 @@ export async function parsePdfBytes(bytes: Uint8Array, options: { signal?: Abort
   return parsePdfDocument(bytes, options);
 }
 
-export async function parseDocument(bytes: Uint8Array, options: { format?: "txt" | "epub" | "mobi" | "pdf" | "auto"; encoding?: "utf-8" | "utf-16le"; signal?: AbortSignal } = {}): Promise<ParsedDocument> {
+export async function parseDocument(bytes: Uint8Array, options: { format?: "txt" | "epub" | "mobi" | "pdf" | "auto"; encoding?: TextEncoding; signal?: AbortSignal } = {}): Promise<ParsedDocument> {
   const format = !options.format || options.format === "auto" ? sniffFormat(bytes) : options.format;
   if (format === "pdf") return parsePdfBytes(bytes, { signal: options.signal });
   return parseDocumentBytes(bytes, options);
 }
 
-export function parseTextBytes(bytes: Uint8Array, encoding: "utf-8" | "utf-16le" = "utf-8"): ParsedDocument {
+export function parseTextBytes(bytes: Uint8Array, encoding: TextEncoding = "auto"): ParsedDocument {
   const parserId = PARSER_CANDIDATES.find((item) => item.format === "txt")!.id;
-  let decoded: string;
-  let bom = false;
-  try {
-    if (encoding === "utf-16le" || (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe)) {
-      bom = bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe;
-      decoded = new TextDecoder("utf-16le", { fatal: true }).decode(bom ? bytes.subarray(2) : bytes);
-    } else {
-      bom = bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
-      decoded = new TextDecoder("utf-8", { fatal: true }).decode(bom ? bytes.subarray(3) : bytes);
-    }
-  } catch (error) {
-    throw new MangaError("VALIDATION_ERROR", "text encoding failed; choose UTF-8 or UTF-16LE instead of replacing characters", { cause: error, details: { encoding } });
-  }
-  const normalized = normalizeText(decoded);
+  const decoded = decodeTextBuffer(bytes, encoding);
+  const normalized = normalizeText(decoded.text);
+  const firstNl = normalized.normalized.indexOf("\n");
+  const firstLine = firstNl < 0
+    ? normalized.normalized.slice(0, 80)
+    : normalized.normalized.slice(0, Math.min(firstNl, 80));
+  const split = splitTxtChapters(normalized.normalized, normalized.parserVersion);
   return {
     format: "txt",
-    title: normalized.normalized.split("\n")[0]?.slice(0, 80) || "txt",
+    title: firstLine || "txt",
     parserId,
-    parts: [{ id: "body", normalized: normalized.normalized, kind: "text", parserVersion: normalized.parserVersion }],
-    toc: [{ label: "正文", partId: "body" }],
-    traits: { bom, encoding: bom && bytes[0] === 0xff ? "utf-16le" : encoding, normalization: NORMALIZATION_V1, candidate: true, accepted: false },
+    parts: split.parts,
+    toc: split.toc,
+    traits: {
+      bom: decoded.bom,
+      encoding: decoded.encoding,
+      requestedEncoding: encoding,
+      chaptered: split.chaptered,
+      chapters: split.chaptered ? split.parts.length : 0,
+      normalization: NORMALIZATION_V1,
+      candidate: true,
+      accepted: false,
+    },
     warnings: [],
   };
 }
@@ -1016,18 +1021,19 @@ export function sniffFormat(bytes: Uint8Array): "txt" | "epub" | "mobi" | "pdf" 
   const sample = bytes.subarray(0, Math.min(bytes.length, 4096));
   let nuls = 0;
   for (const byte of sample) if (byte === 0) nuls += 1;
-  if (nuls > sample.length / 20 && !(bytes[0] === 0xff && bytes[1] === 0xfe)) {
+  const hasUtf16Bom = bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff));
+  if (nuls > sample.length / 20 && !hasUtf16Bom) {
     throw new MangaError("UNSUPPORTED_FORMAT", "unrecognized binary document");
   }
   return "txt";
 }
 
-export function parseDocumentBytes(bytes: Uint8Array, options: { format?: "txt" | "epub" | "mobi" | "pdf" | "auto"; encoding?: "utf-8" | "utf-16le" } = {}): ParsedDocument {
+export function parseDocumentBytes(bytes: Uint8Array, options: { format?: "txt" | "epub" | "mobi" | "pdf" | "auto"; encoding?: TextEncoding } = {}): ParsedDocument {
   const format = !options.format || options.format === "auto" ? sniffFormat(bytes) : options.format;
   if (format === "epub") return parseEpubBytes(bytes);
   if (format === "mobi") return parseMobiBytes(bytes);
   if (format === "pdf") throw new MangaError("UNSUPPORTED_FORMAT", "pdf parsing is asynchronous; use parseDocument");
-  return parseTextBytes(bytes, options.encoding ?? "utf-8");
+  return parseTextBytes(bytes, options.encoding ?? "auto");
 }
 
 export function documentLength(part: { normalized: string }): number {
