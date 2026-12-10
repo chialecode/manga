@@ -160,3 +160,57 @@ export type RoughcutExportView = {
   createdAt: string;
   updatedAt: string;
 };
+
+/** Sources aggregated into the Rough Cut right-sidebar clip bin, in default priority order. */
+export const ROUGHCUT_CANDIDATE_SOURCES = [
+  "clip",
+  "note_range",
+  "voice_segment",
+  "sibling_cut",
+  "note_point",
+  "screenshot",
+  "episode",
+] as const;
+export type RoughcutCandidateSource = (typeof ROUGHCUT_CANDIDATE_SOURCES)[number];
+
+/** One video clip candidate surfaced in a Rough Cut's right-sidebar clip bin. */
+export type RoughcutCandidate = {
+  id: string;
+  source: RoughcutCandidateSource;
+  sourceRecordId: string;
+  resourceId: string;
+  resourceRevisionId: string;
+  workId: string | null;
+  workTitle: string | null;
+  resourceLabel: string;
+  unitLabel: string | null;
+  inMs: number;
+  outMs: number;
+  durationMs: number;
+  sourceDurationMs: number | null;
+  /** True when derived from a point timestamp (note point or video screenshot) with a default window. */
+  isPointDefault: boolean;
+  title: string;
+  preview: string;
+  tags: string[];
+  /** True when the target rough cut already contains a clip with matching resource and time range. */
+  alreadyInCut: boolean;
+  available: boolean;
+  createdAt: string;
+};
+
+/** Response payload for `roughcut.candidates`. */
+export type RoughcutCandidatesResult = {
+  cutId: string;
+  projectId: string | null;
+  counts: Record<RoughcutCandidateSource | "all", number>;
+  availableTags: Array<{ tag: string; count: number }>;
+  items: RoughcutCandidate[];
+};
+
+/** Real-time notification emitted when a rough cut sequence changes (`roughcut.edit`, `undo`, `redo`, `rename`, or proposal commit). */
+export type RoughcutChangedNotice = {
+  cutId: string;
+  projectId: string | null;
+  action: "edit" | "undo" | "redo" | "rename" | "proposal";
+};

@@ -284,6 +284,7 @@ describe("the dock after its conversation was deleted", () => {
       "agent.getRun": () => ({ status: "running" }),
     });
     render(<App />);
+    await userEvent.click(await within(await screen.findByTestId("shell-dock")).findByTestId("dock-tab-chat"));
     await screen.findByTestId("conversation-bar");
     await waitFor(() => expect(host.of("conversation.current").length).toBeGreaterThan(0));
     const before = host.of("conversation.current").length;
@@ -312,6 +313,7 @@ describe("the dock after its conversation was deleted", () => {
       "agent.getRun": () => ({ status: "running" }),
     });
     render(<App />);
+    await userEvent.click(await within(await screen.findByTestId("shell-dock")).findByTestId("dock-tab-chat"));
     await screen.findByTestId("conversation-bar");
     await waitFor(() => expect(host.of("conversation.current").length).toBeGreaterThan(0));
     const before = host.of("conversation.current").length;
@@ -366,6 +368,7 @@ describe("the dock after its conversation was deleted", () => {
       "agent.getRun": () => ({ status: "running" }),
     });
     render(<App />);
+    await userEvent.click(await within(await screen.findByTestId("shell-dock")).findByTestId("dock-tab-chat"));
     await userEvent.click(await screen.findByTestId("context-open-prj_1"));
     await waitFor(() => expect(screen.getByTestId("page-project")).toBeTruthy());
     await waitFor(() => expect(host.of("conversation.current").some((call) => call.input.contextId === "prj_1")).toBe(true));

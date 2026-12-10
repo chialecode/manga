@@ -151,6 +151,25 @@ export const LibraryPackageManifestSchema = z.object({
     source_page_index: z.number().int().nonnegative().nullable().optional(),
     source_page_count: z.number().int().nonnegative().nullable().optional(),
   }).strict()).max(250000).optional(),
+  /** Standalone saved video clips (schema v21). Optional so packages written before v21 still import. */
+  videoClips: z.array(z.object({
+    id,
+    work_id: id.nullable(),
+    resource_id: id,
+    resource_revision_id: id,
+    in_ms: z.number().int().nonnegative(),
+    out_ms: z.number().int().positive(),
+    title: z.string().max(200),
+    note: z.string().max(2000),
+    tags_json: json.optional(),
+    unit_kind: z.string().nullable().optional(),
+    unit_type: z.string().nullable().optional(),
+    unit_number: z.number().nullable().optional(),
+    unit_label: z.string().nullable().optional(),
+    source_duration_ms: z.number().int().nonnegative().nullable().optional(),
+    created_at: z.string(),
+    updated_at: z.string(),
+  }).strict().refine((row) => row.out_ms > row.in_ms, "out_ms must be greater than in_ms")).max(250000).optional(),
   /** Host-specific file locations. Optional so packages written before they were recorded still import. */
   fileLocations: z.array(z.object({
     id,
@@ -196,7 +215,7 @@ export type LibraryPackageManifest = z.infer<typeof LibraryPackageManifestSchema
 export const PackageImportStrategySchema = z.enum(["skip", "replace", "duplicate"]);
 export type PackageImportStrategy = z.infer<typeof PackageImportStrategySchema>;
 
-export const PACKAGE_ROW_KINDS = ["work", "resource", "resource_revision", "object", "anchor", "ref", "progress", "capture", "bookmark", "project"] as const;
+export const PACKAGE_ROW_KINDS = ["work", "resource", "resource_revision", "object", "anchor", "ref", "progress", "capture", "bookmark", "clip", "project"] as const;
 export type PackageRowKind = (typeof PACKAGE_ROW_KINDS)[number];
 
 export const PackageConflictSchema = z.object({
@@ -219,6 +238,8 @@ export const PackagePreviewSchema = z.object({
     refs: z.number().int().nonnegative(),
     progress: z.number().int().nonnegative(),
     attachments: z.number().int().nonnegative(),
+    /** Saved standalone video clips in the package (schema v21). Absent from packages with none. */
+    videoClips: z.number().int().nonnegative().optional(),
     /** Projects the package holds. Absent from a package that has none. */
     projects: z.number().int().nonnegative().optional(),
   }).strict(),

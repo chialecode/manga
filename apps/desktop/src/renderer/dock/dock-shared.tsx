@@ -6,13 +6,34 @@ import type { DockRecordFilterMode } from "./use-scope-records.ts";
 
 type T = Translator["t"];
 
-/** A request to bring one card of a kind view into sight (a row of the `全部` list was clicked). */
+/** A request to bring one card of a peer tab into sight (a row of the `全部` list or a toast action was clicked). */
 export type DockCardFocus = { id: string; nonce: number };
+
+/** A video moment or interval sent from a dock card (note, screenshot, or clip) to the `AddToRoughcut` dialog. */
+export type DockRoughcutTarget = {
+  resourceId: string;
+  revisionId?: string | null;
+  title: string;
+  durationMs: number | null;
+  currentMs: number;
+  interval: { startMs: number; endMs: number } | null;
+};
+
+/** Whether the scope filter dropdown offers more than one distinct level in this dock scope. */
+export function shouldShowScopeFilter(dockScope: DockScope): boolean {
+  if (dockScope.scope.kind === "resource") return false;
+  if (dockScope.scope.kind === "work") return Boolean(dockScope.resourceId);
+  return Boolean(dockScope.workId || dockScope.resourceId);
+}
 
 /** The filter mode that can actually apply in this scope: `当前集` needs an open resource, `当前作品` a work. */
 export function effectiveFilterMode(mode: DockRecordFilterMode, dockScope: DockScope): DockRecordFilterMode {
+  if (dockScope.scope.kind === "resource") return "all";
   const canWork = Boolean(dockScope.workId);
   const canUnit = Boolean(dockScope.resourceId);
+  if (dockScope.scope.kind === "work") {
+    return mode === "unit" && canUnit ? "unit" : "all";
+  }
   if (mode === "unit" && !canUnit) return canWork ? "work" : "all";
   if (mode === "work" && !canWork) return "all";
   return mode;
@@ -54,8 +75,9 @@ export function recordsFilter(
 }
 
 /**
- * The one scope filter of the dock's `全部` tab (`整个空间` / `当前作品` / `当前集`), shared by every kind chip so it is
- * chosen once. Hidden when only `整个空间` applies (no work and no resource on screen).
+ * The scope filter shared across the dock's asset tabs.
+ * Hidden on standalone files (`resource`) and Work Home (`work` without an active episode) where only one level exists;
+ * on an episode reader (`work` with an active resource), offers `当前作品` (`all`) vs `当前集` (`unit`).
  */
 export function ScopeFilterSelect(props: {
   t: T;
@@ -64,9 +86,10 @@ export function ScopeFilterSelect(props: {
   onChange: (mode: DockRecordFilterMode) => void;
 }) {
   const { t, dockScope } = props;
+  if (!shouldShowScopeFilter(dockScope)) return null;
+  const isWorkScope = dockScope.scope.kind === "work";
   const canWork = Boolean(dockScope.workId);
   const canUnit = Boolean(dockScope.resourceId);
-  if (!canWork && !canUnit) return null;
   return (
     <select
       className="dock-state-select dock-scope-filter"
@@ -76,9 +99,18 @@ export function ScopeFilterSelect(props: {
       value={effectiveFilterMode(props.mode, dockScope)}
       onChange={(event) => props.onChange(event.target.value as DockRecordFilterMode)}
     >
-      <option value="all">{t("dock.filter.all")}</option>
-      {canWork ? <option value="work">{t("dock.filter.work")}</option> : null}
-      {canUnit ? <option value="unit">{t("dock.filter.unit")}</option> : null}
+      {isWorkScope ? (
+        <>
+          <option value="all">{t("dock.filter.work")}</option>
+          <option value="unit">{t("dock.filter.unit")}</option>
+        </>
+      ) : (
+        <>
+          <option value="all">{t("dock.filter.all")}</option>
+          {canWork ? <option value="work">{t("dock.filter.work")}</option> : null}
+          {canUnit ? <option value="unit">{t("dock.filter.unit")}</option> : null}
+        </>
+      )}
     </select>
   );
 }

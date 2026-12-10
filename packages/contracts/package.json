@@ -17,6 +17,7 @@
     "./canvas": "./src/inputs-canvas.ts",
     "./roughcut": "./src/roughcut.ts",
     "./roughcut-inputs": "./src/inputs-roughcut.ts",
+    "./clips": "./src/inputs-clips.ts",
     "./copy": "./src/inputs-copy.ts",
     "./research": "./src/inputs-research.ts",
     "./semantic": "./src/inputs-semantic.ts",

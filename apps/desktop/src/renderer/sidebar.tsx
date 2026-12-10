@@ -161,8 +161,9 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
 
   const done = () => props.onDone?.();
   /**
-   * Opens a thing in the context it belongs to; a card goes first, so it is not left standing over what opens. The home opens a conversation or a note
-   * at its place, with the thing in the right dock (A-148); the views of their own kind open them in the main area, and so does "在后台打开".
+   * Opens a thing in the context it belongs to; a card goes first, so it is not left standing over what opens. In Home, project items
+   * (including project conversations) open directly in the main area (A-159), while work/resource companion items open at their place
+   * with the right dock focused on them; dedicated left-rail kind views always open in the main area, and so does "在后台打开".
    */
   const open = (item: SidebarItem, options?: { background?: boolean }) => {
     done();
@@ -172,7 +173,7 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
       return;
     }
     const found = { open: item.open, contextId: item.contextId, title: item.title };
-    if (view === "home" && item.open.place && !options?.background) { void s.open.atPlace(found); return; }
+    if (view === "home" && item.open.place && item.open.place.kind !== "project" && !options?.background) { void s.open.atPlace(found); return; }
     void s.open.item(found, options);
   };
 

@@ -187,8 +187,11 @@ export function App() {
   }, [reconcile]);
 
   const upgradeTold = useRef(false);
+  const refreshGen = useRef(0);
   const refresh = useCallback(async (): Promise<void> => {
+    const gen = ++refreshGen.current;
     const state = await window.manga.state();
+    if (gen !== refreshGen.current) return;
     setHost(state);
     // The move of an old profile at this start (计划 4.9) is told once: done, or why the old place is still in use.
     const upgrade = state.layout.upgrade;
@@ -197,8 +200,10 @@ export function App() {
       latest.current.setNotice(upgrade.state === "failed" ? latest.current.t("general.upgradeFailed", { reason: upgrade.reason ?? "—" }) : latest.current.t("general.upgradeMoved"));
     }
     const ws = await attempt("workspace.get");
+    if (gen !== refreshGen.current) return;
     if (ws.ok) setWorkspace(ws.value);
     const st = await attempt("settings.get");
+    if (gen !== refreshGen.current) return;
     if (st.ok) setSettings(st.value);
     setShelfKey((key) => key + 1);
   }, []);

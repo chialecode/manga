@@ -161,3 +161,22 @@ export const agentSessionRefs = sqliteTable("agent_session_refs", {
   ordinalLabel: text("ordinal_label"),
   addedAt: text("added_at").notNull(),
 });
+
+export const videoClips = sqliteTable("video_clips", {
+  id: text("id").primaryKey(),
+  workId: text("work_id"),
+  resourceId: text("resource_id").notNull(),
+  resourceRevisionId: text("resource_revision_id").notNull(),
+  inMs: integer("in_ms").notNull(),
+  outMs: integer("out_ms").notNull(),
+  title: text("title").notNull(),
+  note: text("note").notNull(),
+  tagsJson: text("tags_json").notNull(),
+  unitKind: text("unit_kind"),
+  unitType: text("unit_type"),
+  unitNumber: real("unit_number"),
+  unitLabel: text("unit_label"),
+  sourceDurationMs: integer("source_duration_ms"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});

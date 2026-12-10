@@ -46,6 +46,8 @@ export const TOOL_DESCRIPTIONS: Record<string, string> = {
   "log.query": "按类别、结果、时间与关键字读取操作日志，了解用户、Agent 与系统做过哪些改动；日志不含正文与凭据。",
   "screenshot.list": "列出一个已授权资源的截图（时间或页、字幕文本、尺寸）；不含图像与本机路径，也不会给出用户尚未看到的时刻。",
   "screenshot.get": "读取一张截图的来源与当时的字幕文本；不含图像与本机路径，用户尚未看到的时刻读不到。",
+  "clip.list": "列出一个已授权视频资源的已保存片段（起止时间、标题、备注与标签）；不含本机路径，也不会给出终点超出用户已看范围的片段。",
+  "clip.get": "读取一条已保存视频片段的起止时间、标题、备注与标签；不含本机路径，终点超出用户已看范围的片段读不到。",
   "danmaku.around": "读取一部视频在某个时刻附近已缓存的弹幕：条数与若干条文字（来自弹弹play开放弹幕网络）。只读本机缓存，不会联网；不会越过用户已看到的位置。",
   // The creative commands below are given only to a conversation of a project, and reach only that project (no projectId is asked for).
   "project.list": "读取本任务所属项目的名称、目标与各类对象的数量。",

@@ -14,7 +14,7 @@ import { resetVideoSupport } from "../../apps/desktop/src/renderer/readers/video
 import { createTranslator } from "@manga/i18n";
 import { installMatchMedia, installMediaElement, installPointerEvent, removeMatchMedia } from "../helpers/dom.ts";
 import { installHost } from "../helpers/app-host.ts";
-import { activeHost, closeFocusedTab, focusedTitle, openShelf, openWorkPage, showTab, tabNamed, tabTitles } from "../helpers/workspace-ui.ts";
+import { activeHost, closeFocusedTab, focusedTitle, openDockKind, openShelf, openWorkPage, showTab, tabNamed, tabTitles } from "../helpers/workspace-ui.ts";
 
 Element.prototype.scrollIntoView = () => {};
 
@@ -60,6 +60,7 @@ describe("AT-88 AT-122 the workspace under the settings stays where it is", () =
   it("returns to the same player, paused at the same place, without loading it again", async () => {
     const host = installHost();
     await openVideo();
+    openDockKind("chat");
     const player = element();
     // The viewer has watched to 42 s, paused, and typed a question that was not sent.
     act(() => media.advance(player, 42));
@@ -107,6 +108,7 @@ describe("AT-88 AT-122 the workspace under the settings stays where it is", () =
   it("a video that was playing when settings opened is paused and its place is saved", async () => {
     const host = installHost();
     await openVideo();
+    openDockKind("chat");
     const player = element();
     act(() => { void player.play(); });
     act(() => media.advance(player, 30));
@@ -252,6 +254,7 @@ describe("AT-87 AT-112 two contexts are two workspaces", () => {
   it("a project has its own tabs and conversation, and 最近 comes back as it was: the same player at the same place, the same draft", async () => {
     const host = creatorHost();
     await openVideo();
+    openDockKind("chat");
     const player = element();
     act(() => media.advance(player, 50));
     act(() => { player.dispatchEvent(new Event("pause")); });
@@ -280,13 +283,13 @@ describe("AT-87 AT-112 two contexts are two workspaces", () => {
     act(() => media.loaded(element(), 120));
     await waitFor(() => expect(shown(element())).toBe(true));
     await waitFor(() => expect(screen.getByTestId("conversation-title").textContent).toContain("合成动画"));
-    // Two-layer scope model: any tab inside a project reads the project's conversation lazily without eagerly calling session.open.
-    await waitFor(() => expect(host.of("conversation.current").some((call) => call.input.contextId === "prj_1" && (call.input.scope as { kind?: string; id?: string } | undefined)?.kind === "project")).toBe(true));
+    // Contextual work scope: a work reader inside a project binds directly to the work's own scope (while carrying contextId for target dialogs) without eagerly calling session.open.
+    await waitFor(() => expect(host.of("conversation.current").some((call) => call.input.contextId === "prj_1" && (call.input.scope as { kind?: string; id?: string } | undefined)?.kind === "work" && (call.input.scope as { kind?: string; id?: string } | undefined)?.id === "wv")).toBe(true));
     expect(host.of("session.open").filter((call) => call.input.contextId === "prj_1")).toHaveLength(0);
-    // The project's own page reads the project's current conversation without eagerly spawning an empty session.
+    // The project's own page reads the project's current conversation lazily without eagerly spawning an empty session.
     await showTab("合集解说");
     await waitFor(() => expect(screen.getByTestId("conversation-title").textContent).toContain("合集解说"));
-    await waitFor(() => expect(host.of("conversation.current").map((call) => call.input.contextId)).toContain("prj_1"));
+    await waitFor(() => expect(host.of("conversation.current").some((call) => call.input.contextId === "prj_1" && (call.input.scope as { kind?: string; id?: string } | undefined)?.kind === "project")).toBe(true));
     expect(host.of("session.open").filter((call) => call.input.contextId === "prj_1").map((call) => call.input.kind)).not.toContain("project");
     // The progress is the one the resource has: it opens where 最近 left it.
     const mine = element();
@@ -310,6 +313,7 @@ describe("AT-87 AT-112 two contexts are two workspaces", () => {
   it("the same resource open in a project and in 最近 is two players, each at its own place, and the saved place is the latest of either", async () => {
     const host = creatorHost();
     await openVideo();
+    openDockKind("chat");
     const first = element();
     act(() => media.advance(first, 64));
     act(() => { first.dispatchEvent(new Event("pause")); });

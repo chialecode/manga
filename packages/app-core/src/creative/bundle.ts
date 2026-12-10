@@ -215,6 +215,24 @@ export function snapshotOf(store: DrizzleStore, kind: ObjectKind, id: string, ta
     if (!text && row?.preview) { try { const preview = JSON.parse(row.preview) as { text?: string }; text = preview.text ?? ""; } catch { text = ""; } }
   } else if (kind === "work") {
     text = (sqlite.prepare("SELECT title FROM resources WHERE work_id = ? ORDER BY sort_key, created_at LIMIT 20").all(id) as Array<{ title: string }>).map((row) => row.title).join("\n");
+  } else if (kind === "clip") {
+    const row = sqlite.prepare("SELECT in_ms, out_ms, note, tags_json FROM video_clips WHERE id = ?").get(id) as
+      { in_ms: number; out_ms: number; note: string; tags_json?: string } | undefined;
+    if (row) {
+      const fmt = (ms: number) => {
+        const total = Math.max(0, Math.floor(ms / 1000));
+        const h = Math.floor(total / 3600);
+        const m = Math.floor((total % 3600) / 60);
+        const s = total % 60;
+        return `${h ? `${h}:` : ""}${String(m).padStart(h ? 2 : 1, "0")}:${String(s).padStart(2, "0")}`;
+      };
+      let tags: string[] = [];
+      try {
+        const parsed = JSON.parse(row.tags_json ?? "[]") as unknown;
+        if (Array.isArray(parsed)) tags = parsed.filter((t): t is string => typeof t === "string" && t.trim().length > 0);
+      } catch { tags = []; }
+      text = [`${fmt(row.in_ms)}–${fmt(row.out_ms)}`, row.note.trim(), tags.length ? tags.map((t) => `#${t}`).join(" ") : ""].filter(Boolean).join("\n");
+    }
   }
   return { kind, id, label: clip(found.label, 200), text: clip(text), takenAt };
 }

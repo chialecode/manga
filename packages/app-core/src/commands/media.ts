@@ -7,10 +7,11 @@ import type { DandanCredentials } from "../danmaku/sign.ts";
 import { DanmakuService, DANMAKU_MODULE, type CredentialSource } from "../danmaku/service.ts";
 import type { MangaProductApp } from "../product-app.ts";
 import { readCredential, saveCredential } from "../credentials.ts";
+import { matchesClipQuery, type VideoClipCreateInput, type VideoClipListInput, type VideoClipUpdateInput } from "../video-clips.ts";
 import { takeSecret } from "./connections.ts";
 
 /** What these commands use of the application. */
-export type MediaHost = Pick<MangaProductApp, "assertWritable" | "builtinDanmakuCredentials" | "comics" | "danmaku" | "extras" | "followFiles" | "grantOf" | "grants" | "materials" | "media" | "metadata" | "notify" | "runtime" | "secrets" | "store" | "suggestedQuery" | "uiFacets" | "vault" | "videos" | "voice">;
+export type MediaHost = Pick<MangaProductApp, "agentAccess" | "assertWritable" | "builtinDanmakuCredentials" | "clipForTask" | "clipVisible" | "comics" | "danmaku" | "extras" | "followFiles" | "grantOf" | "grants" | "materials" | "media" | "metadata" | "notify" | "runtime" | "secrets" | "store" | "suggestedQuery" | "uiFacets" | "vault" | "videoClips" | "videos" | "voice">;
 
 export function comicModule(app: MediaHost): MangaModule {
   const moduleId = "manga.comic";
@@ -205,6 +206,84 @@ export function videoModule(app: MediaHost): MangaModule {
         const input = envelope.input as { resourceId: string; resourceRevisionId: string; centerMs: number; beforeMs?: number; afterMs?: number; allowAhead?: boolean };
         const grant = readable(envelope, input.resourceId);
         return live(await app.materials.subtitleWindow(grant, input, signal), "subtitles were loading");
+      });
+      // Standalone saved A-B video clips (Schema v21). Edits belong to the owner; Agent reads are gated by `grants.canRead` and spoiler guard on `outMs`.
+      const ownerOnly = (envelope: CommandEnvelope): ScopeGrant => {
+        const grant = app.grantOf(envelope);
+        if (grant.access !== "owner") throw new MangaError("FORBIDDEN", "video clip edits belong to the owner");
+        return grant;
+      };
+      app.runtime.registerCommand(moduleId, "clip.create", (envelope) => {
+        ownerOnly(envelope);
+        app.assertWritable();
+        return { clip: app.videoClips.create(envelope.input as VideoClipCreateInput) };
+      });
+      app.runtime.registerCommand(moduleId, "clip.update", (envelope) => {
+        ownerOnly(envelope);
+        app.assertWritable();
+        return { clip: app.videoClips.update(envelope.input as VideoClipUpdateInput) };
+      });
+      app.runtime.registerCommand(moduleId, "clip.delete", (envelope) => {
+        ownerOnly(envelope);
+        app.assertWritable();
+        return app.videoClips.delete((envelope.input as { clipId: string }).clipId);
+      });
+      app.runtime.registerCommand(moduleId, "clip.tags", (envelope) => {
+        ownerOnly(envelope);
+        app.assertWritable();
+        const input = envelope.input as { clipId: string; tags: string[] };
+        return { clip: app.videoClips.setTags(input.clipId, input.tags) };
+      });
+      app.runtime.registerCommand(moduleId, "clip.list", (envelope) => {
+        const grant = app.grantOf(envelope);
+        const input = envelope.input as VideoClipListInput;
+        if (grant.access === "owner") return app.videoClips.list(input);
+        if (!input.resourceId) {
+          throw new MangaError("VALIDATION_ERROR", "a task names the resource whose clips it wants");
+        }
+        if (input.projectId) {
+          const taskProject = app.agentAccess.contextOf(grant);
+          if (!taskProject || taskProject !== input.projectId) {
+            throw new MangaError("SCOPE_DENIED", "that project is not the one this task belongs to");
+          }
+        }
+        if (!app.grants.canRead(grant, input.resourceId)) {
+          throw new MangaError("SCOPE_DENIED", "resource is outside the authorized set");
+        }
+        const limit = Math.max(1, Math.min(200, input.limit ?? 50));
+        const tag = input.tag?.trim() || "";
+        const q = input.q?.trim() || "";
+        // Spoiler-guard oracle defense: ALWAYS filter `clipVisible` (checking `outMs` against watched frontier)
+        // BEFORE matching `tag`/`q` or slicing `limit`, so unseen clips cannot be probed via `total`/`withheld`
+        // or crowd out visible clips.
+        const allForResource = app.videoClips.listForResource(input.resourceId, input.workId);
+        const visible = allForResource.filter((item) => app.clipVisible(item));
+        if (!tag && !q) {
+          return {
+            items: visible.slice(0, limit).map((item) => app.clipForTask(item)),
+            total: allForResource.length,
+            withheld: allForResource.length - visible.length,
+          };
+        }
+        const matching = visible.filter((item) => (!tag || item.tags.includes(tag)) && (!q || matchesClipQuery(item, q)));
+        return {
+          items: matching.slice(0, limit).map((item) => app.clipForTask(item)),
+          total: matching.length,
+          withheld: 0,
+        };
+      });
+      app.runtime.registerCommand(moduleId, "clip.get", (envelope) => {
+        const grant = app.grantOf(envelope);
+        const clip = app.videoClips.get((envelope.input as { clipId: string }).clipId);
+        if (!clip) throw new MangaError("NOT_FOUND", "video clip missing");
+        if (grant.access === "owner") return { clip };
+        if (!app.grants.canRead(grant, clip.resourceId)) {
+          throw new MangaError("SCOPE_DENIED", "resource is outside the authorized set");
+        }
+        if (!app.clipVisible(clip)) {
+          throw new MangaError("SCOPE_DENIED", "that clip extends beyond what has been watched", { details: { reason: "spoiler-guard" } });
+        }
+        return { clip: app.clipForTask(clip) };
       });
     },
     deactivate: () => {

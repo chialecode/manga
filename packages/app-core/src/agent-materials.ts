@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
-import { MangaError, type PageRegion, type ScopeGrant } from "@manga/contracts";
+import { MangaError, type PageRegion, type ScopeGrant, type VideoClipView } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import type { ComicService } from "./comic/service.ts";
 import type { VideoService } from "./video/service.ts";
@@ -38,6 +38,7 @@ export const IMAGE_BUDGET = {
 
 export const SUBTITLE_BUDGET = { defaultBeforeMs: 3 * 60_000, maxCues: 120, maxChars: 4000 } as const;
 export const CAPTURE_BUDGET = { maxSessions: 3, maxCharsEach: 4000 } as const;
+export const SAVED_CLIP_BUDGET = { maxClips: 8 } as const;
 export const WORKS_BUDGET = { maxWorks: 20, summaryChars: 400 } as const;
 const PAGE_NOTE_LIMIT = 5;
 
@@ -129,10 +130,30 @@ export type FrozenScreenshotText = {
   height: number;
 };
 
+/** Frozen metadata and spoiler-checked subtitle window of an explicitly `@`-referenced standalone video clip. */
+export type FrozenSavedClip = {
+  clipId: string;
+  resourceId: string;
+  revisionId: string;
+  workId: string | null;
+  workTitle: string | null;
+  resourceLabel: string;
+  unitLabel: string | null;
+  inMs: number;
+  outMs: number;
+  durationMs: number;
+  title: string;
+  note: string;
+  tags: string[];
+  subtitles: FrozenSubtitles;
+};
+
 export type FrozenMedia = {
   comic?: FrozenComic;
   video?: FrozenVideo;
   captures?: FrozenCapture[];
+  /** Explicitly `@`-referenced standalone video clips (title, timecode, note, tags, and spoiler-checked subtitle window). */
+  savedClips?: FrozenSavedClip[];
   library?: { total: number; works: FrozenLibraryWork[] };
   images?: FrozenImage[];
   /** Text-only fallback metadata for attached screenshots when the active model lacks vision. */
@@ -460,6 +481,34 @@ export class AgentMaterials {
     };
   }
 
+  /** Freezes an explicitly `@`-referenced standalone video clip with its metadata and spoiler-checked subtitle window. */
+  async freezeSavedClip(owner: ScopeGrant, clip: VideoClipView, signal?: AbortSignal): Promise<FrozenSavedClip> {
+    this.assertReadable(owner, clip.resourceId);
+    const limit = subtitleLimit({
+      positionMs: clip.outMs,
+      consumed: this.consumed(clip.resourceId, clip.resourceRevisionId),
+      guard: this.deps.spoilerGuard(),
+    });
+    const toMs = Math.min(clip.outMs, limit.limitMs);
+    const subtitles = await this.collectSubtitles(clip.resourceId, clip.resourceRevisionId, clip.inMs, toMs, limit, signal);
+    return {
+      clipId: clip.id,
+      resourceId: clip.resourceId,
+      revisionId: clip.resourceRevisionId,
+      workId: clip.workId,
+      workTitle: clip.workTitle,
+      resourceLabel: clip.resourceLabel,
+      unitLabel: clip.unitLabel,
+      inMs: clip.inMs,
+      outMs: clip.outMs,
+      durationMs: clip.durationMs,
+      title: clip.title,
+      note: clip.note,
+      tags: clip.tags,
+      subtitles,
+    };
+  }
+
   /** Recording transcripts as text with the time and source each sentence was said at. */
   freezeCaptures(sessionIds: string[]): FrozenCapture[] {
     if (sessionIds.length > CAPTURE_BUDGET.maxSessions) throw new MangaError("BUDGET_EXCEEDED", `a task takes at most ${CAPTURE_BUDGET.maxSessions} recordings`);
@@ -588,10 +637,25 @@ export function renderImages(images: FrozenImage[]): string {
   return `图像材料（${images.length} 张；你只能依据附在提问里的图片或随后给出的识别结果了解它们，两者都没有时不要描述画面。以下是每张图的来源）：\n${images.map((image, index) => `${index + 1}. ${image.extraction}（${image.width}×${image.height}，${Math.round(image.bytes / 1024)} KB）`).join("\n")}`;
 }
 
+export function renderSavedClip(saved: FrozenSavedClip): string {
+  const durationSec = Math.max(1, Math.round(saved.durationMs / 1000));
+  const where = [saved.workTitle ? `作品《${saved.workTitle}》` : null, saved.resourceLabel || saved.unitLabel].filter(Boolean).join(" · ");
+  const lines = [
+    `引用视频片段：${saved.title || saved.clipId}（片段 ${saved.clipId}，资源 ${saved.resourceId}，修订 ${saved.revisionId}）`,
+    ...(where ? [`来源：${where}`] : []),
+    `时间区间：${clockOf(saved.inMs)} – ${clockOf(saved.outMs)}（约 ${durationSec} 秒）`,
+    ...(saved.tags.length ? [`标签：${saved.tags.join("、")}`] : []),
+    ...(saved.note.trim() ? [`备注：${saved.note.trim()}`] : []),
+    renderSubtitles(saved.subtitles),
+  ];
+  return lines.join("\n");
+}
+
 export function renderMedia(media: FrozenMedia): string[] {
   const parts: string[] = [];
   if (media.comic) parts.push(renderComic(media.comic));
   if (media.video) parts.push(renderVideo(media.video));
+  for (const saved of media.savedClips ?? []) parts.push(renderSavedClip(saved));
   for (const capture of media.captures ?? []) parts.push(renderCapture(capture));
   if (media.library) parts.push(renderLibrary(media.library));
   if (media.images?.length) parts.push(renderImages(media.images));

@@ -91,9 +91,11 @@ function validateReferences(manifest: LibraryPackageManifest): void {
   }
   const sessions = new Set(manifest.captures.map((item) => item.id));
   const works = new Set(manifest.works.map((item) => item.id));
+  const removedWorks = new Set((manifest.removedWorks ?? []).map((item) => item.id));
   unique(manifest.covers ?? [], "cover");
   unique(manifest.transcriptSegments ?? [], "transcript segment");
   unique(manifest.captureDrafts ?? [], "capture draft");
+  unique(manifest.videoClips ?? [], "video clip");
   for (const item of manifest.covers ?? []) {
     if (!works.has(item.work_id)) throw new MangaError("VALIDATION_ERROR", "package cover owner missing");
     if (!attachments.has(item.file_name)) throw new MangaError("VALIDATION_ERROR", "package cover attachment missing");
@@ -116,6 +118,12 @@ function validateReferences(manifest: LibraryPackageManifest): void {
   for (const item of manifest.assets ?? []) {
     if (revisions.get(item.resource_revision_id) !== item.resource_id) throw new MangaError("VALIDATION_ERROR", "package asset revision mismatch");
     if (!attachments.has(item.attachment)) throw new MangaError("VALIDATION_ERROR", "package asset attachment missing");
+  }
+  for (const item of manifest.videoClips ?? []) {
+    if (revisions.get(item.resource_revision_id) !== item.resource_id) throw new MangaError("VALIDATION_ERROR", "package video clip revision mismatch");
+    if (item.work_id !== null && !works.has(item.work_id) && !removedWorks.has(item.work_id)) {
+      throw new MangaError("VALIDATION_ERROR", "package video clip work owner missing");
+    }
   }
 }
 
@@ -312,6 +320,8 @@ function* exportSteps(store: DrizzleStore, destDir: string, options: PackageExpo
     fileLocations: query("SELECT id, resource_revision_id, relative_path, fingerprint, available, hosted FROM file_locations"),
     // Reading bookmarks travel with the package so a restore keeps the reader's own marks.
     bookmarks: query("SELECT id, resource_id, resource_revision_id, label, locator_json, created_at, work_id, unit_kind, unit_type, unit_number, unit_label, source_duration_ms, source_page_index, source_page_count FROM bookmarks"),
+    // Standalone saved video clips (Schema v21) travel with the package and remain optional when importing older v20 packages.
+    videoClips: query("SELECT id, work_id, resource_id, resource_revision_id, in_ms, out_ms, title, note, tags_json, unit_kind, unit_type, unit_number, unit_label, source_duration_ms, created_at, updated_at FROM video_clips"),
     ...(creativeIsEmpty(creative) ? {} : { creative }),
     assets,
     attachments,
@@ -419,11 +429,14 @@ export function planPackageImport(store: DrizzleStore, manifest: LibraryPackageM
   for (const row of manifest.bookmarks ?? []) {
     check("bookmark", row.id, row.label, "SELECT id FROM bookmarks WHERE id = ?", "bookmark id already exists");
   }
+  for (const row of manifest.videoClips ?? []) {
+    check("clip", row.id, row.title || row.id, "SELECT id FROM video_clips WHERE id = ?", "video clip id already exists");
+  }
   for (const item of manifest.creative?.projects ?? []) {
     const project = (item as { project?: { id?: unknown; name?: unknown } }).project;
     if (typeof project?.id === "string") check("project", project.id, String(project.name ?? project.id), "SELECT id FROM projects WHERE id = ?", "project id already exists");
   }
-  const presentTables = ["projects", "excerpt_pages", "works", "resources", "resource_revisions", "content_objects", "anchors", "refs", "progress", "file_locations", "bookmarks", "capture_sessions", "covers", "work_links", "metadata_snapshots"];
+  const presentTables = ["projects", "excerpt_pages", "works", "resources", "resource_revisions", "content_objects", "anchors", "refs", "progress", "file_locations", "bookmarks", "capture_sessions", "video_clips", "covers", "work_links", "metadata_snapshots"];
   const attachmentsPresent = fs.existsSync(store.attachmentsDir) ? fs.readdirSync(store.attachmentsDir).some((name) => !name.startsWith(".import-")) : false;
   // A profile that only holds progress, locations or bookmarks is not empty either.
   const empty = !presentTables.some((table) => Number((store.sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n) > 0) && !attachmentsPresent;
@@ -446,6 +459,7 @@ export function planPackageImport(store: DrizzleStore, manifest: LibraryPackageM
       refs: manifest.refs.length,
       progress: manifest.progress.length,
       attachments: manifest.attachments.length,
+      ...(manifest.videoClips?.length ? { videoClips: manifest.videoClips.length } : {}),
       ...(manifest.creative ? { projects: manifest.creative.projects.length } : {}),
     },
     empty,
@@ -535,6 +549,7 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
     const anchorIds = remap(manifest.anchors.map((row) => row.id), (id) => hasRow(store, "anchors", id), actionOr, "anchor");
     const refIds = remap(manifest.refs.map((row) => row.id), (id) => hasRow(store, "refs", id), actionOr, "ref");
     const bookmarkIds = remap((manifest.bookmarks ?? []).map((row) => row.id), (id) => hasRow(store, "bookmarks", id), actionOr, "bookmark");
+    const clipIds = remap((manifest.videoClips ?? []).map((row) => row.id), (id) => hasRow(store, "video_clips", id), actionOr, "clip");
     const captureIds = remap(manifest.captures.map((row) => row.id), (id) => hasRow(store, "capture_sessions", id), actionOr, "capture");
     // A local reference this import does not rewrite keeps naming its anchor, so an anchor write that would
     // overwrite that row must not move the source behind the ref: refs of kept objects, of copies whose
@@ -873,6 +888,21 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
           workId, row.unit_kind ?? null, row.unit_type ?? null, row.unit_number ?? null, row.unit_label ?? null,
           row.source_duration_ms ?? null, row.source_page_index ?? null, row.source_page_count ?? null);
       }
+      for (const row of manifest.videoClips ?? []) {
+        if (skippedResource.has(row.resource_id) || !revisionIds.has(row.resource_revision_id)) continue;
+        const action = actionOr("clip", row.id);
+        if (action === "skip" && hasRow(store, "video_clips", row.id)) continue;
+        const resourceId = revisionOwnerResource(row.resource_revision_id, row.resource_id);
+        const revisionId = revisionIds.get(row.resource_revision_id) ?? row.resource_revision_id;
+        const clipId = action === "replace" ? row.id : (clipIds.get(row.id) ?? row.id);
+        const workId = row.work_id ? (workIds.get(row.work_id) ?? row.work_id) : null;
+        run(
+          `${action === "replace" ? "INSERT OR REPLACE" : "INSERT"} INTO video_clips(id, work_id, resource_id, resource_revision_id, in_ms, out_ms, title, note, tags_json, unit_kind, unit_type, unit_number, unit_label, source_duration_ms, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          clipId, workId, resourceId, revisionId, row.in_ms, row.out_ms, row.title, row.note, row.tags_json ?? "[]",
+          row.unit_kind ?? null, row.unit_type ?? null, row.unit_number ?? null, row.unit_label ?? null, row.source_duration_ms ?? null,
+          row.created_at, row.updated_at,
+        );
+      }
       const skippedCapture = new Set<string>();
       for (const row of manifest.captures) {
         const action = actionOr("capture", row.id);
@@ -1148,7 +1178,7 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
       // Projects come last: everything they refer to is in the library by now, under the ids this import gave it.
       if (creative && !creativeIsEmpty(creative)) {
         if (!options.creative) throw new MangaError("VALIDATION_ERROR", "this package holds projects and the application gave no way to import them", { details: { reason: "creative" } });
-        const targets: Record<string, Map<string, string>> = { work: workIds, resource: resourceIds, revision: revisionIds, note: objectIds, anchor: anchorIds, recording: captureIds };
+        const targets: Record<string, Map<string, string>> = { work: workIds, resource: resourceIds, revision: revisionIds, note: objectIds, anchor: anchorIds, recording: captureIds, clip: clipIds };
         applyCreative(store, creative, { ...options.creative, mapTarget: (kind, id) => targets[kind]?.get(id) ?? id }, (projectId) => actionOr("project", projectId), strategy);
       }
       // Publish durable files before the DB commit so committed rows never refer to missing copies.
@@ -1262,7 +1292,7 @@ function remap(ids: string[], exists: (id: string) => boolean, actionFor: (kind:
   const mapping = new Map<string, string>();
   for (const id of ids) {
     // A non-conflicting id keeps the package identity. Only a duplicate collision receives a new id.
-    if (exists(id) && actionFor(kind, id) === "duplicate") mapping.set(id, createId(kind.slice(0, 3)));
+    if (exists(id) && actionFor(kind, id) === "duplicate") mapping.set(id, createId(kind === "clip" ? "vclip" : kind.slice(0, 3)));
     else mapping.set(id, id);
   }
   return mapping;

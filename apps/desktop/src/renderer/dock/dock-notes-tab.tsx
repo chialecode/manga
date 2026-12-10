@@ -14,7 +14,7 @@ import { useReaderContext } from "../lib/reader-context.ts";
 import { formatClock } from "../readers/video-model.ts";
 import { useServices } from "../workspace/services.tsx";
 import type { BatchRecordRef, DockBatchSelection } from "./dock-batch-bar.tsx";
-import { recordsFilter, useCardFocus, type DockCardFocus } from "./dock-shared.tsx";
+import { recordsFilter, useCardFocus, type DockCardFocus, type DockRoughcutTarget } from "./dock-shared.tsx";
 import { TagStrip } from "./tag-picker.tsx";
 import { useScopeRecords, type DockRecordFilterMode, type ScopeRecordItemView } from "./use-scope-records.ts";
 
@@ -34,6 +34,7 @@ function NoteCard(props: {
   onDelete: (noteId: string) => Promise<boolean>;
   onCite: (item: ScopeRecordItemView) => void;
   onAddToMindmap?: (item: ScopeRecordItemView) => void;
+  onAddToRoughcut?: (target: DockRoughcutTarget) => void;
   batchMode?: boolean;
   selected?: boolean;
   onToggleSelect?: () => void;
@@ -45,6 +46,7 @@ function NoteCard(props: {
   const [busy, setBusy] = useState(false);
   const [composing, setComposing] = useState(false);
   const sourceBadge = item.locator ? locatorLabel(t, item.locator, item.pageNumber ?? null) : null;
+  const temporalAnchor = item.resourceId && item.locator?.kind === "temporal" ? item.locator : null;
   const originLabel = [item.workTitle, item.resourceLabel].filter(Boolean).join(" · ");
 
   async function save() {
@@ -143,6 +145,32 @@ function NoteCard(props: {
             <span>{props.cited ? t("dock.cited") : t("dock.citeToChat")}</span>
           </button>
           <span className="flex-1" />
+          {props.onAddToRoughcut && temporalAnchor ? (
+            <button
+              type="button"
+              className="icon-button dock-card-icon"
+              data-testid={`dock-note-roughcut-${item.id}`}
+              aria-label={t("roughcut.add")}
+              title={t("roughcut.add")}
+              onClick={() => {
+                const startMs = Math.max(0, Math.round(temporalAnchor.startMs));
+                const hasRange = typeof temporalAnchor.endMs === "number" && temporalAnchor.endMs > temporalAnchor.startMs;
+                const interval = hasRange
+                  ? { startMs, endMs: Math.round(temporalAnchor.endMs!) }
+                  : { startMs: Math.max(0, startMs - 3000), endMs: startMs + 7000 };
+                props.onAddToRoughcut!({
+                  resourceId: item.resourceId!,
+                  revisionId: item.resourceRevisionId ?? null,
+                  title: item.title || item.resourceLabel || t("chat.kind.note"),
+                  durationMs: null,
+                  currentMs: startMs,
+                  interval,
+                });
+              }}
+            >
+              <Scissors size={13} aria-hidden="true" />
+            </button>
+          ) : null}
           {props.onAddToMindmap ? (
             <button
               type="button"
@@ -273,6 +301,7 @@ export function QuickNoteComposer(props: {
                   currentMs={roughcutVideo.positionMs}
                   readCurrentMs={() => captureBridge.getExactVideoMs(tag.resourceId)}
                   interval={{ startMs: tag.startMs, endMs: tag.endMs }}
+                  contextId={dockScope.contextId}
                   onError={s.setError}
                   onNotice={s.setNotice}
                   trigger={(open) => (
@@ -374,6 +403,7 @@ export function DockNotesTab(props: {
   onFocusConsumed?: (nonce: number) => void;
   batch?: DockBatchSelection;
   onAddToMindmap?: (items: readonly MindmapInsertItem[]) => void;
+  onAddToRoughcut?: (target: DockRoughcutTarget) => void;
 }) {
   const s = useServices();
   const { t, i18n } = s;
@@ -463,6 +493,7 @@ export function DockNotesTab(props: {
                 note.title || note.preview || t("chat.kind.note"),
               )}
               onAddToMindmap={props.onAddToMindmap ? (note) => props.onAddToMindmap!([{ kind: "note", id: note.id, title: note.title || note.preview || t("chat.kind.note") }]) : undefined}
+              onAddToRoughcut={props.onAddToRoughcut}
               batchMode={batchActive}
               selected={batchActive && Boolean(props.batch?.selectedKeys.has(`note:${item.id}`))}
               onToggleSelect={() => props.batch?.onToggle({

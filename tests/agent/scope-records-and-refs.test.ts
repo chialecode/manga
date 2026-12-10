@@ -220,23 +220,23 @@ describe("two-layer scope model, scope.records, @ refs & screenshots", () => {
     });
 
     // 1. All records in virtual work family (queried from Bangumi sibling!)
-    const allWork = ok<{ items: Array<{ kind: string; id: string }>; counts: { all: number; note: number; recording: number; screenshot: number } }>(
+    const allWork = ok<{ items: Array<{ kind: string; id: string }>; counts: { all: number; note: number; recording: number; screenshot: number; clip: number } }>(
       await run(ctx, "scope.records", {
         scope: { kind: "work", id: ep1Sibling.workId },
         filter: { mode: "all" },
       }),
     );
-    expect(allWork.counts).toEqual({ all: 4, note: 2, recording: 1, screenshot: 1 });
+    expect(allWork.counts).toEqual({ all: 4, note: 2, recording: 1, screenshot: 1, clip: 0 });
     expect(new Set(allWork.items.map((item) => item.id))).toEqual(new Set([noteEp1.objectId, noteEp2.objectId, capEp1.sessionId, shotEp1.id]));
 
     // 2. Unit filter keyed by FansubB Ep 01 (same folder swap) STILL returns FansubA Ep 01 records, excluding Ep 02!
-    const unitSameFolder = ok<{ items: Array<{ kind: string; id: string }>; counts: { all: number; note: number; recording: number; screenshot: number } }>(
+    const unitSameFolder = ok<{ items: Array<{ kind: string; id: string }>; counts: { all: number; note: number; recording: number; screenshot: number; clip: number } }>(
       await run(ctx, "scope.records", {
         scope: { kind: "work", id: ep1FansubA.workId },
         filter: { mode: "unit", resourceId: ep1FansubB.resourceId },
       }),
     );
-    expect(unitSameFolder.counts).toEqual({ all: 3, note: 1, recording: 1, screenshot: 1 });
+    expect(unitSameFolder.counts).toEqual({ all: 3, note: 1, recording: 1, screenshot: 1, clip: 0 });
     expect(new Set(unitSameFolder.items.map((item) => item.id))).toEqual(new Set([noteEp1.objectId, capEp1.sessionId, shotEp1.id]));
 
     // 3. Unit filter keyed by Bangumi sibling BDrip Ep 01 ALSO matches FansubA Ep 01 records!

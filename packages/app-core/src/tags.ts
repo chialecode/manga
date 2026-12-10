@@ -7,7 +7,7 @@ const TAG_CHAR_MAX = 64;
 
 type RecentTagEntry = { tag: string; at: string };
 
-/** Trims, deduplicates, strips blanks, and caps tags identically across notes, screenshots, and recordings (A-154). */
+/** Trims, deduplicates, strips blanks, and caps tags identically across notes, screenshots, clips, and recordings (A-154). */
 export function normalizeTags(tags: readonly string[] | undefined): string[] {
   if (!tags?.length) return [];
   const out: string[] = [];
@@ -123,6 +123,7 @@ export function listRecentTags(store: DrizzleStore, limit = 30): string[] {
   bumpFrom(store.sqlite.prepare("SELECT tags_json FROM content_objects WHERE type = 'notes.document' AND deleted_at IS NULL AND tags_json != '[]'").all() as Array<{ tags_json: string }>);
   bumpFrom(store.sqlite.prepare("SELECT tags_json FROM screenshots WHERE tags_json != '[]'").all() as Array<{ tags_json: string }>);
   bumpFrom(store.sqlite.prepare("SELECT tags_json FROM capture_sessions WHERE tags_json != '[]'").all() as Array<{ tags_json: string }>);
+  bumpFrom(store.sqlite.prepare("SELECT tags_json FROM video_clips WHERE tags_json != '[]'").all() as Array<{ tags_json: string }>);
 
   const seen = new Set<string>();
   const result: string[] = [];
@@ -142,7 +143,7 @@ export function listRecentTags(store: DrizzleStore, limit = 30): string[] {
   return result;
 }
 
-type BatchTagItemKind = "note" | "recording" | "screenshot";
+type BatchTagItemKind = "note" | "recording" | "screenshot" | "clip";
 type BatchTagItemInput = { kind: BatchTagItemKind; id: string };
 
 export type BatchTagsInput = {
@@ -192,6 +193,11 @@ export function batchUpdateTags(store: DrizzleStore, input: BatchTagsInput): Bat
           { tags_json?: string | null } | undefined;
         if (!row) throw new MangaError("NOT_FOUND", "screenshot missing");
         loaded.push({ item, prev: parseTagsJson(row.tags_json) });
+      } else if (item.kind === "clip") {
+        const row = sqlite.prepare("SELECT tags_json FROM video_clips WHERE id = ?").get(item.id) as
+          { tags_json?: string | null } | undefined;
+        if (!row) throw new MangaError("NOT_FOUND", "video clip missing");
+        loaded.push({ item, prev: parseTagsJson(row.tags_json) });
       } else {
         const row = sqlite.prepare("SELECT tags_json FROM capture_sessions WHERE id = ?").get(item.id) as
           { tags_json?: string | null } | undefined;
@@ -226,6 +232,8 @@ export function batchUpdateTags(store: DrizzleStore, input: BatchTagsInput): Bat
           sqlite.prepare("UPDATE content_objects SET revision = ?, tags_json = ?, updated_at = ? WHERE id = ?").run((entry.revision ?? 0) + 1, json, now, item.id);
         } else if (item.kind === "screenshot") {
           sqlite.prepare("UPDATE screenshots SET tags_json = ? WHERE id = ?").run(json, item.id);
+        } else if (item.kind === "clip") {
+          sqlite.prepare("UPDATE video_clips SET tags_json = ?, updated_at = ? WHERE id = ?").run(json, now, item.id);
         } else {
           sqlite.prepare("UPDATE capture_sessions SET tags_json = ?, updated_at = ? WHERE id = ?").run(json, now, item.id);
         }

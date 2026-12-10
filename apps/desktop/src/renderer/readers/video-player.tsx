@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Captions, Fullscreen, Gauge, Languages, ListVideo, Maximize2, Minimize2, MoreHorizontal, NotebookPen, Pause, Play, Repeat, Shrink, SkipForward, Sparkles, X } from "lucide-react";
+import { Captions, Fullscreen, Gauge, Languages, ListVideo, Maximize2, Minimize2, MoreHorizontal, NotebookPen, Pause, Play, Repeat, Scissors, Shrink, SkipForward, Sparkles, X } from "lucide-react";
 import { chordLabel } from "@manga/contracts/keys";
 import type { Translator } from "@manga/i18n";
 import { SelectionBubble } from "../components/capture/selection-bubble.tsx";
@@ -100,6 +100,8 @@ export function VideoPlayer(props: {
   onMatch?: () => void;
   /** Other modules' actions on the marked stretch (the rough cut's "add"), drawn in the bar that floats over a marked stretch. */
   tools?: (state: { currentMs: number; durationMs: number; interval: TimeRange | null }) => ReactNode;
+  /** Saves the marked A–B interval immediately as a standalone reusable video clip. */
+  onSaveClip?: (interval: TimeRange) => Promise<void> | void;
   onBack: () => void;
   onNext: () => void;
   onEpisode: (resourceId: string) => void;
@@ -235,6 +237,26 @@ export function VideoPlayer(props: {
     try { if (node && typeof node.showPopover === "function" && !node.matches(":popover-open")) node.showPopover(); } catch { /* shown in place */ }
   }, []);
   const [inputError, setInputError] = useState("");
+  const [savingClip, setSavingClip] = useState(false);
+  const savingClipRef = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+  const onSaveClipRef = useRef(props.onSaveClip);
+  onSaveClipRef.current = props.onSaveClip;
+  const saveMarkedClip = useCallback(async (range: TimeRange) => {
+    if (savingClipRef.current || !onSaveClipRef.current) return;
+    savingClipRef.current = true;
+    setSavingClip(true);
+    try {
+      await onSaveClipRef.current(range);
+    } finally {
+      savingClipRef.current = false;
+      if (mountedRef.current) setSavingClip(false);
+    }
+  }, []);
   // The T key asks the clock to open for typing.
   const [timeAsk, setTimeAsk] = useState(0);
 
@@ -609,7 +631,7 @@ export function VideoPlayer(props: {
 
   const openContextMenu = (clientX: number, clientY: number) => {
     const menuWidth = 200;
-    const extraItems = 2 + (props.screenshots ? 1 : 0) + (captureActions?.voiceEnabled ? 1 : 0);
+    const extraItems = 2 + (props.screenshots ? 1 : 0) + (captureActions?.voiceEnabled ? 1 : 0) + (interval ? 1 : 0);
     const menuHeight = Math.min(460, (settings.rates.length + extraItems) * 34 + 24);
     const maxX = Math.max(8, (window.innerWidth || 1280) - menuWidth - 8);
     const maxY = Math.max(8, (window.innerHeight || 720) - menuHeight - 8);
@@ -716,6 +738,14 @@ export function VideoPlayer(props: {
                   onClick: () => captureActions?.askAgentWithTag(buildIntervalTag(interval)),
                 },
                 {
+                  id: "clip",
+                  testId: "selection-bubble-save-clip",
+                  label: t("capture.saveClip"),
+                  icon: <Scissors size={14} aria-hidden="true" />,
+                  disabled: savingClip,
+                  onClick: () => { void saveMarkedClip(interval); },
+                },
+                {
                   id: "clear",
                   testId: "selection-bubble-clear",
                   label: t("capture.clearInterval"),
@@ -747,6 +777,11 @@ export function VideoPlayer(props: {
               <button type="button" role="menuitem" data-testid="video-context-mark-b" disabled={!ready} onClick={() => { setMenuAt(null); setMarkB(playback.currentMs); }}>
                 {t("video.markBKey", { key: markBKey })}{markB !== null ? <span className="video-context-detail">{formatClock(markB)}</span> : null}
               </button>
+              {interval ? (
+                <button type="button" role="menuitem" data-testid="video-context-save-clip" disabled={savingClip} onClick={() => { setMenuAt(null); void saveMarkedClip(interval); }}>
+                  {t("capture.saveClip")}<span className="video-context-detail">{formatClock(interval.startMs)}–{formatClock(interval.endMs)}</span>
+                </button>
+              ) : null}
               {markA !== null || markB !== null ? (
                 <button type="button" role="menuitem" data-testid="video-context-clear-marks" onClick={() => { setMenuAt(null); setMarkA(null); setMarkB(null); }}>{t("video.clearMarks")}</button>
               ) : null}

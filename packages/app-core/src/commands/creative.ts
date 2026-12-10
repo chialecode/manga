@@ -1,9 +1,10 @@
 /** The project and creative modules: projects, canvases, drafts, research, the semantic index, plugins, acquisition and rough cuts. */
-import { MangaError, type CommandEnvelope, type EmbedKind, type PluginPermission, type RoughcutExportOptions } from "@manga/contracts";
+import { MangaError, type CommandEnvelope, type EmbedKind, type PluginPermission, type RoughcutChangedNotice, type RoughcutExportOptions } from "@manga/contracts";
 import { defineModule, type MangaModule } from "@manga/plugin-sdk";
 import type { CreativeHooks } from "../creative/library-section.ts";
 import { DraftService } from "../creative/drafts.ts";
 import { importProjectPackage, previewProjectPackage, writeProjectPackage } from "../creative/project-package.ts";
+import { listRoughcutCandidates, type RoughcutCandidatesInput } from "../creative/roughcut-candidates.ts";
 import { writeExportFile } from "../creative/export-file.ts";
 import { readShell } from "../reading-service.ts";
 import type { MangaProductApp, CreativeReg } from "../product-app.ts";
@@ -407,6 +408,8 @@ export function roughcutModule(app: CreativeHost): MangaModule {
         const value = input<{ cutId: string; title: string }>(envelope);
         const cut = app.roughcuts.rename(value.cutId, value.title);
         app.notify("object.changed", { kind: "roughcut", id: cut.id, projectId: cut.projectId, action: "renamed", title: cut.title });
+        const notice: RoughcutChangedNotice = { cutId: cut.id, projectId: cut.projectId, action: "rename" };
+        app.notify("roughcut.changed", notice);
         return { cut };
       });
       reg("roughcut.delete", (envelope) => {
@@ -416,9 +419,27 @@ export function roughcutModule(app: CreativeHost): MangaModule {
         app.notify("object.changed", { kind: "roughcut", id: cutId, projectId, action: "deleted" });
         return result;
       });
-      reg("roughcut.edit", (envelope) => app.roughcuts.edit(input(envelope)));
-      reg("roughcut.undo", (envelope) => app.roughcuts.undo(input<{ cutId: string }>(envelope).cutId));
-      reg("roughcut.redo", (envelope) => app.roughcuts.redo(input<{ cutId: string }>(envelope).cutId));
+      reg("roughcut.edit", (envelope) => {
+        const result = app.roughcuts.edit(input(envelope));
+        if (!app.proposals.isOwnerProposal(envelope)) {
+          const notice: RoughcutChangedNotice = { cutId: result.doc.cut.id, projectId: result.doc.cut.projectId, action: "edit" };
+          app.notify("roughcut.changed", notice);
+        }
+        return result;
+      });
+      reg("roughcut.undo", (envelope) => {
+        const result = app.roughcuts.undo(input<{ cutId: string }>(envelope).cutId);
+        const notice: RoughcutChangedNotice = { cutId: result.doc.cut.id, projectId: result.doc.cut.projectId, action: "undo" };
+        app.notify("roughcut.changed", notice);
+        return result;
+      });
+      reg("roughcut.redo", (envelope) => {
+        const result = app.roughcuts.redo(input<{ cutId: string }>(envelope).cutId);
+        const notice: RoughcutChangedNotice = { cutId: result.doc.cut.id, projectId: result.doc.cut.projectId, action: "redo" };
+        app.notify("roughcut.changed", notice);
+        return result;
+      });
+      reg("roughcut.candidates", (envelope) => listRoughcutCandidates(app.store, input<RoughcutCandidatesInput>(envelope)), { write: false });
       reg("roughcut.plan", async (envelope, signal) => {
         const value = input<{ cutId: string; options?: RoughcutExportOptions }>(envelope);
         return { plan: (await app.roughcuts.plan(value.cutId, value.options, signal)).plan };

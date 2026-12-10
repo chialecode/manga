@@ -228,16 +228,13 @@ export class SidebarService {
             title = wTitle;
           }
         }
-        // Where its dock shows it as the current conversation (A-148, A-156): a project's conversation in the project, one about a work at the work
-        // (even when the work's files are all outside library locations, so Work Home shows the outside-library guidance), one about a file of no work at the file
-        // (a file of a work shows the work's conversations in its dock, so its own has no place there).
-        const dockPlace: SidebarPlace | undefined = kind === "project" && projectId
-          ? { kind: "project", id: projectId }
-          : projectId === null && kind === "work" && row.liveWork
-            ? { kind: "work", id: String(row.targetId), mediaKind: row.liveWorkMedia ? String(row.liveWorkMedia) : null }
-            : projectId === null && kind === "resource" && row.resourceKind && !row.resourceWork
-              ? { kind: "resource", id: String(row.targetId), mediaKind: String(row.resourceKind) }
-              : undefined;
+        // Project conversations open directly in the main panel from Home (A-159). Work/resource conversations outside a project
+        // keep their `place` so Home opens the work/file with the conversation in its right dock.
+        const dockPlace: SidebarPlace | undefined = projectId === null && kind === "work" && row.liveWork
+          ? { kind: "work", id: String(row.targetId), mediaKind: row.liveWorkMedia ? String(row.liveWorkMedia) : null }
+          : projectId === null && kind === "resource" && row.resourceKind && !row.resourceWork
+            ? { kind: "resource", id: String(row.targetId), mediaKind: String(row.resourceKind) }
+            : undefined;
         add(place.key, this.item(place, { key: `conversation:${id}`, type, title, detail, open: { kind: "conversation", id, general: isTopic, ...(dockPlace ? { place: dockPlace } : {}) }, updatedAt: String(row.updatedAt), running: scan.active().has(id) }), String(row.updatedAt));
       }
     } else if (isMedia(type)) {
@@ -523,13 +520,11 @@ export class SidebarService {
           : { kind: "free", label: null };
       if (filter !== "all" && owner.kind !== filter) continue;
 
-      const dockPlace: SidebarPlace | undefined = kind === "project" && projectId
-        ? { kind: "project", id: projectId }
-        : projectId === null && kind === "work" && row.liveWork
-          ? { kind: "work", id: String(row.targetId), mediaKind: row.liveWorkMedia ? String(row.liveWorkMedia) : null }
-          : projectId === null && kind === "resource" && row.resourceKind && !row.resourceWork
-            ? { kind: "resource", id: String(row.targetId), mediaKind: String(row.resourceKind) }
-            : undefined;
+      const dockPlace: SidebarPlace | undefined = projectId === null && kind === "work" && row.liveWork
+        ? { kind: "work", id: String(row.targetId), mediaKind: row.liveWorkMedia ? String(row.liveWorkMedia) : null }
+        : projectId === null && kind === "resource" && row.resourceKind && !row.resourceWork
+          ? { kind: "resource", id: String(row.targetId), mediaKind: String(row.resourceKind) }
+          : undefined;
       const place: Place = projectId
         ? { key: projectId, id: projectId, kind: "project", name: projectNames.get(projectId) ?? null }
         : { key: "", id: null, kind: "recent", name: null };

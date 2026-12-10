@@ -77,9 +77,9 @@ function seedV19(dir: string): void {
 }
 
 describe("schema v20 migration (A-154, #192)", () => {
-  it("keeps PRODUCT_SCHEMA_VERSION and BUILD_SCHEMA_VERSION in sync at 20", () => {
-    expect(PRODUCT_SCHEMA_VERSION).toBe(20);
-    expect(BUILD_SCHEMA_VERSION).toBe(20);
+  it("keeps PRODUCT_SCHEMA_VERSION and BUILD_SCHEMA_VERSION in sync at 21", () => {
+    expect(PRODUCT_SCHEMA_VERSION).toBe(21);
+    expect(BUILD_SCHEMA_VERSION).toBe(21);
   });
 
   it("backs up v19 with sensitive tables scrubbed, adds tags_json to screenshots and capture_sessions, preserves existing rows, and is idempotent", () => {
@@ -90,12 +90,12 @@ describe("schema v20 migration (A-154, #192)", () => {
     try {
       expect(store.migration).toMatchObject({
         from: 19,
-        to: 20,
+        to: 21,
         mediaTags: {
           addedColumns: 2,
         },
       });
-      expect(store.getMeta("schemaVersion")).toBe("20");
+      expect(store.getMeta("schemaVersion")).toBe("21");
 
       const backupPath = path.join(dir, "manga.sqlite.premigrate-v19");
       expect(fs.existsSync(backupPath)).toBe(true);
@@ -120,7 +120,7 @@ describe("schema v20 migration (A-154, #192)", () => {
     const again = new DrizzleStore({ profileDir: dir, hostId: "reopen-v20" });
     try {
       expect(again.migration).toBeNull();
-      expect(again.getMeta("schemaVersion")).toBe("20");
+      expect(again.getMeta("schemaVersion")).toBe("21");
       expect(again.sqlite.prepare("SELECT tags_json FROM screenshots WHERE id = 'shot_legacy'").get()).toEqual({ tags_json: "[]" });
       expect(again.sqlite.prepare("SELECT tags_json FROM capture_sessions WHERE id = 'cap_legacy'").get()).toEqual({ tags_json: "[]" });
     } finally {
@@ -170,7 +170,7 @@ describe("schema v20 migration (A-154, #192)", () => {
     }
     const recovered = new DrizzleStore({ profileDir: crashDir, hostId: "recover-v20" });
     try {
-      expect(recovered.getMeta("schemaVersion")).toBe("20");
+      expect(recovered.getMeta("schemaVersion")).toBe("21");
       expect(columnsOf(recovered.sqlite, "screenshots")).toContain("tags_json");
       expect(columnsOf(recovered.sqlite, "capture_sessions")).toContain("tags_json");
     } finally {
@@ -181,7 +181,7 @@ describe("schema v20 migration (A-154, #192)", () => {
     const failDir = tempDir("rollback");
     seedV19(failDir);
     const db = new Database(path.join(failDir, "manga.sqlite"));
-    db.exec("CREATE TRIGGER fail_v20 BEFORE UPDATE ON schema_meta WHEN NEW.key = 'schemaVersion' AND NEW.value = '20' BEGIN SELECT RAISE(ABORT, 'simulated v20 failure'); END;");
+    db.exec("CREATE TRIGGER fail_v20 BEFORE UPDATE ON schema_meta WHEN NEW.key = 'schemaVersion' AND NEW.value = '21' BEGIN SELECT RAISE(ABORT, 'simulated v20 failure'); END;");
     db.close();
     expect(() => new DrizzleStore({ profileDir: failDir, hostId: "fail-v20" })).toThrow(/simulated v20 failure/);
     const afterFail = new Database(path.join(failDir, "manga.sqlite"));
@@ -194,7 +194,7 @@ describe("schema v20 migration (A-154, #192)", () => {
     }
     const retried = new DrizzleStore({ profileDir: failDir, hostId: "retry-v20" });
     try {
-      expect(retried.getMeta("schemaVersion")).toBe("20");
+      expect(retried.getMeta("schemaVersion")).toBe("21");
     } finally {
       retried.close();
     }
@@ -213,7 +213,7 @@ describe("schema v20 migration (A-154, #192)", () => {
     }
 
     const future = new Database(path.join(failDir, "manga.sqlite"));
-    future.prepare("UPDATE schema_meta SET value = '21' WHERE key = 'schemaVersion'").run();
+    future.prepare("UPDATE schema_meta SET value = ? WHERE key = 'schemaVersion'").run(String(PRODUCT_SCHEMA_VERSION + 1));
     future.close();
     try {
       new DrizzleStore({ profileDir: failDir, hostId: "future-v21" });
@@ -224,7 +224,7 @@ describe("schema v20 migration (A-154, #192)", () => {
     }
   });
 
-  it("imports legacy v19 library/project packages without capture tags_json, round-trips v20 capture tags, and refuses v21 packages", () => {
+  it("imports legacy v19 library/project packages without capture tags_json, round-trips v20 capture tags, and refuses v22 packages", () => {
     const srcDir = tempDir("pkg-src");
     seedV19(srcDir);
     const src = new DrizzleStore({ profileDir: srcDir, hostId: "pkg-src" });
@@ -236,7 +236,7 @@ describe("schema v20 migration (A-154, #192)", () => {
       exportLibraryPackage(src, v20PkgDir, { includeCovers: false });
       exportLibraryPackage(src, legacyPkgDir, { includeCovers: false });
       const built = buildProjectPackage(src, "prj_1");
-      expect(built.manifest.dataVersion).toBe(20);
+      expect(built.manifest.dataVersion).toBe(21);
       projZipBytes = built.data;
     } finally {
       src.close();
@@ -249,7 +249,7 @@ describe("schema v20 migration (A-154, #192)", () => {
     for (const capture of legacyManifest.captures) delete capture.tags_json;
     fs.writeFileSync(legacyManifestPath, JSON.stringify(legacyManifest, null, 2));
 
-    // Rewrite project package manifest to v19 (accepted) and v21 (refused).
+    // Rewrite project package manifest to v19 (accepted) and v22 (refused).
     const filesV19 = unzipSync(projZipBytes);
     const manifestV19 = JSON.parse(strFromU8(filesV19["manifest.json"]!)) as { dataVersion: number };
     manifestV19.dataVersion = 19;
@@ -257,12 +257,12 @@ describe("schema v20 migration (A-154, #192)", () => {
     const v19ZipPath = path.join(tempDir("v19-zip"), "legacy-v19.manga-project.zip");
     fs.writeFileSync(v19ZipPath, Buffer.from(zipSync(filesV19)));
 
-    const filesV21 = unzipSync(projZipBytes);
-    const manifestV21 = JSON.parse(strFromU8(filesV21["manifest.json"]!)) as { dataVersion: number };
-    manifestV21.dataVersion = 21;
-    filesV21["manifest.json"] = strToU8(JSON.stringify(manifestV21, null, 2));
-    const v21ZipPath = path.join(tempDir("v21-zip"), "future-v21.manga-project.zip");
-    fs.writeFileSync(v21ZipPath, Buffer.from(zipSync(filesV21)));
+    const filesFuture = unzipSync(projZipBytes);
+    const manifestFuture = JSON.parse(strFromU8(filesFuture["manifest.json"]!)) as { dataVersion: number };
+    manifestFuture.dataVersion = 22;
+    filesFuture["manifest.json"] = strToU8(JSON.stringify(manifestFuture, null, 2));
+    const v22ZipPath = path.join(tempDir("v22-zip"), "future-v22.manga-project.zip");
+    fs.writeFileSync(v22ZipPath, Buffer.from(zipSync(filesFuture)));
 
     const dstLegacyDir = tempDir("pkg-dst-v19");
     const dstLegacy = new DrizzleStore({ profileDir: dstLegacyDir, hostId: "pkg-dst-v19" });
@@ -276,7 +276,7 @@ describe("schema v20 migration (A-154, #192)", () => {
         indexExcerpt: () => undefined,
       });
       expect(imported.projectId).toBeTruthy();
-      expect(() => importProjectPackage(dstLegacy, v21ZipPath, {
+      expect(() => importProjectPackage(dstLegacy, v22ZipPath, {
         adoptPage: (_row, preferredId) => preferredId,
         indexExcerpt: () => undefined,
       })).toThrow(/newer version/);

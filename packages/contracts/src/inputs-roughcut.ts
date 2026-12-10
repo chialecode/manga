@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ROUGHCUT_CANDIDATE_SOURCES } from "./roughcut.ts";
 
 const id = z.string().min(1).max(256);
 const ms = z.number().int().min(0).max(48 * 60 * 60 * 1000);
@@ -43,4 +44,14 @@ export const RoughcutCommandInputs = {
 
   "roughcut.cancel": z.object({ exportId: id }).strict(),
   "roughcut.exports": z.object({ cutId: id }).strict(),
+  /** Lists video clip candidates across standalone clips, notes, voice segments, screenshots, sibling cuts, and project episodes. */
+  "roughcut.candidates": z.object({
+    cutId: id,
+    source: z.enum(["all", ...ROUGHCUT_CANDIDATE_SOURCES]).optional(),
+    workId: id.optional(),
+    resourceId: id.optional(),
+    tag: z.string().trim().min(1).max(64).optional(),
+    q: z.string().max(200).optional(),
+    limit: z.number().int().min(1).max(200).optional(),
+  }).strict(),
 };

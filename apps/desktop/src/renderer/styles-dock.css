@@ -1,6 +1,8 @@
-/* ---- Right dock (A-144): scope header, the two tabs 对话 / 全部, kind chips, mixed list, topic switcher, context refs, @ picker, kind views ---- */
+/* ---- Contextual flat-peer right dock: scope header, flat peer tabs, asset controls, unified list, topic switcher, context refs, @ picker ---- */
 
 .dock-panel {
+  container-type: inline-size;
+  container-name: dock;
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
@@ -79,7 +81,7 @@
 .dock-project-option:hover { background: var(--color-accent-soft); color: var(--color-accent); }
 .dock-popover-empty { margin: 0; padding: 6px 8px; font-size: 12px; }
 
-/* The two top tabs (对话 / 全部): they never grow, so both labels stay whole at 320 px; new kinds become chips inside 全部 */
+/* Flat equal-footing peer tabs directly under the scope header: zero horizontal overflow from 320px to 640px */
 .dock-tabs {
   display: flex;
   align-items: center;
@@ -88,6 +90,8 @@
   margin-bottom: 6px;
   border-radius: 10px;
   background: var(--color-muted);
+  width: 100%;
+  box-sizing: border-box;
   min-width: 0;
   flex-shrink: 0;
 }
@@ -96,11 +100,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   flex: 1 1 0;
   min-width: 0;
   height: 28px;
-  padding: 0 8px;
+  padding: 0 6px;
   border: 0;
   border-radius: 7px;
   background: transparent;
@@ -117,6 +121,12 @@
   color: var(--color-accent);
   font-weight: 600;
   box-shadow: var(--shadow-control);
+}
+.dock-tab-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 .dock-tab svg { flex-shrink: 0; }
 .dock-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -139,9 +149,56 @@
   background: var(--color-accent-soft);
   color: var(--color-accent);
 }
-.dock-kind-chip.is-active .dock-tab-count {
-  background: var(--color-surface);
-  color: var(--color-accent);
+/* Rough Cut (2 peers): generous single row (36px total nav height) with icon + label + count */
+.dock-tabs[data-count="2"] .dock-tab {
+  height: 30px;
+  gap: 5px;
+  padding: 0 10px;
+}
+/* Manga / chatHidden (5 peers): compact single row with zero truncation at 320px (290px track) */
+.dock-tabs[data-count="5"] .dock-tab {
+  padding: 0 5px;
+  gap: 3px;
+}
+.dock-tabs[data-count="5"] .dock-tab-icon {
+  display: none;
+}
+/* Anime / Project / Standard (6 peers): single horizontal row at >= 393px container */
+.dock-tabs[data-count="6"] {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 2px;
+}
+.dock-tabs[data-count="6"] .dock-tab {
+  padding: 0 4px;
+  gap: 3px;
+}
+.dock-tabs[data-count="6"] .dock-tab-icon {
+  display: none;
+}
+/* Narrow container (320px-416px dock, including default 360px): 6 peers become a symmetric 3x2 matrix (65px height) */
+@container dock (max-width: 392px) {
+  .dock-tabs[data-count="4"] .dock-tab-icon {
+    display: none;
+  }
+  .dock-tabs[data-count="6"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .dock-tabs[data-count="6"] .dock-tab {
+    height: 28px;
+    padding: 0 6px;
+    gap: 4px;
+  }
+  .dock-tabs[data-count="6"] .dock-tab-icon {
+    display: inline-flex;
+  }
+}
+@container dock (max-width: 340px) {
+  .dock-tabs[data-count="5"] .dock-tab {
+    padding: 0 3px;
+    gap: 2px;
+  }
 }
 .dock-live-dot {
   width: 6px;
@@ -245,18 +302,6 @@
 .dock-mini-btn { padding: 3px 8px; font-size: 11.5px; border-radius: 7px; display: inline-flex; align-items: center; gap: 4px; }
 .dock-danger-icon:hover { color: var(--color-danger-text); background: var(--color-danger-soft); }
 .dock-topic-move-picker { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 8px 6px; border-top: 1px solid var(--color-border); }
-.dock-work-topics { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--color-border); display: flex; flex-direction: column; gap: 6px; }
-.dock-work-topics-head h4 { margin: 0; font-size: 12px; font-weight: 600; color: var(--color-text); }
-.dock-work-topics-head p { margin: 2px 0 0; font-size: 11px; }
-.dock-work-topics-list { max-height: 180px; }
-.dock-work-topic-row { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px; border: 1px solid var(--color-border); background: var(--color-sidebar); }
-.dock-work-topic-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.dock-work-topic-actions { display: flex; flex-wrap: wrap; gap: 4px; }
-.dock-work-preview-body { max-height: 320px; overflow-y: auto; }
-.dock-work-preview-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.dock-work-preview-msg { padding: 8px 10px; border-radius: 8px; font-size: 13px; line-height: 1.5; background: var(--color-sidebar); }
-.dock-work-preview-msg.is-user { background: var(--color-accent-soft); }
-.dock-work-preview-msg p { margin: 0; white-space: pre-wrap; }
 .dock-note-composer.is-project-hint { gap: 6px; }
 .dock-note-project-hint { margin: 0; font-size: 12px; line-height: 1.5; }
 
@@ -368,14 +413,11 @@
 .dock-mention-cross { color: var(--color-subtle); font-style: italic; flex-shrink: 0; }
 .dock-mention-empty { margin: 0; padding: 12px 10px; text-align: center; font-size: 12px; }
 
-/* 全部 tab: kind chips that wrap (a new kind is one more chip, never one more top tab) and the one shared scope filter */
-.dock-kind-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex-shrink: 0; min-width: 0; }
-.dock-kind-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; }
-.dock-kind-chip { display: inline-flex; align-items: center; gap: 4px; }
-.dock-kind-chip > svg { flex-shrink: 0; }
-.dock-scope-filter { flex-shrink: 0; margin-left: auto; max-width: 100%; padding: 3px 6px; font-size: 11.5px; }
+/* Asset tabs shared toolbar row (scope filter + multi-select toggle) */
+.dock-asset-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex-shrink: 0; min-width: 0; }
+.dock-scope-filter { flex-shrink: 0; max-width: 100%; padding: 3px 6px; font-size: 11.5px; }
 
-/* The mixed list of 全部 (and of the 对话 chip): one line per thing, the kind pill (the sidebar's, A-103) at the row's end */
+/* The unified list of 全部: one line per thing, the kind pill (the sidebar's, A-103) at the row's end */
 .dock-all-list { list-style: none; margin: 0; gap: 2px; }
 .dock-all-item { display: flex; align-items: center; gap: 2px; min-width: 0; border-radius: 8px; }
 .dock-all-item:hover, .dock-all-item:focus-within { background: var(--color-muted); }
@@ -400,7 +442,6 @@
 .dock-all-row.is-current .dock-all-title { font-weight: 600; }
 .dock-all-cite, .dock-all-cite-gap { flex-shrink: 0; width: 24px; height: 24px; margin-right: 4px; }
 .dock-all-cite.is-cited { color: var(--color-accent); background: var(--color-accent-soft); }
-.dock-new-conversation { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; }
 
 /* Kind views: their own toolbar, scroll list, cards */
 .dock-toolbar {
@@ -827,6 +868,7 @@ button.dock-tag-pill-label:hover { color: var(--color-accent); }
   align-items: center;
   gap: 3px;
   flex-shrink: 0;
+  margin-left: auto;
 }
 .dock-batch-check {
   width: 14px;
@@ -987,6 +1029,7 @@ button.dock-tag-pill-label:hover { color: var(--color-accent); }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .dock-tab { transition: none; }
   .dock-live-dot { animation: none; }
   .dock-card { transition: none; }
 }

@@ -15,7 +15,7 @@ import { resetVideoSupport } from "../../apps/desktop/src/renderer/readers/video
 import { createTranslator } from "@manga/i18n";
 import { installMatchMedia, installMediaElement, installPointerEvent, removeMatchMedia } from "../helpers/dom.ts";
 import { installHost } from "../helpers/app-host.ts";
-import { openShelf, openWorkPage, showTab } from "../helpers/workspace-ui.ts";
+import { openDockKind, openShelf, openWorkPage, showTab } from "../helpers/workspace-ui.ts";
 
 Element.prototype.scrollIntoView = () => {};
 
@@ -108,6 +108,7 @@ describe("AT-89 window full screen: the reader fills the application window", ()
   it("is toggled by W where a reader is in front, and never by a W typed into a field", async () => {
     installHost();
     await openVideo();
+    openDockKind("chat");
     const composer = screen.getByTestId("agent-composer");
     composer.focus();
     fireEvent.keyDown(composer, { key: "w" });

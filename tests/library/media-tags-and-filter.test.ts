@@ -139,10 +139,10 @@ describe("media tags, MRU recent tags, and cross-work scope.records filtering (A
       // Unfiltered project overview: all 3 items, availableTags ordered with MRU ("伏笔" latest, then "作画").
       const unfiltered = ok<{
         items: Array<{ id: string; kind: string; workId: string; tags: string[] }>;
-        counts: { all: number; note: number; recording: number; screenshot: number };
+        counts: { all: number; note: number; recording: number; screenshot: number; clip: number };
         availableTags: Array<{ tag: string; count: number }>;
       }>(await run(ctx, "scope.records", { scope: { kind: "project", id: projectId }, filter: { mode: "all" } }));
-      expect(unfiltered.counts).toEqual({ all: 3, note: 2, recording: 0, screenshot: 1 });
+      expect(unfiltered.counts).toEqual({ all: 3, note: 2, recording: 0, screenshot: 1, clip: 0 });
       expect(unfiltered.availableTags).toEqual([
         { tag: "伏笔", count: 1 },
         { tag: "作画", count: 2 },
@@ -152,7 +152,7 @@ describe("media tags, MRU recent tags, and cross-work scope.records filtering (A
       // keeps availableTags intact so the user can switch tags in 1 click, and reports filtered counts honestly.
       const filtered = ok<{
         items: Array<{ id: string; kind: string; workId: string; workTitle: string; tags: string[] }>;
-        counts: { all: number; note: number; recording: number; screenshot: number };
+        counts: { all: number; note: number; recording: number; screenshot: number; clip: number };
         availableTags: Array<{ tag: string; count: number }>;
       }>(await run(ctx, "scope.records", { scope: { kind: "project", id: projectId }, filter: { mode: "all", tag: "作画" } }));
       expect(filtered.items.map((item) => [item.kind, item.id, item.workTitle])).toEqual(
@@ -162,7 +162,7 @@ describe("media tags, MRU recent tags, and cross-work scope.records filtering (A
         ]),
       );
       expect(filtered.items.some((item) => item.id === noteA.objectId)).toBe(false);
-      expect(filtered.counts).toEqual({ all: 2, note: 1, recording: 0, screenshot: 1 });
+      expect(filtered.counts).toEqual({ all: 2, note: 1, recording: 0, screenshot: 1, clip: 0 });
       expect(filtered.availableTags).toEqual([
         { tag: "伏笔", count: 1 },
         { tag: "作画", count: 2 },

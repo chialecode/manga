@@ -556,6 +556,16 @@ interface CapturePositionEvent {
 
 迁移与标签用例（`tests/library/schema-v20-migration.test.ts`、`tests/library/media-tags-and-filter.test.ts`、`tests/shell/dock-panel.test.tsx`）：验证 `premigrate-v19` 备份与敏感表脱敏、旧截图/录音默认 `'[]'` 与旧笔记标签自动出现在 `tags.recent`、中断重试幂等、失败回滚、与新建 v20 库结构一致、v21 拒绝打开、旧版 v19 资料包/项目包兼容导入与 v20 往返保真、MRU 排序与删标签不误提、项目主页跨作品标签筛选、所有者命令防 Agent 越权、Agent 截图标签读取防剧透与停用语音模块门控。
 
+**库结构增量（版本 20 → 21，A-159）。** 一次迁移完成，迁移前按同样规则生成已剔除 `agent_requests` 与 `dictation_history` 并执行 `VACUUM` 的备份 `manga.sqlite.premigrate-v20`，单事务执行、中断可重做、失败回滚，拒绝打开 v22 及以上的资料：
+
+| 分组 | 新增或改动 | 说明 |
+| --- | --- | --- |
+| 独立视频片段池 | `packages/storage-drizzle/src/migrate-v21.ts`：幂等创建 `video_clips` 表（16 列，含 `work_id`、`resource_id`、`resource_revision_id`、`in_ms`、`out_ms`、`title`、`note`、`tags_json`、v18 虚拟条目逻辑坐标列及 `CHECK (in_ms >= 0 AND out_ms > in_ms)`）与 3 个索引（`idx_video_clips_work_unit`、`idx_video_clips_resource_created`、`idx_video_clips_updated`） | 作品/资源级独立资产（与截图、录音一致），在动漫右侧停靠栏 `片段` 页签管理，并在引用该作品的所有项目与粗剪素材箱中自动共享；支持统一标签、MRU 最近标签、批量打标（`records.batchTags`）与 `@` 引用（`agent_session_refs.kind = 'clip'`） |
+| 粗剪候选聚合与实时同步 | 所有者命令 `roughcut.candidates`（`manga.roughcut`）与 `roughcut.changed` / `clip.changed` 通知 | 聚合项目关联作品/资源的 7 类视频片段候选（独立片段、A–B 笔记、映射至视频时间线的录音转写段、同项目其他粗剪片段、点位笔记默认 10 s 窗、视频截图默认 10 s 窗、项目剧集），标记 `alreadyInCut`，从粗剪右侧栏一键加入后实时刷新主区粗剪 |
+| 资料包与项目包兼容 | `PRODUCT_SCHEMA_VERSION = 21`、`BUILD_SCHEMA_VERSION = 21`、`PROJECT_PACKAGE_DATA_VERSION = 21`；`LibraryPackageManifestSchema` 新增可选 `videoClips` 数组与 `PACKAGE_ROW_KINDS` 增 `"clip"` | 整库资料包导出/校验/导入 `videoClips`（支持 `skip`/`replace`/`duplicate` 冲突策略与 ID 重映射），兼容导入缺失 `videoClips` 的 v20 及更早资料包；项目包为引用的 `clip` 写入可读快照并兼容导入 v20 及更早项目包、拒绝 v22+ 包 |
+
+迁移与片段用例（`tests/library/schema-v21-migration.test.ts`、`tests/library/video-clips.test.ts`、`tests/creative/roughcut-candidates.test.ts`、`tests/shell/clips-and-roughcut-dock.test.tsx`）：验证 `premigrate-v20` 备份与敏感表脱敏、表/索引/时间约束、中断续跑与失败回滚、新旧库结构一致、v22 拒绝打开、v20 资料包/项目包向后兼容与 v21 往返、`clip.*` 权限与防剧透 `outMs` + 标签探测防线、`manga.video` 模块停用门控、7 源候选聚合及 `roughcut.changed` 实时刷新。
+
 创作对象的规范载荷初期可以保存在 content_object 的版本化 JSON 中，附件另存文件；文本块和检索关系建立派生投影。以后迁移为规范化子表时，保持公共对象和导出格式兼容。
 
 reference 是权威关系表，载荷仅保存关联 ID。对象修订和关系变化在统一事务内提交。列表查询只读取摘要，不加载所有大载荷。

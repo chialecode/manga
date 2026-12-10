@@ -107,6 +107,6 @@ export type NoteSourceMeta = {
   createdAt?: string | null;
 };
 
-export type NoteDoc = { objectId: string; revision: number; title: string; tags: string[]; blocks: NoteBlock[]; sourceStatus?: string; resourceId?: string | null; workId?: string | null; workTitle?: string | null; sources?: NoteSourceMeta[] };
+export type NoteDoc = { objectId: string; revision: number; title: string; tags: string[]; blocks: NoteBlock[]; sourceStatus?: string; resourceId?: string | null; workId?: string | null; workTitle?: string | null; workMediaKind?: string | null; sources?: NoteSourceMeta[] };
 
 export type NoteRevision = { revision: number; createdAt: string; blockCount: number; preview: string };

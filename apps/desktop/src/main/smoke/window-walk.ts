@@ -227,7 +227,7 @@ export async function runWindowWalkSmoke(input: { appService: MangaProductApp; g
   const pane = await ensureDock(view);
   await openDockKind(view, "note");
   await setField(view, "dock-note-input", "作品页笔记");
-  await waitUntil(view, `!document.querySelector('[data-testid="dock-note-save"]')?.disabled`, 2000);
+  await waitUntil(view, `(() => { const b = document.querySelector('[data-testid="dock-note-save"]'); return Boolean(b && !b.disabled); })()`, 2000);
   const sent = pane && await clickTestId(view, "dock-note-save");
   const bubble = sent && await waitUntil(view, `[...document.querySelectorAll('[data-testid^="dock-note-card-"]')].some((el) => (el.textContent || "").includes("作品页笔记")) || (document.querySelector('[data-testid="dock-notes-list"]')?.textContent ?? "").includes("作品页笔记")`, 15_000);
   const workspace = await call("workspace.get", {});
