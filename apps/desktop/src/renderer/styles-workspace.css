@@ -321,7 +321,7 @@ div.bubble-sources ol, .bubble-citations ol { margin: 4px 0 0; padding-left: 20p
 
 /* ---- settings: layout ---- */
 .settings-nav { display: flex; flex-direction: column; }
-.settings-view { flex: 1; min-height: 0; overflow: auto; padding: 24px 28px 40px; scrollbar-gutter: stable; }
+.settings-view { container-type: inline-size; container-name: settings-view; flex: 1; min-height: 0; overflow: auto; padding: 24px 28px 40px; scrollbar-gutter: stable; }
 .settings-page { width: 100%; max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
 .settings-page-wide { max-width: 980px; }
 .settings-page-head h2 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
@@ -449,7 +449,7 @@ div.bubble-sources ol, .bubble-citations ol { margin: 4px 0 0; padding-left: 20p
 .outside-confirm ul { margin: 2px 0 8px; padding-left: 18px; }
 .outside-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .library-path { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 12px 16px; }
-.library-path[data-reachable="false"] { background: #B4231408; }
+.library-path[data-reachable="false"] { background: var(--color-danger-soft); }
 .library-path-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 320px; }
 .library-path-name { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .library-path-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
@@ -481,7 +481,7 @@ div.bubble-sources ol, .bubble-citations ol { margin: 4px 0 0; padding-left: 20p
 .record-chips { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .record-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .log-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 9px 16px; font-size: 13px; }
-.log-row[data-outcome="error"] { background: #B4231408; }
+.log-row[data-outcome="error"] { background: var(--color-danger-soft); }
 .log-time { min-width: 128px; font-variant-numeric: tabular-nums; }
 .log-summary { min-width: 0; overflow-wrap: anywhere; }
 .log-object { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--color-subtle); }
@@ -526,8 +526,8 @@ div.bubble-sources ol, .bubble-citations ol { margin: 4px 0 0; padding-left: 20p
 .connection-group.profile-fields { padding-top: 12px; border-top: 1px solid var(--color-border); }
 .connection-dialog .msettings-field { align-items: stretch; flex-direction: column; gap: 4px; }
 .connection-dialog .msettings-field > input:not([type="checkbox"]), .connection-dialog .msettings-field > select { width: 100%; }
-.connection-dialog .msettings-field > input[aria-invalid="true"] { border-color: var(--color-danger); }
-.field-error { color: var(--color-danger); font-size: 12px; line-height: 1.5; }
+.connection-dialog .msettings-field > input[aria-invalid="true"] { border-color: var(--color-danger-text); }
+.field-error { color: var(--color-danger-text); font-size: 12px; line-height: 1.5; }
 .connection-testing { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--color-border); }
 
 /* ---- the profile of a model, the test of a connection, the limits of the agent ---- */
@@ -540,8 +540,8 @@ div.bubble-sources ol, .bubble-citations ol { margin: 4px 0 0; padding-left: 20p
 .profile-check { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
 .connection-sources { color: var(--color-subtle); }
 .connection-test { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px; font-size: 13px; background: var(--color-muted); }
-.connection-test-ok { border-left: 3px solid var(--color-accent); }
-.connection-test-fail { border-left: 3px solid var(--color-accent); background: var(--color-accent-soft); }
+.connection-test-ok { border-left: 3px solid var(--color-success-text); background: var(--color-success-soft); }
+.connection-test-fail { border-left: 3px solid var(--color-danger-text); background: var(--color-danger-soft); }
 
 /* ---- the trace of a task ---- */
 .modal-drawer.trace-drawer { width: min(960px, 100vw); }
@@ -553,7 +553,7 @@ div.bubble-sources ol, .bubble-citations ol { margin: 4px 0 0; padding-left: 20p
 .trace-item { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; padding: 7px 10px; text-align: left; border-radius: 8px; border: 1px solid transparent; }
 .trace-item:hover { background: var(--color-muted); }
 .trace-item[aria-current="true"] { background: var(--color-accent-soft); border-color: var(--color-accent); }
-.trace-item[data-status="error"] .trace-item-title { color: var(--color-accent); }
+.trace-item[data-status="error"] .trace-item-title { color: var(--color-danger-text); }
 .trace-item-title { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .trace-item-meta { font-size: 11px; }
 .trace-detail { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
@@ -602,7 +602,7 @@ div.bubble-sources ol, .bubble-citations ol { margin: 4px 0 0; padding-left: 20p
 .key-chip-remove { width: 18px; height: 18px; display: inline-grid; place-items: center; border-radius: 999px; font-size: 13px; line-height: 1; color: var(--color-subtle); }
 .key-chip-remove:hover { background: var(--color-muted); color: var(--color-text); }
 .key-add[aria-pressed="true"] { border-color: var(--color-accent); color: var(--color-accent); }
-.key-message { margin: 0; padding: 8px 12px; border-radius: 10px; font-size: 13px; background: var(--color-danger-soft, var(--color-muted)); color: var(--color-danger); }
+.key-message { margin: 0; padding: 8px 12px; border-radius: 10px; font-size: 13px; background: var(--color-danger-soft); color: var(--color-danger-text); }
 .rate-list { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .rate-chips { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
 .rate-chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 6px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); font-size: 13px; }

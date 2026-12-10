@@ -152,4 +152,26 @@ describe("the resource overview's media categories", () => {
     expect(screen.queryByTestId("inventory-categories")).toBeNull();
     expect(listed()).toHaveLength(1);
   });
+
+  it("filters cover and play-copy items and labels them in Chinese", () => {
+    pane({
+      inventory: {
+        totals: { resource: { count: 1, bytes: 30 } },
+        items: [
+          category("novel", { count: 0, bytes: 0 }),
+          category("cover", { count: 1, bytes: 400 }),
+          category("playCopy", { count: 1, bytes: 9000 }),
+          { id: "cover:c1", kind: "cover", title: "合成漫画", bytes: 400, hosted: true, available: true, revealable: true },
+          { id: "playcopy:p1", kind: "play-copy", title: "动漫一", bytes: 9000, hosted: true, available: true, revealable: true },
+        ],
+      },
+    });
+    expect(screen.getByTestId("inv-cat-novel")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("inv-filter-chip-cover"));
+    expect(listed()).toHaveLength(1);
+    expect(listed()[0]).toContain("封面 ·");
+    fireEvent.click(screen.getByTestId("inv-filter-chip-video"));
+    expect(listed()).toHaveLength(1);
+    expect(listed()[0]).toContain("播放副本 ·");
+  });
 });

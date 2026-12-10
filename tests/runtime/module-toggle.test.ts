@@ -24,7 +24,7 @@ function ok<T = Record<string, any>>(result: Call): T {
   expect(result.status, JSON.stringify(result)).toBe("ok");
   return result.value as T;
 }
-const modules = async (ctx: App) => ok<{ modules: Array<{ featureId: string; wanted: boolean; state: string; core: boolean; displayName: string }> }>(await run(ctx, "settings.getModules")).modules;
+const modules = async (ctx: App) => ok<{ modules: Array<{ featureId: string; wanted: boolean; state: string; core: boolean; displayName: string; needs?: string[]; requiredBy?: string[] }> }>(await run(ctx, "settings.getModules")).modules;
 const facets = (ctx: App) => [...ctx.app.uiFacets].sort();
 
 describe("switching modules from settings", () => {
@@ -38,6 +38,22 @@ describe("switching modules from settings", () => {
     }
     expect(byFeature.library!.core).toBe(true);
     expect(byFeature.settings!.core).toBe(true);
+  });
+
+  it("exposes non-core needs and requiredBy dependency metadata on modules", async () => {
+    const ctx = await boot();
+    const list = await modules(ctx);
+    const byFeature = Object.fromEntries(list.map((item) => [item.featureId, item]));
+    for (const child of ["whiteboard", "copywriting", "mindmap", "roughcut"]) {
+      expect(byFeature[child]!.needs, child).toEqual(["projects"]);
+      expect(byFeature[child]!.requiredBy, child).toEqual([]);
+    }
+    expect(byFeature.projects!.needs).toEqual([]);
+    expect(byFeature.projects!.requiredBy).toEqual(["copywriting", "mindmap", "roughcut", "whiteboard"]);
+    // Optional dependencies (danmaku -> video) and core features (library) do not appear as blocking needs.
+    expect(byFeature.danmaku!.needs).toEqual([]);
+    expect(byFeature.video!.requiredBy).toEqual([]);
+    expect(list.every((item) => !(item.needs ?? []).includes("library"))).toBe(true);
   });
 
   it("turns a module off and on, with its commands and interface following", async () => {

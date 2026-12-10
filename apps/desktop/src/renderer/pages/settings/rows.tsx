@@ -16,7 +16,7 @@ export function SettingsPage(props: { id: string; title: string; hint?: string; 
   );
 }
 
-export function SettingsSection(props: { title?: string; hint?: string; testId?: string; actions?: ReactNode; children: ReactNode }) {
+export function SettingsSection(props: { title?: string; hint?: string; testId?: string; actions?: ReactNode; bare?: boolean; children: ReactNode }) {
   return (
     <section className="settings-section" data-testid={props.testId}>
       {props.title || props.actions ? (
@@ -26,7 +26,7 @@ export function SettingsSection(props: { title?: string; hint?: string; testId?:
         </header>
       ) : null}
       {props.hint ? <p className="detail-muted settings-section-hint">{props.hint}</p> : null}
-      <div className="settings-rows">{props.children}</div>
+      <div className={props.bare ? "settings-section-bare" : "settings-rows"}>{props.children}</div>
     </section>
   );
 }
