@@ -238,7 +238,8 @@ describe("settings for media, recording and metadata", () => {
     renderSettings({ video });
     const box = screen.getByTestId("msettings-shot-subtitles") as HTMLInputElement;
     expect(box.checked).toBe(true);
-    expect(box.closest("label")!.textContent).toBe("截图带字幕");
+    expect(box.labels?.[0]?.textContent).toBe("截图带字幕");
+    expect(screen.getByTestId("msettings-subtitle-preview")).toBeTruthy();
     fireEvent.click(box);
     fireEvent.click(screen.getByTestId("msettings-subtitle-reset"));
     expect(video.mock.calls.map((call) => call[0])).toEqual([

@@ -709,6 +709,7 @@ describe("Voice transcription settings 5 sections, local ASR models, dictionary 
         modelState = "downloading";
         return {};
       },
+      "asrModel.delete": () => ({ freedBytes: 220 * 1024 * 1024 }),
       "dictation.history.list": () => ({ items: historyItems }),
       "dictation.history.retranscribe": () => ({}),
       "dictation.history.delete": (input) => {
@@ -758,8 +759,19 @@ describe("Voice transcription settings 5 sections, local ASR models, dictionary 
     expect(screen.getByTestId("voice-history-section")).toBeTruthy();
     expect(screen.getByTestId("voice-dictation-shortcut").textContent).toBe("右 Alt");
 
-    // Separate engine selectors for dictation vs capture (including loaded "ready" local model + delete button)
+    // Polish prompts default collapsed when empty/default and expand on toggle
+    expect(screen.getByTestId("voice-organize-toggle").getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByTestId("voice-polish-prompt-light")).toBeNull();
+    fireEvent.click(screen.getByTestId("voice-organize-toggle"));
+    expect(screen.getByTestId("voice-polish-prompt-light")).toBeTruthy();
+
+    // Separate engine selectors for dictation vs capture (including loaded "ready" local model + 2-step inline delete confirm)
     await waitFor(() => expect(screen.getByTestId("voice-model-sensevoice")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("voice-model-delete-paraformer"));
+    expect(screen.getByTestId("voice-model-delete-confirm-bar-paraformer")).toBeTruthy();
+    expect(host.of("asrModel.delete")).toHaveLength(0);
+    fireEvent.click(screen.getByTestId("voice-model-delete-cancel-paraformer"));
+    expect(screen.queryByTestId("voice-model-delete-confirm-bar-paraformer")).toBeNull();
     expect(screen.getByTestId("voice-model-delete-paraformer")).toBeTruthy();
     fireEvent.change(screen.getByTestId("voice-dictation-engine"), { target: { value: "local:paraformer" } });
     expect(savedPatches.at(-1)).toEqual({ dictationEngine: { kind: "local", modelId: "paraformer" } });
@@ -809,8 +821,22 @@ describe("Voice transcription settings 5 sections, local ASR models, dictionary 
       { commandId: "dictation.history.retranscribe", input: { historyId: "h1", engine: { kind: "connection", connectionId: "c_asr" } } },
     ]));
 
+    // Inline two-step confirmation for clearing dictation history
     fireEvent.click(screen.getByTestId("voice-history-clear"));
+    expect(screen.getByTestId("voice-history-clear-confirm-bar")).toBeTruthy();
+    expect(host.of("dictation.history.clear")).toHaveLength(0);
+    fireEvent.click(screen.getByTestId("voice-history-clear-cancel"));
+    expect(screen.queryByTestId("voice-history-clear-confirm-bar")).toBeNull();
+    fireEvent.click(screen.getByTestId("voice-history-clear"));
+    fireEvent.click(screen.getByTestId("voice-history-clear-confirm"));
     await waitFor(() => expect(screen.getByTestId("voice-history-empty")).toBeTruthy());
+
+    // Confirming inline model deletion invokes asrModel.delete
+    fireEvent.click(screen.getByTestId("voice-model-delete-paraformer"));
+    fireEvent.click(screen.getByTestId("voice-model-delete-confirm-paraformer"));
+    await waitFor(() => expect(host.of("asrModel.delete")).toEqual([
+      { commandId: "asrModel.delete", input: { modelId: "paraformer" } },
+    ]));
   });
 
   it("keeps pause and cancel enabled while asrModel.download is still pending (#103)", async () => {

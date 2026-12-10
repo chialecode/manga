@@ -21,6 +21,7 @@ const LANGUAGES = ["", "zh", "ja", "en", "ko"] as const;
 const STANDARD_ADAPTERS = new Set(["", "openai-http", "openai-chat-completions", "openai-responses"]);
 const clampLimit = (value: number) => Math.max(PROMPT_LIMIT_MIN, Math.min(PROMPT_LIMIT_MAX, Math.round(value)));
 const mibOf = (bytes: number) => Math.max(1, Math.round(bytes / (1024 * 1024)));
+const downloadedMibOf = (bytes: number) => Math.max(0, Math.round(bytes / (1024 * 1024)));
 
 function encodeEngine(selection: AsrEngineSelection | null | undefined): string {
   if (!selection) return "";
@@ -36,6 +37,25 @@ export function decodeEngine(value: string): AsrEngineSelection | null {
 
 function modelStateLabel(t: T, state: LocalAsrModelItem["state"]): string {
   return t(`voice.model.state.${state}` as MessageKey);
+}
+
+function modelStateChipClass(state: LocalAsrModelItem["state"]): string {
+  switch (state) {
+    case "ready":
+    case "installed":
+      return "chip chip-success";
+    case "downloading":
+    case "verifying":
+    case "loading":
+      return "chip chip-accent";
+    case "paused":
+      return "chip chip-warn";
+    case "failed":
+    case "load_failed":
+      return "chip chip-danger";
+    default:
+      return "chip chip-neutral";
+  }
 }
 
 /** Provider-backed transcription adapters (outside standard OpenAI-compatible HTTP) do not take a prompt hotword hint. */
@@ -131,9 +151,18 @@ export function VoiceEnginesSection(props: {
 }) {
   const { t, settings, models, connections, engineOptions } = props;
   const [confirmingModel, setConfirmingModel] = useState<{ model: LocalAsrModelItem; sourceId: string } | null>(null);
+  const [confirmDeleteModelId, setConfirmDeleteModelId] = useState<string | null>(null);
   const [busyModelId, setBusyModelId] = useState<string | null>(null);
   const [controlBusyModelId, setControlBusyModelId] = useState<string | null>(null);
   const guard = useAsyncGuard();
+
+  useEffect(() => {
+    if (!confirmDeleteModelId) return;
+    const stillDeletable = models.some(
+      (item) => item.modelId === confirmDeleteModelId && (item.state === "installed" || item.state === "ready" || item.state === "load_failed"),
+    );
+    if (!stillDeletable) setConfirmDeleteModelId(null);
+  }, [models, confirmDeleteModelId]);
 
   async function runModelAction(
     modelId: string,
@@ -202,6 +231,8 @@ export function VoiceEnginesSection(props: {
     });
   }
 
+  const installedCount = models.filter((item) => item.state === "installed" || item.state === "loading" || item.state === "ready").length;
+
   return (
     <>
       <SettingsSection title={t("voice.section.engines")} hint={t("voice.section.enginesHint")} testId="voice-engines-section">
@@ -228,122 +259,176 @@ export function VoiceEnginesSection(props: {
           </select>
         </SettingsRow>
         <SettingsRow label={t("voice.engine.idleMinutes")} htmlFor="voice-idle-minutes">
-          <NumberField
-            id="voice-idle-minutes"
-            min={1}
-            max={120}
-            integer
-            testId="voice-idle-minutes"
-            value={settings.localIdleMinutes}
-            onCommit={(localIdleMinutes) => { void props.save({ localIdleMinutes }); }}
-          />
+          <div className="settings-unit-input">
+            <NumberField
+              id="voice-idle-minutes"
+              min={1}
+              max={120}
+              integer
+              testId="voice-idle-minutes"
+              value={settings.localIdleMinutes}
+              onCommit={(localIdleMinutes) => { void props.save({ localIdleMinutes }); }}
+            />
+            <span className="settings-unit-suffix" aria-hidden="true">{t("voice.unitMinutes")}</span>
+          </div>
         </SettingsRow>
 
-        <div className="msettings-subgroup" data-testid="voice-local-models">
-          <h4>{t("voice.localModels")}</h4>
-          {models.length === 0 ? (
-            <SettingsEmpty text={t("voice.localModelsEmpty")} testId="voice-local-models-empty" />
-          ) : (
-            <ul className="voice-models">
-              {models.map((model) => {
-                const stateText = modelStateLabel(t, model.state);
-                const bytes = model.installedBytes ?? model.archiveBytes;
-                const sizeMb = mibOf(bytes);
-                const total = model.totalBytes && model.totalBytes > 0 ? model.totalBytes : model.archiveBytes;
-                const pct = model.downloadedBytes && total > 0 ? Math.min(100, Math.round((model.downloadedBytes / total) * 100)) : 0;
-                const canInstall = model.state === "not_installed" || model.state === "failed" || model.state === "load_failed";
-                const canDelete = model.state === "installed" || model.state === "ready" || model.state === "load_failed";
-                const actionBusy = busyModelId !== null;
-                return (
-                  <li key={model.modelId} className="voice-model-card" data-testid={`voice-model-${model.modelId}`} data-state={model.state}>
-                    <div className="voice-model-head">
-                      <div>
-                        <strong>{model.name}</strong>
-                        <span className="detail-muted">{` · ${t("voice.model.size", { mb: sizeMb })} · ${model.languages.join(", ")}`}</span>
+        <div data-testid="voice-local-models">
+          <div className="smedia-subhead">
+            <span>{t("voice.localModels")}</span>
+            {models.length > 0 ? (
+              <span className="settings-toolbar-count">
+                {t("voice.localModelsInstalled", { installed: installedCount, total: models.length })}
+              </span>
+            ) : null}
+          </div>
+          <div className="settings-card-body">
+            {models.length === 0 ? (
+              <SettingsEmpty text={t("voice.localModelsEmpty")} testId="voice-local-models-empty" />
+            ) : (
+              <ul className="voice-models">
+                {models.map((model) => {
+                  const stateText = modelStateLabel(t, model.state);
+                  const bytes = model.installedBytes ?? model.archiveBytes;
+                  const sizeMb = mibOf(bytes);
+                  const totalBytes = model.totalBytes && model.totalBytes > 0 ? model.totalBytes : model.archiveBytes;
+                  const downloadedBytes = model.downloadedBytes ?? 0;
+                  const pct = downloadedBytes > 0 && totalBytes > 0 ? Math.min(100, Math.round((downloadedBytes / totalBytes) * 100)) : 0;
+                  const canInstall = model.state === "not_installed" || model.state === "failed" || model.state === "load_failed";
+                  const canDelete = model.state === "installed" || model.state === "ready" || model.state === "load_failed";
+                  const actionBusy = busyModelId !== null;
+                  const confirmingDelete = confirmDeleteModelId === model.modelId;
+                  return (
+                    <li key={model.modelId} className="svoice-model-card" data-testid={`voice-model-${model.modelId}`} data-state={model.state}>
+                      <div className="svoice-model-top">
+                        <div className="svoice-model-info">
+                          <strong>{model.name}</strong>
+                          <span className="svoice-model-meta">
+                            {`${t("voice.model.size", { mb: sizeMb })} · ${model.languages.join(", ")} · ${t("voice.model.license", { license: model.license })}`}
+                          </span>
+                        </div>
+                        <div className="svoice-model-badges">
+                          <span className="chip chip-neutral">{model.hotwords > 0 ? t("voice.model.hotwordYes") : t("voice.model.hotwordNo")}</span>
+                          <span className={modelStateChipClass(model.state)} data-testid={`voice-model-state-${model.modelId}`}>{stateText}</span>
+                        </div>
                       </div>
-                      <span className="msettings-actions">
-                        <span className="chip">{model.hotwords > 0 ? t("voice.model.hotwordYes") : t("voice.model.hotwordNo")}</span>
-                        <span className="chip" data-testid={`voice-model-state-${model.modelId}`}>{stateText}</span>
-                      </span>
-                    </div>
-                    <div className="detail-muted">{t("voice.model.license", { license: model.license })}</div>
-                    {model.state === "downloading" || model.state === "paused" ? (
-                      <div className="voice-model-progress" data-testid={`voice-model-progress-${model.modelId}`}>
-                        <span style={{ width: `${pct}%` }} />
+                      {model.state === "downloading" || model.state === "paused" ? (
+                        <div className="svoice-model-progress-row">
+                          <div className="voice-model-progress" data-testid={`voice-model-progress-${model.modelId}`}>
+                            <span style={{ width: `${pct}%` }} />
+                          </div>
+                          <span className="svoice-model-progress-text" data-testid={`voice-model-progress-text-${model.modelId}`}>
+                            {t("voice.model.progress", {
+                              downloaded: downloadedMibOf(downloadedBytes),
+                              total: mibOf(totalBytes),
+                              pct,
+                            })}
+                          </span>
+                        </div>
+                      ) : null}
+                      {model.errorMessage ? (
+                        <div className="settings-callout settings-callout-danger">{model.errorMessage}</div>
+                      ) : null}
+                      <div className="svoice-model-actions">
+                        {canInstall ? (
+                          <>
+                            <button
+                              type="button"
+                              className="primary-button btn-sm"
+                              data-testid={`voice-model-download-${model.modelId}`}
+                              disabled={actionBusy}
+                              onClick={() => setConfirmingModel({ model, sourceId: model.sources?.[0]?.id ?? "" })}
+                            >
+                              {t("voice.model.download")}
+                            </button>
+                            <button
+                              type="button"
+                              className="secondary-button btn-sm"
+                              data-testid={`voice-model-import-archive-${model.modelId}`}
+                              disabled={actionBusy}
+                              onClick={() => void importModel(model, "archive")}
+                            >
+                              {t("voice.model.importArchive")}
+                            </button>
+                            <button
+                              type="button"
+                              className="secondary-button btn-sm"
+                              data-testid={`voice-model-import-dir-${model.modelId}`}
+                              disabled={actionBusy}
+                              onClick={() => void importModel(model, "directory")}
+                            >
+                              {t("voice.model.importDirectory")}
+                            </button>
+                          </>
+                        ) : null}
+                        {model.state === "downloading" ? (
+                          <>
+                            <button type="button" className="secondary-button btn-sm" data-testid={`voice-model-pause-${model.modelId}`} disabled={controlBusyModelId === model.modelId} onClick={() => void runModelControl(model.modelId, "asrModel.pause")}>{t("voice.model.pause")}</button>
+                            <button type="button" className="ghost-button btn-sm" data-testid={`voice-model-cancel-${model.modelId}`} disabled={controlBusyModelId === model.modelId} onClick={() => void runModelControl(model.modelId, "asrModel.cancel")}>{t("voice.model.cancel")}</button>
+                          </>
+                        ) : null}
+                        {model.state === "paused" ? (
+                          <>
+                            <button type="button" className="primary-button btn-sm" data-testid={`voice-model-resume-${model.modelId}`} disabled={actionBusy} onClick={() => void runModelAction(model.modelId, "asrModel.download", { modelId: model.modelId, confirmed: true })}>{t("voice.model.resume")}</button>
+                            <button type="button" className="ghost-button btn-sm" data-testid={`voice-model-cancel-${model.modelId}`} disabled={controlBusyModelId === model.modelId || actionBusy} onClick={() => void runModelControl(model.modelId, "asrModel.cancel")}>{t("voice.model.cancel")}</button>
+                          </>
+                        ) : null}
+                        {canDelete && !confirmingDelete ? (
+                          <button
+                            type="button"
+                            className="danger-outline-button btn-sm"
+                            data-testid={`voice-model-delete-${model.modelId}`}
+                            disabled={actionBusy}
+                            onClick={() => setConfirmDeleteModelId(model.modelId)}
+                          >
+                            {t("voice.model.delete")}
+                          </button>
+                        ) : null}
                       </div>
-                    ) : null}
-                    {model.errorMessage ? <div className="review-error">{model.errorMessage}</div> : null}
-                    <div className="msettings-actions">
-                      {canInstall ? (
-                        <>
-                          <button
-                            type="button"
-                            className="primary-button"
-                            data-testid={`voice-model-download-${model.modelId}`}
-                            disabled={actionBusy}
-                            onClick={() => setConfirmingModel({ model, sourceId: model.sources?.[0]?.id ?? "" })}
-                          >
-                            {t("voice.model.download")}
-                          </button>
-                          <button
-                            type="button"
-                            className="secondary-button"
-                            data-testid={`voice-model-import-archive-${model.modelId}`}
-                            disabled={actionBusy}
-                            onClick={() => void importModel(model, "archive")}
-                          >
-                            {t("voice.model.importArchive")}
-                          </button>
-                          <button
-                            type="button"
-                            className="secondary-button"
-                            data-testid={`voice-model-import-dir-${model.modelId}`}
-                            disabled={actionBusy}
-                            onClick={() => void importModel(model, "directory")}
-                          >
-                            {t("voice.model.importDirectory")}
-                          </button>
-                        </>
+                      {canDelete && confirmingDelete ? (
+                        <div className="settings-inline-confirm" role="alertdialog" data-testid={`voice-model-delete-confirm-bar-${model.modelId}`}>
+                          <span>{t("voice.model.deleteConfirm", { name: model.name, mb: sizeMb })}</span>
+                          <div className="settings-inline-confirm-actions">
+                            <button
+                              type="button"
+                              className="secondary-button btn-sm"
+                              data-testid={`voice-model-delete-cancel-${model.modelId}`}
+                              disabled={actionBusy}
+                              onClick={() => setConfirmDeleteModelId(null)}
+                            >
+                              {t("common.cancel")}
+                            </button>
+                            <button
+                              type="button"
+                              className="danger-button btn-sm"
+                              data-testid={`voice-model-delete-confirm-${model.modelId}`}
+                              disabled={actionBusy}
+                              onClick={() => {
+                                setConfirmDeleteModelId(null);
+                                void runModelAction(model.modelId, "asrModel.delete", { modelId: model.modelId }, (val) => {
+                                  const freed = typeof val.freedBytes === "number" ? mibOf(val.freedBytes) : sizeMb;
+                                  props.onNotice(t("voice.model.deleted", { mb: freed }));
+                                });
+                              }}
+                            >
+                              {t("voice.model.deleteConfirmDo")}
+                            </button>
+                          </div>
+                        </div>
                       ) : null}
-                      {model.state === "downloading" ? (
-                        <>
-                          <button type="button" className="secondary-button" data-testid={`voice-model-pause-${model.modelId}`} disabled={controlBusyModelId === model.modelId} onClick={() => void runModelControl(model.modelId, "asrModel.pause")}>{t("voice.model.pause")}</button>
-                          <button type="button" className="link-button" data-testid={`voice-model-cancel-${model.modelId}`} disabled={controlBusyModelId === model.modelId} onClick={() => void runModelControl(model.modelId, "asrModel.cancel")}>{t("voice.model.cancel")}</button>
-                        </>
-                      ) : null}
-                      {model.state === "paused" ? (
-                        <>
-                          <button type="button" className="primary-button" data-testid={`voice-model-resume-${model.modelId}`} disabled={actionBusy} onClick={() => void runModelAction(model.modelId, "asrModel.download", { modelId: model.modelId, confirmed: true })}>{t("voice.model.resume")}</button>
-                          <button type="button" className="link-button" data-testid={`voice-model-cancel-${model.modelId}`} disabled={controlBusyModelId === model.modelId || actionBusy} onClick={() => void runModelControl(model.modelId, "asrModel.cancel")}>{t("voice.model.cancel")}</button>
-                        </>
-                      ) : null}
-                      {canDelete ? (
-                        <button
-                          type="button"
-                          className="link-button"
-                          data-testid={`voice-model-delete-${model.modelId}`}
-                          disabled={actionBusy}
-                          onClick={() => void runModelAction(model.modelId, "asrModel.delete", { modelId: model.modelId }, (val) => {
-                            const freed = typeof val.freedBytes === "number" ? mibOf(val.freedBytes) : sizeMb;
-                            props.onNotice(t("voice.model.deleted", { mb: freed }));
-                          })}
-                        >
-                          {t("voice.model.delete")}
-                        </button>
-                      ) : null}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
         </div>
 
-        <div className="msettings-subgroup" data-testid="voice-connection">
-          <h4>{t("voice.connection")}</h4>
+        <div className="smedia-recording-group" data-testid="voice-connection">
+          <div className="smedia-subhead">{t("voice.connection")}</div>
           {connections.length === 0 ? (
             <SettingsRow label={t("voice.connectionNone")} testId="voice-connection-none">
-              <button type="button" className="secondary-button" data-testid="voice-goto-models" onClick={() => props.onGoto("models")}>{t("voice.connectionOpen")}</button>
+              <button type="button" className="secondary-button btn-sm" data-testid="voice-goto-models" onClick={() => props.onGoto("models")}>{t("voice.connectionOpen")}</button>
             </SettingsRow>
           ) : connections.map((connection, index) => {
             const own = settings.promptCharsByConnection[connection.id];
@@ -356,20 +441,23 @@ export function VoiceEnginesSection(props: {
             }
             return (
               <SettingsRow key={connection.id} label={connection.label} hint={`${connection.modelId ?? ""}${index === 0 ? ` · ${t("voice.connectionUsed")}` : ""}`} testId={`voice-connection-${connection.id}`} htmlFor={`voice-limit-${connection.id}`}>
-                <OptionalLimitField
-                  id={`voice-limit-${connection.id}`}
-                  testId={`voice-limit-${connection.id}`}
-                  ariaLabel={t("voice.promptCharsFor", { name: connection.label })}
-                  placeholder={String(settings.promptChars)}
-                  value={own}
-                  onCommit={(next) => { void props.save({ promptCharsByConnection: { [connection.id]: next } }); }}
-                />
+                <div className="settings-unit-input">
+                  <OptionalLimitField
+                    id={`voice-limit-${connection.id}`}
+                    testId={`voice-limit-${connection.id}`}
+                    ariaLabel={t("voice.promptCharsFor", { name: connection.label })}
+                    placeholder={String(settings.promptChars)}
+                    value={own}
+                    onCommit={(next) => { void props.save({ promptCharsByConnection: { [connection.id]: next } }); }}
+                  />
+                  <span className="settings-unit-suffix" aria-hidden="true">{t("voice.unitChars")}</span>
+                </div>
               </SettingsRow>
             );
           })}
         </div>
 
-        <div className="msettings-subgroup" data-testid="voice-language-section">
+        <div data-testid="voice-language-section">
           <SettingsRow label={t("voice.language")} hint={t("voice.languageHint")} htmlFor="voice-language">
             <select id="voice-language" data-testid="voice-language" value={settings.language ?? ""} onChange={(event) => void props.save({ language: event.target.value || null })}>
               {LANGUAGES.map((code) => <option key={code} value={code}>{t(`voice.language.${code || "auto"}` as "voice.language.auto")}</option>)}
@@ -394,7 +482,7 @@ export function VoiceEnginesSection(props: {
           )}
         >
           {confirmingModel.model.sources && confirmingModel.model.sources.length > 0 ? (
-            <label className="msettings-field">
+            <label className="svoice-dialog-field">
               <span>{t("voice.model.confirmSource")}</span>
               <select
                 data-testid="voice-model-source"
