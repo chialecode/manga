@@ -4,7 +4,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { contextKey, MangaError, createId, type CommandEnvelope, type ContextId, type Ordinal, type ScopeGrant } from "@manga/contracts";
-import { decodeTextBuffer, normalizeText } from "../domain/text.ts";
+import { decodeTextBuffer, normalizeText, type TextEncoding } from "../domain/text.ts";
 import { parseDocument, type ParsedDocument } from "../domain/formats.ts";
 import { persistParsedDocument, readDocument, readOriginal, readShell, readSlice, selectionQuote } from "../reading-service.ts";
 import { planDirectoryAsync, type DirectoryItem } from "../comic/scan.ts";
@@ -21,12 +21,12 @@ import type { AgentCommandHost } from "./shared.ts";
 export type LibraryIoHost = AgentCommandHost;
 
 export async function importText(app: LibraryIoHost, envelope: CommandEnvelope, signal: AbortSignal) {
-  const input = envelope.input as { title: string; bytes: number[]; encoding?: "utf-8" | "utf-16le" };
+  const input = envelope.input as { title: string; bytes: number[]; encoding?: TextEncoding };
   const generation = app.parseGeneration;
   const parsed = app.parseWorker
     ? await app.parseWorker.parse({ bytes: input.bytes, encoding: input.encoding, signal }) as { normalized: string; parserVersion: string; bom: boolean }
     : (() => {
-      const decoded = decodeTextBuffer(Uint8Array.from(input.bytes), input.encoding ?? "utf-8");
+      const decoded = decodeTextBuffer(Uint8Array.from(input.bytes), input.encoding ?? "auto");
       const normalized = normalizeText(decoded.text);
       return { normalized: normalized.normalized, parserVersion: normalized.parserVersion, bom: decoded.bom };
     })();
@@ -179,7 +179,7 @@ export async function importScanUnit(app: LibraryIoHost, request: Parameters<Sca
   return { resourceId, revisionId: String(result.revisionId), workId: owner, duplicate: result.duplicate === true, replaced: result.replaced === true, relinked: result.relinked === true };
 }
 
-export async function parseIncoming(app: LibraryIoHost, signal: AbortSignal, input: { bytes?: Uint8Array; filePath?: string; format?: "txt" | "epub" | "mobi" | "pdf" | "auto"; encoding?: "utf-8" | "utf-16le" }): Promise<ParsedDocument> {
+export async function parseIncoming(app: LibraryIoHost, signal: AbortSignal, input: { bytes?: Uint8Array; filePath?: string; format?: "txt" | "epub" | "mobi" | "pdf" | "auto"; encoding?: TextEncoding }): Promise<ParsedDocument> {
   const generation = app.parseGeneration;
   try {
     const parsed = app.parseWorker
@@ -207,7 +207,7 @@ export async function parseIncoming(app: LibraryIoHost, signal: AbortSignal, inp
 }
 
 export async function importDocument(app: LibraryIoHost, envelope: CommandEnvelope, signal: AbortSignal) {
-  const input = envelope.input as { title: string; bytes?: number[]; pathHandle?: string; format?: "txt" | "epub" | "mobi" | "pdf" | "cbz" | "auto"; encoding?: "utf-8" | "utf-16le"; hosted?: boolean; kind?: "novel" | "comic" | "video"; workId?: string; ordinal?: Ordinal };
+  const input = envelope.input as { title: string; bytes?: number[]; pathHandle?: string; format?: "txt" | "epub" | "mobi" | "pdf" | "cbz" | "auto"; encoding?: TextEncoding; hosted?: boolean; kind?: "novel" | "comic" | "video"; workId?: string; ordinal?: Ordinal };
   if (input.kind === "comic") return importComicDocument(app, envelope, signal);
   if (input.kind === "video") return importVideoDocument(app, envelope, signal);
   if (input.format === "cbz") throw new MangaError("VALIDATION_ERROR", "a comic archive must be imported as a comic");
@@ -392,7 +392,7 @@ export async function repairSource(app: LibraryIoHost, envelope: CommandEnvelope
   app.assertWritable();
   const grant = app.grantOf(envelope);
   if (grant.access !== "owner") throw new MangaError("FORBIDDEN", "only the owner can repair a source file");
-  const input = envelope.input as { resourceId: string; pathHandle: string };
+  const input = envelope.input as { resourceId: string; pathHandle: string; encoding?: TextEncoding };
   const sourcePath = app.resolvePath(input.pathHandle);
   // A file is only ever read through a library path (A-80): the one picked has to be inside one, and nothing else is looked at before that is known.
   const placed = requireInLibrary(app.store, sourcePath);
@@ -416,7 +416,7 @@ export async function repairSource(app: LibraryIoHost, envelope: CommandEnvelope
   }
   if (!fs.existsSync(sourcePath) || !fs.statSync(sourcePath).isFile()) throw new MangaError("NOT_FOUND", "replacement file is not available");
   const bytes = new Uint8Array(fs.readFileSync(sourcePath));
-  const parsed = await parseDocument(bytes, { signal });
+  const parsed = await parseDocument(bytes, { encoding: input.encoding, signal });
   return await persistParsedDocument(app.store, {
     title: sourcePath,
     bytes,

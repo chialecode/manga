@@ -27,16 +27,17 @@ import { ContextIdSchema } from "./workspace-state.ts";
 const bytes = z.array(z.number().int().min(0).max(255)).min(1).max(16 * 1024 * 1024);
 const text = z.string().max(2 * 1024 * 1024);
 const id = z.string().min(1).max(256);
+const textEncoding = z.enum(["auto", "utf-8", "utf-16le", "utf-16be", "gb18030", "gbk"]);
 export const CommandInputs = {
   "workspace.get": z.object({}).strict(),
-  "library.importText": z.object({ title: id, bytes, encoding: z.enum(["utf-8", "utf-16le"]).optional() }).strict(),
+  "library.importText": z.object({ title: id, bytes, encoding: textEncoding.optional() }).strict(),
   "library.importEpub": z.object({ title: id, bytes }).strict(),
   "library.importDocument": z.object({
     title: id,
     format: z.enum(["txt", "epub", "mobi", "pdf", "cbz", "auto"]).optional(),
     bytes: bytes.optional(),
     pathHandle: id.optional(),
-    encoding: z.enum(["utf-8", "utf-16le"]).optional(),
+    encoding: textEncoding.optional(),
     hosted: z.boolean().optional(),
     /** User's choice of media kind; the import result suggests one from the content when this is absent. */
     kind: z.enum(["novel", "comic", "video"]).optional(),
@@ -58,7 +59,7 @@ export const CommandInputs = {
     limit: z.number().int().positive().max(120_000).optional(),
   }).strict(),
   "library.rebuildIndex": z.object({}).strict(),
-  "library.repairSource": z.object({ resourceId: id, pathHandle: id }).strict(),
+  "library.repairSource": z.object({ resourceId: id, pathHandle: id, encoding: textEncoding.optional() }).strict(),
   "library.search": z.object({
     text: z.string().max(512),
     readAllowlist: z.array(id).max(10000).optional(),

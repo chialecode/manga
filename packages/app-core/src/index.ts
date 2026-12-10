@@ -7,6 +7,8 @@ export { TestVault, UnavailableVault, ElectronSafeStorageVault, type CredentialV
 export { GrantRegistry } from "./grants.ts";
 export { exportLibraryPackage, exportLibraryPackageCancellable, importLibraryPackage, recoverOrRollback, previewLibraryPackage, importLibraryPackageResolved } from "./domain/library-package.ts";
 export { parseDocument, parseDocumentBytes, parseEpubBytes, parseMobiBytes, parsePdfBytes, parseTextBytes, buildEpubFixture, buildMobiFixture, buildPdfFixture, buildPdfObjectStreamFixture, buildZip, readZip, palmdocDecompress, htmlToText, htmlImageSources, htmlSvgImageHrefs, sniffFormat } from "./domain/formats.ts";
+export { decodeTextBuffer, TEXT_ENCODINGS, type TextEncoding, type ResolvedTextEncoding } from "./domain/text.ts";
+export { splitTxtChapters, matchTxtHeading, mapLegacyBodyRange, migrateLegacyBodyConsumed } from "./domain/txt-chapters.ts";
 export { applyNoteOp, coerceNoteDocument, notePlainText, uniqueBlockIds } from "./domain/note-document.ts";
 export { resolveTextLocator, findQuoteMatches } from "./domain/anchors.ts";
 export {

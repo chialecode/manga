@@ -4,13 +4,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { MangaError } from "@manga/contracts";
+import type { TextEncoding } from "./domain/text.ts";
 
 export type ParseClient = {
   pid(): number | undefined;
   parse(request: {
     bytes?: number[];
     filePath?: string;
-    encoding?: "utf-8" | "utf-16le";
+    encoding?: TextEncoding;
     format?: string;
     kind?: "text" | "document";
     delayMs?: number;

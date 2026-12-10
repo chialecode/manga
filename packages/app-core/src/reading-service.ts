@@ -30,9 +30,10 @@ import { resolveMediaLocator } from "./domain/media-anchors.ts";
 import { ordinalLabel, sortKeyFor } from "./domain/ordinal.ts";
 import type { ParsedAsset, ParsedDocument, PdfTextRun } from "./domain/formats.ts";
 import { documentLength, slicePart } from "./domain/formats.ts";
-import { elsewhereProgress, frontierConsumed } from "./progress-service.ts";
+import { elsewhereProgress, frontierConsumed, measureProgress, mergeConsumedRanges, type ConsumedRange } from "./progress-service.ts";
 import { applyNoteOp, coerceNoteDocument, notePlainText, type NoteOp } from "./domain/note-document.ts";
 import { createTextLocator, sliceCodePoints } from "./domain/text.ts";
+import { mapLegacyBodyRange, migrateLegacyBodyConsumed } from "./domain/txt-chapters.ts";
 import { addedTagsOf, normalizeTags, parseTagsJson, recentTagsMutation } from "./tags.ts";
 
 const MAX_DOCUMENT_BYTES = 40 * 1024 * 1024;
@@ -82,7 +83,7 @@ export function writeShell(store: DrizzleStore, current: ShellPreference, patch:
 }
 
 type StoredPlacement = { assetId: string; offset: number; width?: number; height?: number };
-type StoredPart = { id: string; title?: string; normalized: string; kind?: "text" | "scan" | "image"; parserVersion?: string; images?: string[]; placements?: StoredPlacement[]; index?: number; sourceHref?: string; render?: { w: number; h: number; items: unknown[]; truncated?: boolean }; textRuns?: PdfTextRun[] };
+type StoredPart = { id: string; title?: string; normalized: string; kind?: "text" | "scan" | "image"; parserVersion?: string; images?: string[]; placements?: StoredPlacement[]; index?: number; sourceOffset?: number; sourceHref?: string; render?: { w: number; h: number; items: unknown[]; truncated?: boolean }; textRuns?: PdfTextRun[] };
 type StoredPayload = {
   id?: string;
   format?: string;
@@ -321,23 +322,47 @@ function relocationMutations(store: DrizzleStore, input: { resourceId: string; r
     .filter((id) => id !== input.revisionId && !store.sqlite.prepare("SELECT id FROM resource_revisions WHERE id = ?").get(id));
   if (!orphans.length) return { mutations: [], moved: 0, kept: 0 };
   const placeholders = orphans.map(() => "?").join(",");
-  const move = (locator: SourceLocator): SourceLocator | null => {
+  const textParts = input.parts.filter((item) => item.kind === "text");
+  const move = (locator: SourceLocator, allowBodyOffsetFallback = false): SourceLocator | null => {
     // A page locator keeps its page id: the page tree is the only identity evidence available, and the
     // row's revision column is what the source card reads.
     if (locator.kind === "image") return locator;
     // Playback locators belong to a later milestone, so they are left untouched rather than guessed.
     if (locator.kind !== "text") return null;
-    const part = input.parts.find((item) => item.id === locator.partId && item.kind === "text")
+    const direct = input.parts.find((item) => item.id === locator.partId && item.kind === "text")
       ?? (input.parts.length === 1 && input.parts[0]?.kind === "text" ? input.parts[0] : undefined);
-    // Nothing to point at in the new revision (a different format or a scan), so the pointer keeps its
-    // old revision and the note keeps asking for a file that carries the text.
-    if (!part) return null;
+    if (direct) {
+      const exact = locator.quote?.exact;
+      const matches = exact ? findQuoteMatches(direct.normalized, exact) : [];
+      if (matches.length === 1) return { ...locator, representationId: input.revisionId, partId: direct.id, range: matches[0]! };
+      // The quote moved ambiguously or is gone. The pointer follows the new revision with its old range,
+      // and the resolver reports needs_review/unresolved instead of a link nobody verified.
+      return { ...locator, representationId: input.revisionId, partId: direct.id };
+    }
+    // Cross-part relocation (e.g., legacy single-part "body" -> chapter-split TXT parts).
+    if (!textParts.length) return null;
     const exact = locator.quote?.exact;
-    const matches = exact ? findQuoteMatches(part.normalized, exact) : [];
-    if (matches.length === 1) return { ...locator, representationId: input.revisionId, partId: part.id, range: matches[0]! };
-    // The quote moved ambiguously or is gone. The pointer follows the new revision with its old range,
-    // and the resolver reports needs_review/unresolved instead of a link nobody verified.
-    return { ...locator, representationId: input.revisionId, partId: part.id };
+    if (exact) {
+      const hits: Array<{ partId: string; range: { start: number; end: number } }> = [];
+      for (const candidate of textParts) {
+        for (const match of findQuoteMatches(candidate.normalized, exact)) {
+          hits.push({ partId: candidate.id, range: match });
+        }
+      }
+      if (hits.length === 1) {
+        return { ...locator, representationId: input.revisionId, partId: hits[0]!.partId, range: hits[0]!.range };
+      }
+      // Ambiguous (>1) or missing (0): keep the old pointer so the note stays in "needs repair" instead of guessing a chapter.
+      return null;
+    }
+    // Reading progress saved without a quote can map deterministically from legacy single-part "body" offsets.
+    if (allowBodyOffsetFallback && locator.partId === "body") {
+      const mapped = mapLegacyBodyRange(textParts, locator.range);
+      if (mapped) {
+        return { ...locator, representationId: input.revisionId, partId: mapped.partId, range: mapped.range };
+      }
+    }
+    return null;
   };
   const mutations: Mutation[] = [];
   let moved = 0;
@@ -345,20 +370,28 @@ function relocationMutations(store: DrizzleStore, input: { resourceId: string; r
   for (const table of ["anchors", "bookmarks"] as const) {
     const rows = store.sqlite.prepare(`SELECT id, locator_json AS locator FROM ${table} WHERE resource_id = ? AND resource_revision_id IN (${placeholders})`).all(input.resourceId, ...orphans) as Array<{ id: string; locator: string }>;
     for (const row of rows) {
-      const next = move(JSON.parse(row.locator) as SourceLocator);
+      const next = move(JSON.parse(row.locator) as SourceLocator, false);
       if (!next) { kept += 1; continue; }
       moved += 1;
       mutations.push({ sql: `UPDATE ${table} SET resource_revision_id = ?, locator_json = ? WHERE id = ?`, params: [input.revisionId, JSON.stringify(next), row.id] });
     }
   }
-  const progress = store.sqlite.prepare(`SELECT context_id AS contextId, resource_revision_id AS revisionId, last_locator_json AS locator FROM progress WHERE resource_id = ? AND resource_revision_id IN (${placeholders})`).all(input.resourceId, ...orphans) as Array<{ contextId: string; revisionId: string; locator: string | null }>;
+  const progress = store.sqlite.prepare(`SELECT context_id AS contextId, resource_revision_id AS revisionId, last_locator_json AS locator, consumed_ranges_json AS consumed, completion_state AS completion, percent
+    FROM progress WHERE resource_id = ? AND resource_revision_id IN (${placeholders}) ORDER BY last_interaction_at DESC`).all(input.resourceId, ...orphans) as Array<{ contextId: string; revisionId: string; locator: string | null; consumed: string; completion: string; percent: number }>;
+  const layout = layoutFromPayload({ parts: input.parts });
+  const migratedContexts = new Set<string>();
   for (const row of progress) {
-    const next = row.locator ? move(JSON.parse(row.locator) as SourceLocator) : null;
+    if (migratedContexts.has(row.contextId)) { kept += 1; continue; }
+    const next = row.locator ? move(JSON.parse(row.locator) as SourceLocator, true) : null;
     if (row.locator && !next) { kept += 1; continue; }
+    migratedContexts.add(row.contextId);
     moved += 1;
+    const parsedConsumed = JSON.parse(row.consumed || "[]") as ConsumedRange[];
+    const nextConsumed = mergeConsumedRanges(migrateLegacyBodyConsumed(parsedConsumed, input.parts));
+    const nextPercent = next?.kind === "text" ? measureProgress(layout, next, nextConsumed, row.completion).percent : row.percent;
     mutations.push({
-      sql: "UPDATE progress SET resource_revision_id = ?, last_locator_json = ? WHERE context_id = ? AND resource_id = ? AND resource_revision_id = ?",
-      params: [input.revisionId, next ? JSON.stringify(next) : null, row.contextId, input.resourceId, row.revisionId],
+      sql: "UPDATE progress SET resource_revision_id = ?, last_locator_json = ?, consumed_ranges_json = ?, percent = ? WHERE context_id = ? AND resource_id = ? AND resource_revision_id = ?",
+      params: [input.revisionId, next ? JSON.stringify(next) : null, JSON.stringify(nextConsumed), nextPercent, row.contextId, input.resourceId, row.revisionId],
     });
   }
   return { mutations, moved, kept };
@@ -613,10 +646,45 @@ export function resolveAnchor(store: DrizzleStore, revisionId: string, locator: 
   }
   const payload = JSON.parse(row.payload_json) as StoredPayload;
   const parts = payloadParts(payload);
-  const part = parts.find((item) => item.id === locator.partId) ?? parts[0];
-  if (!part) return { status: "unresolved", reason: "part missing" };
-  const result = resolveTextLocator(locator, { id: row.id, normalized: part.normalized, available: true, kind: part.kind });
-  return { ...result, resourceId: row.resource_id, resourceRevisionId: row.id, partId: part.id, kind: part.kind };
+  const direct = parts.find((item) => item.id === locator.partId);
+  if (direct) {
+    const result = resolveTextLocator(locator, { id: row.id, normalized: direct.normalized, available: true, kind: direct.kind });
+    return { ...result, resourceId: row.resource_id, resourceRevisionId: row.id, partId: direct.id, kind: direct.kind };
+  }
+  if (parts.length === 1 && parts[0]) {
+    const only = parts[0];
+    const result = resolveTextLocator(locator, { id: row.id, normalized: only.normalized, available: true, kind: only.kind });
+    return { ...result, resourceId: row.resource_id, resourceRevisionId: row.id, partId: only.id, kind: only.kind };
+  }
+  // When the stored part id no longer exists in a multi-part revision (e.g. legacy single-part "body" vs chaptered TXT),
+  // resolve only by a unique quote across text parts; ambiguous or missing quotes report needs_review / unresolved.
+  const exact = locator.quote?.exact;
+  if (!exact) return { status: "unresolved", reason: "part missing", resourceId: row.resource_id, resourceRevisionId: row.id };
+  const textParts = parts.filter((item) => item.kind === "text");
+  const hits: Array<{ part: StoredPart; start: number; end: number; text: string }> = [];
+  for (const candidate of textParts) {
+    for (const match of findQuoteMatches(candidate.normalized, exact)) {
+      hits.push({ part: candidate, start: match.start, end: match.end, text: sliceCodePoints(candidate.normalized, match.start, match.end) });
+    }
+  }
+  if (hits.length === 1) {
+    const hit = hits[0]!;
+    const resolved = resolveTextLocator(
+      { ...locator, partId: hit.part.id, representationId: row.id, range: { start: hit.start, end: hit.end } },
+      { id: row.id, normalized: hit.part.normalized, available: true, kind: hit.part.kind },
+    );
+    return { ...resolved, resourceId: row.resource_id, resourceRevisionId: row.id, partId: hit.part.id, kind: hit.part.kind };
+  }
+  if (hits.length > 1) {
+    return {
+      status: "needs_review",
+      reason: "ambiguous duplicate sentence",
+      candidates: hits.map(({ start, end, text }) => ({ start, end, text })),
+      resourceId: row.resource_id,
+      resourceRevisionId: row.id,
+    };
+  }
+  return { status: "unresolved", reason: "quote not found", resourceId: row.resource_id, resourceRevisionId: row.id };
 }
 
 /** The note's own locator plus its resolved position, so a jump can place the reader exactly. */
@@ -635,11 +703,12 @@ export function openNoteSourceDetail(store: DrizzleStore, objectId: string, bloc
   }
   const locator = JSON.parse(source.locator) as SourceLocator;
   const resolution = resolveAnchor(store, source.revisionId, locator);
-  const range = locator.kind === "text" ? locator.range : undefined;
+  const range = (resolution.codePointRange as { start: number; end: number } | undefined) ?? (locator.kind === "text" ? locator.range : undefined);
+  const partId = typeof resolution.partId === "string" ? resolution.partId : (locator.kind === "text" ? locator.partId : undefined);
   const card = sourceCard(store, {
     resourceId: source.resourceId,
     resourceRevisionId: source.revisionId,
-    partId: locator.kind === "text" ? locator.partId : undefined,
+    partId,
     start: range?.start,
     end: range?.end,
     anchorId: source.anchorId,
