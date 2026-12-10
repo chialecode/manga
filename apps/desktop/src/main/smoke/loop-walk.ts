@@ -363,11 +363,11 @@ async function screens(view: BrowserWindow, evidenceDir: string | undefined, pro
       await pressChord(view, "Escape", []);
     } else problems.push("the model dialog did not open");
   } else problems.push("the models page did not open");
-  if (await openSettingsPage(view, "general")) {
+  if (await openSettingsPage(view, "storage")) {
     const groups = await waitUntil(view, `["app", "files", "downloads"].every((g) => document.querySelector('[data-testid="location-group-' + g + '"]'))`, 4000);
     if (!groups) problems.push("the locations are not shown in three groups");
     // The screenshot of this page is taken by the locations phase, on a root whose path names no account (here the Profile is in the temporary folder).
-  } else problems.push("the general settings page did not open");
+  } else problems.push("the storage settings page did not open");
   await leaveSettings(view);
 }
 

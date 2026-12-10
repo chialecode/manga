@@ -18,7 +18,6 @@ export const zhCNPlugins = {
   "plugins.hint": "插件是别的发布者做的扩展。安装之前会先核对签名，并让你确认它要用的权限；只有你信任的发布者签名的插件才会运行。",
   "plugins.trustNote": "每个插件在自己的进程里运行：它出错、卡住或发送过多的消息，都不会拖垮应用。但这不是安全沙箱，系统不会限制它做什么，所以只运行可信发布者签名的插件。",
   "plugins.section.installed": "已安装",
-  "plugins.section.install": "安装",
   "plugins.section.bundled": "随应用附带",
   "plugins.section.bundledHint": "这些插件由应用自带并由第一方签名，安装之前不会运行，也不会出现它的入口。",
   "plugins.section.leftovers": "卸载后留下的数据",

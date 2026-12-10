@@ -15,6 +15,7 @@ import { zhCNSemantic } from "./messages-semantic.ts";
 import { zhCNShell } from "./messages-shell.ts";
 import { zhCNWorkspace } from "./messages-workspace.ts";
 import { zhCNWorks } from "./messages-works.ts";
+import { zhCNSettingsData } from "./messages-settings-data.ts";
 
 export const locales = ["zh-CN", "qps-ploc"] as const;
 export type Locale = (typeof locales)[number];
@@ -39,9 +40,8 @@ const zhCNBase = {
   "agent.send": "发送",
   "agent.stop": "停止",
   "agent.retry": "重试",
-  "library.scan": "扫描资源",
+  "library.scan": "重新清点",
   "library.cancelScan": "取消扫描",
-  "library.bytes": "{value} 字节",
   "library.count": "{count} 项",
   "library.recentWindow": "列表显示最近 {listed} 项，共 {count} 项",
   "settings.connections": "模型连接",
@@ -49,7 +49,7 @@ const zhCNBase = {
   "settings.testConnection": "测试连接",
   "settings.chooseDirectory": "选择新的数据目录",
   "settings.migrationPlan": "迁移计划",
-  "settings.migrationSummary": "将复制 {count} 个目录，共 {bytes} 字节",
+  "settings.migrationSummary": "将复制 {count} 个目录，共 {bytes}",
   "settings.migrationApply": "确认迁移并重启",
   "settings.migrationCancel": "放弃迁移",
   "settings.migrationDone": "已迁移到新目录，重启后生效",
@@ -107,7 +107,7 @@ const zhCNBase = {
   "general.upgradeFailed": "没能把资料搬到新的位置（{reason}），这次照旧使用原来的位置，下次启动会再试。",
   "general.upgradeMoved": "资料库已搬到新的位置；你的文件仍在原处照常使用。",
   "setup.locations": "资料放在哪里",
-  "setup.locationsHint": "应用自己的数据放在本机应用数据目录，你创建的文件放在“文档”，下载放在“下载”。可以在“设置 › 通用”里更改。",
+  "setup.locationsHint": "应用自己的数据放在本机应用数据目录，你创建的文件放在“文档”，下载放在“下载”。可以在“设置 › 存储与备份”里更改。",
   "settings.restartRequired": "位置已切换，请重启以打开权威资料库",
   "library.reveal": "打开位置",
   "library.repair": "修复位置",
@@ -239,7 +239,7 @@ const zhCNBase = {
 } as const;
 
 // Later catalogs replace the wording of an earlier screen whose behavior changed.
-const zhCN = { ...zhCNBase, ...zhCNMedia, ...zhCNWorkspace, ...zhCNShell, ...zhCNCreative, ...zhCNDictation, ...zhCNCanvas, ...zhCNCopy, ...zhCNResearch, ...zhCNSemantic, ...zhCNPlugins, ...zhCNAcquisition, ...zhCNRoughcut, ...zhCNWorks, ...zhCNDanmaku, ...zhCNAgent, ...zhCNLight, ...zhCNProvider } as const;
+const zhCN = { ...zhCNBase, ...zhCNMedia, ...zhCNWorkspace, ...zhCNShell, ...zhCNCreative, ...zhCNDictation, ...zhCNCanvas, ...zhCNCopy, ...zhCNResearch, ...zhCNSemantic, ...zhCNPlugins, ...zhCNAcquisition, ...zhCNRoughcut, ...zhCNWorks, ...zhCNDanmaku, ...zhCNAgent, ...zhCNLight, ...zhCNProvider, ...zhCNSettingsData } as const;
 
 type MessageKey = keyof typeof zhCN;
 
