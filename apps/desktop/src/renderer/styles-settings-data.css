@@ -187,6 +187,10 @@
   padding: 14px 16px;
   background: var(--color-sidebar);
 }
+.settings-rows > .sd-migration-wrap:last-child,
+.settings-rows > .sd-legacy-block:last-child {
+  border-radius: 0 0 11px 11px;
+}
 .sd-migration-card {
   display: flex;
   flex-direction: column;
@@ -513,7 +517,7 @@
   color: var(--color-subtle);
   pointer-events: none;
 }
-.settings-view .sd-inv-search-wrap input[type="search"] {
+.settings-view :is(.sd-inv-toolbar, .settings-toolbar) .sd-inv-search-wrap input[type="search"] {
   width: 100%;
   padding-left: 30px;
 }
@@ -782,7 +786,7 @@
   flex-wrap: wrap;
   gap: 6px;
 }
-.settings-view .sd-lib-actions select {
+.settings-view .sd-lib-list .sd-lib-item .sd-lib-actions select {
   height: 28px;
   padding: 0 8px;
   font-size: 12px;
@@ -1038,7 +1042,7 @@
   flex: 1 1 280px;
   justify-content: flex-end;
 }
-.sd-provider-token-controls input[type="password"] {
+.settings-view .sd-provider-card .sd-provider-token-controls input[type="password"] {
   flex: 1 1 180px;
   max-width: 280px;
 }

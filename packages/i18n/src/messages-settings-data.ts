@@ -13,6 +13,7 @@ export const zhCNSettingsData = {
   "general.overrideBadge": "独立位置",
 
   // Storage & Resource Overview
+  "inv.scan": "重新清点",
   "inv.scanning": "正在清点…",
   "inv.summaryFiltered": "当前显示 {count} 项 · 共 {bytes}",
   "inv.searchPlaceholder": "搜索名称或作品…",

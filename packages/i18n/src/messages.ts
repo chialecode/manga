@@ -40,7 +40,7 @@ const zhCNBase = {
   "agent.send": "发送",
   "agent.stop": "停止",
   "agent.retry": "重试",
-  "library.scan": "重新清点",
+  "library.scan": "扫描资源",
   "library.cancelScan": "取消扫描",
   "library.count": "{count} 项",
   "library.recentWindow": "列表显示最近 {listed} 项，共 {count} 项",

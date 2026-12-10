@@ -211,10 +211,11 @@ export function InventoryPane(props: {
             type="button"
             className="secondary-button btn-sm"
             data-testid="inventory-scan"
+            title={t("library.scan")}
             onClick={() => { setScanning(true); props.onScan(); }}
           >
             <RefreshCw size={13} aria-hidden="true" />
-            <span>{scanning ? t("inv.scanning") : t("library.scan")}</span>
+            <span>{scanning ? t("inv.scanning") : t("inv.scan")}</span>
           </button>
           {scanning ? (
             <button
