@@ -442,7 +442,7 @@ export async function runFrameWalk(env: FrameEnv): Promise<void> {
     const s = getComputedStyle(scroller);
     return { gutter: scroller.offsetWidth - scroller.clientWidth, overflowing: scroller.scrollHeight > scroller.clientHeight + 1, style: s.scrollbarGutter, thin: s.scrollbarWidth, track: s.scrollbarColor, docOverflow: document.documentElement.scrollWidth - window.innerWidth, content: scroller.clientWidth, scroller: scroller === panel ? "panel" : String(scroller.className).split(" ")[0] };
   })()`);
-  // A page that does not scroll (the first of these settings pages that fits the wide window) and one that does (the general page in the short window).
+  // A page that does not scroll (the first of these settings pages that fits the wide window) and one that does (the storage page in the short window).
   let shortPage = await gutterOf();
   for (const candidate of ["shortcuts", "usage", "appearance", "logs"]) {
     if (!(await openSettingsPage(view, candidate))) continue;
@@ -451,7 +451,7 @@ export async function runFrameWalk(env: FrameEnv): Promise<void> {
     if (!shortPage.overflowing) break;
   }
   await resize("short");
-  await openSettingsPage(view, "general");
+  await openSettingsPage(view, "storage");
   await waitFrames(view);
   const longPage = await gutterOf();
   const gutterProblems: string[] = [];

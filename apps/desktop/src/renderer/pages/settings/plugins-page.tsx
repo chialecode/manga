@@ -1,18 +1,32 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Download, PackagePlus, Puzzle } from "lucide-react";
+import { AlertCircle, Download, PackagePlus, Puzzle, ShieldAlert } from "lucide-react";
 import type { MessageKey, Translator } from "@manga/i18n";
 import { useAsyncGuard } from "../../hooks/use-async-guard.ts";
 import { attempt, type CommandError } from "../../lib/api.ts";
 import {
   bytesLabel, canEnable, pluginReasonKey,
-  type BundledPluginView, type PluginInspectionView, type PluginLeftoverView, type PluginListView, type PluginPermission, type PluginView, type TrustedKeyView,
+  type BundledPluginView, type PluginInspectionView, type PluginLeftoverView, type PluginListView, type PluginPermission, type PluginStateView, type PluginTrustView, type PluginView, type TrustedKeyView,
 } from "../../lib/plugin-model.ts";
 import { AddKeyDialog, DeleteDataDialog, InstallDialog, PermissionName, RemoveKeyDialog, UninstallDialog } from "./plugin-dialogs.tsx";
 import { SettingsEmpty, SettingsPage, SettingsRow, SettingsSection } from "./rows.tsx";
+import "../../styles-settings-data.css";
 
 type T = Translator["t"];
 type Source = { pathHandle: string } | { bundledId: string };
 type Install = { source: Source; inspection: PluginInspectionView };
+
+function stateChipClass(state: PluginStateView): string {
+  if (state === "running" || state === "enabled") return "chip chip-success";
+  if (state === "starting") return "chip chip-accent";
+  if (state === "failed" || state === "untrusted" || state === "incompatible") return "chip chip-danger";
+  return "chip chip-neutral";
+}
+
+function trustChipClass(trust: PluginTrustView): string {
+  if (trust === "first-party") return "chip chip-accent";
+  if (trust === "unknown") return "chip chip-danger";
+  return "chip chip-neutral";
+}
 
 /**
  * The plugin page (PLUG-04): what is installed with who made it, which version, what it may do and whether it is running; installing from a file
@@ -161,52 +175,102 @@ export function PluginsPage(props: {
 
   return (
     <SettingsPage id="plugins" title={title} hint={t("plugins.hint")}>
-      <p className="detail-muted plugin-note" data-testid="plugins-trust-note">{t("plugins.trustNote")}</p>
+      <div className="settings-callout settings-callout-info sd-plugins-note" data-testid="plugins-trust-note">
+        <ShieldAlert size={16} className="sd-inline-icon" aria-hidden="true" />
+        <span>{t("plugins.trustNote")}</span>
+      </div>
 
-      <SettingsSection title={t("plugins.section.installed")} testId="plugins-installed">
-        {plugins.length === 0 ? <SettingsEmpty text={t("plugins.none")} testId="plugins-none" /> : plugins.map((plugin) => (
-          <PluginRow key={plugin.id} t={t} plugin={plugin} busy={busy}
-            onToggle={() => void toggle(plugin)} onUpgrade={() => void chooseFile()} onRollback={() => void rollback(plugin)} onUninstall={() => setUninstall(plugin)} />
-        ))}
-      </SettingsSection>
-
-      <SettingsSection title={t("plugins.section.install")} testId="plugins-install">
-        <SettingsRow label={t("plugins.fromFile")} hint={t("plugins.fromFileHint")}>
-          <button type="button" className="secondary-button" data-testid="plugins-from-file" disabled={busy} onClick={() => void chooseFile()}><PackagePlus size={15} aria-hidden="true" /> {t("plugins.fromFile")}</button>
-        </SettingsRow>
+      <SettingsSection
+        title={t("plugins.section.installed")}
+        testId="plugins-installed"
+        bare
+        actions={
+          <button
+            type="button"
+            className="secondary-button btn-sm"
+            data-testid="plugins-from-file"
+            title={t("plugins.fromFileHint")}
+            disabled={busy}
+            onClick={() => void chooseFile()}
+          >
+            <PackagePlus size={14} aria-hidden="true" />
+            <span>{t("plugins.fromFile")}</span>
+          </button>
+        }
+      >
+        {plugins.length === 0 ? (
+          <p className="sd-lib-empty-card" role="status" data-testid="plugins-none">{t("plugins.none")}</p>
+        ) : (
+          <div className="sd-plugin-stack">
+            {plugins.map((plugin) => (
+              <PluginRow
+                key={plugin.id}
+                t={t}
+                plugin={plugin}
+                busy={busy}
+                onToggle={() => void toggle(plugin)}
+                onUpgrade={() => void chooseFile()}
+                onRollback={() => void rollback(plugin)}
+                onUninstall={() => setUninstall(plugin)}
+              />
+            ))}
+          </div>
+        )}
       </SettingsSection>
 
       <SettingsSection title={t("plugins.section.bundled")} hint={t("plugins.section.bundledHint")} testId="plugins-bundled">
-        {bundled.length === 0 ? <SettingsEmpty text={t("plugins.bundledNone")} testId="plugins-bundled-none" /> : bundled.map((item) => (
-          <SettingsRow key={item.id} label={item.name} hint={item.description} testId={`plugin-bundled-${item.id}`}>
-            <span className="detail-muted">{t("plugins.meta", { version: item.version, publisher: item.publisher.name })}</span>
-            {item.installed && item.installedVersion === item.version ? <span className="chip" data-testid={`plugin-bundled-${item.id}-installed`}>{t("plugins.installedChip")}</span> : null}
-            <button type="button" className="secondary-button" data-testid={`plugin-bundled-${item.id}-install`} disabled={busy || (item.installed && item.installedVersion === item.version)} onClick={() => void inspect({ bundledId: item.id })}>
-              <Download size={15} aria-hidden="true" /> {t("plugins.install")}
-            </button>
-          </SettingsRow>
-        ))}
+        {bundled.length === 0 ? (
+          <p className="sd-recovery-empty" role="status" data-testid="plugins-bundled-none">{t("plugins.bundledNone")}</p>
+        ) : bundled.map((item) => {
+          const isCurrent = item.installed && item.installedVersion === item.version;
+          return (
+            <SettingsRow key={item.id} label={item.name} hint={item.description} testId={`plugin-bundled-${item.id}`}>
+              <span className="sd-bundled-meta">{t("plugins.meta", { version: item.version, publisher: item.publisher.name })}</span>
+              {isCurrent ? <span className="chip chip-success" data-testid={`plugin-bundled-${item.id}-installed`}>{t("plugins.installedChip")}</span> : null}
+              <button type="button" className="secondary-button btn-sm" data-testid={`plugin-bundled-${item.id}-install`} disabled={busy || isCurrent} onClick={() => void inspect({ bundledId: item.id })}>
+                <Download size={13} aria-hidden="true" />
+                <span>{t("plugins.install")}</span>
+              </button>
+            </SettingsRow>
+          );
+        })}
       </SettingsSection>
 
       {leftovers.length ? (
         <SettingsSection title={t("plugins.section.leftovers")} hint={t("plugins.section.leftoversHint")} testId="plugins-leftovers">
           {leftovers.map((item) => (
             <SettingsRow key={item.pluginId} label={item.name} hint={`${bytesLabel(item.bytes)} · ${props.formatDate(item.uninstalledAt)}`} testId={`plugin-left-${item.pluginId}`}>
-              <button type="button" className="secondary-button" data-testid={`plugin-left-${item.pluginId}-export`} disabled={busy || item.bytes === 0} onClick={() => void exportData(item.pluginId)}>{t("plugins.export")}</button>
-              <button type="button" className="secondary-button" data-testid={`plugin-left-${item.pluginId}-delete`} disabled={busy} onClick={() => setDropData(item)}>{t("plugins.deleteData")}</button>
+              <button type="button" className="secondary-button btn-sm" data-testid={`plugin-left-${item.pluginId}-export`} disabled={busy || item.bytes === 0} onClick={() => void exportData(item.pluginId)}>{t("plugins.export")}</button>
+              <button type="button" className="danger-outline-button btn-sm" data-testid={`plugin-left-${item.pluginId}-delete`} disabled={busy} onClick={() => setDropData(item)}>{t("plugins.deleteData")}</button>
             </SettingsRow>
           ))}
         </SettingsSection>
       ) : null}
 
-      <SettingsSection title={t("plugins.section.keys")} hint={t("plugins.section.keysHint")} testId="plugins-keys"
-        actions={<button type="button" className="secondary-button" data-testid="plugins-key-add" disabled={busy} onClick={() => setAddKey(true)}>{t("plugins.keys.add")}</button>}>
+      <SettingsSection
+        title={t("plugins.section.keys")}
+        hint={t("plugins.section.keysHint")}
+        testId="plugins-keys"
+        actions={<button type="button" className="secondary-button btn-sm" data-testid="plugins-key-add" disabled={busy} onClick={() => setAddKey(true)}>{t("plugins.keys.add")}</button>}
+      >
         {keys.map((key) => (
-          <SettingsRow key={key.keyId} label={key.label} hint={t("plugins.keys.fingerprint", { fingerprint: key.fingerprint })} testId={`plugin-key-${key.keyId}`}>
-            <span className={`chip${key.trust === "user" ? "" : " chip-accent"}`}>{t(key.trust === "user" ? "plugins.keys.user" : "plugins.keys.firstParty")}</span>
-            {key.addedAt ? <span className="detail-muted">{t("plugins.keys.addedAt", { date: props.formatDate(key.addedAt) })}</span> : null}
-            {key.trust === "user" ? <button type="button" className="secondary-button" data-testid={`plugin-key-${key.keyId}-remove`} disabled={busy} onClick={() => setRemoveKey(key)}>{t("plugins.keys.remove")}</button> : null}
-          </SettingsRow>
+          <div key={key.keyId} className="settings-row" data-testid={`plugin-key-${key.keyId}`}>
+            <div className="settings-row-text">
+              <div className="sd-badge-row">
+                <span className="settings-row-name">{key.label}</span>
+                <span className={key.trust === "user" ? "chip chip-neutral" : "chip chip-accent"}>{t(key.trust === "user" ? "plugins.keys.user" : "plugins.keys.firstParty")}</span>
+              </div>
+              <span className="sd-key-fingerprint">
+                {t("plugins.keys.fingerprint", { fingerprint: key.fingerprint })}
+                {key.addedAt ? ` · ${t("plugins.keys.addedAt", { date: props.formatDate(key.addedAt) })}` : ""}
+              </span>
+            </div>
+            {key.trust === "user" ? (
+              <div className="settings-row-control">
+                <button type="button" className="danger-outline-button btn-sm" data-testid={`plugin-key-${key.keyId}-remove`} disabled={busy} onClick={() => setRemoveKey(key)}>{t("plugins.keys.remove")}</button>
+              </div>
+            ) : null}
+          </div>
         ))}
       </SettingsSection>
 
@@ -222,30 +286,42 @@ export function PluginsPage(props: {
 /** One installed plugin: who made it, which version, what it may do, and what state it is in; and what can be done to it. */
 function PluginRow(props: { t: T; plugin: PluginView; busy: boolean; onToggle: () => void; onUpgrade: () => void; onRollback: () => void; onUninstall: () => void }) {
   const { t, plugin } = props;
-  const problem = plugin.state === "failed" || plugin.state === "untrusted" || plugin.state === "incompatible";
+  const enableable = !plugin.enabled && canEnable(plugin);
   return (
-    <article className="plugin-row" data-testid={`plugin-${plugin.id}`} data-state={plugin.state} data-trust={plugin.trust}>
-      <header className="plugin-row-head">
-        <Puzzle size={16} aria-hidden="true" />
+    <article className="sd-plugin-card" data-testid={`plugin-${plugin.id}`} data-state={plugin.state} data-trust={plugin.trust}>
+      <header className="sd-plugin-head">
+        <span className="sd-plugin-icon"><Puzzle size={15} aria-hidden="true" /></span>
         <h4 data-testid={`plugin-${plugin.id}-name`}>{plugin.name}</h4>
-        <span className={`chip${problem ? " chip-warn" : ""}`} data-testid={`plugin-${plugin.id}-state`}>{t(`plugins.state.${plugin.state}` as MessageKey)}</span>
-        <span className={`chip${plugin.trust === "unknown" ? " chip-warn" : ""}`} data-testid={`plugin-${plugin.id}-trust`}>{t(`plugins.trust.${plugin.trust}` as MessageKey)}</span>
+        <span className={stateChipClass(plugin.state)} data-testid={`plugin-${plugin.id}-state`}>{t(`plugins.state.${plugin.state}` as MessageKey)}</span>
+        <span className={trustChipClass(plugin.trust)} data-testid={`plugin-${plugin.id}-trust`}>{t(`plugins.trust.${plugin.trust}` as MessageKey)}</span>
       </header>
-      <p className="detail-muted" data-testid={`plugin-${plugin.id}-meta`}>{t("plugins.meta", { version: plugin.version, publisher: plugin.publisher.name })}</p>
-      {plugin.description ? <p>{plugin.description}</p> : null}
-      <p className="detail-muted" data-testid={`plugin-${plugin.id}-permissions`}>
-        {t("plugins.permissions")}：{plugin.permissions.length ? plugin.permissions.map((permission, index) => (
-          <span key={permission} data-granted={plugin.granted.includes(permission) ? "yes" : "no"}>{index ? "、" : ""}<PermissionName t={t} permission={permission} /></span>
-        )) : t("plugins.noPermissions")}
-        {" · "}{t(plugin.executable ? "plugins.runs" : "plugins.declaresOnly")}
-        {plugin.dataBytes > 0 ? ` · ${t("plugins.dataSize", { size: bytesLabel(plugin.dataBytes) })}` : ""}
-      </p>
-      {plugin.error ? <p className="draft-warn-text" role="alert" data-testid={`plugin-${plugin.id}-error`}>{t("plugins.error", { message: plugin.error })}</p> : null}
-      <div className="plugin-row-actions">
-        <button type="button" className="secondary-button" data-testid={`plugin-${plugin.id}-toggle`} disabled={props.busy || (!plugin.enabled && !canEnable(plugin))} onClick={props.onToggle}>{t(plugin.enabled ? "plugins.disable" : "plugins.enable")}</button>
-        <button type="button" className="secondary-button" data-testid={`plugin-${plugin.id}-upgrade`} disabled={props.busy} onClick={props.onUpgrade}>{t("plugins.upgrade")}</button>
-        {plugin.previousVersion ? <button type="button" className="secondary-button" data-testid={`plugin-${plugin.id}-rollback`} disabled={props.busy} onClick={props.onRollback}>{t("plugins.rollback", { version: plugin.previousVersion })}</button> : null}
-        <button type="button" className="secondary-button" data-testid={`plugin-${plugin.id}-uninstall`} disabled={props.busy} onClick={props.onUninstall}>{t("plugins.uninstall")}</button>
+      <p className="sd-plugin-meta" data-testid={`plugin-${plugin.id}-meta`}>{t("plugins.meta", { version: plugin.version, publisher: plugin.publisher.name })}</p>
+      {plugin.description ? <p className="sd-plugin-desc">{plugin.description}</p> : null}
+      <div className="sd-plugin-perms" data-testid={`plugin-${plugin.id}-permissions`}>
+        <span>{t("plugins.permissions")}：</span>
+        {plugin.permissions.length ? plugin.permissions.map((permission) => (
+          <span key={permission} className="chip chip-neutral" data-granted={plugin.granted.includes(permission) ? "yes" : "no"}>
+            <PermissionName t={t} permission={permission} />
+          </span>
+        )) : <span>{t("plugins.noPermissions")}</span>}
+        <span className="chip chip-neutral">{t(plugin.executable ? "plugins.runs" : "plugins.declaresOnly")}</span>
+        {plugin.dataBytes > 0 ? <span className="chip chip-neutral">{t("plugins.dataSize", { size: bytesLabel(plugin.dataBytes) })}</span> : null}
+      </div>
+      {plugin.error ? (
+        <div className="settings-callout settings-callout-danger" role="alert" data-testid={`plugin-${plugin.id}-error`}>
+          <AlertCircle size={15} className="sd-inline-icon" aria-hidden="true" />
+          <span>{t("plugins.error", { message: plugin.error })}</span>
+        </div>
+      ) : null}
+      <div className="sd-plugin-actions">
+        <button type="button" className={`${enableable ? "primary-button" : "secondary-button"} btn-sm`} data-testid={`plugin-${plugin.id}-toggle`} disabled={props.busy || (!plugin.enabled && !canEnable(plugin))} onClick={props.onToggle}>
+          {t(plugin.enabled ? "plugins.disable" : "plugins.enable")}
+        </button>
+        <button type="button" className="secondary-button btn-sm" data-testid={`plugin-${plugin.id}-upgrade`} disabled={props.busy} onClick={props.onUpgrade}>{t("plugins.upgrade")}</button>
+        {plugin.previousVersion ? (
+          <button type="button" className="secondary-button btn-sm" data-testid={`plugin-${plugin.id}-rollback`} disabled={props.busy} onClick={props.onRollback}>{t("plugins.rollback", { version: plugin.previousVersion })}</button>
+        ) : null}
+        <button type="button" className="danger-outline-button btn-sm sd-plugin-uninstall" data-testid={`plugin-${plugin.id}-uninstall`} disabled={props.busy} onClick={props.onUninstall}>{t("plugins.uninstall")}</button>
       </div>
     </article>
   );

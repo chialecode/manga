@@ -210,7 +210,7 @@ export async function runLocationsSmoke(input: Input & { samples: string | undef
     const settings = await call("settings.get", {});
     locations.legacyLocation = settings.status === "ok" ? (settings.value as { legacyLocation?: unknown }).legacyLocation ?? null : null;
     await toRail(view);
-    if (await openSettingsPage(view, "general")) {
+    if (await openSettingsPage(view, "storage")) {
       locations.groups = await waitUntil(view, `["app", "files", "downloads"].every((g) => document.querySelector('[data-testid="location-group-' + g + '"]'))`, 4000);
       if (process.env.MANGA_SMOKE_LOCATIONS_SHOT === "1") {
         await view.webContents.executeJavaScript(`document.querySelector('[data-testid="location-group-app"]')?.scrollIntoView({ block: "start" }); true`);
@@ -219,7 +219,7 @@ export async function runLocationsSmoke(input: Input & { samples: string | undef
         await capturePage(view, evidenceDir, "ui-settings-locations.png");
         shotPages.push(await pageAt());
         locations.shotPages = shotPages;
-        if (shotPages.some((page) => page !== "general")) problems.push(`the screenshot of the locations was not of the general page (${shotPages.join(" → ")})`);
+        if (shotPages.some((page) => page !== "storage")) problems.push(`the screenshot of the locations was not of the storage page (${shotPages.join(" → ")})`);
       }
       await leaveSettings(view);
     }
