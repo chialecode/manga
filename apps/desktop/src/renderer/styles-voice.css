@@ -24,7 +24,7 @@
 .review-session:hover { border-color: var(--color-brand); }
 .review-session-main, .review-session-state { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
 .review-session-state { align-items: flex-end; }
-.review-error { color: var(--color-danger); font-size: 13px; }
+.review-error { color: var(--color-danger-text); font-size: 13px; }
 
 .review-bar { position: relative; height: 22px; border-radius: 6px; background: var(--color-muted); overflow: hidden; border: 1px solid var(--color-border); }
 .review-bar-gap { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, #E2E5EC, #E2E5EC 3px, #F2F3F6 3px, #F2F3F6 6px); }

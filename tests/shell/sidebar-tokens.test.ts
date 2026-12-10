@@ -51,6 +51,15 @@ describe("AT-120 the sidebar's color", () => {
     expect(readFileSync("apps/desktop/src/renderer/styles-workspace.css", "utf8")).not.toMatch(/\.proposal-[a-z-]+[^{}]*\{[^}]*[{;]\s*color: var\(--color-danger\)/);
   });
 
+  it("keeps success tokens and primary button foreground readable in both light and dark themes", () => {
+    for (const theme of [light, dark]) {
+      expect(contrast(theme["color-success-text"]!, theme["color-surface"]!)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(theme["color-success-text"]!, theme["color-success-soft"]!)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(theme["color-primary-foreground"]!, theme["color-accent"]!)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(readFileSync("apps/desktop/src/renderer/styles-creative.css", "utf8")).not.toMatch(/^\.danger-button\s*\{/m);
+  });
+
   it("is told apart from the frame and from the page by at least a visible step in each theme", () => {
     for (const theme of [light, dark]) {
       expect(contrast(theme["color-sidebar"]!, theme["color-frame"]!)).toBeGreaterThan(1.01);

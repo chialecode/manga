@@ -139,6 +139,141 @@ describe("resource overview categories for media (LIB-04)", () => {
   it("an empty profile shows every category with zero, not a missing one", async () => {
     const ctx = await boot();
     const view = await overview(ctx);
-    for (const id of ["comic", "video", "recording", "cover", "playCopy"]) expect(category(view, id), id).toMatchObject({ count: 0, bytes: 0, status: "ready" });
+    for (const id of ["novel", "comic", "video", "recording", "cover", "playCopy"]) expect(category(view, id), id).toMatchObject({ count: 0, bytes: 0, status: "ready" });
+  });
+
+  it("reads real library_files sizes, paths, availability, workTitle, novel category, and cover/playCopy rows", async () => {
+    const ctx = await boot();
+    const db = ctx.app.store.sqlite;
+    const now = "2026-10-03T10:00:00.000Z";
+    const libRoot = path.join(ctx.profileRoot, "user-library");
+    const animeDir = path.join(libRoot, "anime");
+    const novelDir = path.join(libRoot, "novels");
+    fs.mkdirSync(path.join(animeDir, "星际巡航"), { recursive: true });
+    fs.mkdirSync(novelDir, { recursive: true });
+    const ep1 = path.join(animeDir, "星际巡航", "EP01.mkv");
+    const book1 = path.join(novelDir, "星海卷一.txt");
+    fs.writeFileSync(ep1, Buffer.alloc(128, 7));
+    fs.writeFileSync(book1, "正文内容");
+
+    db.prepare("INSERT INTO library_paths(id, path, media_kind, auto_scan, created_at, managed) VALUES (?,?,?,?,?,0)").run("lp-video", animeDir, "video", 1, now);
+    db.prepare("INSERT INTO library_paths(id, path, media_kind, auto_scan, created_at, managed) VALUES (?,?,?,?,?,0)").run("lp-novel", novelDir, "novel", 1, now);
+
+    const videoPresent = seedVideo(ctx.app, { title: "EP01" });
+    db.prepare("UPDATE works SET title = ? WHERE id = ?").run("星际巡航", videoPresent.workId);
+    const videoMissing = seedVideo(ctx.app, { title: "EP02", workId: videoPresent.workId });
+    db.prepare("INSERT INTO library_files(path_id, relative_path, size, mtime_ms, fingerprint, resource_id, resource_revision_id, state, updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
+      .run("lp-video", "星际巡航/EP01.mkv", 450_000_000, 1000, "fp-ep1", videoPresent.resourceId, videoPresent.revisionId, "present", now);
+    db.prepare("INSERT INTO library_files(path_id, relative_path, size, mtime_ms, fingerprint, resource_id, resource_revision_id, state, updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
+      .run("lp-video", "星际巡航/EP02.mkv", 500_000_000, 1000, "fp-ep2", videoMissing.resourceId, videoMissing.revisionId, "unavailable", now);
+
+    db.prepare("INSERT INTO works(id, title, created_at, updated_at, media_kind) VALUES (?,?,?,?,?)").run("wrk-novel", "星海物语", now, now, "novel");
+    db.prepare("INSERT INTO resources(id, work_id, kind, title, aliases_json, created_at) VALUES (?,?,?,?,?,?)").run("res-novel-file", "wrk-novel", "novel", "星海卷一", "[]", now);
+    db.prepare("INSERT INTO resource_revisions(id, resource_id, fingerprint, parser_version, payload_json, created_at) VALUES (?,?,?,?,?,?)").run("rev-novel-file", "res-novel-file", "fp-n1", "1", '{"text":"stub"}', now);
+    db.prepare("INSERT INTO library_files(path_id, relative_path, size, mtime_ms, fingerprint, resource_id, resource_revision_id, state, updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
+      .run("lp-novel", "星海卷一.txt", 240_000, 1000, "fp-n1", "res-novel-file", "rev-novel-file", "present", now);
+
+    const attachments = ctx.app.store.attachmentsDir;
+    fs.mkdirSync(attachments, { recursive: true });
+    fs.writeFileSync(path.join(attachments, "cover-star.jpg"), Buffer.alloc(1234, 5));
+    db.prepare("INSERT INTO covers(id, work_id, source, provider_id, external_id, content_hash, media_type, width, height, bytes, area, file_name, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      .run("cov-star", videoPresent.workId, "user", null, null, "a".repeat(64), "image/jpeg", 100, 100, 1234, "attachments", "cover-star.jpg", now);
+
+    const playCopyDir = path.join(ctx.app.layout.partitions.cache, "play-copies");
+    fs.mkdirSync(playCopyDir, { recursive: true });
+    const copyPath = path.join(playCopyDir, "pc-star.mp4");
+    fs.writeFileSync(copyPath, Buffer.alloc(8192, 9));
+    db.prepare("INSERT INTO play_copies(id, resource_revision_id, reason, state, audio_stream_index, file_name, bytes, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
+      .run("pc-star", videoPresent.revisionId, "hevc", "ready", null, "pc-star.mp4", 8192, now, now);
+
+    const view = await overview(ctx);
+    expect(view.totals.video).toMatchObject({ count: 2, bytes: 450_000_000, hosted: 0, missing: 1 });
+    expect(view.totals.novel).toMatchObject({ count: 1, bytes: 240_000, hosted: 0, missing: 0 });
+    expect(category(view, "novel")).toMatchObject({ kind: "media-category", category: "novel", count: 1, bytes: 240_000, status: "ready", indexed: true });
+    expect(category(view, "video")).toMatchObject({ kind: "media-category", category: "video", count: 2, bytes: 450_000_000, status: "missing", missing: 1 });
+
+    const ep1Row = view.items.find((item) => item.id === videoPresent.resourceId)!;
+    const ep2Row = view.items.find((item) => item.id === videoMissing.resourceId)!;
+    const novelRow = view.items.find((item) => item.id === "res-novel-file")!;
+    expect(ep1Row).toMatchObject({ kind: "resource", mediaKind: "video", workTitle: "星际巡航", bytes: 450_000_000, location: ep1, available: true, status: "ready", revealable: true });
+    expect(ep2Row).toMatchObject({ kind: "resource", mediaKind: "video", workTitle: "星际巡航", bytes: 0, available: false, status: "missing", revealable: false });
+    expect(novelRow).toMatchObject({ kind: "resource", mediaKind: "novel", workTitle: "星海物语", bytes: 240_000, location: book1, available: true, revealable: true });
+
+    const revealEp1 = await run(ctx, "inventory.reveal", { id: videoPresent.resourceId });
+    expect(revealEp1.status, JSON.stringify(revealEp1)).toBe("ok");
+    expect((revealEp1.value as { path: string }).path).toBe(ep1);
+
+    const coverRow = view.items.find((item) => item.id === "cover:cov-star")!;
+    expect(coverRow).toMatchObject({ kind: "cover", workTitle: "星际巡航", bytes: 1234, available: true, revealable: true });
+    const revealCover = await run(ctx, "inventory.reveal", { id: "cover:cov-star" });
+    expect(revealCover.status, JSON.stringify(revealCover)).toBe("ok");
+    expect((revealCover.value as { path: string }).path.endsWith("cover-star.jpg")).toBe(true);
+
+    const playCopyRow = view.items.find((item) => item.id === "playcopy:pc-star")!;
+    expect(playCopyRow).toMatchObject({ kind: "play-copy", title: "EP01", workTitle: "星际巡航", bytes: 8192, available: true, revealable: true });
+    const revealCopy = await run(ctx, "inventory.reveal", { id: "playcopy:pc-star" });
+    expect(revealCopy.status, JSON.stringify(revealCopy)).toBe("ok");
+    expect((revealCopy.value as { path: string }).path).toBe(copyPath);
+  });
+
+  it("treats path-escaping library/cover/playCopy entries as missing and non-revealable, and resolves multi-revision file_locations from the newest revision only", async () => {
+    const ctx = await boot();
+    const db = ctx.app.store.sqlite;
+    const now = new Date().toISOString();
+    const libRoot = path.join(ctx.profileRoot, "safe-lib");
+    fs.mkdirSync(libRoot, { recursive: true });
+    // Create a file outside libRoot / attachments / play-copies so raw path traversal would find it on disk if not blocked.
+    const outsideSecret = path.join(ctx.profileRoot, "outside-secret.bin");
+    fs.writeFileSync(outsideSecret, Buffer.alloc(999, 1));
+    db.prepare("INSERT INTO library_paths(id, path, media_kind, auto_scan, created_at, managed) VALUES (?,?,?,?,?,0)").run("lp-safe", libRoot, "video", 1, now);
+
+    // 1. Escaping library_files row must never resolve to libRoot or outsideSecret.
+    const escapedVideo = seedVideo(ctx.app, { title: "越界视频" });
+    db.prepare("INSERT INTO library_files(path_id, relative_path, size, mtime_ms, fingerprint, resource_id, resource_revision_id, state, updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
+      .run("lp-safe", "../outside-secret.bin", 999, 1000, "fp-esc", escapedVideo.resourceId, escapedVideo.revisionId, "present", now);
+
+    // 2. Escaping & missing cover and playCopy rows must report status="missing", available=false, revealable=false.
+    db.prepare("INSERT INTO covers(id, work_id, source, provider_id, external_id, content_hash, media_type, width, height, bytes, area, file_name, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      .run("cov-esc", escapedVideo.workId, "user", null, null, "b".repeat(64), "image/jpeg", 10, 10, 500, "attachments", "../outside-secret.bin", now);
+    db.prepare("INSERT INTO covers(id, work_id, source, provider_id, external_id, content_hash, media_type, width, height, bytes, area, file_name, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      .run("cov-miss", escapedVideo.workId, "file", null, null, "c".repeat(64), "image/jpeg", 10, 10, 300, "cache", "missing-cover.jpg", now);
+    db.prepare("INSERT INTO play_copies(id, resource_revision_id, reason, state, audio_stream_index, file_name, bytes, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
+      .run("pc-esc", escapedVideo.revisionId, "hevc", "ready", null, "../../outside-secret.bin", 999, now, now);
+    db.prepare("INSERT INTO play_copies(id, resource_revision_id, reason, state, audio_stream_index, file_name, bytes, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
+      .run("pc-miss", escapedVideo.revisionId, "hevc", "ready", null, "absent-copy.mp4", 777, now, now);
+
+    // 3. Multi-revision file_locations fallback: older unavailable revision must not poison or double-count a newer present revision.
+    const managed = ctx.app.store.ensureManagedLibraryPath();
+    const multiComic = seedComic(ctx.app, { title: "多版本漫画" });
+    const oldRevId = multiComic.revisionId;
+    const oldCreatedAt = (db.prepare("SELECT created_at FROM resource_revisions WHERE id = ?").get(oldRevId) as { created_at: string }).created_at;
+    const newer = new Date(Date.parse(oldCreatedAt) + 60_000).toISOString();
+    const newRevId = "rev-multi-new";
+    db.prepare("INSERT INTO resource_revisions(id, resource_id, fingerprint, parser_version, payload_json, created_at) VALUES (?,?,?,?,?,?)")
+      .run(newRevId, multiComic.resourceId, "fp-multi-new", "1", "{}", newer);
+    const newComicFile = path.join(managed.path, `${newRevId}.bin`);
+    fs.writeFileSync(newComicFile, Buffer.alloc(4200, 3));
+    const insertLoc = db.prepare("INSERT INTO file_locations(id, resource_revision_id, library_path_id, relative_path, legacy_path, fingerprint, available, hosted) VALUES (?,?,?,?,?,?,?,?)");
+    // Older revision points at a deleted/missing file; newer revision points at the live 4200 B file.
+    insertLoc.run("loc-old", oldRevId, managed.id, "deleted-old.bin", null, "fp-old", 0, 1);
+    insertLoc.run("loc-new", newRevId, managed.id, `${newRevId}.bin`, null, "fp-new", 1, 1);
+
+    const view = await overview(ctx);
+    const escRow = view.items.find((item) => item.id === escapedVideo.resourceId)!;
+    expect(escRow).toMatchObject({ available: false, status: "missing", bytes: 0, revealable: false });
+    expect(escRow.location).toBeUndefined();
+    expect((await run(ctx, "inventory.reveal", { id: escapedVideo.resourceId })).status).toBe("error");
+
+    for (const id of ["cover:cov-esc", "cover:cov-miss", "playcopy:pc-esc", "playcopy:pc-miss"]) {
+      const item = view.items.find((entry) => entry.id === id)!;
+      expect(item, id).toMatchObject({ available: false, status: "missing", revealable: false });
+      expect((await run(ctx, "inventory.reveal", { id })).status, id).toBe("error");
+    }
+    expect(view.items.find((item) => item.id === "cover:cov-esc")!.location).toBeUndefined();
+    expect(view.items.find((item) => item.id === "playcopy:pc-esc")!.location).toBeUndefined();
+
+    const multiRow = view.items.find((item) => item.id === multiComic.resourceId)!;
+    expect(multiRow).toMatchObject({ available: true, status: "ready", bytes: 4200, location: newComicFile, revealable: true });
+    expect(view.totals.comic).toMatchObject({ count: 1, bytes: 4200, hosted: 1, missing: 0 });
   });
 });

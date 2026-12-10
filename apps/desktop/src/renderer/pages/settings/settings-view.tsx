@@ -10,7 +10,8 @@ import type { ComicSettings } from "../../readers/comic-reader.tsx";
 import type { VideoSettings } from "../../readers/video-player.tsx";
 import type { useKeyBindings } from "../../hooks/use-key-bindings.ts";
 import type { RecordingPatch, RecordingSettings } from "../../voice/use-recorder.ts";
-import { MediaPrefs, Modules, Providers } from "../settings-media.tsx";
+import { MediaPrefs } from "../settings-media.tsx";
+import { AppearancePage } from "./appearance-page.tsx";
 import { GeneralPage, type MigrationPlan } from "./general-page.tsx";
 import { LocationGroups } from "./location-groups.tsx";
 import { LibraryPage } from "./library-page.tsx";
@@ -18,12 +19,14 @@ import { LogsPage } from "./logs-page.tsx";
 import { AgentPage } from "./agent-page.tsx";
 import type { PlainTestResult, SaveConnectionResult } from "./connection-dialog.tsx";
 import { ModelsPage, type ProviderActions } from "./models-page.tsx";
+import { ModulesPage } from "./modules-page.tsx";
 import { PluginsPage } from "./plugins-page.tsx";
+import { ProvidersPage } from "./providers-page.tsx";
 import { QuickTasksPage } from "./quick-tasks-page.tsx";
 import { SemanticPage } from "./semantic-page.tsx";
 import { ShortcutsPage } from "./shortcuts-page.tsx";
 import { DanmakuPage } from "./danmaku-page.tsx";
-import { SettingsPage, SettingsRow, SettingsSection } from "./rows.tsx";
+import { SettingsPage } from "./rows.tsx";
 import { StoragePage } from "./storage-page.tsx";
 import { UpdatePage } from "./update-page.tsx";
 import { UsagePage } from "./usage-page.tsx";
@@ -128,15 +131,7 @@ export function SettingsView(props: SettingsViewProps) {
         return <UpdatePage i18n={i18n} host={props.host} update={fallbackUpdate} />;
       }
       case "appearance":
-        return (
-          <SettingsPage id="appearance" title={t("settings.page.appearance")}>
-            <SettingsSection testId="appearance-rows">
-              <SettingsRow label={t("appearance.theme")} hint={t("appearance.themeHint")} htmlFor="appearance-theme">
-                <select id="appearance-theme" data-testid="appearance-theme" value="light" disabled><option value="light">{t("appearance.themeLight")}</option></select>
-              </SettingsRow>
-            </SettingsSection>
-          </SettingsPage>
-        );
+        return <AppearancePage t={t} onGoto={props.onGoto} />;
       case "reading":
         return (
           <SettingsPage id="reading" title={t("settings.page.reading")} hint={t("reading.pageHint")}>
@@ -152,27 +147,19 @@ export function SettingsView(props: SettingsViewProps) {
       case "plugins":
         return <PluginsPage t={t} formatDate={i18n.formatDate} onModulesChanged={props.onModulesChanged} onError={props.onError} onNotice={props.onNotice} />;
       case "sources":
-        return (
-          <SettingsPage id="sources" title={t("settings.page.sources")}>
-            <Providers t={t} onError={props.onError} onNotice={props.onNotice} />
-          </SettingsPage>
-        );
+        return <ProvidersPage t={t} onError={props.onError} onNotice={props.onNotice} />;
       case "danmaku":
         return <DanmakuPage t={t} moduleOn={props.facets.has("danmaku")} onError={props.onError} onNotice={props.onNotice} />;
       case "storage":
-        return <StoragePage i18n={i18n} inventory={props.inventory} pkg={props.pkg} {...props.storage} />;
+        return <StoragePage i18n={i18n} inventory={props.inventory} pkg={props.pkg} onGoto={props.onGoto} {...props.storage} />;
       case "modules":
-        return (
-          <SettingsPage id="modules" title={t("settings.page.modules")}>
-            <Modules t={t} onChanged={props.onModulesChanged} />
-          </SettingsPage>
-        );
+        return <ModulesPage t={t} onChanged={props.onModulesChanged} />;
       case "shortcuts":
         return <ShortcutsPage t={t} keys={props.keys} recording={props.recording.settings} showDebug={isContextDebugEnabled(props.host)} onGoto={() => props.onGoto("recording")} />;
       case "models":
         return <ModelsPage i18n={i18n} settings={props.settings} firstRunLocations={<LocationGroups t={i18n.t} layout={props.host.layout} />} {...props.models} />;
       case "agent":
-        return <AgentPage t={t} onError={props.onError} onNotice={props.onNotice} />;
+        return <AgentPage t={t} onGoto={props.onGoto} onError={props.onError} onNotice={props.onNotice} />;
       case "quick":
         return <QuickTasksPage t={t} onChanged={props.onChanged} onError={props.onError} onNotice={props.onNotice} />;
       case "usage":

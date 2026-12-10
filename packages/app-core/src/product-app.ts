@@ -839,19 +839,43 @@ export class MangaProductApp {
     return !profile || (profile.enabledFeatures.includes(featureId) && !profile.disabledFeatures.includes(featureId));
   }
 
-  /** The modules the user can switch: what each is, whether the profile wants it on, and what it is doing now. */
-  listModules(): { modules: Array<{ featureId: string; moduleId: string; displayName: string; wanted: boolean; state: string; core: boolean }> } {
+  /** The modules the user can switch: what each is, whether the profile wants it on, what it is doing now, and its non-core dependency edges. */
+  listModules(): { modules: Array<{ featureId: string; moduleId: string; displayName: string; wanted: boolean; state: string; core: boolean; needs: string[]; requiredBy: string[] }> } {
     const snapshot = this.runtime.snapshot();
     const profile = snapshot.lastValidProfile;
     const wanted = (featureId: string) => !profile || (profile.enabledFeatures.includes(featureId) && !profile.disabledFeatures.includes(featureId));
+    const manifests = this.runtime.getManifests();
+    const capabilityToFeature = new Map<string, string>();
+    for (const manifest of manifests) {
+      for (const contribution of manifest.contributes ?? []) {
+        capabilityToFeature.set(contribution.capabilityId, manifest.featureId);
+      }
+    }
+    const needsByFeature = new Map<string, Set<string>>();
+    const requiredByFeature = new Map<string, Set<string>>();
+    for (const manifest of manifests) {
+      const deps = needsByFeature.get(manifest.featureId) ?? new Set<string>();
+      for (const req of manifest.needs ?? []) {
+        if (req.required === false) continue;
+        const target = capabilityToFeature.get(req.capabilityId);
+        if (!target || target === manifest.featureId || CORE_FEATURES.has(target)) continue;
+        deps.add(target);
+        const rev = requiredByFeature.get(target) ?? new Set<string>();
+        rev.add(manifest.featureId);
+        requiredByFeature.set(target, rev);
+      }
+      needsByFeature.set(manifest.featureId, deps);
+    }
     return {
-      modules: this.runtime.getManifests().map((manifest) => ({
+      modules: manifests.map((manifest) => ({
         featureId: manifest.featureId,
         moduleId: manifest.moduleId,
         displayName: manifest.displayName,
         wanted: wanted(manifest.featureId),
         state: snapshot.modules[manifest.moduleId]?.state ?? "discovered",
         core: CORE_FEATURES.has(manifest.featureId),
+        needs: [...(needsByFeature.get(manifest.featureId) ?? [])].sort(),
+        requiredBy: [...(requiredByFeature.get(manifest.featureId) ?? [])].sort(),
       })),
     };
   }

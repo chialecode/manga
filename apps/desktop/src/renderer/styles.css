@@ -18,6 +18,7 @@
 @import "./styles-roughcut.css";
 @import "./styles-note.css";
 @import "./styles-popout.css";
+@import "./styles-settings.css";
 
 @theme {
   --font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
@@ -99,10 +100,14 @@
   /* Danger as text on the page (warnings, "不能撤销", failed states); the fill above stays the ground of danger buttons. */
   --color-danger-text: #B42318;
   --color-danger-soft: #B4231814;
+  --color-danger-border: #F2B8B5;
   --color-warn-text: #9A4A00;
   --color-warn-soft: #FFF4E0;
   --color-warn-soft-hover: #FDE7C2;
   --color-warn-border: #E8B86D;
+  --color-success-text: #166534;
+  --color-success-soft: #E9F7EF;
+  --color-success-border: #A6DFBF;
   --color-code-bg: #F6F7FA;
   --color-code-head: #ECEEF4;
   --color-syntax-comment: #6A7385;
@@ -142,10 +147,14 @@
   --color-subtle: #9AA3B8;
   --color-danger-text: #F97066;
   --color-danger-soft: #F9706622;
+  --color-danger-border: #7A2E2B;
   --color-warn-text: #F7C274;
   --color-warn-soft: #3A2D18;
   --color-warn-soft-hover: #4A391E;
   --color-warn-border: #7A5C2E;
+  --color-success-text: #6EE7A8;
+  --color-success-soft: #163326;
+  --color-success-border: #2C6E4F;
   --color-code-bg: #171B24;
   --color-code-head: #232836;
   --color-syntax-comment: #8A94AB;
@@ -187,7 +196,17 @@
   --color-guide-current: #E27AA8;
   --color-background: #14171F;
   --color-foreground: #E6E9F2;
+  --color-primary: #E27AA8;
+  --color-primary-foreground: #14171F;
+  --color-secondary: #2A2F3D;
+  --color-secondary-foreground: #E6E9F2;
+  --color-input: #343A4A;
+  --color-ring: #E27AA8;
   color-scheme: dark;
+}
+
+@layer base {
+  *, ::before, ::after { border-color: var(--color-border); }
 }
 
 html, body, #root {

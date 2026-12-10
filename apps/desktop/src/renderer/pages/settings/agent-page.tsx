@@ -14,6 +14,7 @@ import type { MessageKey, Translator } from "@manga/i18n";
 import { useAsyncGuard } from "../../hooks/use-async-guard.ts";
 import { attempt } from "../../lib/api.ts";
 import { isImeEvent } from "../../lib/ime.ts";
+import type { SettingsPageId } from "../../lib/shell-model.ts";
 import { sizeLabel } from "../../lib/trace-model.ts";
 import { SettingsPage, SettingsRow, SettingsSection } from "./rows.tsx";
 
@@ -84,7 +85,7 @@ function AgentNumberField(props: { id: string; label: string; value: number; min
  * The agent: which tools are exposed to the LLM, how many steps and how long a task may take, and (with the record of what it sent) what is kept of every request.
  * Tool switches apply monotonically (narrowing only) to subsequent model requests and host command authorization.
  */
-export function AgentPage(props: { t: T; onError: (message: string) => void; onNotice: (message: string) => void; children?: ReactNode }) {
+export function AgentPage(props: { t: T; onGoto?: (page: SettingsPageId) => void; onError: (message: string) => void; onNotice: (message: string) => void; children?: ReactNode }) {
   const { t } = props;
   const [settings, setSettings] = useState<Loaded>({
     limits: DEFAULT_AGENT_LIMITS,
