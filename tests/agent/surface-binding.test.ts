@@ -98,16 +98,41 @@ describe("agent surface binding", () => {
     const rcDock = dockScopeOfTab(tab("roughcut", { projectId: "prj_1", objectId: "rc_1" }, "混剪初稿"), "prj_1", { projectName: "合集解说" })!;
     expect(rcDock.dockMode).toBe("roughcut");
     expect(rcDock.activeObjectId).toBe("rc_1");
+    expect(rcDock.activeObjectTitle).toBe("混剪初稿");
     expect(rcDock.label).toBe("混剪初稿");
+
+    for (const [kind, objectId, title] of [
+      ["whiteboard", "wb_1", "分镜白板"],
+      ["mindmap", "mm_1", "角色关系图"],
+      ["draft", "dr_1", "解说文案初稿"],
+    ] as const) {
+      const creativeDock = dockScopeOfTab(tab(kind, { projectId: "prj_1", objectId }, title), "prj_1", { projectName: "合集解说" })!;
+      expect(creativeDock.dockMode, kind).toBe(kind);
+      expect(creativeDock.scope, kind).toEqual({ kind: "project", id: "prj_1" });
+      expect(creativeDock.contextId, kind).toBe("prj_1");
+      // Keep the project name in `label` so `dock-scope-header` preserves the project scope invariant.
+      expect(creativeDock.label, kind).toBe("合集解说");
+      expect(creativeDock.activeObjectId, kind).toBe(objectId);
+      expect(creativeDock.activeObjectTitle, kind).toBe(title);
+      expect(creativeDock.chatHidden, kind).toBe(false);
+    }
+
+    const projectDock = dockScopeOfTab(tab("project", { projectId: "prj_1" }, "合集解说"), "prj_1", { projectName: "合集解说" })!;
+    expect(projectDock.dockMode).toBe("project");
+    expect(projectDock.activeObjectId).toBeNull();
+    expect(projectDock.activeObjectTitle).toBeNull();
+
     const animeDock = dockScopeOfTab(tab("reader", { resourceId: "ep-1", workId: "wv", mediaKind: "video" }, "第1集"), "prj_1", { projectName: "合集解说" })!;
     expect(animeDock.dockMode).toBe("work");
     expect(animeDock.scope).toEqual({ kind: "work", id: "wv" });
     expect(animeDock.contextId).toBe("prj_1");
     expect(animeDock.mediaKind).toBe("video");
+    expect(animeDock.activeObjectTitle).toBeNull();
     const convDock = dockScopeOfTab(tab("conversation", { sessionId: "ses-1" }, "项目对话"), "prj_1", { projectName: "合集解说" })!;
     expect(convDock.dockMode).toBe("standard");
     expect(convDock.chatHidden).toBe(true);
     expect(convDock.activeConversationSessionId).toBe("ses-1");
+    expect(convDock.activeObjectTitle).toBeNull();
   });
 
   it("keeps the conversations of two contexts apart: no session or draft key is shared between 最近 and a project", () => {

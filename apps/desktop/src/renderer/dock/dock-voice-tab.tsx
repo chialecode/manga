@@ -10,7 +10,8 @@ import { voiceSourceLabel } from "../lib/chat-model.ts";
 import { formatClock } from "../readers/video-model.ts";
 import { useServices } from "../workspace/services.tsx";
 import type { BatchRecordRef, DockBatchSelection } from "./dock-batch-bar.tsx";
-import { recordsFilter, useCardFocus, type DockCardFocus } from "./dock-shared.tsx";
+import { creativeRecordFromScopeItem, type DockCreativeInsert } from "./dock-creative-insert.ts";
+import { CreativeInsertButton, recordsFilter, useCardFocus, type DockCardFocus } from "./dock-shared.tsx";
 import { TagStrip } from "./tag-picker.tsx";
 import { useScopeRecords, type DockRecordFilterMode, type ScopeRecordItemView, type ScopeRecordVoiceSourceView } from "./use-scope-records.ts";
 
@@ -32,6 +33,7 @@ function VoiceCard(props: {
   onDelete: (sessionId: string) => Promise<boolean>;
   onCite: (item: ScopeRecordItemView) => void;
   onAddToMindmap?: (item: ScopeRecordItemView) => void;
+  creativeInsert?: DockCreativeInsert;
   onError: (message: string) => void;
   batchMode?: boolean;
   selected?: boolean;
@@ -182,6 +184,15 @@ function VoiceCard(props: {
         </div>
       ) : (
         <div className="dock-card-actions">
+          {props.creativeInsert ? (
+            <CreativeInsertButton
+              t={t}
+              creative={props.creativeInsert}
+              record={creativeRecordFromScopeItem(t, item)}
+              testId={`dock-voice-creative-${item.id}`}
+              disabled={busy}
+            />
+          ) : null}
           <button
             type="button"
             className={`dock-card-btn ${props.cited ? "is-cited" : ""}`}
@@ -278,6 +289,7 @@ export function DockVoiceTab(props: {
   onFocusConsumed?: (nonce: number) => void;
   batch?: DockBatchSelection;
   onAddToMindmap?: (items: readonly MindmapInsertItem[]) => void;
+  creativeInsert?: DockCreativeInsert;
 }) {
   const s = useServices();
   const { t, i18n } = s;
@@ -303,6 +315,7 @@ export function DockVoiceTab(props: {
     id: item.id,
     title: item.title || item.preview || t("chat.kind.voice"),
     tags: Array.isArray(item.tags) ? item.tags : [],
+    record: creativeRecordFromScopeItem(t, item),
   })) : []), [items, s.voiceOn, t]);
   useEffect(() => {
     if (!batchActive || !onVisibleChange || status !== "ready") return;
@@ -399,6 +412,7 @@ export function DockVoiceTab(props: {
                 voice.title || t("chat.kind.voice"),
               )}
               onAddToMindmap={props.onAddToMindmap ? (voice) => props.onAddToMindmap!([{ kind: "recording", id: voice.id, title: voice.title || voice.preview || t("chat.kind.voice") }]) : undefined}
+              creativeInsert={props.creativeInsert}
               onError={s.setError}
               batchMode={batchActive}
               selected={batchActive && Boolean(props.batch?.selectedKeys.has(`recording:${item.id}`))}
@@ -407,6 +421,7 @@ export function DockVoiceTab(props: {
                 id: item.id,
                 title: item.title || item.preview || t("chat.kind.voice"),
                 tags: Array.isArray(item.tags) ? item.tags : [],
+                record: creativeRecordFromScopeItem(t, item),
               })}
             />
           ))

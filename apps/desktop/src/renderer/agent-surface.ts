@@ -15,7 +15,7 @@ import { PROJECT_OBJECT_KINDS, str } from "./workspace/model.ts";
  * lazily creates a session only when sending a message or clicking "+ 新对话".
  */
 
-export type DockMode = "work" | "roughcut" | "project" | "standard";
+export type DockMode = "work" | "roughcut" | "whiteboard" | "mindmap" | "draft" | "project" | "standard";
 export type DockMediaKind = "video" | "comic" | "novel";
 
 export type AgentSurface = {
@@ -182,7 +182,7 @@ export function sameSurface(a: AgentSurface | null, b: AgentSurface | null): boo
 export type DockScope = {
   scope: ConversationScope;
   contextId: string | null;
-  /** Contextual right-dock layout mode (`work`, `roughcut`, `project`, or `standard`). */
+  /** Contextual right-dock layout mode (`work`, `roughcut`, `whiteboard`, `mindmap`, `draft`, `project`, or `standard`). */
   dockMode: DockMode;
   /** Human-readable name for the scope header (project name, roughcut title, work title, file title, or empty for global). */
   label: string;
@@ -196,6 +196,8 @@ export type DockScope = {
   mediaKind: DockMediaKind | null;
   /** Focused object id for contextual tabs (e.g. `cutId` on a Rough Cut tab, or `objectId` on a creative/note tab). */
   activeObjectId: string | null;
+  /** Focused object title for contextual tabs (`whiteboard`, `mindmap`, `draft`, `roughcut`, or `note`). */
+  activeObjectTitle: string | null;
   /** True when the main area focuses a full-screen conversation tab so the dock hides its duplicate `对话` tab. */
   chatHidden: boolean;
   /** Active full-screen conversation session id when `chatHidden` is true, so asset cards can cite directly into it. */
@@ -229,6 +231,7 @@ export function dockScopeOfTab(
       resourceRevisionId: null,
       mediaKind: null,
       activeObjectId: sessionId,
+      activeObjectTitle: null,
       chatHidden: true,
       activeConversationSessionId: sessionId,
       draftKey: draftKeyOf(effectiveContextId, scopeKey(scope)),
@@ -240,13 +243,16 @@ export function dockScopeOfTab(
   const isWorkHome = tab.kind === "library" && target.page === "work" && Boolean(str(target.workId));
   const isWorkScopedNote = tab.kind === "note" && (surface.scope.kind === "work" || surface.scope.kind === "resource");
   const isRoughcut = tab.kind === "roughcut";
-  const isProjectSurface = (tab.kind === "project" && Boolean(str(target.projectId)))
-    || tab.kind === "whiteboard"
-    || tab.kind === "mindmap"
-    || tab.kind === "draft";
+  const isWhiteboard = tab.kind === "whiteboard";
+  const isMindmap = tab.kind === "mindmap";
+  const isDraft = tab.kind === "draft";
+  const isProjectSurface = tab.kind === "project" && Boolean(str(target.projectId));
 
   let dockMode: DockMode = "standard";
   if (isRoughcut) dockMode = "roughcut";
+  else if (isWhiteboard) dockMode = "whiteboard";
+  else if (isMindmap) dockMode = "mindmap";
+  else if (isDraft) dockMode = "draft";
   else if (tab.kind === "reader" || isWorkHome || isWorkScopedNote) dockMode = "work";
   else if (isProjectSurface) dockMode = "project";
 
@@ -262,6 +268,8 @@ export function dockScopeOfTab(
   const activeObjectId = isRoughcut || (PROJECT_OBJECT_KINDS as readonly string[]).includes(tab.kind) || tab.kind === "note"
     ? (str(target.objectId) || null)
     : null;
+
+  const activeObjectTitle = activeObjectId && tab.title.trim() ? tab.title.trim() : null;
 
   const label = isRoughcut
     ? (tab.title || facts.projectName || "")
@@ -279,6 +287,7 @@ export function dockScopeOfTab(
     resourceRevisionId: surface.resourceRevisionId ?? null,
     mediaKind,
     activeObjectId,
+    activeObjectTitle,
     chatHidden: false,
     activeConversationSessionId: null,
     draftKey: surface.draftKey,
