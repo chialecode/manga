@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Copy } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import type { MessageKey, Translator } from "@manga/i18n";
+import "../styles-settings-agent.css";
 import { attempt } from "../lib/api.ts";
 import { deliveryLine, entryTitle, readable, sizeLabel, spanLabel, type TraceEntry, type TracePart } from "../lib/trace-model.ts";
 import { Modal } from "./modal.tsx";
 
 type T = Translator["t"];
 const PAGE_CHARS = 16 * 1024;
+
+function statusChipClass(status: TraceEntry["status"]): string {
+  if (status === "ok") return "chip-success";
+  if (status === "error") return "chip-danger";
+  if (status === "running") return "chip-accent";
+  return "chip-neutral";
+}
 
 /** One part of one entry: the first page is fetched when it is shown and the rest on request, so a long context never arrives at once. */
 function PartView(props: { t: T; entry: TraceEntry; part: "request" | "response" }) {
@@ -16,7 +24,9 @@ function PartView(props: { t: T; entry: TraceEntry; part: "request" | "response"
   const [available, setAvailable] = useState<boolean | null>(null);
   const [truncated, setTruncated] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
   const token = useRef(0);
+  const sectionRef = useRef<HTMLElement>(null);
 
   const load = useCallback(async (offset: number) => {
     const mine = token.current;
@@ -33,23 +43,42 @@ function PartView(props: { t: T; entry: TraceEntry; part: "request" | "response"
 
   useEffect(() => {
     token.current += 1;
-    setText(""); setTotal(0); setAvailable(null); setTruncated(false);
+    setText(""); setTotal(0); setAvailable(null); setTruncated(false); setCopied(false);
     void load(0);
   }, [load]);
 
   const shown = [...text].length;
   const complete = available === true && shown >= total;
+
+  async function copyPart() {
+    if (!available || !text) return;
+    const clip = sectionRef.current?.ownerDocument.defaultView?.navigator.clipboard ?? navigator.clipboard;
+    try {
+      await clip.writeText(readable(text, complete));
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch { /* ignore clipboard refusal */ }
+  }
+
   return (
-    <section className="trace-part" data-testid={`trace-part-${part}`} aria-label={t(`trace.part.${part}` as MessageKey)}>
-      <h4>{t(`trace.part.${part}` as MessageKey)}</h4>
+    <section ref={sectionRef} className="trace-part" data-testid={`trace-part-${part}`} aria-label={t(`trace.part.${part}` as MessageKey)}>
+      <div className="trace-part-head">
+        <h4>{t(`trace.part.${part}` as MessageKey)}</h4>
+        {available && text ? (
+          <button type="button" className="ghost-button btn-sm" data-testid={`trace-copy-part-${part}`} onClick={() => void copyPart()}>
+            {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+            <span>{copied ? t("trace.partCopied") : t("trace.copyPart")}</span>
+          </button>
+        ) : null}
+      </div>
       {available === null ? <p className="detail-muted" role="status">{t("trace.loading")}</p> : null}
       {available === false ? <p className="detail-muted" data-testid={`trace-part-${part}-none`}>{entry.hasContent ? t("trace.noPart") : t("trace.noContent")}</p> : null}
-      {truncated ? <p className="review-error" data-testid={`trace-part-${part}-cut`}>{t("trace.truncated")}</p> : null}
+      {truncated ? <p className="settings-callout settings-callout-warn" data-testid={`trace-part-${part}-cut`}>{t("trace.truncated")}</p> : null}
       {available ? <pre className="trace-text" tabIndex={0} data-testid={`trace-text-${part}`}>{readable(text, complete)}</pre> : null}
       {available && !complete ? (
         <div className="trace-more">
           <span className="detail-muted">{t("trace.loaded", { shown, total })}</span>
-          <button type="button" className="secondary-button" disabled={busy} data-testid={`trace-more-${part}`} onClick={() => void load(shown)}>{t("trace.more")}</button>
+          <button type="button" className="secondary-button btn-sm" disabled={busy} data-testid={`trace-more-${part}`} onClick={() => void load(shown)}>{t("trace.more")}</button>
         </div>
       ) : null}
     </section>
@@ -58,21 +87,36 @@ function PartView(props: { t: T; entry: TraceEntry; part: "request" | "response"
 
 function EntryDetail(props: { t: T; entry: TraceEntry; formatNumber: (value: number) => string }) {
   const { t, entry } = props;
+  const deliveries = entry.delivery ?? [];
   return (
     <div className="trace-detail" data-testid="trace-detail" data-entry={entry.id}>
       <header className="trace-detail-head">
         <strong>{entryTitle(t, entry)}</strong>
-        <span className="chip" data-status={entry.status}>{t(`trace.status.${entry.status}` as MessageKey)}</span>
+        <span className={`chip ${statusChipClass(entry.status)}`} data-status={entry.status}>{t(`trace.status.${entry.status}` as MessageKey)}</span>
       </header>
-      <ul className="trace-facts">
-        {entry.modelId ? <li data-testid="trace-model">{t("trace.model", { model: entry.modelId, protocol: entry.protocol ?? "—" })}</li> : null}
-        {entry.firstTokenMs !== null ? <li data-testid="trace-first-token">{t("trace.firstToken", { time: spanLabel(entry.firstTokenMs) })}</li> : null}
-        {entry.durationMs !== null ? <li data-testid="trace-duration">{t("trace.duration", { time: spanLabel(entry.durationMs) })}</li> : null}
-        {entry.usage && (entry.usage.inputTokens || entry.usage.outputTokens) ? <li data-testid="trace-tokens">{t("trace.tokens", { input: props.formatNumber(entry.usage.inputTokens ?? 0), output: props.formatNumber(entry.usage.outputTokens ?? 0) })}</li> : null}
-        <li>{t("trace.bytes", { request: sizeLabel(entry.requestBytes), response: sizeLabel(entry.responseBytes) })}</li>
-        {(entry.delivery ?? []).map((note, index) => <li key={index} data-testid="trace-delivery" data-kind={note.kind} data-reason={note.reason ?? ""}>{deliveryLine(t, note)}</li>)}
+      <ul className="trace-metrics-grid">
+        {entry.modelId ? <li className="trace-metric-pill" data-testid="trace-model">{t("trace.model", { model: entry.modelId, protocol: entry.protocol ?? "—" })}</li> : null}
+        {entry.firstTokenMs !== null ? <li className="trace-metric-pill" data-testid="trace-first-token">{t("trace.firstToken", { time: spanLabel(entry.firstTokenMs) })}</li> : null}
+        {entry.durationMs !== null ? <li className="trace-metric-pill" data-testid="trace-duration">{t("trace.duration", { time: spanLabel(entry.durationMs) })}</li> : null}
+        {entry.usage && (entry.usage.inputTokens || entry.usage.outputTokens) ? <li className="trace-metric-pill" data-testid="trace-tokens">{t("trace.tokens", { input: props.formatNumber(entry.usage.inputTokens ?? 0), output: props.formatNumber(entry.usage.outputTokens ?? 0) })}</li> : null}
+        <li className="trace-metric-pill">{t("trace.bytes", { request: sizeLabel(entry.requestBytes), response: sizeLabel(entry.responseBytes) })}</li>
       </ul>
-      {entry.error?.message ? <p className="review-error" role="alert" data-testid="trace-error">{t("trace.error", { message: entry.error.message })}</p> : null}
+      {deliveries.length ? (
+        <ul className="trace-deliveries">
+          {deliveries.map((note, index) => (
+            <li
+              key={index}
+              className={`settings-callout trace-delivery-item ${note.reason ? "settings-callout-warn" : "settings-callout-info"}`}
+              data-testid="trace-delivery"
+              data-kind={note.kind}
+              data-reason={note.reason ?? ""}
+            >
+              {deliveryLine(t, note)}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {entry.error?.message ? <p className="settings-callout settings-callout-danger" role="alert" data-testid="trace-error">{t("trace.error", { message: entry.error.message })}</p> : null}
       <PartView t={t} entry={entry} part="request" />
       <PartView t={t} entry={entry} part="response" />
     </div>
@@ -81,8 +125,8 @@ function EntryDetail(props: { t: T; entry: TraceEntry; formatNumber: (value: num
 
 /**
  * The trace of one task (A-83): every request to a model, every tool and every compaction in the order they happened, and for the one picked, what was
- * sent and what came back. It is opened from the usage page and from a reply in the conversation. The copy is the same text the host exports, cleaned
- * the same way.
+ * sent and what came back. It is opened from the usage page, logs page, and from a reply in the conversation. The copy is the same text the host exports,
+ * cleaned the same way.
  */
 type FrozenStill = { width?: number; height?: number; expired?: boolean; origin?: { kind?: string; pageId?: string; timeMs?: number } };
 

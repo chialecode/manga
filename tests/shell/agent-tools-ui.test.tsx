@@ -113,6 +113,41 @@ describe("Settings › 智能体 tools catalog and switches", () => {
     expect(host.getDisabled()).toEqual([]);
     expect(onNotice).toHaveBeenCalledWith("已恢复全部工具为启用状态");
   });
+
+  it("supports searching, filtering, collapsing tool groups, pill switch on media retention, and jumping to Usage", async () => {
+    installAgentSettingsHost(["notes.create"]);
+    const onGoto = vi.fn();
+    render(<AgentPage t={t} onGoto={onGoto} onError={vi.fn()} onNotice={vi.fn()} />);
+
+    await screen.findByTestId("agent-tools");
+    expect(screen.getByTestId("agent-media-forever").getAttribute("role")).toBe("switch");
+
+    fireEvent.click(screen.getByTestId("agent-goto-usage"));
+    expect(onGoto).toHaveBeenCalledExactlyOnceWith("usage");
+
+    // Filter to disabled tools only.
+    fireEvent.click(screen.getByTestId("agent-tools-filter-disabled"));
+    expect(screen.getByTestId("agent-tool-row-notes.create")).toBeTruthy();
+    expect(screen.queryByTestId("agent-tool-row-library.find")).toBeNull();
+
+    // Filter to approval-required tools.
+    fireEvent.click(screen.getByTestId("agent-tools-filter-approval"));
+    expect(screen.getByTestId("agent-tool-row-proposal.delete")).toBeTruthy();
+    expect(screen.queryByTestId("agent-tool-row-notes.create")).toBeNull();
+
+    // Reset filter and search by tool id.
+    fireEvent.click(screen.getByTestId("agent-tools-filter-all"));
+    fireEvent.change(screen.getByTestId("agent-tools-search"), { target: { value: "whiteboard.edit" } });
+    expect(screen.getByTestId("agent-tool-row-whiteboard.edit")).toBeTruthy();
+    expect(screen.queryByTestId("agent-tool-row-library.find")).toBeNull();
+
+    // Clear search and collapse/expand all groups.
+    fireEvent.change(screen.getByTestId("agent-tools-search"), { target: { value: "" } });
+    fireEvent.click(screen.getByTestId("agent-tools-collapse-all"));
+    expect(screen.queryByTestId("agent-tool-row-library.find")).toBeNull();
+    fireEvent.click(screen.getByTestId("agent-tools-collapse-all"));
+    expect(screen.getByTestId("agent-tool-row-library.find")).toBeTruthy();
+  });
 });
 
 describe("tools turned off in 设置 › 智能体, in the chat (A-146: one 联网 switch, the \"+\" only adds attachments)", () => {

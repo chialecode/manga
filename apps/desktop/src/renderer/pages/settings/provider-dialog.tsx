@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { MessageKey, Translator } from "@manga/i18n";
+import "../../styles-settings-agent.css";
 import { Modal } from "../../components/modal.tsx";
 import { useAsyncGuard } from "../../hooks/use-async-guard.ts";
 
@@ -98,6 +99,17 @@ export function ProviderDialog(props: {
 
   const flip = (set: Set<string>, item: string, on: boolean) => { const next = new Set(set); if (on) next.add(item); else next.delete(item); return next; };
 
+  const selectAllAvailable = () => {
+    if (!listing) return;
+    setModels(new Set(listing.models.filter((model) => !listing.verified || model.listed).map((model) => model.id)));
+    setServices(new Set(provider.services.map((item) => item.kind)));
+  };
+  const selectRecommended = () => {
+    if (!listing) return;
+    setModels(new Set(listing.models.filter((model) => model.suggested && (model.listed || !listing.verified)).map((model) => model.id)));
+    setServices(new Set(provider.services.filter((item) => item.suggested).map((item) => item.kind)));
+  };
+
   return (
     <Modal
       variant="dialog"
@@ -109,15 +121,21 @@ export function ProviderDialog(props: {
       onClose={() => { if (!busy) props.onClose(); }}
       footer={(
         <>
+          {listing ? <span className="detail-muted">{t("provider.selectedCount", { count: models.size + services.size })}</span> : null}
           <button type="button" className="secondary-button" data-testid="provider-cancel" onClick={props.onClose} disabled={busy !== null}>{t("common.cancel")}</button>
           <button type="button" className="primary-button" data-testid="provider-add" disabled={!listing || busy !== null} onClick={() => void add()}>{busy === "add" ? t("provider.adding") : t("provider.add")}</button>
         </>
       )}
     >
       <div className="connection-dialog-body">
-        {problem ? <p className="review-error" role="alert" data-testid="provider-error">{problem}</p> : null}
+        {problem ? <p className="settings-callout settings-callout-danger" role="alert" data-testid="provider-error">{problem}</p> : null}
         <fieldset className="connection-group">
-          <legend>{t("provider.account")}</legend>
+          <div className="provider-step-head">
+            <legend className="provider-step-badge">
+              <span className="provider-step-num" aria-hidden="true">1</span>
+              <span>{t("provider.step1")}</span>
+            </legend>
+          </div>
           {props.accounts.length ? (
             <label className="msettings-field">
               <span>{t("provider.account")}</span>
@@ -128,7 +146,7 @@ export function ProviderDialog(props: {
             </label>
           ) : null}
           {accountId ? null : (
-            <>
+            <div className="conn-grid-2">
               <label className="msettings-field">
                 <span>{t("provider.key")}</span>
                 <input data-testid="provider-key" type="password" autoComplete="off" disabled={busy !== null} value={secret} onChange={(event) => { setSecret(event.target.value); changeKey(); }} />
@@ -141,57 +159,83 @@ export function ProviderDialog(props: {
                 <span>{t("provider.label")}</span>
                 <input data-testid="provider-label" disabled={busy !== null} value={label} placeholder={provider.name} onChange={(event) => setLabel(event.target.value)} />
               </label>
-            </>
+            </div>
           )}
           <div className="msettings-actions">
-            <button type="button" className="secondary-button" data-testid="provider-discover" disabled={busy !== null} onClick={() => void discover()}>{busy === "discover" ? t("provider.discovering") : t("provider.discover")}</button>
+            <button type="button" className={listing ? "secondary-button" : "primary-button"} data-testid="provider-discover" disabled={busy !== null} onClick={() => void discover()}>{busy === "discover" ? t("provider.discovering") : t("provider.discover")}</button>
           </div>
         </fieldset>
 
         {failure ? (
-          <div className="connection-test connection-test-fail" role="status" data-testid="provider-discover-fail" data-category={failure.category}>
-            <strong>{t("provider.discoverFail", { reason: t(`models.fail.${failure.category}` as MessageKey) })}</strong>
+          <div className="connection-test connection-test-fail models-test-bar" role="status" data-testid="provider-discover-fail" data-category={failure.category}>
+            <strong className="models-test-bar-title">{t("provider.discoverFail", { reason: t(`models.fail.${failure.category}` as MessageKey) })}</strong>
             <div>{t(`models.fail.${failure.category}.fix` as MessageKey)}</div>
-            <button type="button" className="secondary-button" data-testid="provider-use-catalog" disabled={busy !== null} onClick={() => show(false, failure.models)}>{t("provider.useCatalog")}</button>
+            <div className="msettings-actions">
+              <button type="button" className="secondary-button btn-sm" data-testid="provider-use-catalog" disabled={busy !== null} onClick={() => show(false, failure.models)}>{t("provider.useCatalog")}</button>
+            </div>
           </div>
         ) : null}
 
         {listing ? (
           <>
-            <p className="detail-muted" data-testid="provider-verified" data-verified={listing.verified ? "yes" : "no"}>{listing.verified ? t("provider.verified") : t("provider.unverified")}</p>
+            <div className="provider-step-head">
+              <span className="provider-step-badge">
+                <span className="provider-step-num" aria-hidden="true">2</span>
+                <span>{t("provider.step2")}</span>
+              </span>
+              <span className="provider-quick-actions">
+                <button type="button" className="ghost-button btn-sm" data-testid="provider-select-all" onClick={selectAllAvailable}>{t("provider.selectAll")}</button>
+                <button type="button" className="ghost-button btn-sm" data-testid="provider-select-recommended" onClick={selectRecommended}>{t("provider.selectSuggested")}</button>
+              </span>
+            </div>
+            <p className={`settings-callout ${listing.verified ? "settings-callout-success" : "settings-callout-warn"}`} data-testid="provider-verified" data-verified={listing.verified ? "yes" : "no"}>
+              {listing.verified ? t("provider.verified") : t("provider.unverified")}
+            </p>
             <fieldset className="connection-group" data-testid="provider-models">
               <legend>{t("provider.models")}</legend>
-              {listing.models.map((model) => {
-                const unusable = listing.verified && !model.listed;
-                const inputs = model.inputTypes.map((item) => t(`models.input.${item}` as MessageKey)).join("、");
-                return (
-                  <label key={model.id} className="profile-check provider-choice" data-testid={`provider-model-${model.id}`}>
-                    <input type="checkbox" disabled={unusable} checked={models.has(model.id)} onChange={(event) => setModels((current) => flip(current, model.id, event.target.checked))} />
-                    <span>
-                      <strong>{model.name}</strong>{model.suggested ? <span className="detail-muted"> · {t("provider.suggested")}</span> : null}
-                      <span className="detail-muted"> · {model.id}</span>
-                      <br />
-                      <span className="detail-muted">
-                        {t("provider.modelLine", { window: i18n.formatNumber(model.contextWindow), output: i18n.formatNumber(model.maxOutput), inputs })}
-                        {model.reasoningLevels.length ? ` · ${t("provider.modelLevels", { levels: levelsText(t, model.reasoningLevels) })}` : ""}
+              <div className="provider-choice-grid">
+                {listing.models.map((model) => {
+                  const unusable = listing.verified && !model.listed;
+                  const inputs = model.inputTypes.map((item) => t(`models.input.${item}` as MessageKey)).join("、");
+                  return (
+                    <label key={model.id} className="provider-choice-card" data-testid={`provider-model-${model.id}`}>
+                      <input type="checkbox" disabled={unusable} checked={models.has(model.id)} onChange={(event) => setModels((current) => flip(current, model.id, event.target.checked))} />
+                      <span className="provider-choice-body">
+                        <span className="provider-choice-head">
+                          <strong>{model.name}</strong>
+                          {model.suggested ? <span className="chip chip-accent">{t("provider.suggested")}</span> : null}
+                          <code className="models-mono">{model.id}</code>
+                        </span>
+                        <span className="provider-choice-specs">
+                          {t("provider.modelLine", { window: i18n.formatNumber(model.contextWindow), output: i18n.formatNumber(model.maxOutput), inputs })}
+                          {model.reasoningLevels.length ? ` · ${t("provider.modelLevels", { levels: levelsText(t, model.reasoningLevels) })}` : ""}
+                        </span>
+                        {model.description ? <span className="provider-choice-desc">{model.description}</span> : null}
+                        {unusable ? <span className="review-error">{t("provider.notListed")}</span> : null}
+                        {!model.inCatalog ? <span className="detail-muted">{t("provider.notInCatalog")}</span> : null}
                       </span>
-                      {model.description ? <><br /><span className="detail-muted">{model.description}</span></> : null}
-                      {unusable ? <><br /><span className="review-error">{t("provider.notListed")}</span></> : null}
-                      {!model.inCatalog ? <><br /><span className="detail-muted">{t("provider.notInCatalog")}</span></> : null}
-                    </span>
-                  </label>
-                );
-              })}
+                    </label>
+                  );
+                })}
+              </div>
             </fieldset>
             {provider.services.length ? (
               <fieldset className="connection-group" data-testid="provider-services">
                 <legend>{t("provider.services")}</legend>
-                {provider.services.map((service) => (
-                  <label key={service.kind} className="profile-check provider-choice" data-testid={`provider-service-${service.kind}`}>
-                    <input type="checkbox" checked={services.has(service.kind)} onChange={(event) => setServices((current) => flip(current, service.kind, event.target.checked))} />
-                    <span><strong>{service.name}</strong>{service.description ? <span className="detail-muted"> · {service.description}</span> : null}</span>
-                  </label>
-                ))}
+                <div className="provider-choice-grid">
+                  {provider.services.map((service) => (
+                    <label key={service.kind} className="provider-choice-card" data-testid={`provider-service-${service.kind}`}>
+                      <input type="checkbox" checked={services.has(service.kind)} onChange={(event) => setServices((current) => flip(current, service.kind, event.target.checked))} />
+                      <span className="provider-choice-body">
+                        <span className="provider-choice-head">
+                          <strong>{service.name}</strong>
+                          {service.suggested ? <span className="chip chip-accent">{t("provider.suggested")}</span> : null}
+                        </span>
+                        {service.description ? <span className="provider-choice-desc">{service.description}</span> : null}
+                      </span>
+                    </label>
+                  ))}
+                </div>
               </fieldset>
             ) : null}
             {provider.pricesCheckedAt ? <p className="detail-muted" data-testid="provider-price">{t("provider.price", { date: provider.pricesCheckedAt })}</p> : null}

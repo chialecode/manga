@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ConnectionTestResult, ModelProfile } from "@manga/contracts/models";
 import type { MessageKey, Translator } from "@manga/i18n";
+import "../../styles-settings-agent.css";
 import { Modal } from "../../components/modal.tsx";
 import { MODEL_CAPABILITIES, MODEL_INPUT_TYPES, REASONING_EFFORTS, profileProblem, type ProfileForm } from "../../lib/model-profile.ts";
 import type { ConnectionForm } from "../../lib/types.ts";
@@ -19,7 +20,16 @@ const FIELD_ORDER: FieldName[] = ["label", "baseUrl", "modelId", "secret", "time
 const MAX_TIMEOUT_SECONDS = 300;
 
 export const protocolName = (t: T, protocol: string) => (protocol === "openai-responses" ? t("models.protocol.openai-responses") : t("models.protocol.openai-chat-completions"));
-const PURPOSE_KEY = { text: "settings.purposeText", vision: "settings.purposeVision", transcription: "settings.purposeTranscription", embedding: "settings.purposeEmbedding", speech: "settings.purposeSpeech", search: "settings.purposeSearch" } as const;
+const PURPOSE_KEY = {
+  text: "settings.purposeText",
+  vision: "settings.purposeVision",
+  transcription: "settings.purposeTranscription",
+  embedding: "settings.purposeEmbedding",
+  speech: "settings.purposeSpeech",
+  search: "settings.purposeSearch",
+  fetch: "settings.purposeFetch",
+  ocr: "settings.purposeOcr",
+} as const;
 export const purposeName = (t: T, purpose: string) => t(PURPOSE_KEY[purpose as keyof typeof PURPOSE_KEY] ?? PURPOSE_KEY.text);
 export const runtimeName = (t: T, runtime: string) => (runtime === "pi" ? t("settings.runtimePi") : t("settings.runtimeNative"));
 
@@ -57,20 +67,20 @@ const secondsOf = (timeoutMs: string) => String(Math.max(1, Math.round((Number(t
 function TestSummary(props: { t: T; result: ConnectionTestResult | null; plain: PlainTestResult | null; running: boolean; formatDate: (value: string) => string }) {
   const { t, result, plain } = props;
   if (props.running) return <p role="status" className="detail-muted" data-testid="connection-dialog-testing">{t("models.probing")}</p>;
-  if (plain) return <p role="status" className={plain.ok ? "connection-test connection-test-ok" : "connection-test connection-test-fail"} data-testid="connection-dialog-test" data-state={plain.ok ? "ok" : "fail"}>{plain.message}</p>;
+  if (plain) return <p role="status" className={plain.ok ? "connection-test connection-test-ok models-test-bar" : "connection-test connection-test-fail models-test-bar"} data-testid="connection-dialog-test" data-state={plain.ok ? "ok" : "fail"}>{plain.message}</p>;
   if (!result) return null;
   if (!result.ok) {
     const category = result.failure?.category ?? "other";
     return (
-      <div className="connection-test connection-test-fail" role="status" data-testid="connection-dialog-test" data-state="fail" data-category={category}>
-        <strong>{t("models.probeFail")}：{t(`models.fail.${category}` as MessageKey)}</strong>
+      <div className="connection-test connection-test-fail models-test-bar" role="status" data-testid="connection-dialog-test" data-state="fail" data-category={category}>
+        <strong className="models-test-bar-title">{t("models.probeFail")}：{t(`models.fail.${category}` as MessageKey)}</strong>
         <div>{t(`models.fail.${category}.fix` as MessageKey)}</div>
       </div>
     );
   }
   return (
-    <div className="connection-test connection-test-ok" role="status" data-testid="connection-dialog-test" data-state="ok">
-      <strong>{t("models.probeOk")}</strong>
+    <div className="connection-test connection-test-ok models-test-bar" role="status" data-testid="connection-dialog-test" data-state="ok">
+      <strong className="models-test-bar-title">{t("models.probeOk")}</strong>
       <div className="detail-muted">{t("models.testedAt", { time: props.formatDate(result.at) })}</div>
     </div>
   );
@@ -192,24 +202,26 @@ export function ConnectionDialog(props: {
       >
         <form id="connection-form" className="connection-form" noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>
           <div ref={body} className="connection-dialog-body">
-            {failure ? <p className="review-error" role="alert" data-testid="connection-dialog-error">{failure}</p> : null}
+            {failure ? <p className="settings-callout settings-callout-danger" role="alert" data-testid="connection-dialog-error">{failure}</p> : null}
             <fieldset className="connection-group" data-testid="connection-group-connection">
               <legend>{t("models.dialog.groupConnection")}</legend>
-              {locked ? <p className="detail-muted" data-testid="connection-provider-locked">{t("provider.connectionLocked", { name: form.provider ?? "" })}</p> : null}
-              <label className="msettings-field">
-                <span>{t("models.dialog.label")}</span>
-                <input {...field("label")} data-testid="connection-label" value={form.label} placeholder={t("models.dialog.labelPlaceholder")} onChange={(event) => change({ label: event.target.value }, ["label"])} />
-                {problem("label")}
-              </label>
+              {locked ? <p className="settings-callout settings-callout-info" data-testid="connection-provider-locked">{t("provider.connectionLocked", { name: form.provider ?? "" })}</p> : null}
+              <div className="conn-grid-2">
+                <label className="msettings-field">
+                  <span>{t("models.dialog.label")}</span>
+                  <input {...field("label")} data-testid="connection-label" value={form.label} placeholder={t("models.dialog.labelPlaceholder")} onChange={(event) => change({ label: event.target.value }, ["label"])} />
+                  {problem("label")}
+                </label>
+                <label className="msettings-field">
+                  <span>{t("models.dialog.modelId")}</span>
+                  <input {...field("modelId")} data-testid="connection-model-id" disabled={locked} autoComplete="off" value={form.modelId} onChange={(event) => change({ modelId: event.target.value }, ["modelId"])} />
+                  {problem("modelId")}
+                </label>
+              </div>
               <label className="msettings-field">
                 <span>{t("settings.baseUrl")}</span>
                 <input {...field("baseUrl")} data-testid="connection-base-url" disabled={locked} inputMode="url" autoComplete="off" value={form.baseUrl} placeholder="https://api.example.com/v1" onChange={(event) => change({ baseUrl: event.target.value }, ["baseUrl"])} />
                 {problem("baseUrl")}
-              </label>
-              <label className="msettings-field">
-                <span>{t("models.dialog.modelId")}</span>
-                <input {...field("modelId")} data-testid="connection-model-id" disabled={locked} autoComplete="off" value={form.modelId} onChange={(event) => change({ modelId: event.target.value }, ["modelId"])} />
-                {problem("modelId")}
               </label>
               {locked ? null : <label className="msettings-field">
                 <span>{t("settings.apiKey")}</span>
@@ -217,20 +229,22 @@ export function ConnectionDialog(props: {
                 <span className="detail-muted" data-testid="connection-secret-hint">{secretKept ? t("models.dialog.secretHintEdit") : t("models.dialog.secretHintNew")}</span>
                 {problem("secret")}
               </label>}
-              <label className="msettings-field">
-                <span>{t("settings.protocol")}</span>
-                <select data-testid="connection-protocol" disabled={locked} value={form.protocol} onChange={(event) => change({ protocol: event.target.value })}>
-                  <option value="openai-chat-completions">{protocolName(t, "openai-chat-completions")}</option>
-                  <option value="openai-responses">{protocolName(t, "openai-responses")}</option>
-                </select>
-              </label>
-              <label className="msettings-field">
-                <span>{t("settings.purpose")}</span>
-                <select data-testid="connection-purpose" disabled={locked} value={form.purpose} onChange={(event) => { change({ purpose: event.target.value }); setPlain(null); }}>
-                  {(["text", "vision", "transcription", "embedding"] as const).map((purpose) => <option key={purpose} value={purpose}>{purposeName(t, purpose)}</option>)}
-                </select>
-                <span className="detail-muted">{t(`models.purposeHint.${form.purpose}` as MessageKey)}</span>
-              </label>
+              <div className="conn-grid-2">
+                <label className="msettings-field">
+                  <span>{t("settings.protocol")}</span>
+                  <select data-testid="connection-protocol" disabled={locked} value={form.protocol} onChange={(event) => change({ protocol: event.target.value })}>
+                    <option value="openai-chat-completions">{protocolName(t, "openai-chat-completions")}</option>
+                    <option value="openai-responses">{protocolName(t, "openai-responses")}</option>
+                  </select>
+                </label>
+                <label className="msettings-field">
+                  <span>{t("settings.purpose")}</span>
+                  <select data-testid="connection-purpose" disabled={locked} value={form.purpose} onChange={(event) => { change({ purpose: event.target.value }); setPlain(null); }}>
+                    {(["text", "vision", "transcription", "embedding"] as const).map((purpose) => <option key={purpose} value={purpose}>{purposeName(t, purpose)}</option>)}
+                  </select>
+                  <span className="detail-muted">{t(`models.purposeHint.${form.purpose}` as MessageKey)}</span>
+                </label>
+              </div>
               {form.purpose === "transcription" && profile ? (
                 <label className="msettings-field">
                   <span>{t("models.transcriptionInterface")}</span>
@@ -245,41 +259,48 @@ export function ConnectionDialog(props: {
                   <span className="detail-muted">{t("models.transcriptionInterfaceHint")}</span>
                 </label>
               ) : null}
-              <label className="msettings-field">
-                <span>{t("settings.connectionRuntime")}</span>
-                <select data-testid="connection-runtime" value={form.runtime} onChange={(event) => change({ runtime: event.target.value })}>
-                  <option value="native">{runtimeName(t, "native")}</option>
-                  <option value="pi">{runtimeName(t, "pi")}</option>
-                </select>
-              </label>
-              <label className="msettings-field">
-                <span>{t("models.dialog.timeout")}</span>
-                <input {...field("timeout")} data-testid="connection-timeout" inputMode="numeric" value={timeoutText} onChange={(event) => { setTimeoutText(event.target.value); setFailure(null); setErrors((current) => { const { timeout: _t, ...rest } = current; return rest; }); }} />
-                {problem("timeout")}
-              </label>
+              <div className="conn-grid-2">
+                <label className="msettings-field">
+                  <span>{t("settings.connectionRuntime")}</span>
+                  <select data-testid="connection-runtime" value={form.runtime} onChange={(event) => change({ runtime: event.target.value })}>
+                    <option value="native">{runtimeName(t, "native")}</option>
+                    <option value="pi">{runtimeName(t, "pi")}</option>
+                  </select>
+                </label>
+                <label className="msettings-field">
+                  <span>{t("models.dialog.timeout")}</span>
+                  <span className="settings-unit-input">
+                    <input {...field("timeout")} data-testid="connection-timeout" inputMode="numeric" value={timeoutText} onChange={(event) => { setTimeoutText(event.target.value); setFailure(null); setErrors((current) => { const { timeout: _t, ...rest } = current; return rest; }); }} />
+                    <span className="settings-unit-suffix">{t("models.unit.seconds")}</span>
+                  </span>
+                  {problem("timeout")}
+                </label>
+              </div>
             </fieldset>
 
             {profileApplies && profile ? (
               <fieldset className="connection-group profile-fields" data-testid="profile-fields">
                 <legend>{t("models.dialog.groupModel")}</legend>
                 <p className="detail-muted">{t("models.profileLead")}</p>
-                <label className="msettings-field" title={t("models.windowHint")}>
-                  <span>{t("models.window")}</span>
-                  <input {...field("window")} type="number" inputMode="numeric" min={4096} data-testid="profile-window" aria-label={t("models.window")} value={profile.contextWindow} onChange={(event) => changeProfile({ ...profile, contextWindow: event.target.value })} />
-                  {problem("window")}
-                </label>
-                <label className="msettings-field" title={t("models.maxOutputHint")}>
-                  <span>{t("models.maxOutput")}</span>
-                  <input {...field("output")} type="number" inputMode="numeric" min={256} data-testid="profile-output" aria-label={t("models.maxOutput")} value={profile.maxOutput} onChange={(event) => changeProfile({ ...profile, maxOutput: event.target.value })} />
-                  {problem("output")}
-                </label>
+                <div className="conn-grid-2">
+                  <label className="msettings-field" title={t("models.windowHint")}>
+                    <span>{t("models.window")}</span>
+                    <input {...field("window")} type="number" inputMode="numeric" min={4096} data-testid="profile-window" aria-label={t("models.window")} value={profile.contextWindow} onChange={(event) => changeProfile({ ...profile, contextWindow: event.target.value })} />
+                    {problem("window")}
+                  </label>
+                  <label className="msettings-field" title={t("models.maxOutputHint")}>
+                    <span>{t("models.maxOutput")}</span>
+                    <input {...field("output")} type="number" inputMode="numeric" min={256} data-testid="profile-output" aria-label={t("models.maxOutput")} value={profile.maxOutput} onChange={(event) => changeProfile({ ...profile, maxOutput: event.target.value })} />
+                    {problem("output")}
+                  </label>
+                </div>
                 <div className="msettings-field">
                   <span>{t("models.inputs")}</span>
-                  <span className="profile-checks">
+                  <span className="conn-pill-checks">
                     {MODEL_INPUT_TYPES.map((item) => (
-                      <label key={item} className="profile-check">
+                      <label key={item} className="conn-pill-check">
                         <input type="checkbox" data-testid={`profile-input-${item}`} checked={profile.inputTypes.includes(item)} disabled={item === "text"} onChange={(event) => toggle("inputTypes", item, event.target.checked)} />
-                        {t(`models.input.${item}` as MessageKey)}
+                        <span>{t(`models.input.${item}` as MessageKey)}</span>
                       </label>
                     ))}
                   </span>
@@ -288,31 +309,40 @@ export function ConnectionDialog(props: {
                 {profile.inputTypes.includes("pdf") ? (
                   <label className="msettings-field" title={t("models.fileLimitHint")}>
                     <span>{t("models.fileLimit")}</span>
-                    <input {...field("fileLimit")} type="number" inputMode="decimal" min={1} max={50} step={0.5} data-testid="profile-file-limit" aria-label={t("models.fileLimit")} value={profile.fileMiB} onChange={(event) => changeProfile({ ...profile, fileMiB: event.target.value })} />
+                    <span className="settings-unit-input">
+                      <input {...field("fileLimit")} type="number" inputMode="decimal" min={1} max={50} step={0.5} data-testid="profile-file-limit" aria-label={t("models.fileLimit")} value={profile.fileMiB} onChange={(event) => changeProfile({ ...profile, fileMiB: event.target.value })} />
+                      <span className="settings-unit-suffix">{t("models.unit.mib")}</span>
+                    </span>
                     {problem("fileLimit")}
                   </label>
                 ) : null}
                 {profile.inputTypes.includes("video") ? (
-                  <>
+                  <div className="conn-grid-2">
                     <label className="msettings-field" title={t("models.videoLimitHint")}>
                       <span>{t("models.videoLimit")}</span>
-                      <input {...field("videoLimit")} type="number" inputMode="decimal" min={1} max={20} step={0.5} data-testid="profile-video-limit" aria-label={t("models.videoLimit")} value={profile.videoMiB} onChange={(event) => changeProfile({ ...profile, videoMiB: event.target.value })} />
+                      <span className="settings-unit-input">
+                        <input {...field("videoLimit")} type="number" inputMode="decimal" min={1} max={20} step={0.5} data-testid="profile-video-limit" aria-label={t("models.videoLimit")} value={profile.videoMiB} onChange={(event) => changeProfile({ ...profile, videoMiB: event.target.value })} />
+                        <span className="settings-unit-suffix">{t("models.unit.mib")}</span>
+                      </span>
                       {problem("videoLimit")}
                     </label>
                     <label className="msettings-field" title={t("models.videoSecondsHint")}>
                       <span>{t("models.videoSeconds")}</span>
-                      <input {...field("videoSeconds")} type="number" inputMode="numeric" min={5} max={600} data-testid="profile-video-seconds" aria-label={t("models.videoSeconds")} value={profile.videoSeconds} onChange={(event) => changeProfile({ ...profile, videoSeconds: event.target.value })} />
+                      <span className="settings-unit-input">
+                        <input {...field("videoSeconds")} type="number" inputMode="numeric" min={5} max={600} data-testid="profile-video-seconds" aria-label={t("models.videoSeconds")} value={profile.videoSeconds} onChange={(event) => changeProfile({ ...profile, videoSeconds: event.target.value })} />
+                        <span className="settings-unit-suffix">{t("models.unit.seconds")}</span>
+                      </span>
                       {problem("videoSeconds")}
                     </label>
-                  </>
+                  </div>
                 ) : null}
                 <div className="msettings-field">
                   <span>{t("models.caps")}</span>
-                  <span className="profile-checks">
+                  <span className="conn-pill-checks">
                     {MODEL_CAPABILITIES.map((item) => (
-                      <label key={item} className="profile-check">
+                      <label key={item} className="conn-pill-check">
                         <input type="checkbox" data-testid={`profile-cap-${item}`} checked={profile.capabilities.includes(item)} onChange={(event) => toggle("capabilities", item, event.target.checked)} />
-                        {t(`models.cap.${item}` as MessageKey)}
+                        <span>{t(`models.cap.${item}` as MessageKey)}</span>
                       </label>
                     ))}
                   </span>
@@ -337,9 +367,9 @@ export function ConnectionDialog(props: {
             ) : null}
 
             <section className="connection-testing" data-testid="connection-dialog-testing-area">
-              <div className="msettings-actions">
-                <button type="button" className="secondary-button" data-testid="connection-dialog-test-button" disabled={!savedId || dirty || testing || saving} onClick={() => void test()}>{testing ? t("models.probing") : t("settings.testConnection")}</button>
+              <div className="conn-testing-bar">
                 <span className="detail-muted" data-testid="connection-dialog-test-hint">{!savedId ? t("models.dialog.testAfterSave") : dirty ? t("models.dialog.testDirty") : savedId && adding ? t("models.dialog.savedNotice") : t("models.dialog.testReady")}</span>
+                <button type="button" className="secondary-button btn-sm" data-testid="connection-dialog-test-button" disabled={!savedId || dirty || testing || saving} onClick={() => void test()}>{testing ? t("models.probing") : t("settings.testConnection")}</button>
               </div>
               <TestSummary t={t} result={live?.lastTest ?? null} plain={plain} running={testing} formatDate={i18n.formatDate} />
             </section>

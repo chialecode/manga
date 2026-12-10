@@ -195,6 +195,14 @@ describe("the timeline of a task (AT-97)", () => {
     expect(onNotice).toHaveBeenCalledWith("已复制 5 条调用记录");
   });
 
+  it("copies an individual request part directly via its per-part copy button", async () => {
+    const { written } = host();
+    open();
+    await waitFor(() => expect(screen.getByTestId("trace-copy-part-request")).toBeTruthy());
+    await act(async () => { fireEvent.click(screen.getByTestId("trace-copy-part-request")); });
+    await waitFor(() => expect(written).toEqual([JSON.stringify(PRETTY_REQUEST, null, 2)]));
+  });
+
   it("says why there is nothing when nothing was kept", async () => {
     host({ entries: [] });
     open();
