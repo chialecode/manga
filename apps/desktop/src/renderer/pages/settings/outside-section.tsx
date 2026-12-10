@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { FolderPlus } from "lucide-react";
+import { ChevronDown, ChevronRight, Folder, FolderPlus } from "lucide-react";
 import type { Translator } from "@manga/i18n";
 import { attempt } from "../../lib/api.ts";
 import { addLibraryFolder } from "../../lib/relink.ts";
 import type { WorkMediaKind } from "../../lib/works.ts";
 import { SettingsSection } from "./rows.tsx";
+import "../../styles-settings-data.css";
 
 type T = Translator["t"];
 type Item = { resourceId: string; title: string; kind: string; workTitle: string | null };
@@ -31,6 +32,7 @@ export function OutsideSection(props: {
   const { t } = props;
   const [state, setState] = useState<{ total: number; groups: Group[] } | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -71,39 +73,81 @@ export function OutsideSection(props: {
       title={t("outside.title", { count: state.total })}
       hint={t("outside.hint")}
       testId="library-outside"
-      actions={<button type="button" className="danger-button" data-testid="library-outside-remove" disabled={busy} onClick={() => void ask()}>{t("outside.remove")}</button>}
+      bare
+      actions={
+        <button type="button" className="danger-outline-button btn-sm" data-testid="library-outside-remove" disabled={busy} onClick={() => void ask()}>
+          {t("outside.remove")}
+        </button>
+      }
     >
       {preview ? (
-        <div className="outside-confirm" role="alertdialog" aria-labelledby="outside-confirm-title" data-testid="library-outside-confirm">
-          <p id="outside-confirm-title"><strong>{t("outside.confirm.title", { count: preview.resources })}</strong></p>
-          <p>{t("outside.confirm.remove")}</p>
-          <ul>{REMOVE_KEYS.map((key) => <li key={key}>{t(`outside.remove.${key}` as "outside.remove.files", { count: preview.remove[key] ?? 0 })}</li>)}</ul>
-          <p>{t("outside.confirm.keep")}</p>
-          <ul>{KEEP_KEYS.map((key) => <li key={key}>{t(`outside.keep.${key}` as "outside.keep.notes", { count: preview.keep[key] ?? 0 })}</li>)}</ul>
-          <p className="detail-muted">{t("outside.confirm.final")}</p>
-          <div className="outside-confirm-actions">
-            <button type="button" className="secondary-button" data-testid="library-outside-cancel" onClick={() => setPreview(null)}>{t("common.cancel")}</button>
-            <button type="button" className="danger-button" data-testid="library-outside-confirm-remove" disabled={busy} onClick={() => void remove()}>{t("outside.confirm.do", { count: preview.resources })}</button>
+        <div className="sd-outside-confirm" role="alertdialog" aria-labelledby="outside-confirm-title" data-testid="library-outside-confirm">
+          <p id="outside-confirm-title" className="sd-outside-confirm-title">{t("outside.confirm.title", { count: preview.resources })}</p>
+          <div className="sd-outside-grid">
+            <div className="sd-outside-col sd-outside-col-remove">
+              <p>{t("outside.confirm.remove")}</p>
+              <ul>{REMOVE_KEYS.map((key) => <li key={key}>{t(`outside.remove.${key}` as "outside.remove.files", { count: preview.remove[key] ?? 0 })}</li>)}</ul>
+            </div>
+            <div className="sd-outside-col sd-outside-col-keep">
+              <p>{t("outside.confirm.keep")}</p>
+              <ul>{KEEP_KEYS.map((key) => <li key={key}>{t(`outside.keep.${key}` as "outside.keep.notes", { count: preview.keep[key] ?? 0 })}</li>)}</ul>
+            </div>
+          </div>
+          <div className="sd-outside-confirm-foot">
+            <p>{t("outside.confirm.final")}</p>
+            <div className="outside-confirm-actions">
+              <button type="button" className="secondary-button btn-sm" data-testid="library-outside-cancel" onClick={() => setPreview(null)}>{t("common.cancel")}</button>
+              <button type="button" className="danger-button btn-sm" data-testid="library-outside-confirm-remove" disabled={busy} onClick={() => void remove()}>
+                {t("outside.confirm.do", { count: preview.resources })}
+              </button>
+            </div>
           </div>
         </div>
       ) : null}
-      <ul className="outside-groups">
-        {state.groups.map((group) => (
-          <li key={group.folder ?? ""} className="outside-group" data-testid="library-outside-group">
-            <div className="outside-folder">
-              <span className="outside-folder-path" title={group.folder ?? undefined}>{group.folder ?? t("outside.unknownFolder")}</span>
-              {group.folder ? <button type="button" className="secondary-button" disabled={busy} data-testid="library-outside-add" onClick={() => void addFolder(group)}><FolderPlus size={14} aria-hidden="true" />{t("outside.addFolder")}</button> : null}
-            </div>
-            <ul>
-              {group.items.map((item) => (
-                <li key={item.resourceId} className="outside-item" data-testid={`library-outside-${item.resourceId}`}>
-                  <span className="outside-title" title={item.title}>{item.workTitle ? `${item.workTitle} · ${item.title}` : item.title}</span>
-                  <button type="button" className="link-button" data-testid={`library-outside-view-${item.resourceId}`} onClick={() => props.onViewRecords(item.resourceId, asKind(item.kind))}>{t("outside.view")}</button>
-                </li>
-              ))}
-            </ul>
-          </li>
-        ))}
+
+      <ul className="sd-outside-groups">
+        {state.groups.map((group) => {
+          const folderKey = group.folder ?? "__unknown__";
+          const isCollapsed = Boolean(collapsed[folderKey]);
+          return (
+            <li key={folderKey} className="sd-outside-group" data-testid="library-outside-group">
+              <div className="sd-outside-folder">
+                <button
+                  type="button"
+                  className="sd-outside-toggle"
+                  aria-expanded={!isCollapsed}
+                  onClick={() => setCollapsed((prev) => ({ ...prev, [folderKey]: !prev[folderKey] }))}
+                >
+                  {isCollapsed ? <ChevronRight size={14} className="sd-inline-icon" aria-hidden="true" /> : <ChevronDown size={14} className="sd-inline-icon" aria-hidden="true" />}
+                  <Folder size={14} className="sd-inline-icon" aria-hidden="true" />
+                  <span className="sd-outside-folder-path" title={group.folder ?? undefined}>{group.folder ?? t("outside.unknownFolder")}</span>
+                  <span className="chip chip-neutral">{t("library.count", { count: group.items.length })}</span>
+                </button>
+                {group.folder ? (
+                  <button type="button" className="secondary-button btn-sm" disabled={busy} data-testid="library-outside-add" onClick={() => void addFolder(group)}>
+                    <FolderPlus size={13} aria-hidden="true" />
+                    <span>{t("outside.addFolder")}</span>
+                  </button>
+                ) : null}
+              </div>
+              {!isCollapsed ? (
+                <ul className="sd-outside-items">
+                  {group.items.map((item) => (
+                    <li key={item.resourceId} className="outside-item" data-testid={`library-outside-${item.resourceId}`}>
+                      <span className="sd-outside-item-main">
+                        {item.workTitle ? <span className="chip chip-neutral">{item.workTitle}</span> : null}
+                        <span className="outside-title" title={item.title}>{item.title}</span>
+                      </span>
+                      <button type="button" className="ghost-button btn-sm" data-testid={`library-outside-view-${item.resourceId}`} onClick={() => props.onViewRecords(item.resourceId, asKind(item.kind))}>
+                        {t("outside.view")}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </li>
+          );
+        })}
       </ul>
     </SettingsSection>
   );

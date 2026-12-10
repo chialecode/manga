@@ -174,4 +174,34 @@ describe("the resource overview's media categories", () => {
     expect(listed()).toHaveLength(1);
     expect(listed()[0]).toContain("播放副本 ·");
   });
+
+  it("formats sizes with formatBytes, supports search, sort and grouping by work, and updates the dynamic summary", () => {
+    pane({
+      inventory: {
+        totals: { resource: { count: 2, bytes: 3 * 1024 * 1024 } },
+        items: [
+          category("video", { count: 2, bytes: 3 * 1024 * 1024 }),
+          { id: "r_small", kind: "resource", mediaKind: "video", workId: "w1", workTitle: "合成番剧", title: "第一话", bytes: 1024 * 1024, available: true, revealable: true },
+          { id: "r_big", kind: "resource", mediaKind: "video", workId: "w1", workTitle: "合成番剧", title: "第二话", bytes: 2 * 1024 * 1024, available: true, revealable: true },
+        ],
+      },
+    });
+    expect(screen.getByTestId("inventory-summary").textContent).toContain("2 项");
+    expect(screen.getByTestId("inventory-summary").textContent).toContain("3.0 MB");
+    expect(screen.getByTestId("inventory-list").textContent).not.toContain("字节");
+
+    fireEvent.change(screen.getByTestId("inventory-sort"), { target: { value: "sizeDesc" } });
+    expect(listed()[0]).toContain("第二话");
+    expect(listed()[0]).toContain("2.0 MB");
+
+    fireEvent.change(screen.getByTestId("inventory-search"), { target: { value: "第一话" } });
+    expect(listed()).toHaveLength(1);
+    expect(screen.getByTestId("inventory-summary").textContent).toContain("1 项");
+    expect(screen.getByTestId("inventory-summary").textContent).toContain("1.0 MB");
+
+    fireEvent.change(screen.getByTestId("inventory-search"), { target: { value: "" } });
+    fireEvent.click(screen.getByTestId("inventory-group-toggle"));
+    expect(screen.getByTestId("inventory-list").textContent).toContain("合成番剧");
+    expect(listed()).toHaveLength(2);
+  });
 });

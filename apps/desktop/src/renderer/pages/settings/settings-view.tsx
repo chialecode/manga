@@ -109,7 +109,16 @@ export function SettingsView(props: SettingsViewProps) {
   const body = (() => {
     switch (props.page) {
       case "general":
-        return <GeneralPage i18n={i18n} host={props.host} settings={props.settings} migration={props.migration} onGoto={props.onGoto} {...props.general} />;
+        return (
+          <GeneralPage
+            i18n={i18n}
+            host={props.host}
+            settings={props.settings}
+            onGoto={props.onGoto}
+            onRollbackRecovery={props.general.onRollbackRecovery}
+            onRecoverJobs={props.general.onRecoverJobs}
+          />
+        );
       case "update": {
         const fallbackUpdate: UpdateHandle = props.update ?? {
           status: null,
@@ -151,7 +160,24 @@ export function SettingsView(props: SettingsViewProps) {
       case "danmaku":
         return <DanmakuPage t={t} moduleOn={props.facets.has("danmaku")} onError={props.onError} onNotice={props.onNotice} />;
       case "storage":
-        return <StoragePage i18n={i18n} inventory={props.inventory} pkg={props.pkg} onGoto={props.onGoto} {...props.storage} />;
+        return (
+          <StoragePage
+            i18n={i18n}
+            host={props.host}
+            settings={props.settings}
+            migration={props.migration}
+            inventory={props.inventory}
+            pkg={props.pkg}
+            onGoto={props.onGoto}
+            onChooseLocation={props.general.onChooseLocation}
+            onPointerLocation={props.general.onPointerLocation}
+            onIndexedRoot={props.general.onIndexedRoot}
+            onApplyMigration={props.general.onApplyMigration}
+            onCancelMigration={props.general.onCancelMigration}
+            onCleanLegacy={props.general.onCleanLegacy}
+            {...props.storage}
+          />
+        );
       case "modules":
         return <ModulesPage t={t} onChanged={props.onModulesChanged} />;
       case "shortcuts":
