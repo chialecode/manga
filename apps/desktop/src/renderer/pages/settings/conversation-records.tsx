@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { MessageCircle, Trash2 } from "lucide-react";
+import { ExternalLink, Info, MessageCircle, RotateCcw, Trash2 } from "lucide-react";
 import type { MessageKey, Translator } from "@manga/i18n";
+import "../../styles-settings-agent.css";
 import { useAsyncGuard, useDebouncedSearch } from "../../hooks/use-async-guard.ts";
 import { asArray, attempt } from "../../lib/api.ts";
 import { Modal } from "../../components/modal.tsx";
@@ -47,12 +48,13 @@ function wireFilter(filter: Filter): Record<string, unknown> {
 }
 
 /**
- * Every conversation, of every kind, with the means to delete them (AGENT-06, A-89): one, several chosen, or all that the filter shows. Deleting is
- * asked about first and says what goes and what stays; a conversation whose task is still running is left and said so.
+ * Every conversation, of every kind, with the means to open or delete them (AGENT-06, A-89): one, several chosen, or all that the filter shows.
+ * Deleting asks first and says what goes and what stays; a conversation whose task is still running is left and said so.
  */
 export function ConversationRecords(props: {
   t: T;
   formatDate: (value: string) => string;
+  onOpenConversation?: (sessionId: string, options?: { contextId?: string | null; title?: string }) => void;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
 }) {
@@ -106,6 +108,12 @@ export function ConversationRecords(props: {
 
   const patch = (next: Partial<Filter>) => { setFilter((current) => ({ ...current, ...next })); setOffset(0); setPicked(new Set()); };
   const filtered = Boolean(filter.project || filter.kind || filter.time || filter.q);
+  const resetFilters = () => {
+    search.reset("");
+    setFilter({ project: "", kind: "", time: "", q: "" });
+    setOffset(0);
+    setPicked(new Set());
+  };
   const pageIds = items.map((item) => item.sessionId);
   const allOnPage = pageIds.length > 0 && pageIds.every((id) => picked.has(id));
   const toggle = (id: string) => setPicked((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
@@ -135,35 +143,45 @@ export function ConversationRecords(props: {
 
   return (
     <>
-      <div className="records-filters" role="search" data-testid="conv-filters">
-        <select aria-label={t("records.conv.project")} data-testid="conv-project" value={filter.project} onChange={(event) => patch({ project: event.target.value })}>
-          <option value="">{t("records.conv.projectAll")}</option>
-          {contexts.map((item) => <option key={item.value} value={item.value}>{item.name}</option>)}
-        </select>
-        <select aria-label={t("records.conv.kind")} data-testid="conv-kind" value={filter.kind} onChange={(event) => patch({ kind: event.target.value as Filter["kind"] })}>
-          <option value="">{t("records.conv.kindAll")}</option>
-          {KINDS.map((kind) => <option key={kind} value={kind}>{t(`records.conv.kind.${kind}` as MessageKey)}</option>)}
-        </select>
-        <select aria-label={t("records.conv.time")} data-testid="conv-time" value={filter.time} onChange={(event) => patch({ time: event.target.value as Time })}>
-          <option value="">{t("records.conv.timeAll")}</option>
-          <option value="week">{t("records.conv.time.week")}</option>
-          <option value="month">{t("records.conv.time.month")}</option>
-          <option value="older">{t("records.conv.time.older")}</option>
-        </select>
-        <input type="search" aria-label={t("records.conv.search")} placeholder={t("records.conv.search")} data-testid="conv-search" {...search.inputProps} />
-      </div>
+      <div className="conv-toolbar-card">
+        <div className="records-filters" role="search" data-testid="conv-filters">
+          <select aria-label={t("records.conv.project")} data-testid="conv-project" value={filter.project} onChange={(event) => patch({ project: event.target.value })}>
+            <option value="">{t("records.conv.projectAll")}</option>
+            {contexts.map((item) => <option key={item.value} value={item.value}>{item.name}</option>)}
+          </select>
+          <select aria-label={t("records.conv.kind")} data-testid="conv-kind" value={filter.kind} onChange={(event) => patch({ kind: event.target.value as Filter["kind"] })}>
+            <option value="">{t("records.conv.kindAll")}</option>
+            {KINDS.map((kind) => <option key={kind} value={kind}>{t(`records.conv.kind.${kind}` as MessageKey)}</option>)}
+          </select>
+          <select aria-label={t("records.conv.time")} data-testid="conv-time" value={filter.time} onChange={(event) => patch({ time: event.target.value as Time })}>
+            <option value="">{t("records.conv.timeAll")}</option>
+            <option value="week">{t("records.conv.time.week")}</option>
+            <option value="month">{t("records.conv.time.month")}</option>
+            <option value="older">{t("records.conv.time.older")}</option>
+          </select>
+          <input type="search" aria-label={t("records.conv.search")} placeholder={t("records.conv.search")} data-testid="conv-search" {...search.inputProps} />
+          {filtered || search.text ? (
+            <button type="button" className="ghost-button btn-sm" data-testid="conv-reset" onClick={resetFilters}>
+              <RotateCcw size={13} aria-hidden="true" />
+              <span>{t("records.conv.reset")}</span>
+            </button>
+          ) : null}
+        </div>
 
-      <div className="records-bulk" data-testid="conv-bulk">
-        <label className="msettings-check">
-          <input type="checkbox" data-testid="conv-select-page" checked={allOnPage} disabled={items.length === 0} onChange={() => setPicked(allOnPage ? new Set() : new Set(pageIds))} />
-          {t("records.conv.selectPage")}
-        </label>
-        <button type="button" className="secondary-button" data-testid="conv-delete-picked" disabled={picked.size === 0} onClick={() => setAsking({ scope: "ids", ids: [...picked], count: picked.size })}>
-          <Trash2 size={14} aria-hidden="true" />{t("records.conv.deletePicked", { count: picked.size })}
-        </button>
-        <button type="button" className="danger-button" data-testid="conv-delete-all" disabled={total === 0} onClick={() => setAsking({ scope: "all", count: total })}>
-          {filtered ? t("records.conv.deleteFiltered", { count: total }) : t("records.conv.deleteAll", { count: total })}
-        </button>
+        <div className="records-bulk" data-testid="conv-bulk">
+          <div className="conv-bulk-left">
+            <label className="conv-bulk-check">
+              <input type="checkbox" data-testid="conv-select-page" checked={allOnPage} disabled={items.length === 0} onChange={() => setPicked(allOnPage ? new Set() : new Set(pageIds))} />
+              <span>{t("records.conv.selectPage")}</span>
+            </label>
+            <button type="button" className="secondary-button btn-sm" data-testid="conv-delete-picked" disabled={picked.size === 0} onClick={() => setAsking({ scope: "ids", ids: [...picked], count: picked.size })}>
+              <Trash2 size={13} aria-hidden="true" />{t("records.conv.deletePicked", { count: picked.size })}
+            </button>
+          </div>
+          <button type="button" className="danger-outline-button btn-sm" data-testid="conv-delete-all" disabled={total === 0} onClick={() => setAsking({ scope: "all", count: total })}>
+            {filtered ? t("records.conv.deleteFiltered", { count: total }) : t("records.conv.deleteAll", { count: total })}
+          </button>
+        </div>
       </div>
 
       {status === "loading" && !items.length ? <p role="status" className="detail-muted" data-testid="conv-loading">{t("status.loading")}</p> : null}
@@ -182,21 +200,41 @@ export function ConversationRecords(props: {
               </span>
               {item.current || item.running ? (
                 <span className="record-chips">
-                  {item.current ? <span className="chip" data-testid={`conv-current-${item.sessionId}`}>{t("records.conv.current")}</span> : null}
-                  {item.running ? <span className="chip" data-testid={`conv-running-${item.sessionId}`}>{t("records.conv.running")}</span> : null}
+                  {item.current ? <span className="chip chip-accent" data-testid={`conv-current-${item.sessionId}`}>{t("records.conv.current")}</span> : null}
+                  {item.running ? (
+                    <span className="chip chip-warn" data-testid={`conv-running-${item.sessionId}`}>
+                      <span className="conv-running-dot" aria-hidden="true" />
+                      {t("records.conv.running")}
+                    </span>
+                  ) : null}
                 </span>
               ) : null}
             </div>
             <div className="record-actions">
-              <button type="button" className="link-button" data-testid={`conv-delete-${item.sessionId}`} aria-label={t("records.conv.deleteOne", { title: item.title })} onClick={() => setAsking({ scope: "ids", ids: [item.sessionId], count: 1 })}>
-                <Trash2 size={14} aria-hidden="true" />{t("records.delete")}
+              {props.onOpenConversation ? (
+                <button
+                  type="button"
+                  className="secondary-button btn-sm"
+                  data-testid={`conv-open-${item.sessionId}`}
+                  aria-label={t("records.conv.openOne", { title: item.title })}
+                  onClick={() => props.onOpenConversation!(item.sessionId, { contextId: item.contextId, title: item.title })}
+                >
+                  <ExternalLink size={13} aria-hidden="true" />
+                  <span>{t("records.conv.open")}</span>
+                </button>
+              ) : null}
+              <button type="button" className="ghost-button btn-sm models-conn-delete" data-testid={`conv-delete-${item.sessionId}`} aria-label={t("records.conv.deleteOne", { title: item.title })} onClick={() => setAsking({ scope: "ids", ids: [item.sessionId], count: 1 })}>
+                <Trash2 size={13} aria-hidden="true" />{t("records.delete")}
               </button>
             </div>
           </li>
         ))}
       </ul>
       <Pager testId="conv-pager" offset={offset} limit={PAGE} total={total} onPage={(next) => { setOffset(next); setPicked(new Set()); }} previous={t("pager.previous")} next={t("pager.next")} label={(from, to, count) => t("pager.range", { from, to, total: count })} />
-      <p className="detail-muted records-scope" data-testid="conv-scope">{t("records.conv.backup")}</p>
+      <p className="detail-muted records-scope conv-scope-note" data-testid="conv-scope">
+        <Info size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+        <span>{t("records.conv.backup")}</span>
+      </p>
 
       {asking ? (
         <Modal
@@ -212,10 +250,17 @@ export function ConversationRecords(props: {
             </>
           )}
         >
-          <div className="delete-entry">
-            <section data-testid="conv-confirm-removes"><h3>{t("records.conv.confirm.removesTitle")}</h3><p>{t("records.conv.confirm.removes")}</p><p>{t("records.conv.confirm.usage")}</p></section>
-            <section data-testid="conv-confirm-keeps"><h3>{t("records.conv.confirm.keepsTitle")}</h3><p>{t("records.conv.confirm.keeps")}</p></section>
-            <p data-testid="conv-confirm-warning"><strong>{t("records.conv.confirm.irreversible")}</strong></p>
+          <div className="delete-entry conv-confirm-grid">
+            <section className="conv-confirm-box conv-confirm-removes" data-testid="conv-confirm-removes">
+              <h3>{t("records.conv.confirm.removesTitle")}</h3>
+              <p>{t("records.conv.confirm.removes")}</p>
+              <p>{t("records.conv.confirm.usage")}</p>
+            </section>
+            <section className="conv-confirm-box conv-confirm-keeps" data-testid="conv-confirm-keeps">
+              <h3>{t("records.conv.confirm.keepsTitle")}</h3>
+              <p>{t("records.conv.confirm.keeps")}</p>
+            </section>
+            <p className="settings-callout settings-callout-danger" data-testid="conv-confirm-warning"><strong>{t("records.conv.confirm.irreversible")}</strong></p>
             {asking.scope === "all" && filtered ? <p className="detail-muted">{t("records.conv.confirm.filtered")}</p> : null}
           </div>
         </Modal>

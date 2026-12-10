@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { createTranslator } from "@manga/i18n";
 import { hiddenSettingsPages } from "../../apps/desktop/src/renderer/pages/settings/settings-view.tsx";
 import { AgentPage } from "../../apps/desktop/src/renderer/pages/settings/agent-page.tsx";
+import { LogsPage } from "../../apps/desktop/src/renderer/pages/settings/logs-page.tsx";
 import { RecordsPage } from "../../apps/desktop/src/renderer/pages/settings/records-page.tsx";
 import { UsagePage } from "../../apps/desktop/src/renderer/pages/settings/usage-page.tsx";
 import { Recording } from "../../apps/desktop/src/renderer/pages/settings-media.tsx";
@@ -149,6 +150,151 @@ describe("settings page regressions", () => {
     await waitFor(() => expect(screen.getByTestId("usage-rows")).toBeTruthy());
     expect(screen.getByTestId("usage-rows").textContent).toContain(i18n.t("usage.status.completed"));
     expect(screen.getByTestId("usage-rows").textContent).not.toContain("completed");
+    expect(screen.getByTestId("usage-cost-u1").textContent).toBe("$0.01");
+  });
+
+  it("localizes transcription/unrecorded/fetch/ocr in UsagePage, folds >7 daily rows, and exports filtered JSON", async () => {
+    const byDay = Array.from({ length: 10 }, (_, idx) => ({
+      key: `2026-01-${String(20 - idx).padStart(2, "0")}`,
+      runs: 1,
+      inputTokens: 100,
+      outputTokens: 50,
+      costUsd: 0.01,
+      durationMs: 1000,
+      audioMs: 0,
+    }));
+    (window as unknown as { manga: unknown }).manga = {
+      command: async ({ commandId }: { commandId: string }) => {
+        if (commandId === "usage.query") {
+          return {
+            status: "ok",
+            value: {
+              rows: [
+                { kind: "service", id: "s1", at: "2026-01-20T00:00:00Z", status: "ok", recorded: true, modelId: null, inputTokens: null, outputTokens: null, costUsd: 0.002, durationMs: null, audioMs: null, sessionId: null, errorCode: null, estimated: true, pricesCheckedAt: "2026-01-01", service: { name: "fetch", task: "fetch", unit: "search", quantity: 1 } },
+                { kind: "service", id: "s2", at: "2026-01-19T00:00:00Z", status: "ok", recorded: true, modelId: null, inputTokens: null, outputTokens: null, costUsd: 0.003, durationMs: null, audioMs: null, sessionId: null, errorCode: null, estimated: true, pricesCheckedAt: "2026-01-01", service: { name: "ocr", task: "ocr", unit: "search", quantity: 1 } },
+              ],
+              total: 2,
+              byDay,
+              byModel: [
+                { key: "transcription", runs: 2, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, audioMs: 12_000 },
+                { key: "unrecorded", runs: 1, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 500, audioMs: 0 },
+                { key: "service:fetch", runs: 1, inputTokens: 0, outputTokens: 0, costUsd: 0.002, durationMs: 0, audioMs: 0 },
+                { key: "service:ocr", runs: 1, inputTokens: 0, outputTokens: 0, costUsd: 0.003, durationMs: 0, audioMs: 0 },
+              ],
+              models: [],
+            },
+          };
+        }
+        return { status: "ok", value: {} };
+      },
+    };
+    const onNotice = vi.fn();
+    render(<UsagePage t={i18n.t} formatDate={(v) => v} formatNumber={(n) => String(n)} onError={vi.fn()} onNotice={onNotice} />);
+    await waitFor(() => expect(screen.getByTestId("usage-by-model")).toBeTruthy());
+
+    expect(i18n.t("usage.hint")).not.toContain("不估算费用");
+    expect(screen.getByTestId("usage-by-model-transcription").textContent).toContain(i18n.t("usage.kindTranscription"));
+    expect(screen.getByTestId("usage-by-model-transcription").textContent).not.toContain("transcription");
+    expect(screen.getByTestId("usage-by-model-unrecorded").textContent).toContain(i18n.t("usage.noModel"));
+    expect(screen.getByTestId("usage-by-model-unrecorded").textContent).not.toContain("unrecorded");
+    expect(screen.getByTestId("usage-by-model-service:fetch").textContent).toContain(i18n.t("usage.kindFetch"));
+    expect(screen.getByTestId("usage-by-model-service:ocr").textContent).toContain(i18n.t("usage.kindOcr"));
+    expect(screen.getByTestId("usage-row-s1").textContent).toContain(i18n.t("usage.kindFetch"));
+    expect(screen.getByTestId("usage-row-s2").textContent).toContain(i18n.t("usage.kindOcr"));
+    expect(screen.getByTestId("usage-cost-s1").textContent).toContain("$0.0020");
+
+    // Daily summary folds to latest 7 days and toggles to all 10 days.
+    expect(screen.getByTestId("usage-by-day-2026-01-20")).toBeTruthy();
+    expect(screen.queryByTestId("usage-by-day-2026-01-11")).toBeNull();
+    fireEvent.click(screen.getByTestId("usage-by-day-toggle"));
+    expect(screen.getByTestId("usage-by-day-2026-01-11")).toBeTruthy();
+
+    // Read-only JSON export triggers cleanly with safe filtered payload.
+    const blobs: Blob[] = [];
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockImplementation((obj) => { blobs.push(obj as Blob); return "blob:test-usage"; });
+    const revokeUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    fireEvent.click(screen.getByTestId("usage-export-json"));
+    expect(onNotice).toHaveBeenCalledWith(i18n.t("usage.exported"));
+    expect(createUrl).toHaveBeenCalledTimes(1);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    const exported = JSON.parse(await blobs[0]!.text()) as { total: number; rows: Array<{ id: string }>; byModel: unknown[] };
+    expect(exported.total).toBe(2);
+    expect(exported.rows.map((r) => r.id)).toEqual(["s1", "s2"]);
+    expect(exported.byModel).toHaveLength(4);
+    void revokeUrl;
+  });
+
+  it("expands LogsPage row diagnostics, opens TraceDialog from runId, filters errors quickly, and exports JSON", async () => {
+    const calls: Array<{ commandId: string; input: Record<string, unknown> }> = [];
+    (window as unknown as { manga: unknown }).manga = {
+      command: async ({ commandId, input = {} }: { commandId: string; input?: Record<string, unknown> }) => {
+        calls.push({ commandId, input });
+        if (commandId === "log.query") {
+          return {
+            status: "ok",
+            value: {
+              entries: [{
+                id: 42,
+                at: "2026-02-01T12:00:00.000Z",
+                actorKind: "agent",
+                actorId: "agent-1",
+                runId: "run_log_42",
+                category: "notes",
+                action: "notes.create",
+                objectKind: "note",
+                objectId: "obj_42",
+                objectLabel: "测试长标题笔记",
+                summaryKey: "log.notes.create",
+                summaryParams: {},
+                outcome: "error",
+                errorCode: "E_TEST",
+                requestId: "req_xyz",
+              }],
+              nextBefore: null,
+              total: 1,
+              categories: ["notes"],
+            },
+          };
+        }
+        if (commandId === "agent.getRun") return { status: "ok", value: { runId: input.runId, media: { images: [] } } };
+        if (commandId === "agent.trace.list") return { status: "ok", value: { entries: [] } };
+        return { status: "ok", value: {} };
+      },
+    };
+    const onNotice = vi.fn();
+    render(<LogsPage t={i18n.t} formatDate={(v) => v.slice(0, 10)} onError={vi.fn()} onNotice={onNotice} />);
+    await waitFor(() => expect(screen.getByTestId("log-42")).toBeTruthy());
+
+    // Expand diagnostics and inspect full metadata.
+    fireEvent.click(screen.getByTestId("log-expand-42"));
+    const detail = screen.getByTestId("log-detail-42");
+    expect(detail.textContent).toContain("notes.create");
+    expect(detail.textContent).toContain("req_xyz");
+    expect(detail.textContent).toContain("run_log_42");
+
+    // Open TraceDialog directly from log entry runId.
+    fireEvent.click(screen.getByTestId("log-trace-42"));
+    await waitFor(() => expect(screen.getByTestId("trace-dialog")).toBeTruthy());
+    fireEvent.click(screen.getByTestId("trace-dialog-close"));
+
+    // Quick errors toggle queries with outcome=error.
+    fireEvent.click(screen.getByTestId("logs-quick-errors"));
+    await waitFor(() => expect(calls.filter((c) => c.commandId === "log.query").at(-1)?.input).toMatchObject({ outcome: "error" }));
+
+    // Read-only JSON export triggers cleanly with safe metadata payload.
+    const blobs: Blob[] = [];
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockImplementation((obj) => { blobs.push(obj as Blob); return "blob:test-logs"; });
+    const revokeUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    fireEvent.click(screen.getByTestId("logs-export-json"));
+    expect(onNotice).toHaveBeenCalledWith(i18n.t("logs.exported"));
+    expect(createUrl).toHaveBeenCalledTimes(1);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    const exported = JSON.parse(await blobs[0]!.text()) as { total: number; entries: Array<{ id: number; action: string }> };
+    expect(exported.total).toBe(1);
+    expect(exported.entries[0]).toMatchObject({ id: 42, action: "notes.create" });
+    void revokeUrl;
   });
 });
 

@@ -24,6 +24,7 @@ export function RecordsTab() {
           onOpenNote={(objectId) => s.open.note(objectId)}
           onOpenNoteSource={(objectId) => void s.open.noteSource(objectId)}
           onOpenRecording={(sessionId, workId) => s.reviewRecording({ sessionId, ...(workId ? { workId } : {}) })}
+          onOpenConversation={(sessionId, options) => void s.open.conversation(sessionId, options)}
           onError={(message) => s.setError(message)}
           onNotice={s.setNotice}
         />
