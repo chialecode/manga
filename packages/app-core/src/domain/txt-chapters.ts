@@ -36,16 +36,18 @@ type CandidateHeading = HeadingMatch & {
 
 const CN_NUMBER = "[零〇一二三四五六七八九十百千万两兩壹贰叁肆伍陆柒捌玖拾佰仟0-9０-９]{1,12}";
 const CN_CHAPTER_RE = new RegExp(
-  `^(?:[【\\[]\\s*)?(?:正文(?:卷|篇)?\\s+)?(第${CN_NUMBER}([章节回卷部篇集话話折幕]))(\\s*[\\]】])?(.*)$`,
+  `^(?:[【\\[]\\s*)?(?:正文(?:卷|篇)?\\s+)?(第${CN_NUMBER}([章节回卷部篇集话話折幕]))(\\s*[\\]】])?`,
 );
-const CN_VOL_SHORT_RE = /^(?:[【\[]\s*)?(卷[零〇一二三四五六七八九十百千万两兩0-9０-９]{1,8})(\s*[\]】])?(?:$|([\s\u3000\u00a0:：、·\-—–_.].*))$/;
-const CN_SPECIAL_RE = /^(?:[【\[]\s*)?((?:序章|序幕|序言|前言|引子|楔子|终章|終章|尾声|尾聲|番外|外传|外傳|后记|後記|大结局|大結局|完本感言)(?:篇?[零〇一二三四五六七八九十百千万两兩0-9０-９]{1,6}|篇|之[零〇一二三四五六七八九十百千万两兩0-9０-９]{1,6})?|序)(\s*[\]】])?(?:$|([\s\u3000\u00a0:：、·\-—–_.()（）【】\[\]].*))$/;
+const CN_SUBCHAPTER_RE = /第[零〇一二三四五六七八九十百千万两兩0-9０-９]{1,12}[章节回]/;
+const CN_VOL_SHORT_RE = /^(?:[【\[]\s*)?(卷[零〇一二三四五六七八九十百千万两兩0-9０-９]{1,8})(\s*[\]】])?(?=$|[\s\u3000\u00a0:：、·\-—–_.])/;
+const CN_SPECIAL_RE = /^(?:[【\[]\s*)?((?:序章|序幕|序言|前言|引子|楔子|终章|終章|尾声|尾聲|番外|外传|外傳|后记|後記|大结局|大結局|完本感言)(?:篇?[零〇一二三四五六七八九十百千万两兩0-9０-９]{1,6}|篇|之[零〇一二三四五六七八九十百千万两兩0-9０-９]{1,6})?|序)(\s*[\]】])?(?=$|[\s\u3000\u00a0:：、·\-—–_.()（）【】\[\]])/;
 const EN_WORD_NUM = "(?:One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|Eleven|Twelve)";
+const EN_WORD_NUM_RE = new RegExp(`^${EN_WORD_NUM}$`, "i");
 const EN_CHAPTER_RE = new RegExp(
-  `^(?:[【\\[]\\s*)?((?:Chapter|Ch\\.|Volume|Vol\\.|Book|Part|Act|Section)\\s+(\\d{1,6}|[IVXLCDM]{1,7}|${EN_WORD_NUM}))\\b(\\s*[\\]】])?(.*)$`,
+  `^(?:[【\\[]\\s*)?((?:Chapter|Ch\\.|Volume|Vol\\.|Book|Part|Act|Section)\\s+(\\d{1,6}|[IVXLCDM]{1,7}|${EN_WORD_NUM}))\\b(\\s*[\\]】])?`,
   "i",
 );
-const EN_SPECIAL_RE = /^(?:[【\[]\s*)?((?:Prologue|Epilogue|Prelude|Interlude|Afterword|Foreword|Preface)(?:\s+\d{1,4})?)\b(\s*[\]】])?(.*)$/i;
+const EN_SPECIAL_RE = /^(?:[【\[]\s*)?((?:Prologue|Epilogue|Prelude|Interlude|Afterword|Foreword|Preface)(?:\s+\d{1,4})?)\b(\s*[\]】])?/i;
 
 /**
  * Chinese particles, pronouns and common prose verbs that immediately follow `第X章` in narration
@@ -90,10 +92,11 @@ function hasSentenceEndingPeriod(trimmed: string, rest: string): boolean {
 function isEnglishRestValid(trimmed: string, rest: string, hasClosingBracket: boolean): boolean {
   if (!rest) return true;
   if (hasSentenceEndingPeriod(trimmed, rest)) return false;
-  if (hasClosingBracket || /^[\s]*[:：\-—–.|/()（）【】\[\]]/.test(rest)) return true;
-  const afterSpace = /^\s+(.+)$/.exec(rest);
-  if (!afterSpace) return false;
-  return !EN_PROSE_START_RE.test(afterSpace[1]!);
+  const body = rest.trimStart();
+  if (hasClosingBracket || /^[:：\-—–.|/()（）【】\[\]]/.test(body)) return true;
+  const hasLeadingSpace = body.length < rest.length && body.length > 0;
+  if (!hasLeadingSpace) return false;
+  return !EN_PROSE_START_RE.test(body);
 }
 
 /**
@@ -101,7 +104,7 @@ function isEnglishRestValid(trimmed: string, rest: string, hasClosingBracket: bo
  * dialogue, narration sentences, and long prose lines.
  */
 export function matchTxtHeading(trimmed: string): HeadingMatch | null {
-  if (!trimmed) return null;
+  if (!trimmed || /[\r\n\u2028\u2029]/.test(trimmed)) return null;
   const cpLen = codePointLength(trimmed);
   if (cpLen > MAX_HEADING_CODE_POINTS) return null;
   // Dialogue, quotation, or narrative dash lines are never chapter headings.
@@ -109,7 +112,8 @@ export function matchTxtHeading(trimmed: string): HeadingMatch | null {
   // Hard sentence stops and semicolons indicate body prose.
   if (/[。；;]/.test(trimmed)) return null;
   if (/[，,、:：]$/.test(trimmed)) return null;
-  if (/[“「『"].*[！？!?]/.test(trimmed)) return null;
+  const quoteStart = trimmed.search(/[“「『"]/);
+  if (quoteStart >= 0 && /[！？!?]/.test(trimmed.slice(quoteStart + 1))) return null;
   const commas = (trimmed.match(/[，,]/g) ?? []).length;
   if (commas > 1) return null;
   if (commas === 1 && (cpLen > 30 || /[！？!?]/.test(trimmed))) return null;
@@ -121,7 +125,7 @@ export function matchTxtHeading(trimmed: string): HeadingMatch | null {
     const marker = cnChapter[1]!;
     const unit = cnChapter[2]!;
     const hasBracketClose = Boolean(cnChapter[3]);
-    const rest = cnChapter[4] ?? "";
+    const rest = trimmed.slice(cnChapter[0].length);
     if (hasSentenceEndingPeriod(trimmed, rest)) return null;
     if (rest) {
       const delimited = hasBracketClose || /^[\s\u3000\u00a0:：、·\-—–_.()（）【】\[\]《》「」『』“”]/.test(rest);
@@ -131,7 +135,7 @@ export function matchTxtHeading(trimmed: string): HeadingMatch | null {
         if (CN_PROSE_START_RE.test(rest)) return null;
       }
     }
-    const isVolume = (unit === "卷" || unit === "部" || unit === "篇") && !/第[零〇一二三四五六七八九十百千万两兩0-9０-９]+[章节回]/.test(rest);
+    const isVolume = (unit === "卷" || unit === "部" || unit === "篇") && !CN_SUBCHAPTER_RE.test(rest);
     return {
       heading: trimmed,
       normKey: normalizeHeadingKey(trimmed),
@@ -143,9 +147,9 @@ export function matchTxtHeading(trimmed: string): HeadingMatch | null {
   const cnVol = CN_VOL_SHORT_RE.exec(trimmed);
   if (cnVol) {
     const marker = cnVol[1]!;
-    const rest = cnVol[3] ?? "";
+    const rest = trimmed.slice(cnVol[0].length);
     if (hasSentenceEndingPeriod(trimmed, rest)) return null;
-    const isVolume = !/第[零〇一二三四五六七八九十百千万两兩0-9０-９]+[章节回]/.test(rest);
+    const isVolume = !CN_SUBCHAPTER_RE.test(rest);
     return {
       heading: trimmed,
       normKey: normalizeHeadingKey(trimmed),
@@ -157,7 +161,7 @@ export function matchTxtHeading(trimmed: string): HeadingMatch | null {
   const cnSpecial = CN_SPECIAL_RE.exec(trimmed);
   if (cnSpecial) {
     const marker = cnSpecial[1]!;
-    const rest = cnSpecial[3] ?? "";
+    const rest = trimmed.slice(cnSpecial[0].length);
     if (hasSentenceEndingPeriod(trimmed, rest)) return null;
     return {
       heading: trimmed,
@@ -172,9 +176,9 @@ export function matchTxtHeading(trimmed: string): HeadingMatch | null {
     const marker = enChapter[1]!;
     const numToken = enChapter[2]!;
     const hasBracketClose = Boolean(enChapter[3]);
-    const rest = enChapter[4] ?? "";
+    const rest = trimmed.slice(enChapter[0].length);
     const isDigits = /^\d+$/.test(numToken);
-    const isWordNum = new RegExp(`^${EN_WORD_NUM}$`, "i").test(numToken);
+    const isWordNum = EN_WORD_NUM_RE.test(numToken);
     // Roman numerals must be uppercase to avoid matching lowercase words like "i" or "mix".
     if (!isDigits && !isWordNum && !/^[IVXLCDM]+$/.test(numToken)) return null;
     if (!isEnglishRestValid(trimmed, rest, hasBracketClose)) return null;
@@ -190,7 +194,7 @@ export function matchTxtHeading(trimmed: string): HeadingMatch | null {
   if (enSpecial) {
     const marker = enSpecial[1]!;
     const hasBracketClose = Boolean(enSpecial[2]);
-    const rest = enSpecial[3] ?? "";
+    const rest = trimmed.slice(enSpecial[0].length);
     if (!isEnglishRestValid(trimmed, rest, hasBracketClose)) return null;
     return {
       heading: trimmed,

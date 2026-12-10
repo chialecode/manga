@@ -280,17 +280,21 @@ describe("TXT auto-chapter splitting and false-positive guards (#125)", () => {
       "引子还没点燃就被风吹灭了",
       "尾声渐行渐远",
       "Chapter 1 was the longest part of the whole book.",
+      "Chapter 1\t\twas long",
       "Chapter 2 begins in winter",
       "Prologue ends before dawn.",
+      "第一章 他喊道“别走！”",
+      "第一章 启程\n第二行",
       `第一章 ${"这是一段超过六十个字的普通正文句子不会作为章节标题切分".repeat(3)}`,
     ];
     for (const line of falsePositives) {
       expect(matchTxtHeading(line), `should reject false positive: ${line}`).toBeNull();
     }
 
-    // Valid compact titles (including no-space Chinese title and short exclamation) still pass
+    // Valid compact titles (including no-space Chinese title, tabbed English title, and short exclamation) still pass
     expect(matchTxtHeading("第一章陨落的天才")?.heading).toBe("第一章陨落的天才");
     expect(matchTxtHeading("第52章 真的吗？")?.heading).toBe("第52章 真的吗？");
+    expect(matchTxtHeading("Chapter 1\t\tThe Lighthouse")?.heading).toBe("Chapter 1\t\tThe Lighthouse");
     expect(matchTxtHeading("引子：雨夜")?.heading).toBe("引子：雨夜");
     expect(matchTxtHeading("楔子")?.heading).toBe("楔子");
 
