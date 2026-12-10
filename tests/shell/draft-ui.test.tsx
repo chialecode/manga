@@ -2,7 +2,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
-import { undo } from "@tiptap/pm/history";
 import { DraftTab, DraftView } from "../../apps/desktop/src/renderer/pages/projects/copy/draft-tab.tsx";
 import { selectedRange, textOf } from "../../apps/desktop/src/renderer/pages/projects/copy/draft-editor.tsx";
 import { contentOf, wordDiff } from "../../apps/desktop/src/renderer/pages/projects/copy/draft-model.ts";
@@ -330,11 +329,8 @@ describe("the draft tab (CRE-05, AT-29)", () => {
     await waitFor(() => expect(draftText(ctx, draftId)).toBe("第一段。\n第二段。\n\n## 参考笔记\n补充第一行\n补充第二行"), { timeout: 4000 });
     await waitFor(() => expect(screen.getByTestId("draft-view").getAttribute("data-save-state")).toBe("saved"));
 
-    // One-step undo reverts the entire multi-paragraph insertion even after autosave completed.
-    act(() => {
-      const editor = editorOf();
-      expect(undo(editor.state, editor.view.dispatch)).toBe(true);
-    });
+    // One-step Ctrl+Z undo reverts the entire multi-paragraph insertion even after autosave completed.
+    fireEvent.keyDown(screen.getByTestId("draft-surface"), { key: "z", ctrlKey: true, metaKey: process.platform === "darwin" });
     expect(textOf(editorOf().state.doc)).toBe("第一段。\n第二段。");
     await waitFor(() => expect(draftText(ctx, draftId)).toBe("第一段。\n第二段。"), { timeout: 4000 });
     await waitFor(() => expect(screen.getByTestId("draft-view").getAttribute("data-save-state")).toBe("saved"));
@@ -353,11 +349,8 @@ describe("the draft tab (CRE-05, AT-29)", () => {
     expect(cursorRes).toEqual({ ok: true, placement: "cursor" });
     expect(textOf(editorOf().state.doc)).toBe("第一【插入甲】\n【插入乙】段。\n第二段。");
 
-    // One-step undo restores the exact pre-insertion text cleanly.
-    act(() => {
-      const editor = editorOf();
-      expect(undo(editor.state, editor.view.dispatch)).toBe(true);
-    });
+    // One-step Ctrl+Z undo restores the exact pre-insertion text cleanly.
+    fireEvent.keyDown(screen.getByTestId("draft-surface"), { key: "z", ctrlKey: true, metaKey: process.platform === "darwin" });
     expect(textOf(editorOf().state.doc)).toBe("第一段。\n第二段。");
 
     view.unmount();

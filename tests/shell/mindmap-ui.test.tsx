@@ -520,8 +520,8 @@ describe("the mind map tab (AT-27)", () => {
     const onDone = vi.fn();
     const onError = vi.fn();
     const onClose = vi.fn();
-    const map1Nodes = [node("m1_r", null, "i", "导图一根")];
-    const map2Nodes = [node("m2_r", null, "i", "导图二根"), node("m2_c", "m2_r", "i", "目标子节点")];
+    const map1Nodes = [node("map1_r", null, "i", "导图一根")];
+    const map2Nodes = [node("map2_r", null, "i", "导图二根"), node("map2_c", "map2_r", "i", "目标子节点")];
     const host = installHost({
       "project.list": () => ({ projects: [{ id: "prj_1", name: "项目甲" }] }),
       "mindmap.list": () => ({ maps: [{ id: "mmp_1", title: "第一张导图" }, { id: "mmp_2", title: "第二张导图" }] }),
@@ -535,7 +535,7 @@ describe("the mind map tab (AT-27)", () => {
         items={[{ kind: "clip", id: "clip_42", title: "OP 片段" }]}
         contextId="prj_1"
         initialMapId="mmp_2"
-        initialNodeId="m2_c"
+        initialNodeId="map2_c"
         onDone={onDone}
         onError={onError}
         onClose={onClose}
@@ -546,7 +546,7 @@ describe("the mind map tab (AT-27)", () => {
     await waitFor(() => expect(mapSelect.value).toBe("mmp_2"));
     const radiogroup = await screen.findByTestId("mindmap-insert-nodes");
     expect(radiogroup.getAttribute("aria-label")).toBe("选择目标节点");
-    const targetRadio = screen.getByTestId("mindmap-insert-node-m2_c");
+    const targetRadio = screen.getByTestId("mindmap-insert-node-map2_c");
     expect(targetRadio.getAttribute("aria-checked")).toBe("true");
 
     // Confirm attaches the clip ref directly to the pre-selected map & node.
@@ -555,14 +555,14 @@ describe("the mind map tab (AT-27)", () => {
     expect(host.of("mindmap.edit")[0]!.input).toMatchObject({
       mapId: "mmp_2",
       label: "addRef",
-      actions: [{ type: "addRef", nodeId: "m2_c", kind: "clip", targetId: "clip_42", label: "OP 片段" }],
+      actions: [{ type: "addRef", nodeId: "map2_c", kind: "clip", targetId: "clip_42", label: "OP 片段" }],
     });
     expect(onDone).toHaveBeenCalledWith("已将 1 项放进「第二张导图」的「目标子节点」");
     expect(onError).not.toHaveBeenCalled();
 
     // Switching to another map manually resets node selection to that map's root.
     fireEvent.change(mapSelect, { target: { value: "mmp_1" } });
-    const map1Root = await screen.findByTestId("mindmap-insert-node-m1_r");
+    const map1Root = await screen.findByTestId("mindmap-insert-node-map1_r");
     expect(map1Root.getAttribute("aria-checked")).toBe("true");
   });
 });
