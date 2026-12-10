@@ -5,6 +5,7 @@ import { locatorLabel } from "../lib/chat-model.ts";
 import {
   MINDMAP_MAX_REFS_PER_NODE,
   creativeRefKey,
+  getDraftBridge,
   type CreativeInsertRecordKind,
   type DraftTabBridge,
   type MindmapBridgeAddResult,
@@ -436,7 +437,7 @@ export async function insertIntoWhiteboard(
 
   const edited = await attempt<{ created?: string[] }>("whiteboard.edit", {
     boardId,
-    label: t("whiteboard.op.addRef"),
+    label: "addRef",
     actions,
   });
   if (!edited.ok) {
@@ -550,8 +551,7 @@ export async function insertIntoMindmap(
     };
   }
 
-  const remaining = Math.max(0, maxRefs - existingRefs.length);
-  if (remaining === 0) {
+  if (existingRefs.length + candidates.length > maxRefs) {
     return {
       result: { added: 0, skipped, nodeId: target.id, nodeText: target.text, limitReached: true },
       title,
@@ -560,12 +560,10 @@ export async function insertIntoMindmap(
     };
   }
 
-  const limitReached = candidates.length > remaining;
-  const toAdd = candidates.slice(0, remaining);
   const edited = await attempt("mindmap.edit", {
     mapId,
-    label: t("mindmap.op.addRef"),
-    actions: toAdd.map((item) => ({
+    label: "addRef",
+    actions: candidates.map((item) => ({
       type: "addRef" as const,
       nodeId: target.id,
       kind: item.kind,
@@ -582,10 +580,10 @@ export async function insertIntoMindmap(
     };
   }
   return {
-    result: { added: toAdd.length, skipped, nodeId: target.id, nodeText: target.text, ...(limitReached ? { limitReached: true } : {}) },
+    result: { added: candidates.length, skipped, nodeId: target.id, nodeText: target.text },
     title,
     maxRefs,
-    addedKeys: toAdd.map((item) => creativeRefKey(item.kind, item.targetId)),
+    addedKeys: candidates.map((item) => creativeRefKey(item.kind, item.targetId)),
   };
 }
 
@@ -621,11 +619,14 @@ export async function insertIntoDraft(
   if (records.length === 0) {
     return { ok: false, toast: { kind: "notice", message: t("dock.creative.draft.notReady") } };
   }
+  const targetDraftId = bridge.draftId;
+  const trackedInStore = getDraftBridge(targetDraftId) !== null;
   const markdown = await buildDraftInsertMarkdown(t, records);
-  if (!bridge.ready) {
+  const liveBridge = trackedInStore ? getDraftBridge(targetDraftId) : bridge;
+  if (!liveBridge || !liveBridge.ready) {
     return { ok: false, toast: { kind: "error", message: t("dock.creative.draft.notReady") } };
   }
-  const result = await bridge.insertText(markdown);
+  const result = await liveBridge.insertText(markdown);
   if (!result.ok) {
     return { ok: false, toast: { kind: "error", message: result.error || t("dock.creative.draft.notReady") } };
   }

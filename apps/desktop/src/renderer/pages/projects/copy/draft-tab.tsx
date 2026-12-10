@@ -181,17 +181,18 @@ function DraftPane({ ctx, draftId }: { ctx: ProjectTabContext; draftId: string }
 
   const insertText = useCallback((markdown: string): DraftBridgeInsertResult => {
     if (!alive.current || deleted.current || isObjectDeleted("draft", draftIdRef.current)) {
-      return { ok: false, placement: "end", error: "draft deleted" };
+      return { ok: false, placement: "end", error: t("objects.missing") };
     }
     if (stateRef.current === "conflict") {
-      return { ok: false, placement: "end", error: "draft conflict" };
+      return { ok: false, placement: "end", error: t("draft.conflict") };
     }
     const handle = editorRef.current;
     if (!handle) {
-      return { ok: false, placement: "end", error: "editor not ready" };
+      return { ok: false, placement: "end", error: t("dock.creative.draft.notReady") };
     }
-    return handle.insertAtCursor(markdown);
-  }, []);
+    const res = handle.insertAtCursor(markdown);
+    return res.ok ? res : { ...res, error: res.error || t("dock.creative.draft.notReady") };
+  }, [t]);
 
   useEffect(() => () => {
     bridgeDisposerRef.current?.();

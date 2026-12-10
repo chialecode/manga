@@ -13,6 +13,7 @@ import {
   buildDraftInsertMarkdown,
   formatCreativeBatchMarkdown,
   formatCreativeRecordMarkdown,
+  insertIntoDraft,
   insertIntoMindmap,
   insertIntoWhiteboard,
   mindmapInsertToast,
@@ -528,7 +529,7 @@ describe("dock-creative-insert formatter and fallback RPC helpers", () => {
     expect(wb.result.skipped).toBe(1);
     expect(host.of("whiteboard.edit")[0]!.input).toMatchObject({
       boardId: "wb_off",
-      label: t("whiteboard.op.addRef"),
+      label: "addRef",
       actions: [expect.objectContaining({ type: "addNode", kind: "ref", data: expect.objectContaining({ refKind: "clip", targetId: "vclip_1" }) })],
     });
     expect(whiteboardInsertToast(t, wb.result, wb.title).message).toBe("已将 1 项加入白板「离线白板」（1 项已在白板中）");
@@ -537,10 +538,91 @@ describe("dock-creative-insert formatter and fallback RPC helpers", () => {
       { kind: "clip", id: "vclip_1", title: "变身长镜头" },
     ], null);
     expect(mm.result.limitReached).toBe(true);
+    expect(host.of("mindmap.edit")).toHaveLength(0);
     expect(mindmapInsertToast(t, mm.result, mm.title, mm.maxRefs)).toEqual({
       kind: "error",
       message: "当前节点引用已达上限（最多 20 项），请切换其他节点",
     });
+  });
+
+  it("rejects partial MAX_REFS overflow atomically in mindmap fallback and passes bare addRef op label when within limit", async () => {
+    const existing18 = Array.from({ length: MINDMAP_MAX_REFS_PER_NODE - 2 }, (_, idx) => ({ kind: "note", targetId: `n_${idx}` }));
+    const host = installMockHost({
+      "mindmap.get": () => ({
+        map: { title: "离线导图" },
+        nodes: [{ id: "mm_root", parentId: null, sortKey: "a", text: "中心节点", refs: existing18 }],
+      }),
+      "mindmap.edit": () => ({ doc: { map: { id: "mm_partial", title: "离线导图" }, nodes: [] }, created: ["r1", "r2"] }),
+    });
+
+    // 18 existing + 3 new exceeds 20: must reject atomically with zero mindmap.edit calls (no silent partial write).
+    const overflow = await insertIntoMindmap(t, "mm_partial", "备用导图", [
+      { kind: "clip", id: "c_1", title: "片段 1" },
+      { kind: "clip", id: "c_2", title: "片段 2" },
+      { kind: "clip", id: "c_3", title: "片段 3" },
+    ], null);
+    expect(overflow.result).toMatchObject({ added: 0, skipped: 0, limitReached: true });
+    expect(overflow.addedKeys).toEqual([]);
+    expect(host.of("mindmap.edit")).toHaveLength(0);
+
+    // 18 existing + 2 new fits exactly: sends bare op key "addRef" matching mindmap.op.addRef.
+    const fits = await insertIntoMindmap(t, "mm_partial", "备用导图", [
+      { kind: "clip", id: "c_1", title: "片段 1" },
+      { kind: "clip", id: "c_2", title: "片段 2" },
+    ], null);
+    expect(fits.result).toMatchObject({ added: 2, skipped: 0 });
+    expect(fits.result.limitReached).toBeUndefined();
+    expect(host.of("mindmap.edit")).toHaveLength(1);
+    expect(host.of("mindmap.edit")[0]!.input).toMatchObject({
+      mapId: "mm_partial",
+      label: "addRef",
+    });
+  });
+
+  it("re-reads live DraftTabBridge state after async full-body fetch so unmounted or conflicted drafts never accept stale inserts", async () => {
+    const insertText = vi.fn(() => ({ ok: true as const, placement: "end" as const }));
+    let resolveFetch!: (value: unknown) => void;
+    installMockHost({
+      "notes.get": () => new Promise((resolve) => { resolveFetch = resolve; }),
+    });
+
+    const initialBridge = {
+      draftId: "drf_async",
+      title: "异步文稿",
+      ready: true,
+      insertText,
+    };
+    const dispose = registerDraftBridge(initialBridge);
+    const pending = insertIntoDraft(t, [
+      { kind: "note", id: "n_slow", title: "慢笔记", text: "被截断…" },
+    ], initialBridge);
+
+    // Draft enters conflict (ready: false) while notes.get is still in flight.
+    registerDraftBridge({ ...initialBridge, ready: false });
+    resolveFetch({ title: "慢笔记", document: { blocks: [{ text: "完整正文" }] } });
+
+    const res = await pending;
+    expect(res).toEqual({
+      ok: false,
+      toast: { kind: "error", message: t("dock.creative.draft.notReady") },
+    });
+    expect(insertText).not.toHaveBeenCalled();
+
+    // Also verify unmount mid-fetch aborts cleanly.
+    const dispose2 = registerDraftBridge(initialBridge);
+    const pending2 = insertIntoDraft(t, [
+      { kind: "note", id: "n_slow", title: "慢笔记", text: "被截断…" },
+    ], initialBridge);
+    dispose2();
+    dispose();
+    resolveFetch({ title: "慢笔记", document: { blocks: [{ text: "完整正文" }] } });
+
+    const res2 = await pending2;
+    expect(res2).toEqual({
+      ok: false,
+      toast: { kind: "error", message: t("dock.creative.draft.notReady") },
+    });
+    expect(insertText).not.toHaveBeenCalled();
   });
 });
 

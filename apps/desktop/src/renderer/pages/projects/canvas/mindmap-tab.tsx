@@ -378,12 +378,12 @@ function MapView({ ctx, mapId }: { ctx: ProjectTabContext; mapId: string }) {
 
   const addRefs = useCallback((items: readonly MindmapBridgeRefItem[], nodeId?: string): Promise<MindmapBridgeAddResult> => (
     enqueue(async () => {
-      if (!guard.isAlive()) return { added: 0, skipped: 0, nodeId: null, nodeText: "", error: "unmounted" };
+      if (!guard.isAlive()) return { added: 0, skipped: 0, nodeId: null, nodeText: "", error: t("status.error") };
       const currentDoc = docRef.current;
       const targetId = nodeId ?? selectedRef.current ?? currentDoc?.nodes.find((item) => item.parentId === null)?.id ?? null;
       const target = targetId ? (currentDoc?.nodes.find((item) => item.id === targetId) ?? null) : null;
       if (!target) {
-        return { added: 0, skipped: 0, nodeId: null, nodeText: "", error: "target node not found" };
+        return { added: 0, skipped: 0, nodeId: null, nodeText: "", error: t("mindmap.selectNode") };
       }
       const targetText = target.text || t("embed.untitled");
       if (items.length === 0) {

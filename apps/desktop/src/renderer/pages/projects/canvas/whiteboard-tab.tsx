@@ -218,7 +218,7 @@ function BoardView({ ctx, boardId }: { ctx: ProjectTabContext; boardId: string }
   const addRefs = useCallback((items: readonly WhiteboardBridgeRefItem[]): Promise<WhiteboardBridgeAddResult> => {
     if (items.length === 0) return Promise.resolve({ added: 0, skipped: 0, createdNodeIds: [] });
     return enqueue(async () => {
-      if (!guard.isAlive()) return { added: 0, skipped: 0, createdNodeIds: [], error: "unmounted" };
+      if (!guard.isAlive()) return { added: 0, skipped: 0, createdNodeIds: [], error: t("status.error") };
       const existing = new Set<string>();
       for (const item of nodesRef.current) {
         if (item.data.node.kind !== "ref") continue;

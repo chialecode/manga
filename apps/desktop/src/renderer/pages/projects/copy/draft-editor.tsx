@@ -132,17 +132,17 @@ export const DraftEditor = forwardRef<DraftEditorHandle, DraftEditorProps>(funct
   useImperativeHandle(ref, () => ({
     insertAtCursor(markdown: string): DraftBridgeInsertResult {
       if (!editor || editor.isDestroyed) {
-        return { ok: false, placement: "end", error: "editor not ready" };
+        return { ok: false, placement: "end" };
       }
       const normalized = markdown.replace(/\r\n?/g, "\n");
       if (!normalized) {
-        return { ok: false, placement: "end", error: "empty text" };
+        return { ok: false, placement: "end" };
       }
       const { state, view } = editor;
       const { doc, schema } = state;
       const blockType = schema.nodes.draftBlock;
       if (!blockType) {
-        return { ok: false, placement: "end", error: "missing draftBlock schema" };
+        return { ok: false, placement: "end" };
       }
       const makeBlock = (line: string) => (line ? blockType.create(null, schema.text(line)) : blockType.create());
       const lines = normalized.split("\n");

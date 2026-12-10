@@ -213,12 +213,11 @@ export async function runCreativeSmoke(input: { appService: MangaProductApp; gra
       && await clickTestId(view, wbDockBtn, 4000);
     const wbDockInserted = wbDockClicked
       && await waitUntil(view, `document.querySelector('[data-testid="whiteboard-board"]')?.getAttribute("data-nodes") === "3" && document.querySelector('[data-testid="shell-dock"] [data-testid="${wbDockBtn}"]')?.getAttribute("data-inserted") === "true"`, 6000);
-    if (wbDockInserted) {
-      await clickTestId(view, "whiteboard-undo", 4000);
-      await waitUntil(view, `document.querySelector('[data-testid="whiteboard-board"]')?.getAttribute("data-nodes") === "2"`, 6000);
-    }
-    wbDetail = { boardShown, two, moved: Boolean(moved.id), kept, again, noBoards, undone, backWhereItWas, paneFocused, keyRedone, keyUndone, wbDockBanner, wbDockInserted };
-    whiteboard = boardShown && two && Boolean(moved.id) && kept && Boolean(again) && Boolean(noBoards) && Boolean(undone) && backWhereItWas && paneFocused && keyRedone && keyUndone && wbDockBanner && wbDockInserted;
+    const wbDockUndone = wbDockInserted
+      && await clickTestId(view, "whiteboard-undo", 4000)
+      && await waitUntil(view, `document.querySelector('[data-testid="whiteboard-board"]')?.getAttribute("data-nodes") === "2"`, 6000);
+    wbDetail = { boardShown, two, moved: Boolean(moved.id), kept, again, noBoards, undone, backWhereItWas, paneFocused, keyRedone, keyUndone, wbDockBanner, wbDockInserted, wbDockUndone };
+    whiteboard = boardShown && two && Boolean(moved.id) && kept && Boolean(again) && Boolean(noBoards) && Boolean(undone) && backWhereItWas && paneFocused && keyRedone && keyUndone && wbDockBanner && wbDockInserted && wbDockUndone;
     await shot("whiteboard-wide");
   }
   observe("creative-whiteboard", whiteboard, wbDetail);
@@ -280,12 +279,11 @@ export async function runCreativeSmoke(input: { appService: MangaProductApp; gra
       && await clickTestId(view, mmDockBtn, 4000);
     const mmDockInserted = mmDockClicked
       && await waitUntil(view, `Boolean(document.querySelector('[data-testid="mm-refs-${rootNode}"]')?.textContent?.includes("1")) && document.querySelector('[data-testid="shell-dock"] [data-testid="${mmDockBtn}"]')?.getAttribute("data-inserted") === "true"`, 6000);
-    if (mmDockInserted) {
-      await clickTestId(view, "mindmap-undo", 4000);
-      await waitUntil(view, `!document.querySelector('[data-testid="mm-refs-${rootNode}"]')`, 6000);
-    }
-    mmDetail = { shown, child: Boolean(child), texted, saved, folded, unfolded, exported, undone, keyRedone, keyUndone, mmDockBanner, mmDockInserted };
-    mindmap = shown && Boolean(child) && texted && saved && folded && unfolded && exported && undone && keyRedone && keyUndone && mmDockBanner && mmDockInserted;
+    const mmDockUndone = mmDockInserted
+      && await clickTestId(view, "mindmap-undo", 4000)
+      && await waitUntil(view, `!document.querySelector('[data-testid="mm-refs-${rootNode}"]')`, 6000);
+    mmDetail = { shown, child: Boolean(child), texted, saved, folded, unfolded, exported, undone, keyRedone, keyUndone, mmDockBanner, mmDockInserted, mmDockUndone };
+    mindmap = shown && Boolean(child) && texted && saved && folded && unfolded && exported && undone && keyRedone && keyUndone && mmDockBanner && mmDockInserted && mmDockUndone;
     await shot("mindmap-wide");
   }
   observe("creative-mindmap", mindmap, mmDetail);

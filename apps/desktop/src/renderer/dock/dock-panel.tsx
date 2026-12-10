@@ -194,6 +194,8 @@ export function DockPanel(props: {
   draftBridgeRef.current = draftBridge;
 
   const scopeKey = `${dockScope.dockMode}:${dockScope.scope.kind === "global" ? "global" : `${dockScope.scope.kind}:${dockScope.scope.id}`}:${dockScope.activeObjectId ?? ""}`;
+  const scopeKeyRef = useRef(scopeKey);
+  scopeKeyRef.current = scopeKey;
   useEffect(() => {
     setSelectedTag(null);
     setBatchMode(false);
@@ -428,10 +430,11 @@ export function DockPanel(props: {
 
   const runCreativeInsert = useCallback(async (records: readonly CreativeInsertRecord[]): Promise<boolean> => {
     if (!isCreativeMode || !creativeObjectId || records.length === 0) return false;
+    const capturedScopeKey = scopeKeyRef.current;
     if (isWhiteboard) {
       const fallbackTitle = activeObjectTitleRef.current || t("embed.untitled");
       const { result, title, addedKeys } = await insertIntoWhiteboard(t, creativeObjectId, fallbackTitle, records, whiteboardBridgeRef.current);
-      if (!whiteboardBridgeRef.current && addedKeys.length > 0) {
+      if (scopeKeyRef.current === capturedScopeKey && !whiteboardBridgeRef.current && addedKeys.length > 0) {
         setFallbackPresentKeys((prev) => {
           const next = new Set(prev);
           for (const key of addedKeys) next.add(key);
@@ -449,7 +452,7 @@ export function DockPanel(props: {
       const override = overrideMindmapNodeRef.current;
       const targetNodeId = override?.id ?? bridge?.selectedNodeId ?? undefined;
       const { result, title, maxRefs, addedKeys } = await insertIntoMindmap(t, creativeObjectId, fallbackTitle, records, bridge, targetNodeId);
-      if ((!bridge || (override && override.id !== bridge.selectedNodeId)) && addedKeys.length > 0) {
+      if (scopeKeyRef.current === capturedScopeKey && (!bridge || (override && override.id !== bridge.selectedNodeId)) && addedKeys.length > 0) {
         setFallbackPresentKeys((prev) => {
           const next = new Set(prev);
           for (const key of addedKeys) next.add(key);
