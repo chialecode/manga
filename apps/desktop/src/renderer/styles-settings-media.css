@@ -207,6 +207,8 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin: 0;
   background: var(--color-sidebar);
+  border-radius: 0 0 11px 11px;
+  overflow: hidden;
 }
 .supdate-meta-cell {
   display: flex;
@@ -317,7 +319,7 @@
 }
 
 /* ---- Reading & Playback: rates, custom rate, 16:9 live subtitle preview, flattened recording ---- */
-.smedia-rates-block {
+.rate-list.smedia-rates-block {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -330,7 +332,7 @@
   flex-wrap: wrap;
   gap: 8px;
 }
-.smedia-rate-locked {
+.rate-chip.smedia-rate-locked {
   background: var(--color-accent-soft);
   border-color: color-mix(in srgb, var(--color-accent) 32%, var(--color-border));
   color: var(--color-accent);
@@ -338,19 +340,51 @@
   padding: 3px 8px;
   font-weight: 500;
 }
-.smedia-rate-add {
+.rate-chip.smedia-rate-add {
   border-style: dashed;
   background: var(--color-sidebar);
   color: var(--color-subtle);
   padding: 2px 6px 2px 7px;
   gap: 4px;
 }
-.smedia-rate-add:focus-within {
+.rate-chip.smedia-rate-add:focus-within {
   border-style: solid;
   border-color: var(--color-focus);
   background: var(--color-surface);
   color: var(--color-text);
   box-shadow: 0 0 0 2px var(--color-accent-soft);
+}
+.settings-view .smedia-rates-block .rate-chip input.rate-input {
+  width: 5ch;
+  height: auto;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  box-shadow: none;
+}
+.settings-view .smedia-rates-block .rate-chip.rate-new input.rate-input {
+  width: 7ch;
+  text-align: left;
+}
+.settings-view .smedia-rates-block .rate-chip input.rate-input:hover,
+.settings-view .smedia-rates-block .rate-chip input.rate-input:focus {
+  border-color: var(--color-border);
+  background: var(--color-surface);
+  outline: none;
+  box-shadow: none;
+}
+.settings-view .smedia-rates-block .rate-chip.rate-new input.rate-input:hover,
+.settings-view .smedia-rates-block .rate-chip.rate-new input.rate-input:focus {
+  border-color: transparent;
+  background: transparent;
+}
+.settings-view .smedia-rates-block .rate-chip input.rate-input[aria-invalid="true"] {
+  border-color: var(--color-danger-text);
 }
 .smedia-custom-rate-wrap {
   display: flex;
@@ -358,7 +392,7 @@
   align-items: flex-end;
   gap: 6px;
 }
-.smedia-custom-rate .rate-input {
+.settings-view .smedia-custom-rate input.rate-input {
   width: 5.5rem;
   height: 100%;
   border: 0;
@@ -366,19 +400,28 @@
   background: transparent;
   padding: 0 8px;
   text-align: right;
+  font-variant-numeric: tabular-nums;
+  box-shadow: none;
 }
-.smedia-custom-rate .rate-input:hover,
-.smedia-custom-rate .rate-input:focus {
+.settings-view .smedia-custom-rate input.rate-input:hover,
+.settings-view .smedia-custom-rate input.rate-input:focus,
+.settings-view .smedia-custom-rate input.rate-input[aria-invalid="true"] {
   border-color: transparent;
   background: transparent;
   outline: none;
   box-shadow: none;
+}
+.settings-view .settings-unit-input.smedia-custom-rate:has(input[aria-invalid="true"]) {
+  border-color: var(--color-danger-text);
 }
 
 /* Pure CSS 16:9 Live Subtitle Preview Banner */
 .smedia-sub-preview-wrap {
   padding: 14px 16px;
   background: var(--color-sidebar);
+}
+.settings-rows > .smedia-sub-preview-wrap:first-child {
+  border-radius: 11px 11px 0 0;
 }
 .smedia-sub-stage {
   position: relative;
@@ -497,7 +540,7 @@
   color: var(--color-accent);
   font-weight: 500;
 }
-.smedia-key-capture kbd {
+.settings-view .smedia-key-capture kbd {
   border: 0;
   box-shadow: none;
   background: transparent;
@@ -506,7 +549,10 @@
   min-width: 0;
 }
 
-/* ---- Voice Transcription: polish disclosure, model cards, prompt box, dictionary, history ---- */
+/* ---- Voice Transcription: sticky jump-bar scroll offset, polish disclosure, model cards, prompt box, dictionary, history ---- */
+[data-settings-page="recording"] .settings-section {
+  scroll-margin-top: 56px;
+}
 .svoice-disclosure-btn {
   display: flex;
   align-items: center;
@@ -885,7 +931,7 @@
   flex-wrap: wrap;
   gap: 6px;
 }
-.settings-view select.svoice-select-sm {
+.settings-view .svoice-history-row .svoice-history-retranscribe select.svoice-select-sm {
   height: 28px;
   font-size: 12px;
   padding: 0 8px;
@@ -970,10 +1016,10 @@
 .sdanmaku-cred-strip[data-tone="warn"] .sdanmaku-cred-dot {
   background: var(--color-warn-text);
 }
-.sdanmaku-cred-input {
+.settings-view input.sdanmaku-cred-input {
   width: min(280px, 100%);
 }
-.sdanmaku-cred-error-wrap {
+.settings-rows > .sdanmaku-cred-error-wrap {
   padding: 0 16px 12px;
   border-top: 0;
 }
@@ -993,7 +1039,7 @@
   background: var(--color-glass-surface);
   backdrop-filter: blur(12px);
 }
-.skeys-alert {
+.key-message.skeys-alert {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1031,7 +1077,7 @@
   background: var(--color-sidebar);
   border: 1px solid var(--color-border);
 }
-.skeys-chip kbd {
+.settings-view .skeys-chip kbd {
   border-color: color-mix(in srgb, var(--color-border) 85%, var(--color-subtle));
 }
 .skeys-chip-remove {
@@ -1077,7 +1123,7 @@
   background: var(--color-muted);
   color: var(--color-text);
 }
-.skeys-add-btn[aria-pressed="true"] {
+.skeys-add-btn.key-add[aria-pressed="true"] {
   border-style: solid;
   border-color: var(--color-accent);
   background: var(--color-accent-soft);
@@ -1112,7 +1158,7 @@
   .smedia-custom-rate-wrap {
     align-items: flex-start;
   }
-  .sdanmaku-cred-input {
+  .settings-view input.sdanmaku-cred-input {
     width: 100%;
   }
 }

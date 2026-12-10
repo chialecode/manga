@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Lock, Plus, RotateCcw } from "lucide-react";
 import type { Translator } from "@manga/i18n";
+import { isImeEvent } from "../lib/ime.ts";
 import { parseListRate, RATE_LIST_MAX, RATE_PRESETS } from "../readers/video-model.ts";
 import "../styles-settings-media.css";
 
@@ -21,6 +22,7 @@ function RateInput(props: {
   const shown = props.value === null ? "" : String(props.value);
   const [draft, setDraft] = useState(shown);
   const [refused, setRefused] = useState(false);
+  const composingRef = useRef(false);
   useEffect(() => { setDraft(shown); setRefused(false); }, [shown]);
   const commit = () => {
     if (draft.trim() === shown) { setRefused(false); return; }
@@ -42,7 +44,10 @@ function RateInput(props: {
       placeholder={props.placeholder ?? (props.value === null ? "1.75" : undefined)}
       onChange={(event) => setDraft(event.target.value)}
       onBlur={commit}
+      onCompositionStart={() => { composingRef.current = true; }}
+      onCompositionEnd={() => { composingRef.current = false; }}
       onKeyDown={(event) => {
+        if (isImeEvent(event, composingRef.current)) return;
         if (event.key === "Enter") { event.preventDefault(); commit(); }
         else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setDraft(shown); setRefused(false); }
       }}
