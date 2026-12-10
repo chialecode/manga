@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import type { VideoClipView } from "@manga/contracts";
 import { startApp, tempProfile } from "../helpers/app.ts";
 import { seedComic, seedVideo } from "../helpers/media-seed.ts";
 
@@ -310,5 +311,56 @@ describe("mind maps (AT-27)", () => {
     expect(exported).toContain("导图番剧 · 第 2 集");
     expect(exported).toContain("录音 2026-11-28 16:47");
     expect(exported).not.toContain("2026-11-28T16:47:29.328Z");
+  });
+
+  it("attaches video clip references to mind map topics with temporal opens target and missing state after deletion", async () => {
+    const ctx = await boot();
+    const video = seedVideo(ctx.app, {
+      title: "mindmap-ep03.mp4",
+      durationMs: 90_000,
+      ordinal: { type: "episode", number: 3, label: "第 3 话" },
+      probe: true,
+    });
+    const clip = ok<{ clip: VideoClipView }>(await run(ctx, "clip.create", {
+      resourceId: video.resourceId,
+      inMs: 30_000,
+      outMs: 42_500,
+      title: "高潮转场片段",
+    })).clip;
+
+    const { mapId } = await map(ctx, "分镜分析");
+    const root = (await get(ctx, mapId)).nodes[0]!.id;
+    await edit(ctx, mapId, [
+      { type: "addRef", nodeId: root, kind: "clip", targetId: clip.id },
+    ]);
+
+    const doc = await get(ctx, mapId);
+    expect(doc.nodes[0]!.refs).toEqual([
+      expect.objectContaining({
+        kind: "clip",
+        targetId: clip.id,
+        label: "高潮转场片段",
+        state: "ok",
+        opens: {
+          resourceId: video.resourceId,
+          mediaKind: "video",
+          workId: video.workId,
+          position: { kind: "temporal", startMs: 30_000 },
+        },
+      }),
+    ]);
+
+    expect((await run(ctx, "mindmap.edit", {
+      mapId,
+      actions: [{ type: "addRef", nodeId: root, kind: "clip", targetId: "vclip_none" }],
+    })).error?.code).toBe("NOT_FOUND");
+
+    ok(await run(ctx, "clip.delete", { clipId: clip.id }));
+    expect((await get(ctx, mapId)).nodes[0]!.refs[0]).toMatchObject({
+      kind: "clip",
+      targetId: clip.id,
+      label: "高潮转场片段",
+      state: "missing",
+    });
   });
 });

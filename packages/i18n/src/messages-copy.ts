@@ -29,6 +29,9 @@ export const zhCNCopy = {
   "draft.reload": "读取最新内容",
   "draft.tab.suggest": "建议",
   "draft.tab.versions": "版本",
+  "draft.side.toggle": "建议与版本",
+  "draft.side.show": "展开建议与版本栏",
+  "draft.side.hide": "收起建议与版本栏",
   // ---- asking for a suggestion ----
   "draft.suggest.title": "请模型写一条建议",
   "draft.suggest.hint": "建议先放在一边，显示成与文稿的差异；你采纳之后才会写进文稿，也可以撤销。",

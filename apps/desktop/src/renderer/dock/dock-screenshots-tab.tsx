@@ -12,7 +12,8 @@ import { useKeyTable } from "../lib/key-table.tsx";
 import { formatClock } from "../readers/video-model.ts";
 import { useServices } from "../workspace/services.tsx";
 import type { BatchRecordRef, DockBatchSelection } from "./dock-batch-bar.tsx";
-import { recordsFilter, useCardFocus, type DockCardFocus, type DockRoughcutTarget } from "./dock-shared.tsx";
+import { creativeRecordFromScopeItem, type DockCreativeInsert } from "./dock-creative-insert.ts";
+import { CreativeInsertButton, recordsFilter, useCardFocus, type DockCardFocus, type DockRoughcutTarget } from "./dock-shared.tsx";
 import { TagStrip } from "./tag-picker.tsx";
 import { useScopeRecords, type DockRecordFilterMode, type ScopeRecordItemView } from "./use-scope-records.ts";
 
@@ -96,6 +97,7 @@ export function DockScreenshotsTab(props: {
   batch?: DockBatchSelection;
   onAddToMindmap?: (items: readonly MindmapInsertItem[]) => void;
   onAddToRoughcut?: (target: DockRoughcutTarget) => void;
+  creativeInsert?: DockCreativeInsert;
 }) {
   const s = useServices();
   const { t, i18n } = s;
@@ -124,6 +126,7 @@ export function DockScreenshotsTab(props: {
     id: item.id,
     title: item.title || t("dock.tab.screenshot"),
     tags: Array.isArray(item.tags) ? item.tags : [],
+    record: creativeRecordFromScopeItem(t, item),
   })), [items, t]);
   useEffect(() => {
     if (!batchActive || !onVisibleChange || status !== "ready") return;
@@ -190,6 +193,7 @@ export function DockScreenshotsTab(props: {
               id: item.id,
               title: item.title || t("dock.tab.screenshot"),
               tags: Array.isArray(item.tags) ? item.tags : [],
+              record: creativeRecordFromScopeItem(t, item),
             });
             return (
               <article key={item.id} className={`dock-card dock-shot-card${selected ? " is-selected" : ""}`} data-testid={`dock-screenshot-card-${item.id}`} data-focused={flashId === item.id ? "true" : undefined}>
@@ -257,6 +261,14 @@ export function DockScreenshotsTab(props: {
                     </div>
                   ) : (
                     <div className="dock-card-actions">
+                      {props.creativeInsert ? (
+                        <CreativeInsertButton
+                          t={t}
+                          creative={props.creativeInsert}
+                          record={creativeRecordFromScopeItem(t, item)}
+                          testId={`dock-screenshot-creative-${item.id}`}
+                        />
+                      ) : null}
                       <button
                         type="button"
                         className={`dock-card-btn ${cited ? "is-cited" : ""}`}
@@ -281,16 +293,18 @@ export function DockScreenshotsTab(props: {
                       >
                         <FileText size={13} aria-hidden="true" />
                       </button>
-                      <button
-                        type="button"
-                        className="icon-button dock-card-icon"
-                        data-testid={`dock-screenshot-board-${item.id}`}
-                        aria-label={t("screenshot.addBoard")}
-                        title={t("screenshot.addBoard")}
-                        onClick={() => setTargetDialog({ shot: { id: item.id, title: item.title }, target: "board" })}
-                      >
-                        <Layers size={13} aria-hidden="true" />
-                      </button>
+                      {props.creativeInsert?.mode !== "whiteboard" ? (
+                        <button
+                          type="button"
+                          className="icon-button dock-card-icon"
+                          data-testid={`dock-screenshot-board-${item.id}`}
+                          aria-label={t("screenshot.addBoard")}
+                          title={t("screenshot.addBoard")}
+                          onClick={() => setTargetDialog({ shot: { id: item.id, title: item.title }, target: "board" })}
+                        >
+                          <Layers size={13} aria-hidden="true" />
+                        </button>
+                      ) : null}
                       {props.onAddToRoughcut && item.resourceId && item.mediaKind === "video" && typeof item.positionMs === "number" ? (
                         <button
                           type="button"

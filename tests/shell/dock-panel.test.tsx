@@ -1537,7 +1537,32 @@ describe("Right Dock Flat-Peer Contextual Navigation", () => {
       contextId: "prj_1",
       dockMode: "roughcut",
       activeObjectId: "cut_1",
+      activeObjectTitle: "第一集高光",
       label: "第一集高光",
+    });
+    expect(dockScopeOfTab({ ...baseTab, kind: "whiteboard", title: "分镜板", target: { projectId: "prj_1", objectId: "wb_1" } }, "prj_1", { projectName: "演出分析项目" })).toMatchObject({
+      scope: { kind: "project", id: "prj_1" },
+      contextId: "prj_1",
+      dockMode: "whiteboard",
+      activeObjectId: "wb_1",
+      activeObjectTitle: "分镜板",
+      label: "演出分析项目",
+    });
+    expect(dockScopeOfTab({ ...baseTab, kind: "mindmap", title: "角色导图", target: { projectId: "prj_1", objectId: "mm_1" } }, "prj_1", { projectName: "演出分析项目" })).toMatchObject({
+      scope: { kind: "project", id: "prj_1" },
+      contextId: "prj_1",
+      dockMode: "mindmap",
+      activeObjectId: "mm_1",
+      activeObjectTitle: "角色导图",
+      label: "演出分析项目",
+    });
+    expect(dockScopeOfTab({ ...baseTab, kind: "draft", title: "解说文稿", target: { projectId: "prj_1", objectId: "dr_1" } }, "prj_1", { projectName: "演出分析项目" })).toMatchObject({
+      scope: { kind: "project", id: "prj_1" },
+      contextId: "prj_1",
+      dockMode: "draft",
+      activeObjectId: "dr_1",
+      activeObjectTitle: "解说文稿",
+      label: "演出分析项目",
     });
     expect(scopeOfTab({ ...baseTab, kind: "library", target: { page: "work", workId: "w_v" } }, "prj_1")).toEqual({ kind: "work", id: "w_v" });
 

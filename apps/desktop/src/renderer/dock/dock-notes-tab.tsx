@@ -14,7 +14,8 @@ import { useReaderContext } from "../lib/reader-context.ts";
 import { formatClock } from "../readers/video-model.ts";
 import { useServices } from "../workspace/services.tsx";
 import type { BatchRecordRef, DockBatchSelection } from "./dock-batch-bar.tsx";
-import { recordsFilter, useCardFocus, type DockCardFocus, type DockRoughcutTarget } from "./dock-shared.tsx";
+import { creativeRecordFromScopeItem, type DockCreativeInsert } from "./dock-creative-insert.ts";
+import { CreativeInsertButton, recordsFilter, useCardFocus, type DockCardFocus, type DockRoughcutTarget } from "./dock-shared.tsx";
 import { TagStrip } from "./tag-picker.tsx";
 import { useScopeRecords, type DockRecordFilterMode, type ScopeRecordItemView } from "./use-scope-records.ts";
 
@@ -35,6 +36,7 @@ function NoteCard(props: {
   onCite: (item: ScopeRecordItemView) => void;
   onAddToMindmap?: (item: ScopeRecordItemView) => void;
   onAddToRoughcut?: (target: DockRoughcutTarget) => void;
+  creativeInsert?: DockCreativeInsert;
   batchMode?: boolean;
   selected?: boolean;
   onToggleSelect?: () => void;
@@ -134,6 +136,14 @@ function NoteCard(props: {
       ) : null}
       {!editing ? (
         <div className="dock-card-actions">
+          {props.creativeInsert ? (
+            <CreativeInsertButton
+              t={t}
+              creative={props.creativeInsert}
+              record={creativeRecordFromScopeItem(t, item)}
+              testId={`dock-note-creative-${item.id}`}
+            />
+          ) : null}
           <button
             type="button"
             className={`dock-card-btn ${props.cited ? "is-cited" : ""}`}
@@ -404,6 +414,7 @@ export function DockNotesTab(props: {
   batch?: DockBatchSelection;
   onAddToMindmap?: (items: readonly MindmapInsertItem[]) => void;
   onAddToRoughcut?: (target: DockRoughcutTarget) => void;
+  creativeInsert?: DockCreativeInsert;
 }) {
   const s = useServices();
   const { t, i18n } = s;
@@ -431,6 +442,7 @@ export function DockNotesTab(props: {
     id: item.id,
     title: item.title || item.preview || t("chat.kind.note"),
     tags: Array.isArray(item.tags) ? item.tags : [],
+    record: creativeRecordFromScopeItem(t, item),
   })), [items, t]);
   useEffect(() => {
     if (!batchActive || !onVisibleChange || status !== "ready") return;
@@ -494,6 +506,7 @@ export function DockNotesTab(props: {
               )}
               onAddToMindmap={props.onAddToMindmap ? (note) => props.onAddToMindmap!([{ kind: "note", id: note.id, title: note.title || note.preview || t("chat.kind.note") }]) : undefined}
               onAddToRoughcut={props.onAddToRoughcut}
+              creativeInsert={props.creativeInsert}
               batchMode={batchActive}
               selected={batchActive && Boolean(props.batch?.selectedKeys.has(`note:${item.id}`))}
               onToggleSelect={() => props.batch?.onToggle({
@@ -501,6 +514,7 @@ export function DockNotesTab(props: {
                 id: item.id,
                 title: item.title || item.preview || t("chat.kind.note"),
                 tags: Array.isArray(item.tags) ? item.tags : [],
+                record: creativeRecordFromScopeItem(t, item),
               })}
             />
           ))

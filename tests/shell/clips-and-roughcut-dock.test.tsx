@@ -147,6 +147,7 @@ const WORK_SCOPE: DockScope = {
   resourceRevisionId: "rev_ep1",
   mediaKind: "video",
   activeObjectId: null,
+  activeObjectTitle: null,
   chatHidden: false,
   activeConversationSessionId: null,
   draftKey: "prj_1:work:work_1",

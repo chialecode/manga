@@ -1,6 +1,6 @@
 import { createContext, memo, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Handle, NodeResizer, Position, type NodeProps } from "@xyflow/react";
-import { BookOpen, Clapperboard, ExternalLink, FileText, Frame, Mic, Network, PenLine, Quote, Scissors, StickyNote } from "lucide-react";
+import { BookOpen, Camera, Clapperboard, ExternalLink, FileText, Film, Frame, Mic, Network, PenLine, Quote, Scissors, StickyNote } from "lucide-react";
 import type { Translator } from "@manga/i18n";
 import { isImeEvent } from "../../../lib/ime.ts";
 import type { FlowNode, WbRef } from "./whiteboard-model.ts";
@@ -29,6 +29,7 @@ const useBoard = (): BoardActions => {
 const REF_ICON: Record<string, ReactNode> = {
   work: <BookOpen size={14} aria-hidden="true" />, resource: <FileText size={14} aria-hidden="true" />, anchor: <Quote size={14} aria-hidden="true" />,
   note: <StickyNote size={14} aria-hidden="true" />, recording: <Mic size={14} aria-hidden="true" />, excerpt: <Quote size={14} aria-hidden="true" />,
+  screenshot: <Camera size={14} aria-hidden="true" />, clip: <Film size={14} aria-hidden="true" />,
   whiteboard: <Frame size={14} aria-hidden="true" />, mindmap: <Network size={14} aria-hidden="true" />, draft: <PenLine size={14} aria-hidden="true" />, roughcut: <Scissors size={14} aria-hidden="true" />,
 };
 

@@ -6,9 +6,14 @@
 @container (max-width: 680px) {
   .draft-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(240px, 1fr) auto; overflow: auto; }
 }
+.draft-grid.is-side-hidden { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .draft-main { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
-.draft-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.draft-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .draft-head h2 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
+.draft-side-toggle { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); color: var(--color-subtle); font-size: 12px; line-height: 1.4; cursor: pointer; }
+.draft-side-toggle:hover { background: var(--color-muted); color: var(--color-text); }
+.draft-side-toggle[aria-expanded="true"] { border-color: var(--color-accent); background: var(--color-accent-soft); color: var(--color-accent); }
+.draft-side-toggle:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
 .draft-editor { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); }
 .draft-surface { min-height: 100%; box-sizing: border-box; padding: 14px 18px; outline: none; font-size: 15px; line-height: 1.75; }
 .draft-surface p { margin: 0 0 0.6em; min-height: 1.75em; overflow-wrap: anywhere; }

@@ -24,7 +24,7 @@ type FlatMapNode = {
 };
 
 export type MindmapInsertItem = {
-  kind: "note" | "screenshot" | "recording";
+  kind: "note" | "screenshot" | "recording" | "clip";
   id: string;
   title: string;
 };
@@ -65,13 +65,17 @@ function flattenMindmapNodes(nodes: readonly RawMapNode[]): FlatMapNode[] {
 
 /**
  * Picks a project, a mind map (with inline create), and a target node, then attaches one or more
- * notes, screenshots, or recordings as node references in a single undoable `mindmap.edit` call (A-154, #194).
+ * notes, screenshots, recordings, or clips as node references in a single undoable `mindmap.edit` call (A-154, #194).
  */
 export function AddToMindmapDialog(props: {
   t: T;
   items: readonly MindmapInsertItem[];
   /** Current workspace contextId: selects this project by default when active. */
   contextId?: string | null;
+  /** Optional map id to pre-select when opening from a contextual mind map tab. */
+  initialMapId?: string | null;
+  /** Optional node id to pre-select within the target map. */
+  initialNodeId?: string | null;
   /** `inline` draws it in place inside `shot-popout`, with a back button instead of a modal overlay. */
   frame?: "modal" | "inline";
   /** Signals an enclosing `PopoutWindow` to yield `Escape` while an inline sub-input is open. */
@@ -80,7 +84,7 @@ export function AddToMindmapDialog(props: {
   onError: (message: string) => void;
   onClose: () => void;
 }) {
-  const { t, items, contextId, onHoldEscapeChange } = props;
+  const { t, items, contextId, initialMapId, initialNodeId, onHoldEscapeChange } = props;
   const [projects, setProjects] = useState<ProjectOption[] | null>(null);
   const [projectId, setProjectId] = useState("");
   const [maps, setMaps] = useState<MapOption[] | null>(null);
@@ -93,6 +97,8 @@ export function AddToMindmapDialog(props: {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const mounted = useRef(true);
+  const pendingInitialMapId = useRef<string | null>(initialMapId ?? null);
+  const pendingInitialNodeId = useRef<string | null>(initialNodeId ?? null);
   const onHoldEscapeChangeRef = useRef(onHoldEscapeChange);
   onHoldEscapeChangeRef.current = onHoldEscapeChange;
 
@@ -137,7 +143,13 @@ export function AddToMindmapDialog(props: {
       if (!live) return;
       const list = res.ok ? asArray<MapOption>(res.value.maps) : [];
       setMaps(list);
-      setMapId((current) => (current && list.some((map) => map.id === current) ? current : (list[0]?.id ?? "")));
+      const preferredMap = pendingInitialMapId.current;
+      if (preferredMap && list.some((map) => map.id === preferredMap)) {
+        pendingInitialMapId.current = null;
+        setMapId(preferredMap);
+      } else {
+        setMapId((current) => (current && list.some((map) => map.id === current) ? current : (list[0]?.id ?? "")));
+      }
     });
     return () => { live = false; };
   }, [projectId]);
@@ -155,10 +167,17 @@ export function AddToMindmapDialog(props: {
       if (!live) return;
       const flat = res.ok ? flattenMindmapNodes(asArray<RawMapNode>(res.value.nodes)) : [];
       setNodes(flat);
-      setNodeId(flat[0]?.id ?? "");
+      const preferredNode = pendingInitialNodeId.current;
+      const matchesInitialMap = !initialMapId || mapId === initialMapId;
+      if (preferredNode && matchesInitialMap && flat.some((node) => node.id === preferredNode)) {
+        pendingInitialNodeId.current = null;
+        setNodeId(preferredNode);
+      } else {
+        setNodeId(flat[0]?.id ?? "");
+      }
     });
     return () => { live = false; };
-  }, [mapId]);
+  }, [mapId, initialMapId]);
 
   const dedupedItems = useMemo(() => {
     const seen = new Set<string>();
@@ -185,6 +204,8 @@ export function AddToMindmapDialog(props: {
         return;
       }
       const nextMap = created.value.map;
+      pendingInitialMapId.current = null;
+      pendingInitialNodeId.current = null;
       setMaps((prev) => [nextMap, ...(prev ?? []).filter((item) => item.id !== nextMap.id)]);
       setMapId(nextMap.id);
       setNewMapTitle("");
@@ -261,6 +282,8 @@ export function AddToMindmapDialog(props: {
               value={projectId}
               disabled={busy}
               onChange={(event) => {
+                pendingInitialMapId.current = null;
+                pendingInitialNodeId.current = null;
                 setProjectId(event.target.value);
                 setCreating(false);
               }}
@@ -335,7 +358,11 @@ export function AddToMindmapDialog(props: {
                 data-testid="mindmap-insert-map"
                 value={mapId}
                 disabled={busy}
-                onChange={(event) => setMapId(event.target.value)}
+                onChange={(event) => {
+                  pendingInitialMapId.current = null;
+                  pendingInitialNodeId.current = null;
+                  setMapId(event.target.value);
+                }}
               >
                 {maps.map((map) => (
                   <option key={map.id} value={map.id}>{map.title || t("embed.untitled")}</option>
@@ -350,7 +377,7 @@ export function AddToMindmapDialog(props: {
               {nodes === null ? (
                 <p className="detail-muted">{t("status.loading")}</p>
               ) : (
-                <div className="mindmap-insert-nodes" role="radiogroup" aria-label={t("mindmap.insert.node")} data-testid="mindmap-insert-nodes">
+                <div className="mindmap-insert-nodes" role="radiogroup" aria-label={t("mindmap.selectNode")} data-testid="mindmap-insert-nodes">
                   {nodes.map((node) => {
                     const selected = node.id === nodeId;
                     return (

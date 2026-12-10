@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import type { DraftChangedNotice } from "@manga/contracts";
 import type { LlmConnection, LlmPort } from "../../packages/app-core/src/voice/ports.ts";
 import { compose } from "../../packages/app-core/src/creative/drafts.ts";
 import { startApp, tempProfile } from "../helpers/app.ts";
@@ -380,5 +381,47 @@ describe("drafts belong to the owner and their project", () => {
     expect(logged.map((entry) => entry.action)).toEqual(expect.arrayContaining(["draft.adopt", "draft.suggest", "draft.create"]));
     expect(logged.every((entry) => entry.objectLabel === "稿子")).toBe(true);
     expect(JSON.stringify(logged)).not.toContain("私密的内容");
+  });
+
+  it("emits draft.changed notices on save, restore, adopt, undoAdopt, rename, and delete without firing on no-op saves", async () => {
+    const llm = controlledLlm();
+    const ctx = await boot(llm.port);
+    const notices: DraftChangedNotice[] = [];
+    ctx.app.onNotice((notice) => {
+      if (notice.topic === "draft.changed") {
+        notices.push(notice.payload as unknown as DraftChangedNotice);
+      }
+    });
+
+    const { projectId, draft } = await setup(ctx, "第一版正文");
+    // Unchanged text save is a no-op and does not emit draft.changed.
+    ok(await run(ctx, "draft.save", { draftId: draft.id, expectedVersion: 1, text: "第一版正文" }));
+    expect(notices).toEqual([]);
+
+    // Actual save emits "saved".
+    ok(await run(ctx, "draft.save", { draftId: draft.id, expectedVersion: 1, text: "第二版正文" }));
+    // Restoring current version is a no-op; restoring v1 emits "restored".
+    ok(await run(ctx, "draft.restore", { draftId: draft.id, version: 2 }));
+    ok(await run(ctx, "draft.restore", { draftId: draft.id, version: 1 }));
+
+    // Adopting and undoing a suggestion emit "adopted" and "undone".
+    llm.state.reply = () => "润色后的正文";
+    const made = await suggest(ctx, draft.id, { kind: "polish" });
+    await ctx.app.drafts.settled();
+    ok(await run(ctx, "draft.adopt", { suggestionId: made.id }));
+    ok(await run(ctx, "draft.undoAdopt", { suggestionId: made.id }));
+
+    // Rename and delete emit "renamed" and "deleted".
+    ok(await run(ctx, "draft.rename", { draftId: draft.id, title: "终稿" }));
+    ok(await run(ctx, "draft.delete", { draftId: draft.id }));
+
+    expect(notices).toEqual([
+      { draftId: draft.id, projectId, action: "saved" },
+      { draftId: draft.id, projectId, action: "restored" },
+      { draftId: draft.id, projectId, action: "adopted" },
+      { draftId: draft.id, projectId, action: "undone" },
+      { draftId: draft.id, projectId, action: "renamed" },
+      { draftId: draft.id, projectId, action: "deleted" },
+    ]);
   });
 });

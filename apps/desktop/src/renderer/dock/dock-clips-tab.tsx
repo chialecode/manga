@@ -20,7 +20,8 @@ import { lengthText } from "../pages/projects/roughcut/roughcut-model.ts";
 import { formatClock } from "../readers/video-model.ts";
 import { useServices } from "../workspace/services.tsx";
 import type { BatchRecordRef, DockBatchSelection } from "./dock-batch-bar.tsx";
-import { effectiveFilterMode, useCardFocus, type DockCardFocus } from "./dock-shared.tsx";
+import { creativeRecordFromClip, type DockCreativeInsert } from "./dock-creative-insert.ts";
+import { CreativeInsertButton, effectiveFilterMode, useCardFocus, type DockCardFocus } from "./dock-shared.tsx";
 import { TagStrip } from "./tag-picker.tsx";
 import type { DockRecordFilterMode } from "./use-scope-records.ts";
 import "../styles-clips.css";
@@ -46,6 +47,7 @@ export type DockClipsTabProps = {
   onTagMutated?: () => void;
   batch?: DockBatchSelection;
   onAddToRoughcut?: (clip: VideoClipView) => void;
+  creativeInsert?: DockCreativeInsert;
 };
 
 function formatClipRange(inMs: number, outMs: number): string {
@@ -100,6 +102,7 @@ function ClipCard(props: {
   onJump: (clip: VideoClipView) => void;
   onCite: (clip: VideoClipView) => void;
   onAddToRoughcut?: (clip: VideoClipView) => void;
+  creativeInsert?: DockCreativeInsert;
   onSaveEdit: (clipId: string, title: string, note: string) => Promise<boolean>;
   onChangeTags: (clipId: string, tags: string[]) => Promise<boolean>;
   onSelectTag?: (tag: string) => void;
@@ -305,6 +308,14 @@ function ClipCard(props: {
             </div>
           ) : (
             <div className="dock-card-actions">
+              {props.creativeInsert ? (
+                <CreativeInsertButton
+                  t={t}
+                  creative={props.creativeInsert}
+                  record={creativeRecordFromClip(clip)}
+                  testId={`dock-clip-creative-${clip.id}`}
+                />
+              ) : null}
               <button
                 type="button"
                 className={`dock-card-btn ${props.cited ? "is-cited" : ""}`}
@@ -477,6 +488,7 @@ export function DockClipsTab(props: DockClipsTabProps): ReactNode {
     id: clip.id,
     title: clipDisplayTitle(clip),
     tags: Array.isArray(clip.tags) ? clip.tags : [],
+    record: creativeRecordFromClip(clip),
   })), [items]);
 
   useEffect(() => {
@@ -626,6 +638,7 @@ export function DockClipsTab(props: DockClipsTabProps): ReactNode {
                 id: clip.id,
                 title: clipDisplayTitle(clip),
                 tags: Array.isArray(clip.tags) ? clip.tags : [],
+                record: creativeRecordFromClip(clip),
               })}
               onJump={(target) => {
                 void s.open.anchor({
@@ -639,6 +652,7 @@ export function DockClipsTab(props: DockClipsTabProps): ReactNode {
                 clipDisplayTitle(target),
               )}
               onAddToRoughcut={handleAddToRoughcut}
+              creativeInsert={props.creativeInsert}
               onSaveEdit={handleSaveEdit}
               onChangeTags={handleChangeTags}
               onSelectTag={props.onSelectTag}
