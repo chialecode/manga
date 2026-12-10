@@ -130,7 +130,7 @@
 }
 
 /* ---- Unified Settings form controls ---- */
-.settings-view :is(input[type="text"], input[type="password"], input[type="search"], input[type="number"], input[type="date"], select):not(.rate-input) {
+.settings-view :is(input[type="text"], input[type="password"], input[type="search"], input[type="number"], input[type="date"], select):where(:not(.rate-input)) {
   height: 32px;
   padding: 0 10px;
   border: 1px solid var(--color-border);
@@ -156,7 +156,7 @@
   resize: vertical;
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
-.settings-view :is(input[type="text"], input[type="password"], input[type="search"], input[type="number"], input[type="date"], select, textarea):not(.rate-input):focus {
+.settings-view :is(input[type="text"], input[type="password"], input[type="search"], input[type="number"], input[type="date"], select, textarea):where(:not(.rate-input)):focus {
   border-color: var(--color-focus);
   outline: none;
   box-shadow: 0 0 0 2px var(--color-accent-soft);
@@ -171,7 +171,7 @@
 .settings-view :is(input, textarea)::placeholder {
   color: var(--color-subtle);
 }
-.settings-section-actions select {
+.settings-view .settings-section-actions select {
   height: 30px;
   padding: 0 9px;
   border: 1px solid var(--color-border);
@@ -195,7 +195,10 @@
   border-color: var(--color-focus);
   box-shadow: 0 0 0 2px var(--color-accent-soft);
 }
-.settings-unit-input input {
+.settings-unit-input:has(input[aria-invalid="true"]) {
+  border-color: var(--color-danger-text);
+}
+.settings-view .settings-unit-input input {
   height: 100%;
   width: 5.5rem;
   border: 0;
@@ -206,7 +209,8 @@
   text-align: right;
   box-shadow: none;
 }
-.settings-unit-input input:focus {
+.settings-view .settings-unit-input input:focus,
+.settings-view .settings-unit-input input[aria-invalid="true"] {
   border-color: transparent;
   box-shadow: none;
   outline: none;

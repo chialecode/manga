@@ -62,8 +62,13 @@ export function noteBytes(app: InventoryHost, objectId: string): number {
   return row?.bytes ?? 0;
 }
 
-function safeAbsoluteIn(root: string, relativePath: string): string {
-  try { return absoluteIn(root, relativePath); } catch { return root; }
+function safeAbsoluteIn(root: string, relativePath: string): string | null {
+  try { return absoluteIn(root, relativePath); } catch { return null; }
+}
+
+function safeFileIn(dir: string, fileName: string | null | undefined): string | null {
+  if (!fileName || fileName === "." || fileName.includes("/")) return null;
+  return safeAbsoluteIn(dir, fileName);
 }
 
 function diskSizeOf(file: string): number | undefined {
@@ -121,12 +126,12 @@ function collectResourceSnapshot(app: InventoryHost, attachmentDir: string): Res
     const abs = safeAbsoluteIn(root, row.relativePath);
     if (managed) {
       entry.hosted = true;
-      claim(abs);
+      if (abs) claim(abs);
     }
-    const isGone = row.state === "unavailable" || row.state === "missing";
+    const isGone = abs === null || row.state === "unavailable" || row.state === "missing";
     if (isGone) {
       entry.missing += 1;
-      entry.location ??= abs;
+      if (abs) entry.location ??= abs;
     } else if (managed) {
       const disk = diskSizeOf(abs);
       if (disk === undefined) {
@@ -135,7 +140,7 @@ function collectResourceSnapshot(app: InventoryHost, attachmentDir: string): Res
       } else {
         entry.present += 1;
         entry.bytes += disk;
-        entry.location = abs;
+        if (entry.present === 1) entry.location = abs;
       }
     } else {
       entry.present += 1;
@@ -161,39 +166,43 @@ function collectResourceSnapshot(app: InventoryHost, attachmentDir: string): Res
   const flByResource = new Map<string, { bytes: number; present: number; missing: number; hosted: boolean; location: string | null }>();
   for (const row of flRows) {
     const isHosted = row.hosted === 1;
-    if (isHosted) {
-      const file = safeAbsoluteIn(app.store.managedLibraryDir, row.relativePath);
-      claim(file);
-    }
-    if (lfByResource.has(row.resourceId)) continue;
-    const entry = flByResource.get(row.resourceId) ?? { bytes: 0, present: 0, missing: 0, hosted: false, location: null };
+    const hostedFile = isHosted ? safeAbsoluteIn(app.store.managedLibraryDir, row.relativePath) : null;
+    if (hostedFile) claim(hostedFile);
+    if (lfByResource.has(row.resourceId) || flByResource.has(row.resourceId)) continue;
+    const entry = { bytes: 0, present: 0, missing: 0, hosted: false, location: null as string | null };
     if (isHosted) {
       entry.hosted = true;
-      const file = safeAbsoluteIn(app.store.managedLibraryDir, row.relativePath);
-      const size = diskSizeOf(file);
-      if (size === undefined) {
-        entry.missing += 1;
-        entry.location ??= file;
-      } else {
-        entry.present += 1;
-        entry.bytes += size;
-        entry.location ??= file;
-      }
-    } else {
-      if (!row.available) {
+      if (hostedFile === null) {
         entry.missing += 1;
       } else {
-        entry.present += 1;
-        if (row.libraryPathId && row.rootPath) {
-          const root = row.managed === 1 ? app.store.managedLibraryDir : path.resolve(row.rootPath);
-          const file = safeAbsoluteIn(root, row.relativePath);
-          entry.location ??= file;
-          const size = diskSizeOf(file);
-          if (size !== undefined) entry.bytes += size;
-        } else if (row.legacyPath) {
-          entry.location ??= row.legacyPath;
+        const size = diskSizeOf(hostedFile);
+        entry.location = hostedFile;
+        if (size === undefined) {
+          entry.missing += 1;
+        } else {
+          entry.present += 1;
+          entry.bytes += size;
         }
       }
+    } else if (row.libraryPathId && row.rootPath) {
+      const root = row.managed === 1 ? app.store.managedLibraryDir : path.resolve(row.rootPath);
+      const file = safeAbsoluteIn(root, row.relativePath);
+      if (file === null) {
+        entry.missing += 1;
+      } else {
+        entry.location = file;
+        if (!row.available) {
+          entry.missing += 1;
+        } else {
+          entry.present += 1;
+          const size = diskSizeOf(file);
+          if (size !== undefined) entry.bytes += size;
+        }
+      }
+    } else {
+      if (row.legacyPath) entry.location = row.legacyPath;
+      if (!row.available) entry.missing += 1;
+      else entry.present += 1;
     }
     flByResource.set(row.resourceId, entry);
   }
@@ -243,7 +252,7 @@ function collectResourceSnapshot(app: InventoryHost, attachmentDir: string): Res
         createdAt: row.createdAt,
         bytes: itemBytes,
         mediaBytes: fl.bytes,
-        location: fl.location ?? app.layout.partitions.resources,
+        location: fl.location,
         hosted: fl.hosted,
         indexed: !fl.hosted,
         available,
@@ -385,16 +394,17 @@ export function mediaInventory(app: InventoryHost, attachmentDir: string, snapsh
   let coverBytes = 0;
   for (const cover of covers) {
     coverBytes += cover.bytes;
-    if (cover.area === "attachments") claimed.add(cover.fileName);
+    if (cover.area === "attachments" && safeFileIn(attachmentDir, cover.fileName)) claimed.add(cover.fileName);
   }
   const metadataOn = app.uiFacets.has("metadata");
   const coverCacheDir = path.join(app.layout.partitions.cache, "covers");
   const coverItems = covers.slice(0, 50).map((cover) => {
-    const location = cover.area === "attachments" && cover.fileName
-      ? path.join(attachmentDir, cover.fileName)
-      : cover.area === "cache" && cover.fileName
-        ? path.join(coverCacheDir, cover.fileName)
-        : undefined;
+    const resolvedPath = cover.area === "attachments"
+      ? safeFileIn(attachmentDir, cover.fileName)
+      : cover.area === "cache"
+        ? safeFileIn(coverCacheDir, cover.fileName)
+        : null;
+    const location = resolvedPath ?? undefined;
     const onDisk = Boolean(location && fs.existsSync(location));
     const available = cover.area === "images" ? app.covers.images.has(cover.imageHash ?? cover.contentHash) : onDisk;
     return {
@@ -409,7 +419,7 @@ export function mediaInventory(app: InventoryHost, attachmentDir: string, snapsh
       indexed: false,
       available,
       moduleEnabled: metadataOn,
-      status: metadataOn ? "ready" as const : "disabled" as const,
+      status: !available ? "missing" as const : metadataOn ? "ready" as const : "disabled" as const,
       revealable: onDisk,
     };
   });
@@ -435,7 +445,7 @@ export function mediaInventory(app: InventoryHost, attachmentDir: string, snapsh
   const playCopyBytes = playCopyRows.reduce((sum, row) => sum + (row.bytes ?? 0), 0);
   const videoOn = app.uiFacets.has("video");
   const playCopyItems = playCopyRows.slice(0, 50).map((copy) => {
-    const location = copy.fileName ? path.join(playCopyDir, copy.fileName) : undefined;
+    const location = safeFileIn(playCopyDir, copy.fileName) ?? undefined;
     const onDisk = Boolean(location && fs.existsSync(location));
     return {
       id: `playcopy:${copy.id}`,
@@ -449,7 +459,7 @@ export function mediaInventory(app: InventoryHost, attachmentDir: string, snapsh
       indexed: false,
       available: onDisk,
       moduleEnabled: videoOn,
-      status: videoOn ? "ready" as const : "disabled" as const,
+      status: !onDisk ? "missing" as const : videoOn ? "ready" as const : "disabled" as const,
       revealable: onDisk,
     };
   });

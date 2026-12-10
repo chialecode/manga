@@ -215,4 +215,65 @@ describe("resource overview categories for media (LIB-04)", () => {
     expect(revealCopy.status, JSON.stringify(revealCopy)).toBe("ok");
     expect((revealCopy.value as { path: string }).path).toBe(copyPath);
   });
+
+  it("treats path-escaping library/cover/playCopy entries as missing and non-revealable, and resolves multi-revision file_locations from the newest revision only", async () => {
+    const ctx = await boot();
+    const db = ctx.app.store.sqlite;
+    const now = new Date().toISOString();
+    const libRoot = path.join(ctx.profileRoot, "safe-lib");
+    fs.mkdirSync(libRoot, { recursive: true });
+    // Create a file outside libRoot / attachments / play-copies so raw path traversal would find it on disk if not blocked.
+    const outsideSecret = path.join(ctx.profileRoot, "outside-secret.bin");
+    fs.writeFileSync(outsideSecret, Buffer.alloc(999, 1));
+    db.prepare("INSERT INTO library_paths(id, path, media_kind, auto_scan, created_at, managed) VALUES (?,?,?,?,?,0)").run("lp-safe", libRoot, "video", 1, now);
+
+    // 1. Escaping library_files row must never resolve to libRoot or outsideSecret.
+    const escapedVideo = seedVideo(ctx.app, { title: "越界视频" });
+    db.prepare("INSERT INTO library_files(path_id, relative_path, size, mtime_ms, fingerprint, resource_id, resource_revision_id, state, updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
+      .run("lp-safe", "../outside-secret.bin", 999, 1000, "fp-esc", escapedVideo.resourceId, escapedVideo.revisionId, "present", now);
+
+    // 2. Escaping & missing cover and playCopy rows must report status="missing", available=false, revealable=false.
+    db.prepare("INSERT INTO covers(id, work_id, source, provider_id, external_id, content_hash, media_type, width, height, bytes, area, file_name, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      .run("cov-esc", escapedVideo.workId, "user", null, null, "b".repeat(64), "image/jpeg", 10, 10, 500, "attachments", "../outside-secret.bin", now);
+    db.prepare("INSERT INTO covers(id, work_id, source, provider_id, external_id, content_hash, media_type, width, height, bytes, area, file_name, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
+      .run("cov-miss", escapedVideo.workId, "file", null, null, "c".repeat(64), "image/jpeg", 10, 10, 300, "cache", "missing-cover.jpg", now);
+    db.prepare("INSERT INTO play_copies(id, resource_revision_id, reason, state, audio_stream_index, file_name, bytes, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
+      .run("pc-esc", escapedVideo.revisionId, "hevc", "ready", null, "../../outside-secret.bin", 999, now, now);
+    db.prepare("INSERT INTO play_copies(id, resource_revision_id, reason, state, audio_stream_index, file_name, bytes, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
+      .run("pc-miss", escapedVideo.revisionId, "hevc", "ready", null, "absent-copy.mp4", 777, now, now);
+
+    // 3. Multi-revision file_locations fallback: older unavailable revision must not poison or double-count a newer present revision.
+    const managed = ctx.app.store.ensureManagedLibraryPath();
+    const multiComic = seedComic(ctx.app, { title: "多版本漫画" });
+    const oldRevId = multiComic.revisionId;
+    const oldCreatedAt = (db.prepare("SELECT created_at FROM resource_revisions WHERE id = ?").get(oldRevId) as { created_at: string }).created_at;
+    const newer = new Date(Date.parse(oldCreatedAt) + 60_000).toISOString();
+    const newRevId = "rev-multi-new";
+    db.prepare("INSERT INTO resource_revisions(id, resource_id, fingerprint, parser_version, payload_json, created_at) VALUES (?,?,?,?,?,?)")
+      .run(newRevId, multiComic.resourceId, "fp-multi-new", "1", "{}", newer);
+    const newComicFile = path.join(managed.path, `${newRevId}.bin`);
+    fs.writeFileSync(newComicFile, Buffer.alloc(4200, 3));
+    const insertLoc = db.prepare("INSERT INTO file_locations(id, resource_revision_id, library_path_id, relative_path, legacy_path, fingerprint, available, hosted) VALUES (?,?,?,?,?,?,?,?)");
+    // Older revision points at a deleted/missing file; newer revision points at the live 4200 B file.
+    insertLoc.run("loc-old", oldRevId, managed.id, "deleted-old.bin", null, "fp-old", 0, 1);
+    insertLoc.run("loc-new", newRevId, managed.id, `${newRevId}.bin`, null, "fp-new", 1, 1);
+
+    const view = await overview(ctx);
+    const escRow = view.items.find((item) => item.id === escapedVideo.resourceId)!;
+    expect(escRow).toMatchObject({ available: false, status: "missing", bytes: 0, revealable: false });
+    expect(escRow.location).toBeUndefined();
+    expect((await run(ctx, "inventory.reveal", { id: escapedVideo.resourceId })).status).toBe("error");
+
+    for (const id of ["cover:cov-esc", "cover:cov-miss", "playcopy:pc-esc", "playcopy:pc-miss"]) {
+      const item = view.items.find((entry) => entry.id === id)!;
+      expect(item, id).toMatchObject({ available: false, status: "missing", revealable: false });
+      expect((await run(ctx, "inventory.reveal", { id })).status, id).toBe("error");
+    }
+    expect(view.items.find((item) => item.id === "cover:cov-esc")!.location).toBeUndefined();
+    expect(view.items.find((item) => item.id === "playcopy:pc-esc")!.location).toBeUndefined();
+
+    const multiRow = view.items.find((item) => item.id === multiComic.resourceId)!;
+    expect(multiRow).toMatchObject({ available: true, status: "ready", bytes: 4200, location: newComicFile, revealable: true });
+    expect(view.totals.comic).toMatchObject({ count: 1, bytes: 4200, hosted: 1, missing: 0 });
+  });
 });
