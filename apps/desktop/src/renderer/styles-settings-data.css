@@ -770,6 +770,13 @@
   min-width: 0;
   flex: 1 1 260px;
 }
+.settings-view .sd-lib-path-head .chip,
+.settings-view .sd-path-wrap .chip,
+.settings-view .sd-outside-toggle .chip,
+.settings-view .sd-outside-item-main .chip {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 .sd-lib-path-text {
   font-family: var(--font-mono);
   font-size: 13px;
@@ -778,6 +785,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  flex: 0 1 auto;
   min-width: 0;
 }
 .sd-lib-actions {
