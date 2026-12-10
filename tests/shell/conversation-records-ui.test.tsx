@@ -269,6 +269,22 @@ describe("the conversations category in the records page", () => {
     expect(narrow, "no narrow columns for the row that can be picked").toBeTruthy();
     expect(tracks(narrow!)).toBe(li.children.length - 1);
   });
+
+  it("opens a conversation directly via conv-open-<id>, aligns hint copy without '移动', and omits empty records-filters on conversation scope", async () => {
+    installHost({ "conversation.list": () => ({ items: [row("a", { title: "主对话" })], total: 1 }) });
+    const onOpenConversation = vi.fn();
+    page({ onOpenConversation });
+    await openConversations();
+    expect(screen.queryByTestId("records-filters")).toBeNull();
+    expect(t("records.hintConversation")).toContain("打开或删除");
+    expect(t("records.hintConversation")).not.toContain("移动");
+    expect(screen.getByTestId("conv-delete-all").className).toContain("danger-outline-button");
+
+    const openBtn = await screen.findByTestId("conv-open-a");
+    expect(openBtn.textContent).toBe(t("records.conv.open"));
+    await userEvent.click(openBtn);
+    expect(onOpenConversation).toHaveBeenCalledExactlyOnceWith("a");
+  });
 });
 
 describe("the dock after its conversation was deleted", () => {

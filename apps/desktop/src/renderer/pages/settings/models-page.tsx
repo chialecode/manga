@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { RefreshCw } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronDown, Info, KeyRound, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import type { ProviderBalance } from "@manga/contracts";
 import { DEFAULT_MODEL_PROFILE, type ConnectionTestResult, type ModelProfile } from "@manga/contracts/models";
 import type { MessageKey, Translator } from "@manga/i18n";
+import "../../styles-settings-agent.css";
 import { Menu } from "../../components/menu.tsx";
 import { Modal } from "../../components/modal.tsx";
 import { attempt, type MangaHost } from "../../lib/api.ts";
@@ -42,15 +43,23 @@ const SOURCE_KEY = { default: "models.source.default", user: "models.source.user
 
 const asProfile = (value: unknown): ModelProfile => (value && typeof value === "object" ? value as ModelProfile : DEFAULT_MODEL_PROFILE);
 
-/** The profile of a connection in one line, with where its two numbers came from. */
+function purposeChipClass(purpose: string): string {
+  if (purpose === "text" || purpose === "vision") return "chip-accent";
+  return "chip-neutral";
+}
+
+/** The profile of a connection as compact scannable chips, with where its two numbers came from. */
 function ProfileLine(props: { t: T; id: string; profile: ModelProfile; formatNumber: (value: number) => string }) {
   const { t, profile } = props;
   const inputs = profile.inputTypes.map((item) => t(`models.input.${item}` as MessageKey)).join("、");
   const caps = profile.capabilities.length ? profile.capabilities.map((item) => t(`models.cap.${item}` as MessageKey)).join("、") : t("models.noCaps");
   return (
-    <div className="detail-muted" data-testid={`connection-profile-${props.id}`}>
-      {t("models.profileLine", { window: props.formatNumber(profile.contextWindow), output: props.formatNumber(profile.maxOutput), inputs, caps })}
-      <span className="connection-sources"> · {t(SOURCE_KEY[profile.source.contextWindow])} / {t(SOURCE_KEY[profile.source.maxOutput])}</span>
+    <div className="models-spec-strip" data-testid={`connection-profile-${props.id}`}>
+      <span className="models-spec-chip">{t("models.spec.window", { window: props.formatNumber(profile.contextWindow) })}</span>
+      <span className="models-spec-chip">{t("models.spec.output", { output: props.formatNumber(profile.maxOutput) })}</span>
+      <span className="models-spec-chip">{t("models.spec.inputs", { inputs })}</span>
+      <span className="models-spec-chip">{t("models.spec.caps", { caps })}</span>
+      <span className="connection-sources">{t(SOURCE_KEY[profile.source.contextWindow])} / {t(SOURCE_KEY[profile.source.maxOutput])}</span>
     </div>
   );
 }
@@ -58,28 +67,49 @@ function ProfileLine(props: { t: T; id: string; profile: ModelProfile; formatNum
 /** What the last test found, or why it failed and what to do about it. */
 function TestResult(props: { t: T; id: string; result: ConnectionTestResult | null; profile: ModelProfile; formatDate: (value: string) => string; formatNumber: (value: number) => string }) {
   const { t, result } = props;
-  if (!result) return <div className="detail-muted" data-testid={`connection-test-${props.id}`} data-state="never">{t("models.neverTested")}</div>;
+  if (!result) {
+    return (
+      <div className="models-test-never" data-testid={`connection-test-${props.id}`} data-state="never">
+        <span className="models-status-dot" aria-hidden="true" />
+        <span>{t("models.neverTested")}</span>
+      </div>
+    );
+  }
   if (!result.ok) {
     const category = result.failure?.category ?? "other";
     return (
-      <div className="connection-test connection-test-fail" role="status" data-testid={`connection-test-${props.id}`} data-state="fail" data-category={category}>
-        <strong>{t("models.probeFail")}：{t(`models.fail.${category}` as MessageKey)}{result.failure?.status ? `（${t("models.status", { status: result.failure.status })}）` : ""}</strong>
+      <div className="connection-test connection-test-fail models-test-bar" role="status" data-testid={`connection-test-${props.id}`} data-state="fail" data-category={category}>
+        <div className="models-test-bar-head">
+          <span className="models-test-bar-title">
+            <AlertCircle size={13} aria-hidden="true" />
+            <span>{t("models.probeFail")}：{t(`models.fail.${category}` as MessageKey)}{result.failure?.status ? `（${t("models.status", { status: result.failure.status })}）` : ""}</span>
+          </span>
+          <span className="detail-muted">{t("models.testedAt", { time: props.formatDate(result.at) })}</span>
+        </div>
         <div>{t(`models.fail.${category}.fix` as MessageKey)}</div>
-        <div className="detail-muted">{t("models.testedAt", { time: props.formatDate(result.at) })}</div>
       </div>
     );
   }
   const found = (result.capabilities ?? []).map((item) => t(`models.found.${item}` as MessageKey)).join("、");
   const claimsImage = props.profile.inputTypes.includes("image");
   return (
-    <div className="connection-test connection-test-ok" role="status" data-testid={`connection-test-${props.id}`} data-state="ok">
-      <strong>{t("models.probeOk")} · {t("models.latency", { seconds: seconds(result.latencyMs) })}</strong>
-      {result.reply ? <div className="detail-muted">{t("models.reply", { text: result.reply })}</div> : null}
-      {found ? <div>{t("models.found", { list: found })}</div> : null}
-      {result.service ? <div className="detail-muted" data-testid={`connection-test-${props.id}-service`}>{t(`models.serviceDetail.${result.service.kind}` as MessageKey, { detail: result.service.detail })}</div> : null}
-      {result.detected ? <div className="detail-muted">{t("models.detected", { window: result.detected.contextWindow ? props.formatNumber(result.detected.contextWindow) : "—", output: result.detected.maxOutput ? props.formatNumber(result.detected.maxOutput) : "—" })}</div> : null}
+    <div className="connection-test connection-test-ok models-test-bar" role="status" data-testid={`connection-test-${props.id}`} data-state="ok">
+      <div className="models-test-bar-head">
+        <span className="models-test-bar-title">
+          <CheckCircle2 size={13} aria-hidden="true" />
+          <span>{t("models.probeOk")} · {t("models.latency", { seconds: seconds(result.latencyMs) })}</span>
+        </span>
+        {found ? <span className="detail-muted">{t("models.found", { list: found })}</span> : null}
+        <span className="detail-muted">{t("models.testedAt", { time: props.formatDate(result.at) })}</span>
+      </div>
+      {result.reply || result.service || result.detected ? (
+        <div className="models-test-bar-meta">
+          {result.reply ? <span className="detail-muted">{t("models.reply", { text: result.reply })}</span> : null}
+          {result.service ? <span className="detail-muted" data-testid={`connection-test-${props.id}-service`}>{t(`models.serviceDetail.${result.service.kind}` as MessageKey, { detail: result.service.detail })}</span> : null}
+          {result.detected ? <span className="detail-muted">{t("models.detected", { window: result.detected.contextWindow ? props.formatNumber(result.detected.contextWindow) : "—", output: result.detected.maxOutput ? props.formatNumber(result.detected.maxOutput) : "—" })}</span> : null}
+        </div>
+      ) : null}
       {claimsImage && !(result.capabilities ?? []).includes("vision") ? <div className="review-error" data-testid={`connection-test-${props.id}-image`}>{t("models.mismatchImage")}</div> : null}
-      <div className="detail-muted">{t("models.testedAt", { time: props.formatDate(result.at) })}</div>
     </div>
   );
 }
@@ -256,25 +286,42 @@ export function ModelsPage(props: {
     const fromProvider = Boolean(connection.account);
     const shownTest = visibleTest(fromProvider, available, connection.lastTest);
     return (
-      <li key={id} className="connection" data-testid={`connection-${id}`} data-available={available ? "yes" : "no"}>
-        <div>
-          <strong>{String(connection.label)}</strong>
-          <span className="detail-muted"> · {purposeName(t, purpose)}{service ? "" : ` · ${protocolName(t, String(connection.protocol))} · ${runtimeName(t, String(connection.runtime ?? "native"))}`}</span>
+      <li key={id} className="connection models-conn-row" data-testid={`connection-${id}`} data-available={available ? "yes" : "no"}>
+        <div className="models-conn-top">
+          <div className="models-conn-identity">
+            <strong className="models-conn-name">{String(connection.label)}</strong>
+            <span className="models-conn-tags">
+              <span className={`chip ${purposeChipClass(purpose)}`}>{purposeName(t, purpose)}</span>
+              {service ? null : (
+                <>
+                  <span className="models-sep" aria-hidden="true"> · </span>
+                  <span className="models-conn-proto">{protocolName(t, String(connection.protocol))}</span>
+                  <span className="models-sep" aria-hidden="true"> · </span>
+                  <span className="models-conn-proto">{runtimeName(t, String(connection.runtime ?? "native"))}</span>
+                </>
+              )}
+            </span>
+            <span className="models-conn-endpoint">
+              <code className="models-mono">{String(connection.modelId)}</code>
+              {!fromProvider && connection.baseUrl ? <span className="models-conn-url detail-muted" title={String(connection.baseUrl)}>{String(connection.baseUrl)}</span> : null}
+            </span>
+          </div>
+          <div className="models-conn-actions">
+            {asked ? (
+              <button type="button" className="secondary-button btn-sm" data-testid={`connection-probe-${id}`} disabled={!available || probing === id} onClick={() => void probe(id)}>{probing === id ? t("models.probing") : t("models.probe")}</button>
+            ) : service ? (
+              <button type="button" className="secondary-button btn-sm" data-testid={`connection-test-run-${id}`} disabled={!available || probing === id} onClick={() => void testService(id, purpose)}>{probing === id ? t("models.probing") : t("settings.testConnection")}</button>
+            ) : (
+              <button type="button" className="secondary-button btn-sm" data-testid={`connection-test-run-${id}`} disabled={!available || probing === id} onClick={() => void testPlain(id, purpose)}>{probing === id ? t("models.probing") : t("settings.testConnection")}</button>
+            )}
+            {service ? null : <button type="button" className="secondary-button btn-sm" data-testid={`connection-edit-${id}`} disabled={!available} onClick={() => edit(connection)}><Pencil size={12} aria-hidden="true" />{t("settings.editConnection")}</button>}
+            <button type="button" className="ghost-button btn-sm models-conn-delete" data-testid={`connection-delete-${id}`} onClick={() => setAsking({ id, label: String(connection.label) })}><Trash2 size={12} aria-hidden="true" />{t("settings.deleteConnection")}</button>
+          </div>
         </div>
-        <div className="detail-muted">{fromProvider ? String(connection.modelId) : `${String(connection.baseUrl)} · ${String(connection.modelId)}`}</div>
-        {asked ? <ProfileLine t={t} id={id} profile={profile} formatNumber={i18n.formatNumber} /> : null}
-        {asked || service ? <TestResult t={t} id={id} result={shownTest} profile={profile} formatDate={i18n.formatDate} formatNumber={i18n.formatNumber} /> : null}
-        {!asked && !service && result ? <div className={result.ok ? "connection-test connection-test-ok" : "connection-test connection-test-fail"} role="status" data-testid={`connection-test-${id}`} data-state={result.ok ? "ok" : "fail"}>{result.message}</div> : null}
-        <div className="msettings-actions">
-          {service ? null : <button type="button" className="secondary-button" data-testid={`connection-edit-${id}`} disabled={!available} onClick={() => edit(connection)}>{t("settings.editConnection")}</button>}
-          {asked ? (
-            <button type="button" className="secondary-button" data-testid={`connection-probe-${id}`} disabled={!available || probing === id} onClick={() => void probe(id)}>{probing === id ? t("models.probing") : t("models.probe")}</button>
-          ) : service ? (
-            <button type="button" className="secondary-button" data-testid={`connection-test-run-${id}`} disabled={!available || probing === id} onClick={() => void testService(id, purpose)}>{probing === id ? t("models.probing") : t("settings.testConnection")}</button>
-          ) : (
-            <button type="button" className="secondary-button" data-testid={`connection-test-run-${id}`} disabled={!available || probing === id} onClick={() => void testPlain(id, purpose)}>{probing === id ? t("models.probing") : t("settings.testConnection")}</button>
-          )}
-          <button type="button" className="link-button" data-testid={`connection-delete-${id}`} onClick={() => setAsking({ id, label: String(connection.label) })}>{t("settings.deleteConnection")}</button>
+        <div className="models-conn-sub">
+          {asked ? <ProfileLine t={t} id={id} profile={profile} formatNumber={i18n.formatNumber} /> : null}
+          {asked || service ? <TestResult t={t} id={id} result={shownTest} profile={profile} formatDate={i18n.formatDate} formatNumber={i18n.formatNumber} /> : null}
+          {!asked && !service && result ? <div className={result.ok ? "connection-test connection-test-ok models-test-bar" : "connection-test connection-test-fail models-test-bar"} role="status" data-testid={`connection-test-${id}`} data-state={result.ok ? "ok" : "fail"}>{result.message}</div> : null}
         </div>
       </li>
     );
@@ -288,13 +335,13 @@ export function ModelsPage(props: {
       testId="models-add"
       align="end"
       className="models-add-menu"
-      trigger={<span className="menu-text">{t("models.add")}</span>}
+      trigger={<><Plus size={14} aria-hidden="true" /><span className="menu-text">{t("models.add")}</span><ChevronDown size={14} aria-hidden="true" /></>}
       items={[
         { id: "manual", label: t("models.addManual"), testId: "models-add-manual", onSelect: () => setEditing({ form: emptyForm(), secretStored: false }) },
         ...enabledProviders.map((provider) => ({ id: provider.ref, label: t("models.addFrom", { name: provider.name }), testId: `models-add-provider-${provider.ref.split("/").pop()}`, onSelect: () => setAdding(provider) })),
       ]}
     />
-  ) : <button type="button" className="primary-button" data-testid="models-add" onClick={() => setEditing({ form: emptyForm(), secretStored: false })}>{t("models.add")}</button>;
+  ) : <button type="button" className="primary-button" data-testid="models-add" onClick={() => setEditing({ form: emptyForm(), secretStored: false })}><Plus size={14} aria-hidden="true" />{t("models.add")}</button>;
   const offered = (providerData?.offered ?? []).filter((item) => (
     !enabledProviders.some((provider) => provider.ref.startsWith(`${item.pluginId}/`))
     && !(item.state === "disabled" && [...accountRows.values()].some(({ account }) => account.available && account.providerRef.startsWith(`${item.pluginId}/`)))
@@ -323,62 +370,81 @@ export function ModelsPage(props: {
         title={t("settings.connections")}
         testId="models-connections"
         actions={addButton}
+        bare
       >
         {offered.map((item) => (
-          <p key={item.pluginId} className="detail-muted provider-offer" data-testid={`models-offer-${item.pluginId}`} data-state={item.state}>
-            {t(item.state === "not-installed" ? "models.offer.notInstalled" : "models.offer.disabled", { name: item.name })}
-            {" "}
-            <button type="button" className="link-button" data-testid={`models-offer-open-${item.pluginId}`} onClick={() => props.onOpenPlugins?.()}>{t("models.offer.open")}</button>
-          </p>
+          <div key={item.pluginId} className="settings-callout settings-callout-info models-offer-bar" data-testid={`models-offer-${item.pluginId}`} data-state={item.state}>
+            <span className="models-offer-text">
+              <Info size={14} aria-hidden="true" />
+              <span>{t(item.state === "not-installed" ? "models.offer.notInstalled" : "models.offer.disabled", { name: item.name })}</span>
+            </span>
+            <button type="button" className="secondary-button btn-sm" data-testid={`models-offer-open-${item.pluginId}`} onClick={() => props.onOpenPlugins?.()}>{t("models.offer.open")}</button>
+          </div>
         ))}
-        {connections.length === 0 && accountRows.size === 0 ? <p className="detail-muted settings-empty" data-testid="models-empty">{t("models.empty")}</p> : null}
-        <ul className="connections">
-          {manual.map((connection) => row(connection, true))}
-        </ul>
-        {[...accountRows.values()].map(({ account, items }) => (
-          <div key={account.id} className="connection-account" data-testid={`account-${account.id}`} data-available={account.available ? "yes" : "no"}>
-            <div className="connection-account-head">
-              <strong>{t("models.account.group", { provider: providerName(account.providerRef), label: account.label })}</strong>
-              <span className="detail-muted"> · {t("models.account.connections", { count: items.length })}</span>
-              {account.available ? null : (
-                <span className="review-error" data-testid={`account-disabled-${account.id}`}>
-                  {" "}{t("models.account.disabled")}{" "}
-                  <button type="button" className="link-button" onClick={() => props.onOpenPlugins?.()}>{t("models.offer.open")}</button>
-                </span>
-              )}
-              {account.available && balanceEligibleIds.includes(account.id) ? (() => {
-                const entry = balances[account.id];
-                return (
-                  <span className="account-balance" data-testid={`account-balance-${account.id}`}>
-                    {entry?.loading ? (
-                      <span className="detail-muted">{t("models.account.balanceLoading")}</span>
-                    ) : entry?.data ? (
-                      <span className={`chip ${entry.data.available ? "chip-quiet" : "account-balance-empty"}`}>
-                        {formatBalanceText(entry.data)}
-                      </span>
-                    ) : entry?.failed ? (
-                      <span className="detail-muted">{t("models.account.balanceError")}</span>
-                    ) : null}
-                    <button
-                      type="button"
-                      className="icon-button account-balance-refresh"
-                      data-testid={`account-balance-refresh-${account.id}`}
-                      aria-label={t("models.account.balanceRefresh")}
-                      title={t("models.account.balanceRefresh")}
-                      disabled={entry?.loading}
-                      onClick={() => void fetchAccountBalance(account.id)}
-                    >
-                      <RefreshCw size={12} className={entry?.loading ? "spin" : undefined} aria-hidden="true" />
-                    </button>
-                  </span>
-                );
-              })() : null}
-              <span className="msettings-actions">
-                <button type="button" className="secondary-button" data-testid={`account-set-key-${account.id}`} onClick={() => setRekey({ id: account.id, label: account.label, secret: "", problem: null, busy: false })}>{t("models.account.setKey")}</button>
-                <button type="button" className="link-button" data-testid={`account-delete-${account.id}`} disabled={items.length > 0} title={items.length ? t("models.account.deleteBlocked") : undefined} onClick={() => setDropping({ id: account.id, label: account.label })}>{t("models.account.delete")}</button>
-              </span>
+        {connections.length === 0 && accountRows.size === 0 ? <p className="detail-muted models-empty-card" data-testid="models-empty">{t("models.empty")}</p> : null}
+        {manual.length > 0 ? (
+          <div className="models-group-card">
+            <div className="models-group-head">
+              <div className="models-group-meta">
+                <strong className="models-group-title">{t("models.manualGroup")}</strong>
+                <span className="chip chip-neutral">{t("models.account.connections", { count: manual.length })}</span>
+              </div>
             </div>
-            {items.length ? <ul className="connections">{items.map((connection) => row(connection, account.available))}</ul> : <p className="detail-muted">{t("models.account.empty")}</p>}
+            <ul className="connections">
+              {manual.map((connection) => row(connection, true))}
+            </ul>
+          </div>
+        ) : null}
+        {[...accountRows.values()].map(({ account, items }) => (
+          <div key={account.id} className="connection-account models-group-card" data-testid={`account-${account.id}`} data-available={account.available ? "yes" : "no"}>
+            <div className="connection-account-head models-group-head">
+              <div className="models-group-meta">
+                <strong className="models-group-title">{t("models.account.group", { provider: providerName(account.providerRef), label: account.label })}</strong>
+                <span className="chip chip-neutral">{t("models.account.connections", { count: items.length })}</span>
+                {account.available ? null : (
+                  <span className="models-group-meta" data-testid={`account-disabled-${account.id}`}>
+                    <span className="chip chip-danger">{t("models.account.disabled")}</span>
+                    <button type="button" className="link-button" onClick={() => props.onOpenPlugins?.()}>{t("models.offer.open")}</button>
+                  </span>
+                )}
+                {account.available && balanceEligibleIds.includes(account.id) ? (() => {
+                  const entry = balances[account.id];
+                  return (
+                    <span className="account-balance models-balance-wrap" data-testid={`account-balance-${account.id}`}>
+                      {entry?.loading ? (
+                        <span className="detail-muted">{t("models.account.balanceLoading")}</span>
+                      ) : entry?.data ? (
+                        <span className={`chip ${entry.data.available ? "chip-success" : "chip-warn account-balance-empty"}`}>
+                          {formatBalanceText(entry.data)}
+                        </span>
+                      ) : entry?.failed ? (
+                        <span className="detail-muted">{t("models.account.balanceError")}</span>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="icon-button account-balance-refresh models-balance-refresh"
+                        data-testid={`account-balance-refresh-${account.id}`}
+                        aria-label={t("models.account.balanceRefresh")}
+                        title={t("models.account.balanceRefresh")}
+                        disabled={entry?.loading}
+                        onClick={() => void fetchAccountBalance(account.id)}
+                      >
+                        <RefreshCw size={12} className={entry?.loading ? "spin" : undefined} aria-hidden="true" />
+                      </button>
+                    </span>
+                  );
+                })() : null}
+              </div>
+              <div className="models-group-actions">
+                <button type="button" className="secondary-button btn-sm" data-testid={`account-set-key-${account.id}`} onClick={() => setRekey({ id: account.id, label: account.label, secret: "", problem: null, busy: false })}>
+                  <KeyRound size={12} aria-hidden="true" />{t("models.account.setKey")}
+                </button>
+                <button type="button" className="danger-outline-button btn-sm" data-testid={`account-delete-${account.id}`} disabled={items.length > 0} title={items.length ? t("models.account.deleteBlocked") : undefined} onClick={() => setDropping({ id: account.id, label: account.label })}>
+                  {t("models.account.delete")}
+                </button>
+              </div>
+            </div>
+            {items.length ? <ul className="connections">{items.map((connection) => row(connection, account.available))}</ul> : <p className="detail-muted models-account-empty">{t("models.account.empty")}</p>}
           </div>
         ))}
       </SettingsSection>
@@ -398,6 +464,7 @@ export function ModelsPage(props: {
       {rekey ? (
         <Modal
           variant="dialog"
+          className="connection-dialog"
           testId="account-key-dialog"
           title={t("models.account.setKeyTitle", { label: rekey.label })}
           description={t("models.account.setKeyHint")}
