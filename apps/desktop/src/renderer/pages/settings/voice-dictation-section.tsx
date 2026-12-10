@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ArrowRight, ChevronDown, ChevronRight, Play, Square } from "lucide-react";
 import {
   CHINESE_VARIANTS,
   DICTATION_INSERT_MODES,
@@ -36,7 +37,7 @@ function chineseVariantLabel(t: T, variant: ChineseVariant): string {
   return t(`voice.dictation.chineseVariant.${variant}` as MessageKey);
 }
 
-/** Section 1 of Settings › Voice: dictation shortcut, insert/polish/variant options, and custom polish prompts. */
+/** Section 1 of Settings › Voice: dictation shortcut, insert/polish/variant options, and collapsible custom polish prompts. */
 export function DictationSection(props: {
   t: T;
   settings: RecordingSettings;
@@ -47,14 +48,20 @@ export function DictationSection(props: {
   onNotice: (message: string) => void;
 }) {
   const { t, settings } = props;
-  const [lightPrompt, setLightPrompt] = useState(settings.polishPrompts?.light ?? "");
-  const [formalPrompt, setFormalPrompt] = useState(settings.polishPrompts?.formal ?? "");
+  const savedLight = settings.polishPrompts?.light ?? "";
+  const savedFormal = settings.polishPrompts?.formal ?? "";
+  const hasCustomPrompt = Boolean(savedLight.trim() || savedFormal.trim());
+
+  const [lightPrompt, setLightPrompt] = useState(savedLight);
+  const [formalPrompt, setFormalPrompt] = useState(savedFormal);
+  const [promptsOpen, setPromptsOpen] = useState(hasCustomPrompt);
   const [savingPrompt, setSavingPrompt] = useState(false);
 
   useEffect(() => {
-    setLightPrompt(settings.polishPrompts?.light ?? "");
-    setFormalPrompt(settings.polishPrompts?.formal ?? "");
-  }, [settings.polishPrompts?.light, settings.polishPrompts?.formal]);
+    setLightPrompt(savedLight);
+    setFormalPrompt(savedFormal);
+    if (savedLight.trim() || savedFormal.trim()) setPromptsOpen(true);
+  }, [savedLight, savedFormal]);
 
   async function savePrompts(next: { light: string | null; formal: string | null }) {
     if (savingPrompt) return;
@@ -72,7 +79,15 @@ export function DictationSection(props: {
       <SettingsRow label={t("voice.dictation.shortcut")}>
         <div className="msettings-actions">
           <kbd data-testid="voice-dictation-shortcut">{props.shortcutDisplay}</kbd>
-          <button type="button" className="secondary-button" data-testid="voice-goto-shortcuts" onClick={() => props.onGoto("shortcuts")}>{t("voice.dictation.gotoShortcuts")}</button>
+          <button
+            type="button"
+            className="ghost-button btn-sm"
+            data-testid="voice-goto-shortcuts"
+            onClick={() => props.onGoto("shortcuts")}
+          >
+            <span>{t("voice.dictation.gotoShortcuts")}</span>
+            <ArrowRight size={13} aria-hidden="true" />
+          </button>
         </div>
       </SettingsRow>
       <SettingsRow label={t("voice.dictation.insertMode")} htmlFor="voice-insert-mode">
@@ -116,53 +131,74 @@ export function DictationSection(props: {
           {CHINESE_VARIANTS.map((item) => <option key={item} value={item}>{chineseVariantLabel(t, item)}</option>)}
         </select>
       </SettingsRow>
-      <div className="msettings-subgroup" data-testid="voice-organize">
-        <h4>{t("voice.organize")}</h4>
-        <p className="detail-muted">{`${t("voice.organizeGlossary")} - ${t("voice.organizeHint")}`}</p>
-        <label className="review-edit">
-          <span>{t("voice.dictation.promptLight")}</span>
-          <textarea
-            className="voice-prompt-textarea"
-            data-testid="voice-polish-prompt-light"
-            disabled={savingPrompt}
-            value={lightPrompt}
-            onChange={(event) => setLightPrompt(event.target.value)}
-          />
-        </label>
-        <label className="review-edit">
-          <span>{t("voice.dictation.promptFormal")}</span>
-          <textarea
-            className="voice-prompt-textarea"
-            data-testid="voice-polish-prompt-formal"
-            disabled={savingPrompt}
-            value={formalPrompt}
-            onChange={(event) => setFormalPrompt(event.target.value)}
-          />
-        </label>
-        <div className="msettings-actions">
-          <button
-            type="button"
-            className="secondary-button"
-            data-testid="voice-polish-prompt-save"
-            disabled={savingPrompt}
-            onClick={() => void savePrompts({ light: lightPrompt.trim() || null, formal: formalPrompt.trim() || null })}
-          >
-            {t("voice.dictation.promptSave")}
-          </button>
-          <button
-            type="button"
-            className="link-button"
-            data-testid="voice-polish-prompt-reset"
-            disabled={savingPrompt}
-            onClick={() => {
-              setLightPrompt("");
-              setFormalPrompt("");
-              void savePrompts({ light: null, formal: null });
-            }}
-          >
-            {t("voice.dictation.promptReset")}
-          </button>
-        </div>
+      <div data-testid="voice-organize">
+        <button
+          type="button"
+          className="svoice-disclosure-btn"
+          data-testid="voice-organize-toggle"
+          aria-expanded={promptsOpen}
+          onClick={() => setPromptsOpen((open) => !open)}
+        >
+          <span className="svoice-disclosure-left">
+            {promptsOpen ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
+            <span>{t("voice.organize")}</span>
+            <span className={`chip ${hasCustomPrompt ? "chip-accent" : "chip-neutral"}`}>
+              {hasCustomPrompt ? t("voice.dictation.promptCustomized") : t("voice.dictation.promptDefault")}
+            </span>
+          </span>
+          <span className="detail-muted">
+            {promptsOpen ? t("voice.dictation.promptCollapse") : t("voice.dictation.promptExpand")}
+          </span>
+        </button>
+        {promptsOpen ? (
+          <div className="svoice-disclosure-body">
+            <p className="detail-muted settings-row-hint">{`${t("voice.organizeGlossary")} · ${t("voice.organizeHint")}`}</p>
+            <label className="review-edit">
+              <span>{t("voice.dictation.promptLight")}</span>
+              <textarea
+                className="voice-prompt-textarea"
+                data-testid="voice-polish-prompt-light"
+                disabled={savingPrompt}
+                value={lightPrompt}
+                onChange={(event) => setLightPrompt(event.target.value)}
+              />
+            </label>
+            <label className="review-edit">
+              <span>{t("voice.dictation.promptFormal")}</span>
+              <textarea
+                className="voice-prompt-textarea"
+                data-testid="voice-polish-prompt-formal"
+                disabled={savingPrompt}
+                value={formalPrompt}
+                onChange={(event) => setFormalPrompt(event.target.value)}
+              />
+            </label>
+            <div className="msettings-actions">
+              <button
+                type="button"
+                className="primary-button btn-sm"
+                data-testid="voice-polish-prompt-save"
+                disabled={savingPrompt}
+                onClick={() => void savePrompts({ light: lightPrompt.trim() || null, formal: formalPrompt.trim() || null })}
+              >
+                {t("voice.dictation.promptSave")}
+              </button>
+              <button
+                type="button"
+                className="ghost-button btn-sm"
+                data-testid="voice-polish-prompt-reset"
+                disabled={savingPrompt}
+                onClick={() => {
+                  setLightPrompt("");
+                  setFormalPrompt("");
+                  void savePrompts({ light: null, formal: null });
+                }}
+              >
+                {t("voice.dictation.promptReset")}
+              </button>
+            </div>
+          </div>
+        ) : null}
       </div>
     </SettingsSection>
   );
@@ -189,7 +225,7 @@ export function ReadAloudSection(props: {
     <SettingsSection title={t("readAloud.section")} hint={t("readAloud.sectionHint")} testId="voice-read-aloud-section">
       {props.connections.length === 0 ? (
         <SettingsRow label={t("readAloud.connection")} hint={t("readAloud.noConnection")}>
-          <button type="button" className="secondary-button" data-testid="voice-read-goto-models" onClick={() => props.onGoto("models")}>{t("voice.connectionOpen")}</button>
+          <button type="button" className="secondary-button btn-sm" data-testid="voice-read-goto-models" onClick={() => props.onGoto("models")}>{t("voice.connectionOpen")}</button>
         </SettingsRow>
       ) : (
         <>
@@ -205,13 +241,33 @@ export function ReadAloudSection(props: {
               <option value="tide">{t("readAloud.voice.tide")}</option>
             </select>
           </SettingsRow>
-          <SettingsRow label={t("readAloud.preview")} hint={problem ? t(problem.key as MessageKey) : t("readAloud.previewHint")}>
-            {previewing
-              ? <button type="button" className="secondary-button" data-testid="voice-read-preview-stop" onClick={() => readAloud.stop()}>{t("readAloud.stop")}</button>
-              : <button type="button" className="secondary-button" data-testid="voice-read-preview" onClick={() => void readAloud.play({ owner: "preview:voice", segments: [t("readAloud.previewText")], task: "test", voice: settings.speechVoice, ...(settings.speechConnectionId ? { connectionId: settings.speechConnectionId } : {}) })}>{t("readAloud.previewPlay")}</button>}
+          <SettingsRow label={t("readAloud.preview")} hint={problem ? undefined : t("readAloud.previewHint")}>
+            {previewing ? (
+              <button type="button" className="secondary-button btn-sm" data-testid="voice-read-preview-stop" onClick={() => readAloud.stop()}>
+                <Square size={12} aria-hidden="true" />
+                <span>{t("readAloud.stop")}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="secondary-button btn-sm"
+                data-testid="voice-read-preview"
+                onClick={() => void readAloud.play({ owner: "preview:voice", segments: [t("readAloud.previewText")], task: "test", voice: settings.speechVoice, ...(settings.speechConnectionId ? { connectionId: settings.speechConnectionId } : {}) })}
+              >
+                <Play size={12} aria-hidden="true" />
+                <span>{t("readAloud.previewPlay")}</span>
+              </button>
+            )}
           </SettingsRow>
+          {problem ? (
+            <div className="settings-card-body">
+              <div className="settings-callout settings-callout-danger" role="alert">
+                {t(problem.key as MessageKey)}
+              </div>
+            </div>
+          ) : null}
           <SettingsRow label={t("readAloud.novelHint")} htmlFor="voice-read-novel-hint">
-            <input id="voice-read-novel-hint" type="checkbox" data-testid="voice-read-novel-hint" checked={settings.novelCostHint} onChange={(event) => void props.save({ novelCostHint: event.target.checked })} />
+            <input id="voice-read-novel-hint" type="checkbox" role="switch" data-testid="voice-read-novel-hint" checked={settings.novelCostHint} onChange={(event) => void props.save({ novelCostHint: event.target.checked })} />
           </SettingsRow>
         </>
       )}
