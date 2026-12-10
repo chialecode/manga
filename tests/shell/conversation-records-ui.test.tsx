@@ -270,8 +270,16 @@ describe("the conversations category in the records page", () => {
     expect(tracks(narrow!)).toBe(li.children.length - 1);
   });
 
-  it("opens a conversation directly via conv-open-<id>, aligns hint copy without '移动', and omits empty records-filters on conversation scope", async () => {
-    installHost({ "conversation.list": () => ({ items: [row("a", { title: "主对话" })], total: 1 }) });
+  it("opens a conversation directly via conv-open-<id> with contextId and title, aligns hint copy without '移动', and omits empty records-filters on conversation scope", async () => {
+    installHost({
+      "conversation.list": () => ({
+        items: [
+          row("a", { title: "主对话", contextId: null }),
+          row("p", { title: "项目对话", kind: "project", contextId: "prj_1", contextName: "合成项目" }),
+        ],
+        total: 2,
+      }),
+    });
     const onOpenConversation = vi.fn();
     page({ onOpenConversation });
     await openConversations();
@@ -283,7 +291,10 @@ describe("the conversations category in the records page", () => {
     const openBtn = await screen.findByTestId("conv-open-a");
     expect(openBtn.textContent).toBe(t("records.conv.open"));
     await userEvent.click(openBtn);
-    expect(onOpenConversation).toHaveBeenCalledExactlyOnceWith("a");
+    expect(onOpenConversation).toHaveBeenNthCalledWith(1, "a", { contextId: null, title: "主对话" });
+
+    await userEvent.click(screen.getByTestId("conv-open-p"));
+    expect(onOpenConversation).toHaveBeenNthCalledWith(2, "p", { contextId: "prj_1", title: "项目对话" });
   });
 });
 

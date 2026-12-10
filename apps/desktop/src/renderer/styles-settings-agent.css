@@ -14,7 +14,7 @@
   margin: 0;
 }
 
-.models-offer-bar {
+.settings-callout.models-offer-bar {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
@@ -36,7 +36,7 @@
   border-top: 1px solid var(--color-border);
 }
 
-.models-group-head {
+.models-group-card .models-group-head {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -64,7 +64,7 @@
   gap: 6px;
   margin-left: auto;
 }
-.models-account-empty {
+.connection-account > .detail-muted.models-account-empty {
   margin: 0;
   padding: 14px 16px;
   font-size: 12.5px;
@@ -75,7 +75,7 @@
   align-items: center;
   gap: 4px;
 }
-.models-balance-refresh {
+.icon-button.models-balance-refresh {
   width: 24px;
   height: 24px;
   border-radius: 6px;
@@ -153,10 +153,10 @@
   gap: 4px;
   flex-shrink: 0;
 }
-.models-conn-delete {
+.ghost-button.models-conn-delete {
   color: var(--color-subtle);
 }
-.models-conn-delete:hover:not(:disabled) {
+.ghost-button.models-conn-delete:hover:not(:disabled) {
   color: var(--color-danger-text);
   background: var(--color-danger-soft);
 }
@@ -197,7 +197,7 @@
   background: var(--color-border);
   flex-shrink: 0;
 }
-.models-test-bar {
+.connection-test.models-test-bar {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -426,10 +426,13 @@
   font-variant-numeric: tabular-nums;
 }
 
-.agent-tools-toolbar {
+.settings-toolbar.agent-tools-toolbar {
   border: 0;
   border-radius: 0;
   border-bottom: 1px solid var(--color-border);
+}
+.settings-rows > .settings-toolbar.agent-tools-toolbar:first-child {
+  border-radius: 11px 11px 0 0;
 }
 .agent-tool-group-btn {
   display: flex;
@@ -486,10 +489,13 @@
    3. Quick Tasks page & editor modal
    ========================================================================== */
 
-.quick-toolbar {
+.settings-toolbar.quick-toolbar {
   border: 0;
   border-radius: 0;
   border-bottom: 1px solid var(--color-border);
+}
+.settings-rows > .settings-toolbar.quick-toolbar:first-child {
+  border-radius: 11px 11px 0 0;
 }
 .settings-view .quick-task {
   flex-direction: column;
@@ -726,9 +732,10 @@
    4. Usage page & TraceDialog
    ========================================================================== */
 
-.usage-toolbar-bar {
+.settings-toolbar.usage-toolbar-bar {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 8px;
 }
 .usage-toolbar-row {
@@ -737,7 +744,7 @@
   flex-wrap: wrap;
   gap: 8px 10px;
 }
-.usage-kpi-strip {
+.settings-kpi-grid.usage-kpi-strip {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .usage-kpi-head {
@@ -824,7 +831,7 @@
   margin: 0;
   padding: 0;
 }
-.trace-delivery-item {
+.settings-callout.trace-delivery-item {
   padding: 7px 10px;
 }
 .trace-part-head {
@@ -861,7 +868,7 @@
   color: var(--color-warn-text);
   font-weight: 500;
 }
-.records-trash-banner {
+.settings-callout.records-trash-banner {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
@@ -934,7 +941,7 @@
   background: var(--color-warn-text);
   flex-shrink: 0;
 }
-.conv-scope-note {
+.records-scope.conv-scope-note {
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -993,7 +1000,7 @@
   flex-wrap: wrap;
   gap: 8px 10px;
 }
-.logs-toolbar-row input[type="search"] {
+.settings-view .logs-toolbar-card .logs-toolbar-row input[type="search"] {
   flex: 1 1 200px;
   min-width: 150px;
 }
@@ -1030,7 +1037,7 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.logs-actor-system {
+.chip.logs-actor-system {
   background: transparent;
   color: var(--color-subtle);
   border: 1px solid var(--color-border);
@@ -1042,7 +1049,7 @@
   gap: 4px 8px;
   min-width: 0;
 }
-.logs-expand-btn {
+.icon-button.logs-expand-btn {
   width: 26px;
   height: 26px;
   border-radius: 6px;
@@ -1088,7 +1095,7 @@
 }
 
 @container settings-view (max-width: 720px) {
-  .usage-kpi-strip {
+  .settings-kpi-grid.usage-kpi-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .logs-row-head {
@@ -1100,7 +1107,7 @@
 }
 
 @media (max-width: 760px) {
-  .usage-kpi-strip {
+  .settings-kpi-grid.usage-kpi-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .logs-row-head {

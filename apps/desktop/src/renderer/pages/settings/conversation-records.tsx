@@ -54,7 +54,7 @@ function wireFilter(filter: Filter): Record<string, unknown> {
 export function ConversationRecords(props: {
   t: T;
   formatDate: (value: string) => string;
-  onOpenConversation?: (sessionId: string) => void;
+  onOpenConversation?: (sessionId: string, options?: { contextId?: string | null; title?: string }) => void;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
 }) {
@@ -217,7 +217,7 @@ export function ConversationRecords(props: {
                   className="secondary-button btn-sm"
                   data-testid={`conv-open-${item.sessionId}`}
                   aria-label={t("records.conv.openOne", { title: item.title })}
-                  onClick={() => props.onOpenConversation!(item.sessionId)}
+                  onClick={() => props.onOpenConversation!(item.sessionId, { contextId: item.contextId, title: item.title })}
                 >
                   <ExternalLink size={13} aria-hidden="true" />
                   <span>{t("records.conv.open")}</span>

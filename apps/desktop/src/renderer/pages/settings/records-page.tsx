@@ -67,7 +67,7 @@ export function RecordsPage(props: {
   onOpenNoteSource: (objectId: string) => void;
   onOpenRecording: (sessionId: string, workId: string | null) => void;
   /** Opens a conversation directly in its workspace tab. */
-  onOpenConversation?: (sessionId: string) => void;
+  onOpenConversation?: (sessionId: string, options?: { contextId?: string | null; title?: string }) => void;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
 }) {
