@@ -14,7 +14,7 @@ import type { RecordingPatch, RecordingSettings } from "../voice/use-recorder.ts
 
 type T = Translator["t"];
 
-type ModuleRow = { featureId: string; moduleId: string; displayName: string; wanted: boolean; state: string; core: boolean };
+type ModuleRow = { featureId: string; moduleId: string; displayName: string; wanted: boolean; state: string; core: boolean; needs?: string[]; requiredBy?: string[] };
 type ProviderRow = { id: string; displayName: string; kind: "online" | "local"; namespace: string; enabled: boolean; credentialConfigured: boolean };
 
 const MODULE_STATES = new Set(["starting", "degraded", "failed", "stopping", "disabled", "stopped"]);

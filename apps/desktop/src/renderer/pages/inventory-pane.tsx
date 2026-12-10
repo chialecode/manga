@@ -8,7 +8,7 @@ const FILTERS = ["all", "novel", "comic", "video", "recording", "cover", "note",
 type Filter = (typeof FILTERS)[number] | "resource";
 const MEDIA = ["novel", "comic", "video"] as const;
 const PARTITIONS = ["backups", "cache", "attachments", "resources", "works", "downloads", "exports"] as const;
-const KINDS = ["resource", "note", "partition", "attachment", "work-folder", "indexed-root"] as const;
+const KINDS = ["resource", "note", "partition", "attachment", "work-folder", "indexed-root", "cover", "play-copy"] as const;
 
 const isOf = <T extends string>(list: readonly T[], value: unknown): value is T => list.includes(value as T);
 
@@ -17,6 +17,8 @@ function groupOf(item: Row): Filter {
   if (item.kind === "resource") return isOf(MEDIA, item.mediaKind) ? item.mediaKind : "resource";
   if (item.kind === "note") return "note";
   if (item.kind === "recording") return "recording";
+  if (item.kind === "cover") return "cover";
+  if (item.kind === "play-copy") return "video";
   if (item.kind === "media-category") return item.category === "playCopy" ? "video" : (String(item.category) as Filter);
   return "storage";
 }

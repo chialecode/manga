@@ -1,5 +1,6 @@
 import type { MessageKey, Translator } from "@manga/i18n";
 import type { PackageFlow, PackageStrategy } from "../../hooks/use-package.ts";
+import type { SettingsPageId } from "../../lib/shell-model.ts";
 import { InventoryPane } from "../inventory-pane.tsx";
 import { SettingsPage, SettingsRow, SettingsSection } from "./rows.tsx";
 
@@ -69,6 +70,7 @@ export function StoragePage(props: {
   onReveal: (id: string) => void;
   onRepair: (id: string) => void;
   onOpenCategory: (category: "comic" | "video") => void;
+  onGoto?: (page: SettingsPageId) => void;
 }) {
   const { pkg } = props;
   const t = props.i18n.t;
@@ -93,7 +95,7 @@ export function StoragePage(props: {
         </SettingsRow>
         <PackagePreviewPanel t={t} pkg={pkg} />
       </SettingsSection>
-      <SettingsSection title={t("storage.overview")} testId="storage-overview">
+      <SettingsSection title={t("storage.overview")} testId="storage-overview" bare>
         <InventoryPane
           i18n={props.i18n}
           inventory={props.inventory}
