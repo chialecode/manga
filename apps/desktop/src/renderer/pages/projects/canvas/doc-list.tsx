@@ -62,6 +62,10 @@ export function ProjectObjectList<S extends DocSummary>(props: { ctx: ProjectTab
         void reload();
       } else if (kindRef.current.prefix === "mindmap" && notice.topic === "mindmap.changed" && (!notice.payload.projectId || notice.payload.projectId === projectId)) {
         void reload();
+      } else if (kindRef.current.prefix === "whiteboard" && notice.topic === "whiteboard.changed" && (!notice.payload.projectId || notice.payload.projectId === projectId)) {
+        void reload();
+      } else if (kindRef.current.prefix === "draft" && notice.topic === "draft.changed" && (!notice.payload.projectId || notice.payload.projectId === projectId)) {
+        void reload();
       }
     });
     return () => { off?.(); };

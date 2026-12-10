@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Network, Plus, Tag, X } from "lucide-react";
+import { FileText, Layers, Network, Plus, Tag, X } from "lucide-react";
 import type { Translator } from "@manga/i18n";
 import type { MindmapInsertItem } from "../components/add-to-mindmap.tsx";
 import { asArray, attempt } from "../lib/api.ts";
 import { isImeEvent } from "../lib/ime.ts";
 import { isNodeLike } from "../lib/popout.tsx";
+import type { CreativeInsertRecord, DockCreativeInsert } from "./dock-creative-insert.ts";
 
 type T = Translator["t"];
 
@@ -15,6 +16,8 @@ export type BatchRecordRef = {
   id: string;
   title: string;
   tags: readonly string[];
+  /** Optional rich record metadata carried for contextual creative insertion (e.g. Draft Markdown citations). */
+  record?: CreativeInsertRecord;
 };
 
 export type DockBatchSelection = {
@@ -48,6 +51,7 @@ export function DockBatchBar(props: {
   onCancel: () => void;
   onTagged: (updatedItems: readonly BatchTagResultItem[]) => void;
   onAddToMindmap?: (items: readonly MindmapInsertItem[]) => void;
+  creativeInsert?: DockCreativeInsert;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }) {
@@ -157,6 +161,23 @@ export function DockBatchBar(props: {
     const parsed = parseDraftTags(draft);
     if (parsed.length === 0) return;
     void runBatchTags("add", parsed);
+  };
+
+  const runBatchCreative = async () => {
+    if (!props.creativeInsert || busy || selected.length === 0) return;
+    setPopover(null);
+    setBusy(true);
+    try {
+      const records: CreativeInsertRecord[] = selected.map((item) => item.record ?? {
+        kind: item.kind,
+        id: item.id,
+        title: item.title,
+      });
+      const ok = await props.creativeInsert.insertMany(records);
+      if (ok && mounted.current) props.onCancel();
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
   };
 
   return (
@@ -326,7 +347,36 @@ export function DockBatchBar(props: {
           ) : null}
         </div>
 
-        {props.onAddToMindmap ? (
+        {props.creativeInsert ? (
+          <button
+            type="button"
+            className="primary-button dock-batch-btn dock-batch-creative-btn"
+            data-testid={
+              props.creativeInsert.mode === "whiteboard"
+                ? "dock-batch-whiteboard"
+                : props.creativeInsert.mode === "mindmap"
+                  ? "dock-batch-mindmap-direct"
+                  : "dock-batch-draft"
+            }
+            disabled={busy || selected.length === 0}
+            onClick={() => { void runBatchCreative(); }}
+          >
+            {props.creativeInsert.mode === "whiteboard" ? (
+              <Layers size={12} aria-hidden="true" />
+            ) : props.creativeInsert.mode === "mindmap" ? (
+              <Network size={12} aria-hidden="true" />
+            ) : (
+              <FileText size={12} aria-hidden="true" />
+            )}
+            <span>
+              {props.creativeInsert.mode === "whiteboard"
+                ? t("dock.batch.addToWhiteboard")
+                : props.creativeInsert.mode === "mindmap"
+                  ? t("dock.batch.addToMindmapDirect")
+                  : t("dock.batch.addToDraft")}
+            </span>
+          </button>
+        ) : props.onAddToMindmap ? (
           <button
             type="button"
             className="secondary-button dock-batch-btn"

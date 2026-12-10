@@ -1,10 +1,11 @@
 /** @vitest-environment jsdom */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
 import { DraftTab, DraftView } from "../../apps/desktop/src/renderer/pages/projects/copy/draft-tab.tsx";
 import { selectedRange, textOf } from "../../apps/desktop/src/renderer/pages/projects/copy/draft-editor.tsx";
 import { contentOf, wordDiff } from "../../apps/desktop/src/renderer/pages/projects/copy/draft-model.ts";
+import { getDraftBridge, resetCreativeTabBridge } from "../../apps/desktop/src/renderer/lib/creative-tab-bridge.ts";
 import type { LlmPort } from "../../packages/app-core/src/voice/ports.ts";
 import { startApp } from "../helpers/app.ts";
 import { bridgeToApp, tabContext } from "../helpers/ui-host.ts";
@@ -19,7 +20,7 @@ type App = Awaited<ReturnType<typeof startApp>>;
 let counter = 0;
 const apps: App[] = [];
 const disposers: Array<() => void> = [];
-afterEach(() => { cleanup(); while (disposers.length) disposers.pop()!(); while (apps.length) apps.pop()!.app.close(); });
+afterEach(() => { cleanup(); resetCreativeTabBridge(); while (disposers.length) disposers.pop()!(); while (apps.length) apps.pop()!.app.close(); });
 
 function controlledLlm() {
   const state: { reply: (user: string, signal: AbortSignal) => string | Promise<string>; asked: string[] } = { reply: () => "生成的内容", asked: [] };
@@ -305,6 +306,102 @@ describe("the draft tab (CRE-05, AT-29)", () => {
     fireEvent.click(screen.getByTestId("draft-reload"));
     await waitFor(() => expect(screen.getByTestId("draft-surface").textContent).toBe("别处写的"));
     expect(screen.getByTestId("draft-view").getAttribute("data-save-state")).toBe("saved");
+  });
+
+  it("registers DraftTabBridge, appends with blank-line separation when unfocused, inserts at tracked cursor across blur, preserves one-step Ctrl+Z across autosave, and unregisters on unmount", async () => {
+    const { ctx, projectId, draftId } = await boot();
+    const { view } = mountView(projectId, draftId);
+    await screen.findByTestId("draft-surface");
+    await waitFor(() => expect(getDraftBridge(draftId)?.ready).toBe(true));
+
+    const bridge = getDraftBridge(draftId)!;
+    expect(bridge.title).toBe("稿子");
+
+    // 1. Editor never focused: appends multi-paragraph Markdown at end with blank-line separation.
+    let appendRes!: Awaited<ReturnType<typeof bridge.insertText>>;
+    act(() => {
+      appendRes = bridge.insertText("## 参考笔记\n补充第一行\n补充第二行");
+    });
+    expect(appendRes).toEqual({ ok: true, placement: "end" });
+    expect(textOf(editorOf().state.doc)).toBe("第一段。\n第二段。\n\n## 参考笔记\n补充第一行\n补充第二行");
+
+    // Autosaves cleanly with ZERO REVISION_CONFLICT and keeps TipTap undo history alive!
+    await waitFor(() => expect(draftText(ctx, draftId)).toBe("第一段。\n第二段。\n\n## 参考笔记\n补充第一行\n补充第二行"), { timeout: 4000 });
+    await waitFor(() => expect(screen.getByTestId("draft-view").getAttribute("data-save-state")).toBe("saved"));
+
+    // One-step Ctrl+Z undo reverts the entire multi-paragraph insertion even after autosave completed.
+    fireEvent.keyDown(screen.getByTestId("draft-surface"), { key: "z", ctrlKey: true, metaKey: process.platform === "darwin" });
+    expect(textOf(editorOf().state.doc)).toBe("第一段。\n第二段。");
+    await waitFor(() => expect(draftText(ctx, draftId)).toBe("第一段。\n第二段。"), { timeout: 4000 });
+    await waitFor(() => expect(screen.getByTestId("draft-view").getAttribute("data-save-state")).toBe("saved"));
+
+    // 2. Focus, place caret inside "第一段。" (after "第一", pos 3), blur to simulate clicking right dock, then insert multi-paragraph content.
+    act(() => {
+      editorOf().commands.focus();
+      editorOf().commands.setTextSelection({ from: 3, to: 3 });
+    });
+    fireEvent.blur(screen.getByTestId("draft-surface"));
+
+    let cursorRes!: Awaited<ReturnType<typeof bridge.insertText>>;
+    act(() => {
+      cursorRes = getDraftBridge(draftId)!.insertText("【插入甲】\n【插入乙】");
+    });
+    expect(cursorRes).toEqual({ ok: true, placement: "cursor" });
+    expect(textOf(editorOf().state.doc)).toBe("第一【插入甲】\n【插入乙】段。\n第二段。");
+
+    // One-step Ctrl+Z undo restores the exact pre-insertion text cleanly.
+    fireEvent.keyDown(screen.getByTestId("draft-surface"), { key: "z", ctrlKey: true, metaKey: process.platform === "darwin" });
+    expect(textOf(editorOf().state.doc)).toBe("第一段。\n第二段。");
+
+    view.unmount();
+    expect(getDraftBridge(draftId)).toBeNull();
+  });
+
+  it("reloads external draft.changed notices cleanly when not dirty, and keeps unsaved typing intact when dirty", async () => {
+    const { run, projectId, draftId } = await boot();
+    mountView(projectId, draftId);
+    await screen.findByTestId("draft-surface");
+
+    // Not dirty: external draft.save emits draft.changed and updates the open editor cleanly.
+    await run("draft.save", { draftId, expectedVersion: 1, text: "外部写入的新正文。" });
+    await waitFor(() => expect(textOf(editorOf().state.doc)).toBe("外部写入的新正文。"), { timeout: 3000 });
+    expect(screen.getByTestId("draft-view").getAttribute("data-save-state")).toBe("saved");
+
+    // Dirty local edit: another external draft.save must NOT overwrite unsaved typing.
+    act(() => {
+      editorOf().chain().focus("end").insertContent("本地未保存。").run();
+    });
+    await waitFor(() => expect(screen.getByTestId("draft-view").getAttribute("data-save-state")).toBe("saving"));
+    await run("draft.save", { draftId, expectedVersion: 2, text: "外部第三次覆盖。" });
+    await new Promise((resolve) => setTimeout(resolve, 160));
+    expect(textOf(editorOf().state.doc)).toBe("外部写入的新正文。本地未保存。");
+  });
+
+  it("keeps .draft-side open by default and toggles it cleanly with draft-side-toggle", async () => {
+    const { projectId, draftId } = await boot();
+    mountView(projectId, draftId);
+    await screen.findByTestId("draft-surface");
+
+    const toggle = screen.getByTestId("draft-side-toggle");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(toggle.getAttribute("aria-label")).toBe("收起建议与版本栏");
+    expect(toggle.textContent).toContain("建议与版本");
+    expect(document.querySelector(".draft-side")).not.toBeNull();
+    expect(document.querySelector(".draft-grid")?.classList.contains("is-side-hidden")).toBe(false);
+
+    // Clicking collapses .draft-side cleanly.
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.getAttribute("aria-label")).toBe("展开建议与版本栏");
+    expect(document.querySelector(".draft-side")).toBeNull();
+    expect(document.querySelector(".draft-grid")?.classList.contains("is-side-hidden")).toBe(true);
+
+    // Clicking again restores .draft-side.
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(toggle.getAttribute("aria-label")).toBe("收起建议与版本栏");
+    expect(document.querySelector(".draft-side")).not.toBeNull();
+    expect(document.querySelector(".draft-grid")?.classList.contains("is-side-hidden")).toBe(false);
   });
 });
 

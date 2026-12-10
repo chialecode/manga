@@ -12,8 +12,9 @@ import { useKeyTable } from "../lib/key-table.tsx";
 import { formatClock } from "../readers/video-model.ts";
 import { useServices } from "../workspace/services.tsx";
 import type { BatchRecordRef, DockBatchSelection } from "./dock-batch-bar.tsx";
+import { creativeRecordFromScopeItem, type DockCreativeInsert } from "./dock-creative-insert.ts";
 import { QuickNoteComposer } from "./dock-notes-tab.tsx";
-import { conversationsInFilter, recordsFilter } from "./dock-shared.tsx";
+import { CreativeInsertButton, conversationsInFilter, recordsFilter } from "./dock-shared.tsx";
 import { useScopeRecords, type DockRecordFilterMode, type ScopeRecordItemView } from "./use-scope-records.ts";
 
 type T = Translator["t"];
@@ -125,6 +126,7 @@ export function DockAllList(props: {
   onOpenRecord: (kind: "note" | "voice" | "screenshot" | "clip", id: string) => void;
   batch?: DockBatchSelection;
   onAddToMindmap?: (items: readonly MindmapInsertItem[]) => void;
+  creativeInsert?: DockCreativeInsert;
 }) {
   const s = useServices();
   const { t, i18n } = s;
@@ -190,10 +192,11 @@ export function DockAllList(props: {
         id: row.id,
         title: row.title,
         tags: Array.isArray(row.item.tags) ? row.item.tags : [],
+        record: creativeRecordFromScopeItem(t, row.item),
       });
     }
     return out;
-  }, [rows]);
+  }, [rows, t]);
 
   useEffect(() => {
     if (!batchActive || !onVisibleChange || records.status !== "ready") return;
@@ -241,10 +244,17 @@ export function DockAllList(props: {
           const selected = selectable && Boolean(props.batch?.selectedKeys.has(rowKey));
           const toggleSelection = () => {
             if (!selectable || !props.batch) return;
-            props.batch.onToggle({ kind: row.kind, id: row.id, title: row.title, tags: rowTags });
+            props.batch.onToggle({
+              kind: row.kind,
+              id: row.id,
+              title: row.title,
+              tags: rowTags,
+              record: creativeRecordFromScopeItem(t, row.item),
+            });
           };
+          const hasCreativeRow = !batchActive && row.kind !== "conversation" && Boolean(props.creativeInsert);
           return (
-            <li key={rowKey} className={`dock-all-item${selected ? " is-selected" : ""}${batchActive && row.kind === "conversation" ? " is-unselectable" : ""}`} data-kind={row.kind}>
+            <li key={rowKey} className={`dock-all-item${selected ? " is-selected" : ""}${batchActive && row.kind === "conversation" ? " is-unselectable" : ""}${hasCreativeRow ? " has-creative" : ""}`} data-kind={row.kind}>
               {selectable ? (
                 <input
                   type="checkbox"
@@ -284,31 +294,54 @@ export function DockAllList(props: {
                 <span className="sidebar-pill" data-testid="dock-all-pill">{rowKindLabel(t, row.kind)}</span>
               </button>
               {!batchActive && row.kind !== "conversation" ? (
-                <>
-                  {props.onAddToMindmap && row.kind !== "clip" ? (
+                props.creativeInsert ? (
+                  <span className="dock-all-creative-actions">
+                    <CreativeInsertButton
+                      t={t}
+                      creative={props.creativeInsert}
+                      record={creativeRecordFromScopeItem(t, row.item)}
+                      testId={`dock-all-creative-${row.kind}-${row.id}`}
+                      compact
+                    />
                     <button
                       type="button"
-                      className="icon-button dock-card-icon dock-all-cite"
-                      data-testid={`dock-all-mindmap-${row.kind}-${row.id}`}
-                      aria-label={t("mindmap.insert.action")}
-                      title={t("mindmap.insert.action")}
-                      onClick={() => props.onAddToMindmap!([{ kind: row.kind as MindmapInsertItem["kind"], id: row.id, title: row.title }])}
+                      className={`icon-button dock-card-icon dock-all-cite ${cited ? "is-cited" : ""}`}
+                      data-testid={`dock-all-cite-${row.kind}-${row.id}`}
+                      aria-pressed={cited}
+                      aria-label={t("dock.citeToChat")}
+                      title={cited ? t("dock.uncite") : t("dock.citeToChat")}
+                      onClick={() => cite(row)}
                     >
-                      <Network size={13} aria-hidden="true" />
+                      {cited ? <Check size={13} aria-hidden="true" /> : <AtSign size={13} aria-hidden="true" />}
                     </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    className={`icon-button dock-card-icon dock-all-cite ${cited ? "is-cited" : ""}`}
-                    data-testid={`dock-all-cite-${row.kind}-${row.id}`}
-                    aria-pressed={cited}
-                    aria-label={t("dock.citeToChat")}
-                    title={cited ? t("dock.uncite") : t("dock.citeToChat")}
-                    onClick={() => cite(row)}
-                  >
-                    {cited ? <Check size={13} aria-hidden="true" /> : <AtSign size={13} aria-hidden="true" />}
-                  </button>
-                </>
+                  </span>
+                ) : (
+                  <>
+                    {props.onAddToMindmap && row.kind !== "clip" ? (
+                      <button
+                        type="button"
+                        className="icon-button dock-card-icon dock-all-cite"
+                        data-testid={`dock-all-mindmap-${row.kind}-${row.id}`}
+                        aria-label={t("mindmap.insert.action")}
+                        title={t("mindmap.insert.action")}
+                        onClick={() => props.onAddToMindmap!([{ kind: row.kind as MindmapInsertItem["kind"], id: row.id, title: row.title }])}
+                      >
+                        <Network size={13} aria-hidden="true" />
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className={`icon-button dock-card-icon dock-all-cite ${cited ? "is-cited" : ""}`}
+                      data-testid={`dock-all-cite-${row.kind}-${row.id}`}
+                      aria-pressed={cited}
+                      aria-label={t("dock.citeToChat")}
+                      title={cited ? t("dock.uncite") : t("dock.citeToChat")}
+                      onClick={() => cite(row)}
+                    >
+                      {cited ? <Check size={13} aria-hidden="true" /> : <AtSign size={13} aria-hidden="true" />}
+                    </button>
+                  </>
+                )
               ) : !batchActive ? <span className="dock-all-cite-gap" aria-hidden="true" /> : null}
             </li>
           );

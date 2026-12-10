@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { BookOpen, Camera, CheckSquare, FileText, Film, FolderKanban, FolderPlus, Globe, LayoutList, MessageSquare, Mic, StickyNote, Tag } from "lucide-react";
+import { BookOpen, Camera, Check, CheckSquare, ChevronDown, FileText, Film, FolderKanban, FolderPlus, Globe, Layers, LayoutList, Link2, MessageSquare, Mic, Network, StickyNote, Tag } from "lucide-react";
 import type { DockTab, RoughcutDockTab, SessionRefInput, SessionRefView, VideoClipView } from "@manga/contracts";
 import type { Translator } from "@manga/i18n";
 import type { DockScope } from "../agent-surface.ts";
@@ -7,17 +7,36 @@ import { AddToMindmapDialog, type MindmapInsertItem } from "../components/add-to
 import { AddToRoughcut } from "../components/add-to-roughcut.tsx";
 import type { QuickCaptureHandle } from "../hooks/use-quick-capture.ts";
 import { asArray, attempt } from "../lib/api.ts";
+import {
+  MINDMAP_MAX_REFS_PER_NODE,
+  useDraftBridge,
+  useMindmapBridge,
+  useWhiteboardBridge,
+  type MindmapBridgeNodeOption,
+} from "../lib/creative-tab-bridge.ts";
 import { isNodeLike, windowOf } from "../lib/popout.tsx";
 import { useServices } from "../workspace/services.tsx";
 import { DockAllList, useScopeConversations } from "./dock-all-tab.tsx";
 import { DockBatchBar, type BatchRecordRef, type DockBatchSelection } from "./dock-batch-bar.tsx";
 import { DockClipsTab } from "./dock-clips-tab.tsx";
+import {
+  flattenMindmapOutline,
+  insertIntoDraft,
+  insertIntoMindmap,
+  insertIntoWhiteboard,
+  mindmapInsertToast,
+  whiteboardInsertToast,
+  type CreativeInsertRecord,
+  type DockCreativeInsert,
+  type RawMindmapNode,
+} from "./dock-creative-insert.ts";
 import { DockNotesTab } from "./dock-notes-tab.tsx";
 import { DockRoughcutClipsTab } from "./dock-roughcut-clips-tab.tsx";
 import { DockScreenshotsTab } from "./dock-screenshots-tab.tsx";
 import { conversationsInFilter, effectiveFilterMode, recordsFilter, ScopeFilterSelect, shouldShowScopeFilter, type DockCardFocus, type DockRoughcutTarget } from "./dock-shared.tsx";
 import { DockVoiceTab } from "./dock-voice-tab.tsx";
 import { useScopeRecordCounts, type DockRecordFilterMode } from "./use-scope-records.ts";
+import "../styles-dock-creative.css";
 
 type T = Translator["t"];
 type ProjectOption = { id: string; name: string };
@@ -41,6 +60,8 @@ const EMPTY_ROUGHCUT_TARGET: DockRoughcutTarget = {
   currentMs: 0,
   interval: null,
 };
+
+const EMPTY_PRESENT_KEYS: ReadonlySet<string> = new Set();
 
 function formatTabCount(count: number): string {
   return count > 99 ? "99+" : String(count);
@@ -137,13 +158,23 @@ export function DockPanel(props: {
   const [batchVersion, setBatchVersion] = useState(0);
   const [mindmapDialog, setMindmapDialog] = useState<{ items: readonly MindmapInsertItem[]; fromBatch: boolean } | null>(null);
   const [roughcutReq, setRoughcutReq] = useState<{ target: DockRoughcutTarget; seq: number }>({ target: EMPTY_ROUGHCUT_TARGET, seq: 0 });
+  const [nodePickerOpen, setNodePickerOpen] = useState(false);
+  const [fallbackNodes, setFallbackNodes] = useState<MindmapBridgeNodeOption[] | null>(null);
+  const [overrideMindmapNode, setOverrideMindmapNode] = useState<{ id: string; text: string } | null>(null);
+  const [fallbackPresentKeys, setFallbackPresentKeys] = useState<Set<string>>(() => new Set());
   // Every card request gets a number never used before: a list that stays mounted has already used up the earlier ones.
   const focusCount = useRef(0);
   const visibleSigRef = useRef<string | null>(null);
   const addProjectRef = useRef<HTMLDivElement>(null);
+  const nodePickerRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
 
   const isRoughcut = dockScope.dockMode === "roughcut";
+  const isWhiteboard = dockScope.dockMode === "whiteboard";
+  const isMindmap = dockScope.dockMode === "mindmap";
+  const isDraft = dockScope.dockMode === "draft";
+  const isCreativeMode = isWhiteboard || isMindmap || isDraft;
+  const creativeObjectId = isCreativeMode ? dockScope.activeObjectId : null;
   const isComicWork = dockScope.dockMode === "work" && dockScope.mediaKind === "comic";
   const isNovelWork = dockScope.dockMode === "work" && dockScope.mediaKind === "novel";
   const notesOn = s.facets.has("notes");
@@ -152,14 +183,73 @@ export function DockPanel(props: {
   const canRoughcut = s.facets.has("roughcut");
   const canMindmap = s.facets.has("mindmap") && s.facets.has("projects");
 
+  const whiteboardBridge = useWhiteboardBridge(isWhiteboard ? creativeObjectId : null);
+  const mindmapBridge = useMindmapBridge(isMindmap ? creativeObjectId : null);
+  const draftBridge = useDraftBridge(isDraft ? creativeObjectId : null);
+  const whiteboardBridgeRef = useRef(whiteboardBridge);
+  whiteboardBridgeRef.current = whiteboardBridge;
+  const mindmapBridgeRef = useRef(mindmapBridge);
+  mindmapBridgeRef.current = mindmapBridge;
+  const draftBridgeRef = useRef(draftBridge);
+  draftBridgeRef.current = draftBridge;
+
   const scopeKey = `${dockScope.dockMode}:${dockScope.scope.kind === "global" ? "global" : `${dockScope.scope.kind}:${dockScope.scope.id}`}:${dockScope.activeObjectId ?? ""}`;
+  const scopeKeyRef = useRef(scopeKey);
+  scopeKeyRef.current = scopeKey;
   useEffect(() => {
     setSelectedTag(null);
     setBatchMode(false);
     setSelectedMap(new Map());
     setVisibleItems([]);
     visibleSigRef.current = null;
+    setNodePickerOpen(false);
+    setFallbackNodes(null);
+    setOverrideMindmapNode(null);
+    setFallbackPresentKeys(new Set());
   }, [scopeKey]);
+
+  const liveMindmapNodeId = mindmapBridge?.selectedNodeId ?? null;
+  useEffect(() => {
+    setOverrideMindmapNode(null);
+    setFallbackPresentKeys(new Set());
+  }, [liveMindmapNodeId]);
+
+  useEffect(() => {
+    if (whiteboardBridge || mindmapBridge) {
+      setFallbackPresentKeys(new Set());
+    }
+  }, [whiteboardBridge, mindmapBridge]);
+
+  useEffect(() => {
+    if (!nodePickerOpen || !isMindmap) return;
+    let live = true;
+    if (!mindmapBridge?.nodes && creativeObjectId) {
+      setFallbackNodes(null);
+      void attempt<{ nodes?: RawMindmapNode[] }>("mindmap.get", { mapId: creativeObjectId }).then((res) => {
+        if (!live) return;
+        setFallbackNodes(res.ok ? flattenMindmapOutline(asArray<RawMindmapNode>(res.value.nodes)) : []);
+      });
+    }
+    const view = windowOf(nodePickerRef.current);
+    const onDown = (event: MouseEvent) => {
+      if (nodePickerRef.current && isNodeLike(event.target) && !nodePickerRef.current.contains(event.target)) {
+        setNodePickerOpen(false);
+      }
+    };
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setNodePickerOpen(false);
+      }
+    };
+    view.addEventListener("mousedown", onDown);
+    view.addEventListener("keydown", onKey);
+    return () => {
+      live = false;
+      view.removeEventListener("mousedown", onDown);
+      view.removeEventListener("keydown", onKey);
+    };
+  }, [nodePickerOpen, isMindmap, mindmapBridge?.nodes, creativeObjectId]);
 
   const visibleTabs = useMemo<PeerTab[]>(() => {
     if (isRoughcut) {
@@ -322,13 +412,108 @@ export function DockPanel(props: {
     setBatchVersion((value) => value + 1);
   }, []);
 
+  const presentKeys = useMemo<ReadonlySet<string>>(() => {
+    if (isWhiteboard) return whiteboardBridge ? whiteboardBridge.refKeys : fallbackPresentKeys;
+    if (isMindmap) {
+      if (mindmapBridge && (!overrideMindmapNode || overrideMindmapNode.id === mindmapBridge.selectedNodeId)) {
+        return mindmapBridge.selectedNodeRefKeys;
+      }
+      return fallbackPresentKeys;
+    }
+    return EMPTY_PRESENT_KEYS;
+  }, [isWhiteboard, isMindmap, whiteboardBridge, mindmapBridge, overrideMindmapNode, fallbackPresentKeys]);
+
+  const activeObjectTitleRef = useRef(dockScope.activeObjectTitle);
+  activeObjectTitleRef.current = dockScope.activeObjectTitle;
+  const overrideMindmapNodeRef = useRef(overrideMindmapNode);
+  overrideMindmapNodeRef.current = overrideMindmapNode;
+
+  const runCreativeInsert = useCallback(async (records: readonly CreativeInsertRecord[]): Promise<boolean> => {
+    if (!isCreativeMode || !creativeObjectId || records.length === 0) return false;
+    const capturedScopeKey = scopeKeyRef.current;
+    if (isWhiteboard) {
+      const fallbackTitle = activeObjectTitleRef.current || t("embed.untitled");
+      const { result, title, addedKeys } = await insertIntoWhiteboard(t, creativeObjectId, fallbackTitle, records, whiteboardBridgeRef.current);
+      if (scopeKeyRef.current === capturedScopeKey && !whiteboardBridgeRef.current && addedKeys.length > 0) {
+        setFallbackPresentKeys((prev) => {
+          const next = new Set(prev);
+          for (const key of addedKeys) next.add(key);
+          return next;
+        });
+      }
+      const toast = whiteboardInsertToast(t, result, title);
+      if (toast.kind === "error") { s.setError(toast.message); return false; }
+      s.setNotice(toast.message);
+      return true;
+    }
+    if (isMindmap) {
+      const fallbackTitle = activeObjectTitleRef.current || t("embed.untitled");
+      const bridge = mindmapBridgeRef.current;
+      const override = overrideMindmapNodeRef.current;
+      const targetNodeId = override?.id ?? bridge?.selectedNodeId ?? undefined;
+      const { result, title, maxRefs, addedKeys } = await insertIntoMindmap(t, creativeObjectId, fallbackTitle, records, bridge, targetNodeId);
+      if (scopeKeyRef.current === capturedScopeKey && (!bridge || (override && override.id !== bridge.selectedNodeId)) && addedKeys.length > 0) {
+        setFallbackPresentKeys((prev) => {
+          const next = new Set(prev);
+          for (const key of addedKeys) next.add(key);
+          return next;
+        });
+      }
+      const toast = mindmapInsertToast(t, result, title, maxRefs);
+      if (toast.kind === "error") { s.setError(toast.message); return false; }
+      s.setNotice(toast.message);
+      return true;
+    }
+    const { ok, toast } = await insertIntoDraft(t, records, draftBridgeRef.current);
+    if (toast.kind === "error") { s.setError(toast.message); return false; }
+    s.setNotice(toast.message);
+    return ok;
+  }, [isCreativeMode, isWhiteboard, isMindmap, creativeObjectId, s, t]);
+
+  const creativeReady = isDraft
+    ? Boolean(draftBridge?.ready)
+    : isWhiteboard
+      ? Boolean(whiteboardBridge || creativeObjectId)
+      : isMindmap
+        ? Boolean(mindmapBridge || creativeObjectId)
+        : false;
+
+  const creativeInsert = useMemo<DockCreativeInsert | undefined>(() => {
+    if (!isCreativeMode || !creativeObjectId) return undefined;
+    return {
+      mode: dockScope.dockMode as DockCreativeInsert["mode"],
+      ready: creativeReady,
+      presentKeys,
+      insertOne: (record) => runCreativeInsert([record]),
+      insertMany: (records) => runCreativeInsert(records),
+    };
+  }, [isCreativeMode, creativeObjectId, dockScope.dockMode, creativeReady, presentKeys, runCreativeInsert]);
+
+  const mindmapOutline = mindmapBridge?.nodes ?? fallbackNodes;
+  const activeMindmapNodeId = overrideMindmapNode?.id ?? mindmapBridge?.selectedNodeId ?? mindmapOutline?.[0]?.id ?? null;
+  const activeMindmapNodeText = overrideMindmapNode?.text
+    ?? (mindmapBridge?.selectedNodeId ? mindmapBridge.selectedNodeText : undefined)
+    ?? mindmapOutline?.[0]?.text
+    ?? "";
+
+  const selectMindmapNode = useCallback((node: MindmapBridgeNodeOption) => {
+    if (mindmapBridgeRef.current?.selectNode) {
+      mindmapBridgeRef.current.selectNode(node.id);
+      setOverrideMindmapNode(null);
+    } else {
+      setOverrideMindmapNode({ id: node.id, text: node.text });
+      setFallbackPresentKeys(new Set());
+    }
+    setNodePickerOpen(false);
+  }, []);
+
   const openMindmapForSingle = useMemo(
-    () => (canMindmap ? (items: readonly MindmapInsertItem[]) => setMindmapDialog({ items, fromBatch: false }) : undefined),
-    [canMindmap],
+    () => (canMindmap && !isMindmap ? (items: readonly MindmapInsertItem[]) => setMindmapDialog({ items, fromBatch: false }) : undefined),
+    [canMindmap, isMindmap],
   );
   const openMindmapForBatch = useMemo(
-    () => (canMindmap ? (items: readonly MindmapInsertItem[]) => setMindmapDialog({ items, fromBatch: true }) : undefined),
-    [canMindmap],
+    () => (canMindmap && !isCreativeMode ? (items: readonly MindmapInsertItem[]) => setMindmapDialog({ items, fromBatch: true }) : undefined),
+    [canMindmap, isCreativeMode],
   );
   const openRoughcut = useCallback((target: DockRoughcutTarget) => {
     setRoughcutReq((prev) => ({ target, seq: prev.seq + 1 }));
@@ -450,6 +635,17 @@ export function DockPanel(props: {
   const showScopeSelect = shouldShowScopeFilter(dockScope);
   const showAssetControls = isAssetTab && (showScopeSelect || canBatch);
   const roughcutBinVersion = (props.roughcutVersion ?? 0) + effectiveRecordsVersion + s.listsVersion;
+  const creativeTargetTitle = isWhiteboard
+    ? (whiteboardBridge?.title || dockScope.activeObjectTitle || t("embed.untitled"))
+    : isMindmap
+      ? (mindmapBridge?.title || dockScope.activeObjectTitle || t("embed.untitled"))
+      : (draftBridge?.title || dockScope.activeObjectTitle || t("embed.untitled"));
+  const creativeTargetLabel = isWhiteboard
+    ? t("dock.creative.target.whiteboard", { title: creativeTargetTitle })
+    : isMindmap
+      ? t("dock.creative.target.mindmap", { title: creativeTargetTitle })
+      : t("dock.creative.target.draft", { title: creativeTargetTitle });
+  const mindmapNodeLabel = t("dock.creative.mindmap.node", { node: activeMindmapNodeText || t("embed.untitled") });
 
   return (
     <div
@@ -503,6 +699,88 @@ export function DockPanel(props: {
           </div>
         ) : null}
       </header>
+
+      {isCreativeMode && creativeObjectId ? (
+        <div
+          className="dock-creative-target"
+          data-testid="dock-creative-target"
+          data-mode={dockScope.dockMode}
+          data-ready={creativeReady ? "true" : "false"}
+          ref={isMindmap ? nodePickerRef : undefined}
+        >
+          <div className="dock-creative-target-row">
+            <span className="dock-creative-target-icon" aria-hidden="true">
+              {isWhiteboard ? <Layers size={12} /> : isMindmap ? <Network size={12} /> : <FileText size={12} />}
+            </span>
+            <span className="dock-creative-target-title truncate" title={creativeTargetLabel}>
+              {creativeTargetLabel}
+            </span>
+          </div>
+          {isMindmap ? (
+            <div className="dock-creative-mindmap-row">
+              <span
+                className="dock-creative-node-pill"
+                data-testid="dock-creative-mindmap-node"
+                title={mindmapNodeLabel}
+              >
+                <Link2 size={11} aria-hidden="true" />
+                <span className="truncate">{mindmapNodeLabel}</span>
+              </span>
+              <button
+                type="button"
+                className="dock-creative-node-btn"
+                data-testid="dock-creative-change-node"
+                aria-haspopup="listbox"
+                aria-expanded={nodePickerOpen}
+                aria-label={t("mindmap.selectNode")}
+                onClick={() => setNodePickerOpen((open) => !open)}
+              >
+                <span>{t("dock.creative.mindmap.changeNode")}</span>
+                <ChevronDown size={11} aria-hidden="true" />
+              </button>
+              {nodePickerOpen ? (
+                <div
+                  className="dock-creative-node-popover"
+                  role="listbox"
+                  aria-label={t("mindmap.selectNode")}
+                  data-testid="dock-creative-node-popover"
+                >
+                  <div className="dock-creative-node-popover-head">{t("mindmap.selectNode")}</div>
+                  {mindmapOutline === null ? (
+                    <p className="detail-muted dock-popover-empty">{t("status.loading")}</p>
+                  ) : (
+                    <div className="dock-creative-node-list">
+                      {mindmapOutline.map((node) => {
+                        const selected = node.id === activeMindmapNodeId;
+                        return (
+                          <button
+                            key={node.id}
+                            type="button"
+                            role="option"
+                            aria-selected={selected}
+                            className={`dock-creative-node-option${selected ? " is-selected" : ""}`}
+                            data-testid={`dock-creative-node-option-${node.id}`}
+                            style={{ paddingLeft: `${6 + Math.min(node.depth, 5) * 12}px` }}
+                            onClick={() => selectMindmapNode(node)}
+                          >
+                            <span className="dock-creative-node-check" aria-hidden="true">
+                              {selected ? <Check size={11} /> : null}
+                            </span>
+                            <span className="dock-creative-node-text truncate">{node.text || t("embed.untitled")}</span>
+                            {node.refCount > 0 ? (
+                              <span className="dock-creative-node-refs">{node.refCount}/{mindmapBridge?.maxRefsPerNode ?? MINDMAP_MAX_REFS_PER_NODE}</span>
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       <div
         className="dock-tabs"
@@ -649,6 +927,7 @@ export function DockPanel(props: {
                 onOpenRecord={openRecord}
                 batch={batchSelection}
                 onAddToMindmap={openMindmapForSingle}
+                creativeInsert={creativeInsert}
               />
             ) : null}
             {effectiveTab === "note" ? (
@@ -666,6 +945,7 @@ export function DockPanel(props: {
                 batch={batchSelection}
                 onAddToMindmap={openMindmapForSingle}
                 onAddToRoughcut={canRoughcut ? openRoughcut : undefined}
+                creativeInsert={creativeInsert}
               />
             ) : null}
             {effectiveTab === "screenshot" ? (
@@ -683,6 +963,7 @@ export function DockPanel(props: {
                 batch={batchSelection}
                 onAddToMindmap={openMindmapForSingle}
                 onAddToRoughcut={canRoughcut ? openRoughcut : undefined}
+                creativeInsert={creativeInsert}
               />
             ) : null}
             {effectiveTab === "clip" ? (
@@ -699,6 +980,7 @@ export function DockPanel(props: {
                 onTagMutated={() => setBatchVersion((value) => value + 1)}
                 batch={batchSelection}
                 onAddToRoughcut={handleAddClipToRoughcut}
+                creativeInsert={creativeInsert}
               />
             ) : null}
             {effectiveTab === "voice" ? (
@@ -715,6 +997,7 @@ export function DockPanel(props: {
                 onFocusConsumed={consumeFocus}
                 batch={batchSelection}
                 onAddToMindmap={openMindmapForSingle}
+                creativeInsert={creativeInsert}
               />
             ) : null}
             {batchActive ? (
@@ -733,6 +1016,7 @@ export function DockPanel(props: {
                 onCancel={exitBatchMode}
                 onTagged={handleBatchTagged}
                 onAddToMindmap={openMindmapForBatch}
+                creativeInsert={creativeInsert}
                 onNotice={s.setNotice}
                 onError={s.setError}
               />

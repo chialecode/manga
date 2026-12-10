@@ -1,5 +1,5 @@
 /** The project and creative modules: projects, canvases, drafts, research, the semantic index, plugins, acquisition and rough cuts. */
-import { MangaError, type CommandEnvelope, type EmbedKind, type PluginPermission, type RoughcutChangedNotice, type RoughcutExportOptions } from "@manga/contracts";
+import { MangaError, type CommandEnvelope, type DraftChangedNotice, type EmbedKind, type PluginPermission, type RoughcutChangedNotice, type RoughcutExportOptions, type WhiteboardChangedNotice } from "@manga/contracts";
 import { defineModule, type MangaModule } from "@manga/plugin-sdk";
 import type { CreativeHooks } from "../creative/library-section.ts";
 import { DraftService } from "../creative/drafts.ts";
@@ -187,11 +187,18 @@ export function canvasModules(app: CreativeHost): MangaModule[] {
       moduleId: "manga.whiteboard", featureId: "whiteboard", displayName: "白板", needs: ["manga.projects"],
       register: (reg, input) => {
         reg("whiteboard.list", (envelope) => app.whiteboards.list(input<{ projectId?: string }>(envelope).projectId), { write: false });
-        reg("whiteboard.create", (envelope) => ({ board: app.whiteboards.create(input(envelope)) }));
+        reg("whiteboard.create", (envelope) => {
+          const board = app.whiteboards.create(input(envelope));
+          const notice: WhiteboardChangedNotice = { boardId: board.id, projectId: board.projectId, action: "created" };
+          app.notify("whiteboard.changed", notice);
+          return { board };
+        });
         reg("whiteboard.get", (envelope) => app.whiteboards.get(input<{ boardId: string }>(envelope).boardId), { write: false });
         reg("whiteboard.rename", (envelope) => {
           const value = input<{ boardId: string; title: string }>(envelope);
           const board = app.whiteboards.rename(value.boardId, value.title);
+          const notice: WhiteboardChangedNotice = { boardId: board.id, projectId: board.projectId, action: "renamed" };
+          app.notify("whiteboard.changed", notice);
           app.notify("object.changed", { kind: "whiteboard", id: board.id, projectId: board.projectId, action: "renamed", title: board.title });
           return { board };
         });
@@ -199,13 +206,33 @@ export function canvasModules(app: CreativeHost): MangaModule[] {
           const boardId = input<{ boardId: string }>(envelope).boardId;
           const projectId = projectIdOf(app, "whiteboards", boardId);
           const result = app.whiteboards.delete(boardId);
+          const notice: WhiteboardChangedNotice = { boardId, projectId, action: "deleted" };
+          app.notify("whiteboard.changed", notice);
           app.notify("object.changed", { kind: "whiteboard", id: boardId, projectId, action: "deleted" });
           return result;
         });
-        reg("whiteboard.edit", (envelope) => app.whiteboards.edit(input(envelope)));
+        reg("whiteboard.edit", (envelope) => {
+          const value = input<Parameters<CreativeHost["whiteboards"]["edit"]>[0]>(envelope);
+          const result = app.whiteboards.edit(value);
+          const notice: WhiteboardChangedNotice = { boardId: value.boardId, projectId: projectIdOf(app, "whiteboards", value.boardId), action: "edited" };
+          app.notify("whiteboard.changed", notice);
+          return result;
+        });
         reg("whiteboard.setViewport", (envelope) => { const value = input<{ boardId: string; viewport: { x: number; y: number; zoom: number } }>(envelope); return app.whiteboards.setViewport(value.boardId, value.viewport); });
-        reg("whiteboard.undo", (envelope) => app.whiteboards.undo(input<{ boardId: string }>(envelope).boardId));
-        reg("whiteboard.redo", (envelope) => app.whiteboards.redo(input<{ boardId: string }>(envelope).boardId));
+        reg("whiteboard.undo", (envelope) => {
+          const boardId = input<{ boardId: string }>(envelope).boardId;
+          const result = app.whiteboards.undo(boardId);
+          const notice: WhiteboardChangedNotice = { boardId, projectId: projectIdOf(app, "whiteboards", boardId), action: "undone" };
+          app.notify("whiteboard.changed", notice);
+          return result;
+        });
+        reg("whiteboard.redo", (envelope) => {
+          const boardId = input<{ boardId: string }>(envelope).boardId;
+          const result = app.whiteboards.redo(boardId);
+          const notice: WhiteboardChangedNotice = { boardId, projectId: projectIdOf(app, "whiteboards", boardId), action: "redone" };
+          app.notify("whiteboard.changed", notice);
+          return result;
+        });
       },
     }),
     creativeModule(app, {
@@ -217,6 +244,8 @@ export function canvasModules(app: CreativeHost): MangaModule[] {
         reg("draft.rename", (envelope) => {
           const value = input<{ draftId: string; title: string }>(envelope);
           const draft = app.drafts.rename(value.draftId, value.title);
+          const notice: DraftChangedNotice = { draftId: draft.id, projectId: draft.projectId, action: "renamed" };
+          app.notify("draft.changed", notice);
           app.notify("object.changed", { kind: "draft", id: draft.id, projectId: draft.projectId, action: "renamed", title: draft.title });
           return { draft };
         });
@@ -224,19 +253,48 @@ export function canvasModules(app: CreativeHost): MangaModule[] {
           const draftId = input<{ draftId: string }>(envelope).draftId;
           const projectId = projectIdOf(app, "drafts", draftId);
           const result = app.drafts.delete(draftId);
+          const notice: DraftChangedNotice = { draftId, projectId, action: "deleted" };
+          app.notify("draft.changed", notice);
           app.notify("object.changed", { kind: "draft", id: draftId, projectId, action: "deleted" });
           return result;
         });
-        reg("draft.save", (envelope) => { const value = input<{ draftId: string; expectedVersion: number; text: string }>(envelope); return { draft: app.drafts.save(value.draftId, value.expectedVersion, value.text) }; });
+        reg("draft.save", (envelope) => {
+          const value = input<{ draftId: string; expectedVersion: number; text: string }>(envelope);
+          const draft = app.drafts.save(value.draftId, value.expectedVersion, value.text);
+          if (draft.version !== value.expectedVersion) {
+            const notice: DraftChangedNotice = { draftId: draft.id, projectId: draft.projectId, action: "saved" };
+            app.notify("draft.changed", notice);
+          }
+          return { draft };
+        });
         reg("draft.checkpoint", (envelope) => { const value = input<{ draftId: string; label?: string }>(envelope); return app.drafts.checkpoint(value.draftId, value.label); });
         reg("draft.version", (envelope) => { const value = input<{ draftId: string; version: number }>(envelope); return app.drafts.version(value.draftId, value.version); }, { write: false });
-        reg("draft.restore", (envelope) => { const value = input<{ draftId: string; version: number }>(envelope); return { draft: app.drafts.restore(value.draftId, value.version) }; });
+        reg("draft.restore", (envelope) => {
+          const value = input<{ draftId: string; version: number }>(envelope);
+          const draft = app.drafts.restore(value.draftId, value.version);
+          if (draft.version !== value.version) {
+            const notice: DraftChangedNotice = { draftId: draft.id, projectId: draft.projectId, action: "restored" };
+            app.notify("draft.changed", notice);
+          }
+          return { draft };
+        });
         reg("draft.suggest", (envelope) => app.drafts.suggest({ ...input<Parameters<DraftService["suggest"]>[0]>(envelope), ...(envelope.actor.kind === "agent" ? { author: "agent" as const } : {}) }));
         reg("draft.suggestions", (envelope) => app.drafts.suggestions(input<{ draftId: string }>(envelope).draftId), { write: false });
         reg("draft.suggestion", (envelope) => app.drafts.suggestion(input<{ suggestionId: string }>(envelope).suggestionId), { write: false });
         reg("draft.cancelSuggestion", (envelope) => app.drafts.cancel(input<{ suggestionId: string }>(envelope).suggestionId));
-        reg("draft.adopt", (envelope) => { const value = input<{ suggestionId: string; force?: boolean }>(envelope); return app.drafts.adopt(value.suggestionId, value.force); });
-        reg("draft.undoAdopt", (envelope) => app.drafts.undoAdopt(input<{ suggestionId: string }>(envelope).suggestionId));
+        reg("draft.adopt", (envelope) => {
+          const value = input<{ suggestionId: string; force?: boolean }>(envelope);
+          const result = app.drafts.adopt(value.suggestionId, value.force);
+          const notice: DraftChangedNotice = { draftId: result.draft.id, projectId: result.draft.projectId, action: "adopted" };
+          app.notify("draft.changed", notice);
+          return result;
+        });
+        reg("draft.undoAdopt", (envelope) => {
+          const result = app.drafts.undoAdopt(input<{ suggestionId: string }>(envelope).suggestionId);
+          const notice: DraftChangedNotice = { draftId: result.draft.id, projectId: result.draft.projectId, action: "undone" };
+          app.notify("draft.changed", notice);
+          return result;
+        });
         reg("draft.discardSuggestion", (envelope) => app.drafts.discard(input<{ suggestionId: string }>(envelope).suggestionId));
         reg("draft.keepSuggestion", (envelope) => app.drafts.keepSuggestion(input<{ suggestionId: string }>(envelope).suggestionId));
       },

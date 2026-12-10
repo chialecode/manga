@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { Check, Plus } from "lucide-react";
 import type { ScopeRecordsFilter } from "@manga/contracts";
 import type { Translator } from "@manga/i18n";
 import type { DockScope } from "../agent-surface.ts";
+import { creativeRefKey } from "../lib/creative-tab-bridge.ts";
+import type { CreativeInsertRecord, DockCreativeInsert } from "./dock-creative-insert.ts";
 import type { DockRecordFilterMode } from "./use-scope-records.ts";
 
 type T = Translator["t"];
@@ -150,4 +153,59 @@ export function useCardFocus(
   }, [flashId]);
 
   return flashId;
+}
+
+/** One-click contextual insert button rendered on dock cards and unified rows when a Whiteboard, Mind Map, or Draft tab is focused. */
+export function CreativeInsertButton(props: {
+  t: T;
+  creative: DockCreativeInsert;
+  record: CreativeInsertRecord;
+  testId: string;
+  compact?: boolean;
+  disabled?: boolean;
+}) {
+  const { t, creative, record } = props;
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const inserted = creative.mode !== "draft" && creative.presentKeys.has(creativeRefKey(record.kind, record.id));
+  const label = creative.mode === "whiteboard"
+    ? (inserted ? t("dock.creative.inWhiteboard") : t("dock.creative.addToWhiteboard"))
+    : creative.mode === "mindmap"
+      ? (inserted ? t("dock.creative.inMindmap") : t("dock.creative.addToMindmap"))
+      : t("dock.creative.insertDraft");
+
+  const run = async () => {
+    if (busyRef.current || inserted || props.disabled) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      await creative.insertOne(record);
+    } finally {
+      busyRef.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      className={`dock-creative-action-btn${props.compact ? " is-compact" : ""}${inserted ? " is-inserted" : ""}`}
+      data-testid={props.testId}
+      data-creative-mode={creative.mode}
+      data-inserted={inserted ? "true" : "false"}
+      disabled={Boolean(props.disabled) || inserted || busy}
+      title={label}
+      onClick={() => { void run(); }}
+    >
+      {inserted ? <Check size={12} aria-hidden="true" /> : <Plus size={12} aria-hidden="true" />}
+      <span>{label}</span>
+    </button>
+  );
 }

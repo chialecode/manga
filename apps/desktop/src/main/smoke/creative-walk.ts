@@ -81,6 +81,14 @@ export async function runCreativeSmoke(input: { appService: MangaProductApp; gra
   observe("creative-reach-projects", Boolean(switched && onPage && made && inPage), { switched, onPage, made, inPage, projectId: projectId.length > 0 });
   await shot("project-wide", "page-project");
 
+  // Seed one project note so contextual right-dock direct-insert can be exercised on whiteboard, mindmap, and draft tabs.
+  const dockNote = projectId
+    ? await value<{ objectId: string }>("notes.create", { title: "右栏直插烟测笔记", text: "用于白板导图文稿一键直插验证。" })
+    : { objectId: "" };
+  if (projectId && dockNote.objectId) {
+    await value("project.addMaterial", { projectId, kind: "note", targetId: dockNote.objectId });
+  }
+
   const openTab = async (tab: (typeof TABS)[number]) => {
     // The project's home is a tab of its own, named after the project; the tabs inside it are measured while it is in front.
     await showTab(view, { kind: "project", title: "窗口创作项目" });
@@ -195,8 +203,21 @@ export async function runCreativeSmoke(input: { appService: MangaProductApp; gra
       }
     }
     const keyUndone = Boolean(sentKeyUndo && keyUndoneNode && was) && Math.abs(keyUndoneNode!.x - was!.x) <= 4 && Math.abs(keyUndoneNode!.y - was!.y) <= 4;
-    wbDetail = { boardShown, two, moved: Boolean(moved.id), kept, again, noBoards, undone, backWhereItWas, paneFocused, keyRedone, keyUndone };
-    whiteboard = boardShown && two && Boolean(moved.id) && kept && Boolean(again) && Boolean(noBoards) && Boolean(undone) && backWhereItWas && paneFocused && keyRedone && keyUndone;
+    // Contextual right-dock direct-insert into the active whiteboard (A-159): target banner + one-click add + dedupe + 1-step undo.
+    const wbDockBanner = keyUndone
+      && await waitUntil(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-panel"]')?.getAttribute("data-dock-mode") === "whiteboard" && document.querySelector('[data-testid="shell-dock"] [data-testid="dock-creative-target"]')?.getAttribute("data-mode") === "whiteboard"`, 6000);
+    if (wbDockBanner) await clickTestId(view, "dock-tab-all", 3000);
+    const wbDockBtn = `dock-all-creative-note-${dockNote.objectId}`;
+    const wbDockClicked = wbDockBanner && Boolean(dockNote.objectId)
+      && await waitUntil(view, `Boolean(document.querySelector('[data-testid="shell-dock"] [data-testid="${wbDockBtn}"]'))`, 6000)
+      && await clickTestId(view, wbDockBtn, 4000);
+    const wbDockInserted = wbDockClicked
+      && await waitUntil(view, `document.querySelector('[data-testid="whiteboard-board"]')?.getAttribute("data-nodes") === "3" && document.querySelector('[data-testid="shell-dock"] [data-testid="${wbDockBtn}"]')?.getAttribute("data-inserted") === "true"`, 6000);
+    const wbDockUndone = wbDockInserted
+      && await clickTestId(view, "whiteboard-undo", 4000)
+      && await waitUntil(view, `document.querySelector('[data-testid="whiteboard-board"]')?.getAttribute("data-nodes") === "2"`, 6000);
+    wbDetail = { boardShown, two, moved: Boolean(moved.id), kept, again, noBoards, undone, backWhereItWas, paneFocused, keyRedone, keyUndone, wbDockBanner, wbDockInserted, wbDockUndone };
+    whiteboard = boardShown && two && Boolean(moved.id) && kept && Boolean(again) && Boolean(noBoards) && Boolean(undone) && backWhereItWas && paneFocused && keyRedone && keyUndone && wbDockBanner && wbDockInserted && wbDockUndone;
     await shot("whiteboard-wide");
   }
   observe("creative-whiteboard", whiteboard, wbDetail);
@@ -247,8 +268,22 @@ export async function runCreativeSmoke(input: { appService: MangaProductApp; gra
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       return !document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
     })()`) && await waitUntil(view, `![...document.querySelectorAll('.mm-text')].some((el) => el.textContent === "窗口里的子主题")`, 6000);
-    mmDetail = { shown, child: Boolean(child), texted, saved, folded, unfolded, exported, undone, keyRedone, keyUndone };
-    mindmap = shown && Boolean(child) && texted && saved && folded && unfolded && exported && undone && keyRedone && keyUndone;
+    // Contextual right-dock direct-insert into the selected mindmap node (A-159): target banner + node pill + one-click attach + dedupe + 1-step undo.
+    if (keyUndone && rootNode) await clickTestId(view, `mm-node-${rootNode}`, 3000);
+    const mmDockBanner = keyUndone
+      && await waitUntil(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-panel"]')?.getAttribute("data-dock-mode") === "mindmap" && document.querySelector('[data-testid="shell-dock"] [data-testid="dock-creative-target"]')?.getAttribute("data-mode") === "mindmap" && Boolean(document.querySelector('[data-testid="shell-dock"] [data-testid="dock-creative-mindmap-node"]')) && Boolean(document.querySelector('[data-testid="shell-dock"] [data-testid="dock-creative-change-node"]'))`, 6000);
+    if (mmDockBanner) await clickTestId(view, "dock-tab-all", 3000);
+    const mmDockBtn = `dock-all-creative-note-${dockNote.objectId}`;
+    const mmDockClicked = mmDockBanner && Boolean(dockNote.objectId)
+      && await waitUntil(view, `Boolean(document.querySelector('[data-testid="shell-dock"] [data-testid="${mmDockBtn}"]'))`, 6000)
+      && await clickTestId(view, mmDockBtn, 4000);
+    const mmDockInserted = mmDockClicked
+      && await waitUntil(view, `Boolean(document.querySelector('[data-testid="mm-refs-${rootNode}"]')?.textContent?.includes("1")) && document.querySelector('[data-testid="shell-dock"] [data-testid="${mmDockBtn}"]')?.getAttribute("data-inserted") === "true"`, 6000);
+    const mmDockUndone = mmDockInserted
+      && await clickTestId(view, "mindmap-undo", 4000)
+      && await waitUntil(view, `!document.querySelector('[data-testid="mm-refs-${rootNode}"]')`, 6000);
+    mmDetail = { shown, child: Boolean(child), texted, saved, folded, unfolded, exported, undone, keyRedone, keyUndone, mmDockBanner, mmDockInserted, mmDockUndone };
+    mindmap = shown && Boolean(child) && texted && saved && folded && unfolded && exported && undone && keyRedone && keyUndone && mmDockBanner && mmDockInserted && mmDockUndone;
     await shot("mindmap-wide");
   }
   observe("creative-mindmap", mindmap, mmDetail);
@@ -271,8 +306,37 @@ export async function runCreativeSmoke(input: { appService: MangaProductApp; gra
       return { view: Math.round(viewBox?.width ?? 0), editor: Math.round(editor?.width ?? 0), side: Math.round(side?.width ?? 0), sideBelow: Boolean(editor && side && side.top >= editor.bottom - 1) };
     })()`);
     const editorWide = widths.editor >= Math.min(360, widths.view - 2);
-    draftDetail = { surface, typed, savedState, stored: text.includes("窗口里写的文案第一句"), widths, editorWide };
-    draft = surface && Boolean(typed) && savedState && text.includes("窗口里写的文案第一句") && editorWide;
+    // Contextual right-dock direct-insert into the live draft editor + collapsible draft-side toggle (A-159).
+    const draftDockBanner = editorWide
+      && await waitUntil(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-panel"]')?.getAttribute("data-dock-mode") === "draft" && document.querySelector('[data-testid="shell-dock"] [data-testid="dock-creative-target"]')?.getAttribute("data-mode") === "draft" && document.querySelector('[data-testid="shell-dock"] [data-testid="dock-creative-target"]')?.getAttribute("data-ready") === "true"`, 6000);
+    if (draftDockBanner) await clickTestId(view, "dock-tab-all", 3000);
+    const draftDockBtn = `dock-all-creative-note-${dockNote.objectId}`;
+    const draftDockClicked = draftDockBanner && Boolean(dockNote.objectId)
+      && await waitUntil(view, `Boolean(document.querySelector('[data-testid="shell-dock"] [data-testid="${draftDockBtn}"]'))`, 6000)
+      && await clickTestId(view, draftDockBtn, 4000);
+    const draftDockInserted = draftDockClicked
+      && await waitUntil(view, `(document.querySelector('[data-testid="draft-surface"]')?.textContent ?? "").includes("用于白板导图文稿一键直插验证")`, 6000);
+    let storedAfterInsert = false;
+    if (draftDockInserted && drafts.drafts.length) {
+      for (let i = 0; i < 60 && !storedAfterInsert; i += 1) {
+        const latest = await value("draft.get", { draftId: drafts.drafts[0]!.id });
+        if (JSON.stringify(latest).includes("用于白板导图文稿一键直插验证")) {
+          storedAfterInsert = true;
+          break;
+        }
+        await sleep(100); // real time: wait for 900ms debounced draft.save to persist inserted citation
+      }
+    }
+    const draftSavedAfterInsert = storedAfterInsert
+      && await waitUntil(view, `document.querySelector('[data-testid="draft-view"]')?.getAttribute("data-save-state") === "saved"`, 6000);
+    const sideCollapsed = draftSavedAfterInsert
+      && await clickTestId(view, "draft-side-toggle", 3000)
+      && await waitUntil(view, `document.querySelector('[data-testid="draft-side-toggle"]')?.getAttribute("aria-expanded") === "false" && !document.querySelector('.draft-side')`, 4000);
+    const sideRestored = sideCollapsed
+      && await clickTestId(view, "draft-side-toggle", 3000)
+      && await waitUntil(view, `document.querySelector('[data-testid="draft-side-toggle"]')?.getAttribute("aria-expanded") === "true" && Boolean(document.querySelector('.draft-side'))`, 4000);
+    draftDetail = { surface, typed, savedState, stored: text.includes("窗口里写的文案第一句"), widths, editorWide, draftDockBanner, draftDockInserted, storedAfterInsert, draftSavedAfterInsert, sideCollapsed, sideRestored };
+    draft = surface && Boolean(typed) && savedState && text.includes("窗口里写的文案第一句") && editorWide && draftDockBanner && draftDockInserted && storedAfterInsert && draftSavedAfterInsert && sideCollapsed && sideRestored;
     await shot("draft-wide");
   }
   observe("creative-draft", draft, draftDetail);
