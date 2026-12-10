@@ -83,10 +83,11 @@ export const zhCNDanmaku = {
 
   // ---- the settings page ----
   "dsettings.title": "弹幕",
-  "dsettings.lead": "弹幕来自弹弹play开放弹幕网络，仅供个人非商业使用。只会在你打开弹幕并正在看某一集时，请求这一集的弹幕。",
+  "dsettings.lead": "仅供个人非商业使用。只会在你打开弹幕并正在看某一集时，请求这一集的弹幕。",
   "dsettings.attribution": "弹幕来自弹弹play开放弹幕网络",
   "dsettings.enabled": "看视频时显示弹幕",
   "dsettings.enabledHint": "关闭时不会向网络请求任何弹幕。也可以在播放器里按键或点按钮开关。",
+  "dsettings.disabledNote": "当前已关闭弹幕显示，以下样式将在重新开启后生效。",
   "dsettings.display": "显示",
   "dsettings.opacity": "不透明度",
   "dsettings.size": "字号",
@@ -118,6 +119,7 @@ export const zhCNDanmaku = {
   "dsettings.blockPatterns": "屏蔽正则",
   "dsettings.blockPatternsHint": "每行一个正则表达式；匹配到就不显示。写得不对的一行不会被保存。",
   "dsettings.patternInvalid": "第 {line} 行不是有效的正则表达式：{pattern}",
+  "dsettings.ruleCount": "已配置 {count} 条",
   "dsettings.sources": "按来源开关",
   "dsettings.sourcesHint": "弹弹play把别的网站的弹幕也汇在一起，来源按发送者前缀分组。取过弹幕之后，这里会列出这一集用到的来源。",
   "dsettings.sourceOwn": "弹弹play",
@@ -135,6 +137,7 @@ export const zhCNDanmaku = {
   "dsettings.credentialsCleared": "已清除。",
   "dsettings.credentialsInvalid": "AppId 和 AppSecret 只由字母和数字（以及 - 和 _）组成。",
   "dsettings.cache": "缓存",
+  "dsettings.cacheLabel": "本地弹幕缓存",
   "dsettings.cacheHint": "取过的弹幕按剧集缓存在本机：连载中的一小时，一般的六小时，完结一年以上的三天。",
   "dsettings.cacheClear": "清空弹幕缓存",
   "dsettings.cacheCleared": "已清空 {count} 集的缓存。",

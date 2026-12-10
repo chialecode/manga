@@ -199,4 +199,27 @@ describe("the voice transcription settings page (AT-76)", () => {
     fireEvent.click(screen.getByTestId("dictionary-import"));
     await waitFor(() => expect(errors.at(-1)).toBe("这部作品还没有关联资料来源，先在作品主页关联。"));
   });
+
+  it("filters dictionary terms by search query and category pill", async () => {
+    const terms = [
+      term("t1", "绫波丽", "metadata:bangumi:character:7"),
+      term("t2", "林原惠美", "manual", { category: "actor" }),
+    ];
+    installHost({
+      "dictionary.prompt": () => prompt(),
+      "dictionary.list": () => ({ terms }),
+    });
+    render(<Harness saved={[]} />);
+    await waitFor(() => expect(screen.getByTestId("dictionary-term-t1")).toBeTruthy());
+    expect(screen.getByTestId("dictionary-term-t2")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("dictionary-filter-actor"));
+    expect(screen.queryByTestId("dictionary-term-t1")).toBeNull();
+    expect(screen.getByTestId("dictionary-term-t2")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("dictionary-filter-all"));
+    fireEvent.change(screen.getByTestId("dictionary-search"), { target: { value: "绫波" } });
+    expect(screen.getByTestId("dictionary-term-t1")).toBeTruthy();
+    expect(screen.queryByTestId("dictionary-term-t2")).toBeNull();
+  });
 });

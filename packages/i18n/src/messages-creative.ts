@@ -193,7 +193,7 @@ export const zhCNCreative = {
 
   // ---- settings: voice transcription ----
   "voice.title": "语音转录",
-  "voice.hint": "录音的转写、整理与词典集中在这里。录音只发给转录连接，不会发给文本模型；每个连接可以单独设置词典提示的长度。",
+  "voice.hint": "听写、本地离线模型、转录连接、朗读、声音采集与词典集中在这里。本地模型离线运行；仅在选用远端连接或开启润色时发送对应内容。",
   "voice.connection": "转录连接",
   "voice.connectionNone": "还没有转录连接。在“模型连接”里添加一个用途为转录的连接。",
   "voice.connectionOpen": "去模型连接",

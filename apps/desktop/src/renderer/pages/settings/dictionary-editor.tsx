@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Ban, Check, Pencil, Trash2 } from "lucide-react";
 import {
   DICTIONARY_CATEGORIES,
@@ -9,6 +9,7 @@ import {
 import type { MessageKey, Translator } from "@manga/i18n";
 import { useAsyncGuard } from "../../hooks/use-async-guard.ts";
 import { asArray, attempt } from "../../lib/api.ts";
+import { isImeEvent } from "../../lib/ime.ts";
 import { WorkPicker } from "../../components/work-picker.tsx";
 import { SettingsEmpty } from "./rows.tsx";
 
@@ -34,6 +35,14 @@ export function sourceCategory(source: string): string | null {
   return parts[0] === "metadata" && parts[2] ? parts[2] : null;
 }
 
+function effectiveCategory(item: DictionaryTerm): DictionaryCategory | null {
+  if (item.category) return item.category;
+  const src = sourceCategory(item.source);
+  if (src === "character" || src === "actor" || src === "work" || src === "term" || src === "other") return src;
+  if (src === "person") return "other";
+  return null;
+}
+
 function parseCommaList(raw: string): string[] {
   return raw
     .split(/[,，\n]/)
@@ -46,8 +55,8 @@ function categoryLabel(t: T, category: DictionaryCategory): string {
 }
 
 /**
- * The voice dictionary (A-66, X1, H1): global and per-work terms, aliases, categories, disabled toggle, blocked forms,
- * batch import, Bangumi detail enrichment with cancellation, and learned-from-edit suggestions.
+ * The voice dictionary (A-66, X1, H1): global and per-work terms, aliases, categories, search & category filters,
+ * disabled toggle, blocked forms, batch import, Bangumi detail enrichment with cancellation, and learned suggestions.
  */
 export function DictionaryEditor(props: {
   t: T;
@@ -62,6 +71,9 @@ export function DictionaryEditor(props: {
   const [workId, setWorkId] = useState<string | null>(props.initialWorkId ?? null);
   const [terms, setTerms] = useState<DictionaryTerm[] | null>(null);
   const [suggestions, setSuggestions] = useState<DictionarySuggestionItem[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState<"all" | DictionaryCategory>("all");
+  const composingRef = useRef(false);
   const [draft, setDraft] = useState<{ term: string; heard: string; category: string; aliases: string; blocked: string }>({
     term: "",
     heard: "",
@@ -135,6 +147,8 @@ export function DictionaryEditor(props: {
 
   useEffect(() => {
     setTerms(null);
+    setSearchQuery("");
+    setCategoryFilter("all");
     void load();
   }, [load]);
 
@@ -155,6 +169,18 @@ export function DictionaryEditor(props: {
     });
     return () => { off?.(); };
   }, [load, workId]);
+
+  const filteredTerms = useMemo(() => {
+    if (!terms) return null;
+    const needle = searchQuery.trim().toLowerCase();
+    return terms.filter((item) => {
+      if (categoryFilter !== "all" && effectiveCategory(item) !== categoryFilter) return false;
+      if (!needle) return true;
+      const aliasText = asArray<{ alias: string }>(item.aliases).map((entry) => entry.alias).join(" ");
+      const blockedText = asArray<string>(item.blocked).join(" ");
+      return `${item.term} ${item.heard ?? ""} ${aliasText} ${blockedText}`.toLowerCase().includes(needle);
+    });
+  }, [terms, searchQuery, categoryFilter]);
 
   async function run(commandId: string, input: Record<string, unknown>): Promise<boolean> {
     if (busy) return false;
@@ -281,30 +307,51 @@ export function DictionaryEditor(props: {
     }
   }
 
+  const filterActive = searchQuery.trim() !== "" || categoryFilter !== "all";
+
   return (
     <div className="dictionary-editor" data-testid="dictionary-editor">
-      <div className="dictionary-scope" role="group" aria-label={t("voice.dictionary")}>
-        <button type="button" className="secondary-button" aria-pressed={scope === "global"} data-testid="dictionary-scope-global" onClick={() => setScope("global")}>{t("voice.dictionary.global")}</button>
-        <button type="button" className="secondary-button" aria-pressed={scope === "work"} data-testid="dictionary-scope-work" onClick={() => setScope("work")}>{t("voice.dictionary.work")}</button>
-        {scope === "work" ? <WorkPicker t={t} value={workId} onChange={setWorkId} label={t("voice.dictionary.pickWork")} placeholder={t("voice.dictionary.pickWork")} testId="dictionary-work" /> : null}
-        {scope === "work" && removed.length ? (
-          <select aria-label={t("voice.dictionary.removedWorks")} data-testid="dictionary-removed" value={removed.some((item) => item.workId === workId) ? workId ?? "" : ""} onChange={(event) => setWorkId(event.target.value || null)}>
-            <option value="">{t("voice.dictionary.removedWorks")}</option>
-            {removed.map((item) => <option key={item.workId} value={item.workId}>{t("voice.dictionary.removedOption", { title: item.title, count: item.terms })}</option>)}
-          </select>
+      <div className="svoice-dict-bar">
+        <div className="svoice-dict-scope">
+          <div className="svoice-segmented" role="group" aria-label={t("voice.dictionary")}>
+            <button type="button" className="settings-pill" aria-pressed={scope === "global"} data-testid="dictionary-scope-global" onClick={() => setScope("global")}>{t("voice.dictionary.global")}</button>
+            <button type="button" className="settings-pill" aria-pressed={scope === "work"} data-testid="dictionary-scope-work" onClick={() => setScope("work")}>{t("voice.dictionary.work")}</button>
+          </div>
+          {scope === "work" ? <WorkPicker t={t} value={workId} onChange={setWorkId} label={t("voice.dictionary.pickWork")} placeholder={t("voice.dictionary.pickWork")} testId="dictionary-work" /> : null}
+          {scope === "work" && removed.length ? (
+            <select aria-label={t("voice.dictionary.removedWorks")} data-testid="dictionary-removed" value={removed.some((item) => item.workId === workId) ? workId ?? "" : ""} onChange={(event) => setWorkId(event.target.value || null)}>
+              <option value="">{t("voice.dictionary.removedWorks")}</option>
+              {removed.map((item) => <option key={item.workId} value={item.workId}>{t("voice.dictionary.removedOption", { title: item.title, count: item.terms })}</option>)}
+            </select>
+          ) : null}
+        </div>
+        {ready ? (
+          <div className="svoice-dict-tools">
+            <button type="button" className="secondary-button btn-sm" data-testid="dictionary-batch-toggle" aria-expanded={batchOpen} onClick={() => setBatchOpen((open) => !open)}>{t("voice.dictionary.batchToggle")}</button>
+            {scope === "work" ? (
+              <>
+                <button type="button" className="secondary-button btn-sm" data-testid="dictionary-import" title={t("voice.dictionary.importHint")} disabled={busy} onClick={() => void importFromSource()}>{t("voice.dictionary.import")}</button>
+                <button type="button" className="secondary-button btn-sm" data-testid="dictionary-import-enrich" disabled={busy} onClick={() => void importFromSource({ enrichDetails: true })}>{t("voice.dictionary.enrich")}</button>
+                <button type="button" className="secondary-button btn-sm" data-testid="dictionary-import-refresh" disabled={busy} onClick={() => void importFromSource({ enrichDetails: true, refresh: true })}>{t("voice.dictionary.refresh")}</button>
+              </>
+            ) : null}
+          </div>
         ) : null}
       </div>
 
       {suggestions.length > 0 ? (
-        <div className="dictionary-suggestions" data-testid="dictionary-suggestions">
-          <strong>{t("voice.dictionary.suggestionsTitle")}</strong>
-          <ul className="msettings-list">
+        <div className="settings-callout settings-callout-info svoice-suggestions" data-testid="dictionary-suggestions">
+          <div className="svoice-suggestions-head">
+            <strong>{t("voice.dictionary.suggestionsTitle")}</strong>
+            <span className="chip chip-accent">{suggestions.length}</span>
+          </div>
+          <ul className="svoice-suggestions-list">
             {suggestions.map((item) => (
-              <li key={item.id} className="msettings-row" data-testid={`dictionary-suggestion-${item.id}`}>
+              <li key={item.id} className="svoice-suggestions-row" data-testid={`dictionary-suggestion-${item.id}`}>
                 <span>{t("voice.dictionary.suggestionRow", { heard: item.heard, term: item.term })}</span>
                 <span className="msettings-actions">
-                  <button type="button" className="secondary-button" data-testid={`dictionary-suggestion-accept-${item.id}`} disabled={busy} onClick={() => void decideSuggestion(item.id, "accept")}>{t("voice.dictionary.suggestionAccept")}</button>
-                  <button type="button" className="link-button" data-testid={`dictionary-suggestion-ignore-${item.id}`} disabled={busy} onClick={() => void decideSuggestion(item.id, "ignore")}>{t("voice.dictionary.suggestionIgnore")}</button>
+                  <button type="button" className="secondary-button btn-sm" data-testid={`dictionary-suggestion-accept-${item.id}`} disabled={busy} onClick={() => void decideSuggestion(item.id, "accept")}>{t("voice.dictionary.suggestionAccept")}</button>
+                  <button type="button" className="ghost-button btn-sm" data-testid={`dictionary-suggestion-ignore-${item.id}`} disabled={busy} onClick={() => void decideSuggestion(item.id, "ignore")}>{t("voice.dictionary.suggestionIgnore")}</button>
                 </span>
               </li>
             ))}
@@ -314,37 +361,31 @@ export function DictionaryEditor(props: {
 
       {!ready ? <SettingsEmpty text={t("voice.dictionary.noWork")} testId="dictionary-no-work" /> : (
         <>
-          <form className="dictionary-add" onSubmit={(event) => { event.preventDefault(); void add(); }}>
-            <input data-testid="dictionary-term" aria-label={t("voice.dictionary.term")} placeholder={t("voice.dictionary.term")} maxLength={128} value={draft.term} onChange={(event) => setDraft({ ...draft, term: event.target.value })} />
-            <input data-testid="dictionary-heard" aria-label={t("voice.dictionary.heard")} placeholder={t("voice.dictionary.heard")} maxLength={128} value={draft.heard} onChange={(event) => setDraft({ ...draft, heard: event.target.value })} />
-            <button type="submit" className="primary-button" data-testid="dictionary-add" disabled={busy || !draft.term.trim()}>{t("voice.dictionary.add")}</button>
-            <button type="button" className="secondary-button" data-testid="dictionary-batch-toggle" aria-expanded={batchOpen} onClick={() => setBatchOpen((open) => !open)}>{t("voice.dictionary.batchToggle")}</button>
-            {scope === "work" ? (
-              <>
-                <button type="button" className="secondary-button" data-testid="dictionary-import" title={t("voice.dictionary.importHint")} disabled={busy} onClick={() => void importFromSource()}>{t("voice.dictionary.import")}</button>
-                <button type="button" className="secondary-button" data-testid="dictionary-import-enrich" disabled={busy} onClick={() => void importFromSource({ enrichDetails: true })}>{t("voice.dictionary.enrich")}</button>
-                <button type="button" className="secondary-button" data-testid="dictionary-import-refresh" disabled={busy} onClick={() => void importFromSource({ enrichDetails: true, refresh: true })}>{t("voice.dictionary.refresh")}</button>
-              </>
-            ) : null}
-            <div className="dictionary-extra">
+          <form className="svoice-dict-form" onSubmit={(event) => { event.preventDefault(); void add(); }}>
+            <div className="svoice-dict-form-primary">
+              <input type="text" data-testid="dictionary-term" aria-label={t("voice.dictionary.term")} placeholder={t("voice.dictionary.term")} maxLength={128} value={draft.term} onChange={(event) => setDraft({ ...draft, term: event.target.value })} />
+              <input type="text" data-testid="dictionary-heard" aria-label={t("voice.dictionary.heard")} placeholder={t("voice.dictionary.heard")} maxLength={128} value={draft.heard} onChange={(event) => setDraft({ ...draft, heard: event.target.value })} />
+              <button type="submit" className="primary-button btn-sm" data-testid="dictionary-add" disabled={busy || !draft.term.trim()}>{t("voice.dictionary.add")}</button>
+            </div>
+            <div className="svoice-dict-form-extra">
               <select aria-label={t("voice.dictionary.category")} data-testid="dictionary-category" value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value })}>
                 <option value="">{t("voice.dictionary.category.none")}</option>
                 {DICTIONARY_CATEGORIES.map((cat) => <option key={cat} value={cat}>{categoryLabel(t, cat)}</option>)}
               </select>
-              <input data-testid="dictionary-aliases" aria-label={t("voice.dictionary.aliases")} placeholder={t("voice.dictionary.aliases")} value={draft.aliases} onChange={(event) => setDraft({ ...draft, aliases: event.target.value })} />
-              <input data-testid="dictionary-blocked" aria-label={t("voice.dictionary.blocked")} placeholder={t("voice.dictionary.blocked")} value={draft.blocked} onChange={(event) => setDraft({ ...draft, blocked: event.target.value })} />
+              <input type="text" data-testid="dictionary-aliases" aria-label={t("voice.dictionary.aliases")} placeholder={t("voice.dictionary.aliases")} value={draft.aliases} onChange={(event) => setDraft({ ...draft, aliases: event.target.value })} />
+              <input type="text" data-testid="dictionary-blocked" aria-label={t("voice.dictionary.blocked")} placeholder={t("voice.dictionary.blocked")} value={draft.blocked} onChange={(event) => setDraft({ ...draft, blocked: event.target.value })} />
             </div>
           </form>
 
           {enriching ? (
-            <div className="msettings-actions" role="status" data-testid="dictionary-import-progress">
-              <span className="detail-muted">{t("voice.dictionary.importProgress", { done: enriching.done, total: enriching.total })}</span>
-              <button type="button" className="secondary-button" data-testid="dictionary-import-cancel" onClick={() => void cancelEnrich()}>{t("voice.dictionary.cancelImport")}</button>
+            <div className="settings-callout settings-callout-info" role="status" data-testid="dictionary-import-progress">
+              <span>{t("voice.dictionary.importProgress", { done: enriching.done, total: enriching.total })}</span>
+              <button type="button" className="secondary-button btn-sm" data-testid="dictionary-import-cancel" onClick={() => void cancelEnrich()}>{t("voice.dictionary.cancelImport")}</button>
             </div>
           ) : null}
 
           {batchOpen ? (
-            <div className="dictionary-batch msettings-subgroup" data-testid="dictionary-batch">
+            <div className="svoice-dict-batch" data-testid="dictionary-batch">
               <p className="detail-muted">{t("voice.dictionary.batchHint")}</p>
               <textarea
                 data-testid="dictionary-batch-text"
@@ -358,47 +399,125 @@ export function DictionaryEditor(props: {
                   <option value="">{t("voice.dictionary.category.none")}</option>
                   {DICTIONARY_CATEGORIES.map((cat) => <option key={cat} value={cat}>{categoryLabel(t, cat)}</option>)}
                 </select>
-                <button type="button" className="primary-button" data-testid="dictionary-batch-submit" disabled={busy || !batchText.trim()} onClick={() => void submitBatch()}>{t("voice.dictionary.batchSubmit")}</button>
-                <button type="button" className="secondary-button" onClick={() => setBatchOpen(false)}>{t("voice.dictionary.cancel")}</button>
+                <button type="button" className="primary-button btn-sm" data-testid="dictionary-batch-submit" disabled={busy || !batchText.trim()} onClick={() => void submitBatch()}>{t("voice.dictionary.batchSubmit")}</button>
+                <button type="button" className="secondary-button btn-sm" onClick={() => setBatchOpen(false)}>{t("voice.dictionary.cancel")}</button>
               </div>
             </div>
           ) : null}
 
-          {terms === null ? null : terms.length === 0 ? <SettingsEmpty text={t("voice.dictionary.empty")} testId="dictionary-empty" /> : (
-            <ul className="dictionary-list" data-testid="dictionary-list">
-              {terms.map((item) => {
+          {terms !== null && terms.length > 0 ? (
+            <div className="settings-toolbar" data-testid="dictionary-toolbar">
+              <input
+                type="search"
+                className="settings-toolbar-search"
+                data-testid="dictionary-search"
+                aria-label={t("voice.dictionary.search")}
+                placeholder={t("voice.dictionary.search")}
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                onCompositionStart={() => { composingRef.current = true; }}
+                onCompositionEnd={() => { composingRef.current = false; }}
+                onKeyDown={(event) => {
+                  if (isImeEvent(event, composingRef.current)) return;
+                  if (event.key === "Escape" && searchQuery) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setSearchQuery("");
+                  }
+                }}
+              />
+              <div className="settings-toolbar-pills" role="group" aria-label={t("voice.dictionary.category")}>
+                <button
+                  type="button"
+                  className="settings-pill"
+                  data-testid="dictionary-filter-all"
+                  aria-pressed={categoryFilter === "all"}
+                  onClick={() => setCategoryFilter("all")}
+                >
+                  {t("voice.dictionary.filterAll")}
+                </button>
+                {DICTIONARY_CATEGORIES.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    className="settings-pill"
+                    data-testid={`dictionary-filter-${cat}`}
+                    aria-pressed={categoryFilter === cat}
+                    onClick={() => setCategoryFilter(cat)}
+                  >
+                    {categoryLabel(t, cat)}
+                  </button>
+                ))}
+              </div>
+              <span className="settings-toolbar-count" data-testid="dictionary-count">
+                {filterActive
+                  ? t("voice.dictionary.filteredCount", { shown: filteredTerms?.length ?? 0, total: terms.length })
+                  : t("voice.dictionary.count", { count: terms.length })}
+              </span>
+            </div>
+          ) : null}
+
+          {terms === null ? null : terms.length === 0 ? (
+            <SettingsEmpty text={t("voice.dictionary.empty")} testId="dictionary-empty" />
+          ) : filteredTerms && filteredTerms.length === 0 ? (
+            <div className="svoice-filter-empty" role="status" data-testid="dictionary-filter-empty">
+              <span>{t("voice.dictionary.filterEmpty")}</span>
+              <button
+                type="button"
+                className="ghost-button btn-sm"
+                data-testid="dictionary-filter-clear"
+                onClick={() => { setSearchQuery(""); setCategoryFilter("all"); }}
+              >
+                {t("voice.dictionary.clearFilter")}
+              </button>
+            </div>
+          ) : (
+            <ul className="svoice-dict-list" data-testid="dictionary-list">
+              {(filteredTerms ?? []).map((item) => {
                 const srcCategory = sourceCategory(item.source);
                 const open = editing?.id === item.id;
                 const aliasList = asArray<{ alias: string; kind: DictionaryAliasKind }>(item.aliases).map((entry) => entry.alias);
                 const blockedList = asArray<string>(item.blocked);
                 const isDisabled = item.disabled === true;
                 return (
-                  <li key={item.id} data-testid={`dictionary-term-${item.id}`} data-auto={item.auto ? "true" : "false"} data-disabled={isDisabled ? "true" : "false"}>
+                  <li
+                    key={item.id}
+                    className="svoice-dict-row"
+                    data-testid={`dictionary-term-${item.id}`}
+                    data-auto={item.auto ? "true" : "false"}
+                    data-disabled={isDisabled ? "true" : "false"}
+                  >
                     {open ? (
-                      <form className="dictionary-edit" onSubmit={(event) => { event.preventDefault(); void saveEdit(); }}>
-                        <input data-testid="dictionary-edit-term" aria-label={t("voice.dictionary.term")} maxLength={128} value={editing.term} onChange={(event) => setEditing({ ...editing, term: event.target.value })} />
-                        <input data-testid="dictionary-edit-heard" aria-label={t("voice.dictionary.heard")} maxLength={128} value={editing.heard} onChange={(event) => setEditing({ ...editing, heard: event.target.value })} />
+                      <form className="svoice-dict-edit" onSubmit={(event) => { event.preventDefault(); void saveEdit(); }}>
+                        <input type="text" data-testid="dictionary-edit-term" aria-label={t("voice.dictionary.term")} maxLength={128} value={editing.term} onChange={(event) => setEditing({ ...editing, term: event.target.value })} />
+                        <input type="text" data-testid="dictionary-edit-heard" aria-label={t("voice.dictionary.heard")} maxLength={128} value={editing.heard} onChange={(event) => setEditing({ ...editing, heard: event.target.value })} />
                         <select aria-label={t("voice.dictionary.category")} data-testid="dictionary-edit-category" value={editing.category} onChange={(event) => setEditing({ ...editing, category: event.target.value })}>
                           <option value="">{t("voice.dictionary.category.none")}</option>
                           {DICTIONARY_CATEGORIES.map((cat) => <option key={cat} value={cat}>{categoryLabel(t, cat)}</option>)}
                         </select>
-                        <input data-testid="dictionary-edit-aliases" aria-label={t("voice.dictionary.aliases")} placeholder={t("voice.dictionary.aliases")} value={editing.aliases} onChange={(event) => setEditing({ ...editing, aliases: event.target.value })} />
-                        <input data-testid="dictionary-edit-blocked" aria-label={t("voice.dictionary.blocked")} placeholder={t("voice.dictionary.blocked")} value={editing.blocked} onChange={(event) => setEditing({ ...editing, blocked: event.target.value })} />
-                        <button type="submit" className="primary-button" data-testid="dictionary-edit-save" disabled={busy || !editing.term.trim()}>{t("voice.dictionary.save")}</button>
-                        <button type="button" className="secondary-button" onClick={() => setEditing(null)}>{t("voice.dictionary.cancel")}</button>
-                        {item.auto ? <span className="detail-muted">{t("voice.dictionary.editedManual")}</span> : null}
+                        <input type="text" data-testid="dictionary-edit-aliases" aria-label={t("voice.dictionary.aliases")} placeholder={t("voice.dictionary.aliases")} value={editing.aliases} onChange={(event) => setEditing({ ...editing, aliases: event.target.value })} />
+                        <input type="text" data-testid="dictionary-edit-blocked" aria-label={t("voice.dictionary.blocked")} placeholder={t("voice.dictionary.blocked")} value={editing.blocked} onChange={(event) => setEditing({ ...editing, blocked: event.target.value })} />
+                        <div className="svoice-dict-edit-actions">
+                          <button type="submit" className="primary-button btn-sm" data-testid="dictionary-edit-save" disabled={busy || !editing.term.trim()}>{t("voice.dictionary.save")}</button>
+                          <button type="button" className="secondary-button btn-sm" onClick={() => setEditing(null)}>{t("voice.dictionary.cancel")}</button>
+                          {item.auto ? <span className="detail-muted">{t("voice.dictionary.editedManual")}</span> : null}
+                        </div>
                       </form>
                     ) : (
                       <>
-                        <strong>{item.term}</strong>
-                        {item.heard ? <span className="detail-muted">{` ← ${item.heard}`}</span> : null}
-                        {aliasList.length > 0 ? <span className="detail-muted" data-testid={`dictionary-aliases-${item.id}`}>{` · ${aliasList.join(", ")}`}</span> : null}
-                        {blockedList.length > 0 ? <span className="chip" data-testid={`dictionary-blocked-${item.id}`}>{t("voice.dictionary.blockedBadge", { list: blockedList.join(", ") })}</span> : null}
-                        {item.category && !srcCategory ? <span className="chip">{categoryLabel(t, item.category)}</span> : null}
-                        {isDisabled ? <span className="chip" data-testid={`dictionary-disabled-${item.id}`}>{t("voice.dictionary.disabledBadge")}</span> : null}
-                        <span className={`chip${item.auto ? " chip-info" : ""}`} data-testid={`dictionary-source-${item.id}`}>
-                          {item.auto ? `${t("voice.dictionary.auto")}${srcCategory ? ` · ${t(`voice.dictionary.source.${srcCategory}` as "voice.dictionary.source.work")}` : ""}` : t("voice.dictionary.manual")}
-                        </span>
+                        <div className="svoice-dict-row-main">
+                          <strong>{item.term}</strong>
+                          {item.heard ? <span className="detail-muted">{`← ${item.heard}`}</span> : null}
+                          {aliasList.length > 0 ? <span className="detail-muted" data-testid={`dictionary-aliases-${item.id}`}>{`· ${aliasList.join(", ")}`}</span> : null}
+                        </div>
+                        <div className="svoice-dict-row-badges">
+                          {blockedList.length > 0 ? <span className="chip chip-warn" data-testid={`dictionary-blocked-${item.id}`}>{t("voice.dictionary.blockedBadge", { list: blockedList.join(", ") })}</span> : null}
+                          {item.category && !srcCategory ? <span className="chip chip-neutral">{categoryLabel(t, item.category)}</span> : null}
+                          {isDisabled ? <span className="chip chip-neutral" data-testid={`dictionary-disabled-${item.id}`}>{t("voice.dictionary.disabledBadge")}</span> : null}
+                          <span className={`chip ${item.auto ? "chip-accent" : "chip-neutral"}`} data-testid={`dictionary-source-${item.id}`}>
+                            {item.auto ? `${t("voice.dictionary.auto")}${srcCategory ? ` · ${t(`voice.dictionary.source.${srcCategory}` as "voice.dictionary.source.work")}` : ""}` : t("voice.dictionary.manual")}
+                          </span>
+                        </div>
                         <span className="dictionary-actions">
                           <button
                             type="button"
@@ -429,7 +548,7 @@ export function DictionaryEditor(props: {
                           >
                             <Pencil size={15} />
                           </button>
-                          <button type="button" className="icon-button" aria-label={t("voice.dictionary.remove")} title={t("voice.dictionary.remove")} data-testid={`dictionary-remove-${item.id}`} disabled={busy} onClick={() => void run("dictionary.remove", { termId: item.id })}><Trash2 size={15} /></button>
+                          <button type="button" className="icon-button svoice-danger-icon" aria-label={t("voice.dictionary.remove")} title={t("voice.dictionary.remove")} data-testid={`dictionary-remove-${item.id}`} disabled={busy} onClick={() => void run("dictionary.remove", { termId: item.id })}><Trash2 size={15} /></button>
                         </span>
                       </>
                     )}

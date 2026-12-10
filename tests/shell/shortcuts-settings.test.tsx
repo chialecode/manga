@@ -156,6 +156,29 @@ describe("Settings › Shortcuts (AT-90)", () => {
   it("starts from the defaults of the table", () => {
     expect(resolveKeys(null)["video.customRate"]).toEqual(["R"]);
   });
+
+  it("filters shortcuts by search text, group pills, and modified-only toggle while defaulting to all groups mounted", async () => {
+    installStore();
+    render(<Harness />);
+    fireEvent.click(screen.getByTestId("shortcuts-filter-comic"));
+    expect(screen.getByTestId("shortcuts-comic")).toBeTruthy();
+    expect(screen.queryByTestId("shortcuts-video")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("shortcuts-filter-all"));
+    expect(screen.getByTestId("shortcuts-video")).toBeTruthy();
+
+    fireEvent.change(screen.getByTestId("shortcuts-search"), { target: { value: "自定义倍速" } });
+    expect(screen.getByTestId("key-row-video.customRate")).toBeTruthy();
+    expect(screen.queryByTestId("key-row-video.mute")).toBeNull();
+    fireEvent.keyDown(screen.getByTestId("shortcuts-search"), { key: "Escape" });
+    expect(screen.getByTestId("key-row-video.mute")).toBeTruthy();
+
+    add("video.customRate", "y");
+    await waitFor(() => expect(chords("video.customRate")).toEqual(["R", "Y"]));
+    fireEvent.click(screen.getByTestId("shortcuts-filter-modified"));
+    expect(screen.getByTestId("key-row-video.customRate")).toBeTruthy();
+    expect(screen.queryByTestId("key-row-video.mute")).toBeNull();
+  });
 });
 
 function RateHarness(props: { start: number[]; onChange?: (rates: number[]) => void }) {

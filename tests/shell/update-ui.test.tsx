@@ -335,4 +335,16 @@ describe("Section 6 UI: About MANGA, Settings › Update, Top-Bar Ready Banner &
     fireEvent.click(screen.getByTestId("update-just-updated-dismiss"));
     await waitFor(() => expect(screen.queryByTestId("update-just-updated")).toBeNull());
   });
+
+  it("renders Appearance with light/dark preview cards (Q-08), preserves appearance-theme, and jumps to Reading settings", async () => {
+    installHost({ facets: FACETS, channel: "release" });
+    render(<App />);
+    fireEvent.click(await screen.findByTestId("nav-settings"));
+    fireEvent.click(await screen.findByTestId("settings-nav-appearance"));
+    expect(await screen.findByTestId("appearance-card-light")).toBeTruthy();
+    expect(screen.getByTestId("appearance-card-dark").getAttribute("aria-disabled")).toBe("true");
+    expect((screen.getByTestId("appearance-theme") as HTMLSelectElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("appearance-goto-reading"));
+    expect(await screen.findByTestId("settings-page-reading")).toBeTruthy();
+  });
 });
