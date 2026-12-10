@@ -254,10 +254,13 @@
 .modal-dialog.connection-dialog .settings-unit-input:has(input[aria-invalid="true"]) {
   border-color: var(--color-danger-text);
 }
-.modal-dialog.connection-dialog .settings-unit-input input {
+.modal-dialog.connection-dialog .msettings-field .settings-unit-input input {
   width: auto;
-  flex: 1 1 0;
   min-width: 0;
+  flex: 1 1 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   text-align: left;
   padding: 0 10px;
 }
@@ -279,6 +282,18 @@
   font-size: 12px;
   cursor: pointer;
   transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+.modal-dialog.connection-dialog .msettings-field .conn-pill-check input[type="checkbox"],
+.quick-form .conn-pill-check input[type="checkbox"] {
+  width: auto;
+  min-width: 0;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  flex: 0 0 auto;
 }
 .conn-pill-check:has(input:checked) {
   border-color: var(--color-accent);
