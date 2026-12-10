@@ -27,10 +27,12 @@ overrides:
   "undici@6": "6.29.1"
   "undici@7": "7.30.2"
   "ip-address@10": "10.7.6"
-  # GHSA-g3hv-75wg-m249 (minimatch < 11.0.1) and GHSA-3g3m-2fjr-6pw4 (glob 9 to 14.0.1), build-time only
-  # (electron packaging and asar). Dependency audit 2026-11-24.
-  "minimatch@9": "11.0.8"
-  "minimatch@10": "11.0.8"
+  # GHSA-g3hv-75wg-m249 (minimatch < 11.0.1), GHSA-3924-r96c-gp9w (minimatch < 11.0.10; Closes #221),
+  # and GHSA-3g3m-2fjr-6pw4 (glob 9 to 14.0.1), build-time only (electron packaging and asar).
+  # minimatch updated 2026-12-10 (11.0.10 published 2026-11-30T19:39Z, >= 7 days old; 11.0.11/11.0.12 are < 7 days old).
+  "minimatch@9": "11.0.10"
+  "minimatch@10": "11.0.10"
+  "minimatch@11": "11.0.10"
   "glob@13": "14.0.6"
   # GHSA-238p-pmpm-9mq7 (katex < 0.18.2) via micromark-extension-llm-math; deduplicates transitive katex to 0.19.1.
   "katex": "0.19.1"
@@ -45,3 +47,6 @@ overrides:
   "terser@5": "5.51.4"
   # GHSA-ph3c-p786-j4rp (tar < 7.5.24 via app-builder-lib/node-gyp; tar@8 drops writable-stream extract needed by node-gyp).
   "tar@7": "7.5.24"
+  # Security fixes for transitive dependencies (dependency audit 2026-12-10; >= 7 days old).
+  # GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff (css-what < 8.1.0 via linkedom/css-select; supersedes #234).
+  "css-what@8": "8.1.0"
