@@ -222,7 +222,7 @@ describe("the conversations category in the records page", () => {
   it("tells when a task kept a conversation, and keeps the ones that could be deleted deleted", async () => {
     installHost({
       "conversation.list": () => ({ items: [row("a"), row("b", { running: true })], total: 2 }),
-      "conversation.delete": () => ({ removed: ["a"], skipped: [{ sessionId: "b", reason: "running" }], counts: {}, replaced: {} }),
+      "conversation.delete": () => ({ removed: ["a"], skipped: [{ sessionId: "b", reason: "running" }], counts: {} }),
     });
     const handlers = page();
     await openConversations();
@@ -317,7 +317,7 @@ describe("the dock after its conversation was deleted", () => {
     const before = host.of("conversation.current").length;
 
     current = "ses-new";
-    host.notify({ topic: "conversation.deleted", payload: { sessionIds: ["ses-old"], replaced: { "": { sessionId: "ses-new" } } } });
+    host.notify({ topic: "conversation.deleted", payload: { sessionIds: ["ses-old"] } });
     await waitFor(() => expect(host.of("conversation.current").length).toBeGreaterThan(before));
 
     const composer = within(screen.getByTestId("shell-dock")).getByTestId("agent-composer");
@@ -346,7 +346,7 @@ describe("the dock after its conversation was deleted", () => {
     const before = host.of("conversation.current").length;
 
     current = null;
-    host.notify({ topic: "conversation.deleted", payload: { sessionIds: ["ses-only"], replaced: {} } });
+    host.notify({ topic: "conversation.deleted", payload: { sessionIds: ["ses-only"] } });
     await waitFor(() => expect(host.of("conversation.current").length).toBeGreaterThan(before));
     // No replacement session is eagerly created after deleting the last conversation.
     expect(host.of("conversation.new")).toHaveLength(0);
@@ -404,7 +404,7 @@ describe("the dock after its conversation was deleted", () => {
 
     const before = host.of("conversation.current").filter((call) => call.input.contextId === "prj_1").length;
     projectCurrent = null;
-    host.notify({ topic: "conversation.deleted", payload: { sessionIds: ["ses-prj-1"], replaced: {} } });
+    host.notify({ topic: "conversation.deleted", payload: { sessionIds: ["ses-prj-1"] } });
     await waitFor(() => expect(host.of("conversation.current").filter((call) => call.input.contextId === "prj_1").length).toBeGreaterThan(before));
     // Deleting the project's last conversation must not respawn an empty project session.
     expect(host.of("session.open").filter((call) => call.input.kind === "project")).toHaveLength(0);

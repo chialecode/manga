@@ -73,8 +73,6 @@ export async function settle() {
 /**
  * Switches the right dock to one of its flat equal-footing peer tabs (`全部` / `笔记` / `截图` / `片段` / `录音` / `对话`).
  */
-export function openDockKind(kind: "all" | "note" | "screenshot" | "clip" | "voice" | "chat" | "conversation") {
-  const dock = within(screen.getByTestId("shell-dock"));
-  const target = kind === "conversation" ? "chat" : kind;
-  fireEvent.click(dock.getByTestId(`dock-tab-${target}`));
+export function openDockKind(kind: "all" | "note" | "screenshot" | "clip" | "voice" | "chat") {
+  fireEvent.click(within(screen.getByTestId("shell-dock")).getByTestId(`dock-tab-${kind}`));
 }

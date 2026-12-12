@@ -35,8 +35,12 @@ export function useWorkDetail(workId: string, options: { metadata: boolean; voic
   const key = `${workId}\n${options.metadata}\n${options.voice}`;
   const [loaded, setLoaded] = useState<{ key: string; data: Loaded }>(() => ({ key, data: UNLOADED }));
   const token = useRef(0);
+  const latestKey = useRef(key);
+  latestKey.current = key;
 
   const reload = useCallback(async (): Promise<WorkDetail | null> => {
+    // A reload kept from a render of another work (a page action that finished after the switch) would take the current load's turn.
+    if (latestKey.current !== key) return null;
     const mine = ++token.current;
     const patch = (next: Partial<Loaded>) => {
       if (mine === token.current) setLoaded((prev) => ({ key, data: { ...(prev.key === key ? prev.data : UNLOADED), ...next } }));
