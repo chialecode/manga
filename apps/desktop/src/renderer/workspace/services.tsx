@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import type { ContextId, ConversationScope, ObjectListKind, SidebarOpen } from "@manga/contracts";
+import type { AcquisitionStatusFilter, ContextId, ConversationScope, ObjectListKind, SidebarOpen } from "@manga/contracts";
 import type { ShellPreference } from "@manga/contracts/reading";
 import type { SegmentAnchor } from "@manga/contracts/media";
 import type { Translator } from "@manga/i18n";
@@ -16,6 +16,14 @@ import type { usePackage } from "../hooks/use-package.ts";
 import type { useKeyBindings } from "../hooks/use-key-bindings.ts";
 import type { UpdateHandle } from "../hooks/use-update.ts";
 import type { ReadingStylePatch } from "@manga/contracts/reading";
+
+/** Navigation options for opening or filtering the Downloads tab. */
+export type DownloadsOpenOptions = {
+  filter?: AcquisitionStatusFilter;
+  workId?: string | null;
+  tab?: "tasks" | "search";
+  jobId?: string | null;
+};
 
 /** How an open is done: behind the tab in front (Ctrl + click, middle click), or as a tab of its own. */
 export type OpenOptions = { background?: boolean; mode?: "reuse" | "new"; title?: string };
@@ -60,7 +68,7 @@ export type Openers = {
   createObject(kind: ObjectListKind, projectId: string): Promise<boolean>;
   /** The search box (A-100), with a scope (a view of the rail) when it is asked from one; null searches everything, and none takes the view on screen. */
   search(query?: string, scope?: string | null): void;
-  downloads(): void;
+  downloads(options?: DownloadsOpenOptions): void;
   keys(): void;
   newTab(): void;
   reopenTab(): void;

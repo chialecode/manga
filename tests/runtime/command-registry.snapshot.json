@@ -10,6 +10,15 @@
       "noteContent": false
     },
     {
+      "commandId": "acquisition.addBatch",
+      "moduleId": "manga.acquisition",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
       "commandId": "acquisition.cancel",
       "moduleId": "manga.acquisition",
       "owner": true,
@@ -20,6 +29,24 @@
     },
     {
       "commandId": "acquisition.get",
+      "moduleId": "manga.acquisition",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
+      "commandId": "acquisition.getSettings",
+      "moduleId": "manga.acquisition",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
+      "commandId": "acquisition.inspect",
       "moduleId": "manga.acquisition",
       "owner": true,
       "agent": false,
@@ -91,6 +118,15 @@
       "noteContent": false
     },
     {
+      "commandId": "acquisition.revealEntry",
+      "moduleId": "manga.acquisition",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
       "commandId": "acquisition.select",
       "moduleId": "manga.acquisition",
       "owner": true,
@@ -101,6 +137,24 @@
     },
     {
       "commandId": "acquisition.setSeeding",
+      "moduleId": "manga.acquisition",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
+      "commandId": "acquisition.updateFiles",
+      "moduleId": "manga.acquisition",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
+      "commandId": "acquisition.updateSettings",
       "moduleId": "manga.acquisition",
       "owner": true,
       "agent": false,

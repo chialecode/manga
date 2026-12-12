@@ -5,7 +5,7 @@
 | 模块 ID / 产品名称 / 负责人 | `manga.acquisition` / 下载 / 开发者 |
 | 文档状态 / 实现状态 | 已实现并自检（产品验收 not-run，见[实现现状](../delivery/status.md)）；公网与真实资源未测（只在本机回环地址上测过），手动检查见[`needs-user` issue](https://github.com/chialecode/manga/issues?q=is%3Aissue+is%3Aopen+label%3Aneeds-user) |
 | 需求 / 设计依据 | ACQ-01、ACQ-02、ACQ-03、AT-42、AT-43、AT-46、AT-47、AT-56；[外部扩展设计](../design/external-providers-and-acquisition.md)、[数据与安全](../dev-rules/data-and-security.md) |
-| 包与公开入口 | `packages/app-core/src/acquisition/`（`service.ts` 任务与流水线、`files.ts` 发布与目标名、`engine-port.ts` 传输引擎接口、`locate-rqbit.ts` 二进制定位、`rqbit/` 受管 `rqbit` 客户端与子进程）；契约 `packages/contracts/src/acquisition.ts`；随包锁定 `scripts/tools/rqbit.lock.json`（`resources/rqbit/`）；命令 `acquisition.list`、`get`、`add`、`select`、`pause`、`resume`、`cancel`、`remove`、`retryPublish`、`retryImport`、`restart`、`setSeeding`；界面 `apps/desktop/src/renderer/pages/downloads/` |
+| 包与公开入口 | `packages/app-core/src/acquisition/`（`service.ts` 任务与流水线、`settings.ts` 宽容设置读写、`files.ts` 发布与目标名、`engine-port.ts` 传输引擎接口、`locate-rqbit.ts` 二进制定位、`rqbit/` 受管 `rqbit` 客户端、子进程与公共 Tracker 目录 `trackers.ts`）；契约 `packages/contracts/src/acquisition.ts`、`inputs-acquisition.ts`；随包锁定 `scripts/tools/rqbit.lock.json`（`resources/rqbit/`）；命令 `acquisition.list`、`get`、`add`、`addBatch`、`select`、`updateFiles`、`pause`、`resume`、`cancel`、`remove`、`retryPublish`、`retryImport`、`restart`、`setSeeding`、`inspect`、`getSettings`、`updateSettings`、`revealEntry`；界面 `apps/desktop/src/renderer/pages/downloads/` 与 `apps/desktop/src/renderer/pages/settings/downloads-page.tsx` |
 
 ## 1. 责任与依赖
 
@@ -17,15 +17,16 @@ Feature `acquisition`（默认启用，可在“设置 › 模块”启停）；
 
 ## 2. 数据与公开能力
 
-- 数据：`acquisition_jobs`（来源种类、来源引用、信息哈希、名称、状态、所在阶段、库路径、子目录、预算、已选/已下/已传字节、做种设置、错误、纪元）、`acquisition_entries`（每个文件的序号、路径、长度、是否选中、是否校验、指纹、发布状态、目标相对路径、入库状态、资源 ID、备注）、导入回执。暂存区 `<staging>/<jobId>/{data,engine}` 与保存下来的 `source.torrent`，`<staging>` 是应用数据的 `cache/acquisition`（`%LOCALAPPDATA%mangacacheacquisition`，开发版 `manga-dev`），不在“下载”目录；早先版本放在 `<下载>mangaacquisition` 的任务在启动时移过来，留下的空目录删除；来源引用不出现在任何视图、通知与日志里（磁力里可能带有 passkey）。
-- 流水线与状态：`metadata → choosing → downloading → verifying → publishing → importing → done`，另有 `paused`（用户暂停，或引擎消失；记录原因与暂停前的位置）、`failed`（记录停在 `transfer`、`publish` 还是 `import`，以便给出对应的重试）、`cancelled`。每一步在做之前先写下来，所以每一步都可以在崩溃后重复，并走到同一个结果。
-- 添加（`acquisition.add`）：来源是磁力链接，或用户在宿主对话框里选的种子文件（最大 8 MiB，复制进任务自己的目录）；必须指定一个已有的库路径和可选的子目录（只允许相对、安全、写得进每个系统的文件夹名）；预算可设最大字节、下行与上行速度，0 或不填表示不限。同一个信息哈希已有任务时拒绝。元数据到手后任务停在 `choosing`，由用户在种子的文件清单里选要哪些文件（`acquisition.select`）；选中的总字节超过预算以 `QUOTA_EXCEEDED` 拒绝，选中的文件加 64 MiB 余量超过目标卷可用空间以 `DISK_FULL` 拒绝。种子里每个文件的路径宿主自己再检查一遍（绝对、`..`、保留名一律拒绝），不信任引擎已经检查过。
+- 数据：`acquisition_jobs`（Schema v22 幂等新增 `work_id`、`source_id`、`external_ref`、`external_url`、`queue_position` 及 `idx_acquisition_jobs_work`/`idx_acquisition_jobs_queue` 索引，连同来源种类、来源引用、信息哈希、名称、状态、所在阶段、库路径、子目录、预算、已选/已下/已传字节、做种设置、错误、纪元）、`acquisition_entries`（每个文件的序号、路径、长度、是否选中、是否校验、指纹、发布状态、目标相对路径、入库状态、资源 ID、备注）、导入回执，以及存在 `schema_meta['acquisition.settings']` 的统一下载设置（宽容读取剔除未知键，写入走严格 Zod 校验）。暂存区 `<staging>/<jobId>/{data,engine}` 与保存下来的 `source.torrent`，`<staging>` 是应用数据的 `cache/acquisition`（`%LOCALAPPDATA%mangacacheacquisition`，开发版 `manga-dev`），不在“下载”目录；早先版本放在 `<下载>mangaacquisition` 的任务在启动时移过来，留下的空目录删除；来源引用不出现在任何视图、通知与日志里（磁力里可能带有 passkey）。
+- 流水线与状态：`metadata → choosing → queued（可选） → downloading → verifying → publishing → importing → done`，另有 `paused`（用户暂停，或引擎消失；记录原因与暂停前的位置）、`failed`（记录停在 `transfer`、`publish` 还是 `import`，以便给出对应的重试）、`cancelled`。支持并发队列上限（`maxActiveDownloads`，默认 3）：超出上限的新任务进入 `queued` 并维护连续 `queue_position`，当活跃任务完成、暂停、取消或调大上限时自动递补。单文件种子默认启用 `autoStartSingleFile: true`（解析后自动选中并进入下载或排队）；多文件合集仍停留在 `choosing` 供树形选文件。每一步在做之前先写下来，所以每一步都可以在崩溃后重复，并走到同一个结果。
+- 添加（`acquisition.add`、`acquisition.addBatch`）：来源是单条或多行批量磁力链接，或用户在宿主对话框/拖放选中的种子文件（最大 8 MiB，复制进任务自己的目录）；必须指定一个已有的库路径和可选的子目录（只允许相对、安全、写得进每个系统的文件夹名）与可选关联作品（`workId`）及来源元数据（`sourceId`、`externalRef`、`externalUrl`）。同一个信息哈希已有任务时拒绝。元数据到手后在 `choosing` 经 `acquisition.select` 选择文件，或在 `choosing`/`queued`/`paused`/`downloading` 经 `acquisition.updateFiles` 调整选中文件；选中的总字节超过预算以 `QUOTA_EXCEEDED` 拒绝，选中的文件加 64 MiB 余量超过目标卷可用空间以 `DISK_FULL` 拒绝。种子里每个文件的路径宿主自己再检查一遍（绝对、`..`、保留名一律拒绝），不信任引擎已经检查过。
 - 校验：引擎对每个分片按种子里的哈希校验，不合格的分片丢弃重下；文件完成后宿主再算一遍整个文件的 SHA-256 作为指纹，之后的发布与入库都对着这个指纹。
 - 发布（`publishing`）：暂存的文件先完整并校验，再在库路径下以最终名一步出现，之后才放掉暂存的那份；从不覆盖已有的文件。同卷用硬链接（不复制），跨卷先复制到目标旁的临时名，刷盘、与指纹核对，再链接或改名放进去；目标名被占用时看占着的是不是同一个文件（长度与指纹相同，则采用，不重复），否则取下一个空闲名 `name (2).ext`，找不到空名以 `PUBLISH_CONFLICT` 停下。崩溃在发布中间，下次从留下的状态接着做：只会留下一个带点前缀的临时文件，会被找到并清掉。
-- 入库（`importing`）：对该库路径做一次扫描（扫描已经在走时会补扫一次），再把每个已发布文件与库里的记录对上，写下它成了哪个资源，或为什么没有（`not-recognized`、扫描报的错误）；所有选中的文件都读成资源后清掉暂存并标 `done`。下载成功而入库失败时只重试入库（`acquisition.retryImport`），发布失败时只重试发布（`retryPublish`），不重新下载。
+- 入库（`importing`）：对该库路径做一次扫描（扫描已经在走时会补扫一次），再把每个已发布文件与库里的记录对上，写下它成了哪个资源，或为什么没有（`not-recognized`、扫描报的错误）；所有选中的文件都读成资源后清掉暂存并标 `done`。下载成功而入库失败时只重试入库（`acquisition.retryImport`），发布失败时只重试发布（`retryPublish`），不重新下载。完成后支持通过 `acquisition.revealEntry` 在系统文件管理器中定位已发布文件/目录（仅限已授权资源库路径内，渲染进程不接触原始 OS 路径）。
 - 暂停与恢复：暂停让引擎移除这个任务但保留文件，恢复时重新加入，由引擎对已有的文件重新校验后接着下；应用退出后，仍在传输的任务在下次启动时标为因引擎而暂停；因引擎而暂停的任务在引擎重新运行时自动继续（引擎的断点格式对不上的除外），用户自己暂停的不会被自动恢复。取消（`cancel`）删除暂存，不动已发布到库里的文件；移除（`remove`）只删除任务记录。
-- 速度限制：每个任务的下行与上行限速取所有运行中任务里最严格的一个，应用于引擎的整个客户端（引擎的限速是全局的）。
-- 做种（`acquisition.setSeeding`）：默认关闭；只有完成后，且每个选中的文件都在种子期望的位置与名字上（发布时没有改名、没有加子目录之外的偏移）才可能做种，否则以 `seed-impossible` 拒绝；可设分享率与上行速度，到达分享率后自动停止并通知。
+- 统一设置、速度限制与 Tracker 加速（`acquisition.getSettings` / `acquisition.updateSettings`）：在“设置 › 下载”统一管理全局上下行限速（即时热生效，并与单任务更严预算取最小值）、默认资源库路径、并发队列上限、单文件自动开始、默认做种与分享率上限、内置 50+ 公共与动漫 Tracker 加速列表（默认开）及自定义附加 Tracker、SOCKS5 代理（`socks5://`/`socks5h://`）、UPnP 端口映射（默认开）、uTP 实验监听（默认关）、固定监听端口与单任务最大连接数；修改启动期参数时自动优雅重启 `rqbit` 并重新接管活跃任务。所有内置/自定义公共 Tracker 均按任务逐条合并（绝不通过全局 `--trackers-filename` 泄漏给 BEP 27 `private: 1` 私有种子或带凭据磁力），且在离线回环测试（`dht === false`）下完全禁用。
+- 诊断（`acquisition.inspect`）：按任务实时返回脱敏后的 Tracker 列表（剥离 userinfo、查询参数与路径口令）、DHT 节点数、连接分布（`live`/`seeders`/`connecting`/`dead`）、活跃节点明细（含 TCP/uTP/SOCKS 协议标识、客户端名、收发字节与校验块数）、单文件进度以及停滞提示（`queued`/`paused`/`dht-bootstrapping`/`no-peers`）。
+- 做种（`acquisition.setSeeding`）：默认关闭（可在“设置 › 下载”改为完成后默认开启）；只有完成后，且每个选中的文件都在种子期望的位置与名字上（发布时没有改名、没有加子目录之外的偏移）才可能做种，否则以 `seed-impossible` 拒绝；可设分享率与上行速度，到达分享率后自动停止并通知。
 
 ## 3. 联网与权限边界（ACQ-03）
 
@@ -37,7 +38,16 @@ Feature `acquisition`（默认启用，可在“设置 › 模块”启停）；
 
 ## 4. 界面
 
-默认启用时图标栏直接显示“下载”页（无需安装插件）：添加区（粘贴磁力链接或选种子文件、选库路径与子目录、可选预算）、任务列表（名称、状态、进度、速度、已选文件）、选文件的清单（逐个勾选、显示总大小，超出预算与空间不足的提示）、每个文件发布与入库的结果、失败停在哪一阶段与对应的重试按钮、暂停/恢复/取消/移除（取消与移除先问，说明会保留什么）、做种开关与设置。内置引擎二进制缺失时明确提示重新安装应用并禁用提交；各种拒绝（含纯 BitTorrent v2 磁力/种子）都被翻成人话。键盘可完成全部操作。
+默认启用时图标栏直接显示“下载”页（无需安装插件），下载页全宽展示且默认隐藏右侧停靠栏（`dockScopeOfTab` 返回 `null`）。左侧栏作为下载导航与筛选面板：顶部保留“全部任务”入口，下方提供 7 项带实时计数的任务状态筛选（全部 / 进行中 / 排队中 / 已暂停 / 做种中 / 已完成 / 出错与已取消）、关联作品筛选分区（存在关联作品任务时显示）以及底部全局限速状态胶囊与“下载设置…”直达按钮。主区按任务生命周期分层呈现：
+
+- 顶部工具栏：引擎状态指示、全局限速胶囊（点击直达“设置 › 下载”）与“+ 添加任务”按钮；支持全页拖放 `.torrent` 文件直接打开添加弹窗；弹窗支持单条与多行批量磁力链接粘贴、剪贴板磁力提示、`.torrent` 文件选择、目标库路径（预选默认路径或一键创建默认下载目录）、子目录与可选关联作品。
+- `choosing`（待选择文件）：内嵌文件夹树形选文件器，提供智能预设（仅视频与字幕 / 排除特典与字体 / 全选 / 全不选）、文件名筛选框、已选文件数与总大小统计以及“开始下载”主按钮。
+- `downloading` / `queued` / `paused` / `verifying` / `publishing` / `importing`：紧凑下载管理行，采用主题语义色进度条（无原生绿条）、百分比、已下载/总量、上下行速率、预计剩余时间（ETA）、连接数、排队位次与紧凑操作（暂停/继续、详情、取消），不再在下载中混入选文件按钮。
+- `done`（已完成）：清晰呈现入库统计、总大小、关联作品标签（可点击跳转）与一键“观看 / 打开”“在文件夹中显示”“做种”“详情”“移除记录”。
+- 任务详情抽屉（点击任务或“详情”打开）：三标签页——**文件**（树形结构 + 单文件进度条 + 显式“修改选中文件”模式调用 `acquisition.updateFiles` + 已完成单文件直开/定位）、**连接**（实时节点表与 TCP/uTP/SOCKS 协议标识）与**Tracker 与诊断**（InfoHash、DHT 节点数、连接分布、脱敏 Tracker 列表、停滞诊断提示、分阶段重试与做种设置）。
+- 独立“设置 › 下载”页：集中管理默认下载位置、最大同时下载数、单文件自动开始、全局上下行限速、默认做种与分享率、内置与自定义 Tracker 加速、SOCKS5 代理、UPnP/uTP、监听端口与单任务连接数上限。
+
+内置引擎二进制缺失时明确提示重新安装应用并禁用提交；各种拒绝（含纯 BitTorrent v2 磁力/种子）都被翻成人话。键盘可完成全部操作。
 
 ## 5. 生命周期与兼容
 
@@ -45,6 +55,6 @@ Feature `acquisition`（默认启用，可在“设置 › 模块”启停）；
 
 ## 6. 验证与未决
 
-自动：`tests/acquisition/rqbit-engine.test.ts` 与 `tests/acquisition/engine.test.ts`（内置 `rqbit` 引擎在回环蜂群上：懒启动、元数据、选文件、校验、限速、做种、释放句柄）、`bt-e2e.test.ts`（内置引擎完整下载、模块启停与防越界）、`host.test.ts`（内置模块门控、纯 BT v2 拒绝、旧插件数据无损迁移、选文件与预算与空间、发布中途崩溃、真实跨卷发布、暂停与引擎异常、做种）、`tests/shell/downloads-ui.test.tsx`；回环蜂群由 `tests/helpers/bt-swarm.ts` 在独立进程里起，磁力里带 `?passkey=` 用来验证它不泄漏。窗口：`plugins`（见[插件模块](plugins.md)）里的下载部分：在打包应用里验证无插件即见“下载”页、经页面从回环蜂群下载、选文件、发布、入库为作品、暂存清空、磁力密钥未出现，以及关闭模块后隐藏入口并停止引擎进程。基准：`btLoopback`（内置 `rqbit` 本机回环 200 MB 下载，读回成品核对所有分片哈希，未校验分片数必须为 0；记录吞吐），见[实现现状](../delivery/status.md)。
+自动：`tests/acquisition/rqbit-engine.test.ts` 与 `tests/acquisition/engine.test.ts`（内置 `rqbit` 引擎在回环蜂群上：懒启动、元数据、选文件、校验、限速、做种、释放句柄）、`bt-e2e.test.ts`（内置引擎完整下载、单文件自动开始、模块启停与防越界）、`host.test.ts`（内置模块门控、纯 BT v2 拒绝、旧插件数据无损迁移、选文件与预算与空间、发布中途崩溃、真实跨卷发布、暂停与引擎异常、做种）、`deep-downloads.test.ts`（50+ 公共 Tracker 与脱敏、宽容设置读写与热/冷生效、并发队列递补、`addBatch`/`updateFiles`/`inspect`/`revealEntry` 与侧栏摘要）、`tests/library/schema-v22-migration.test.ts`、`tests/shell/downloads-ui.test.tsx`（分层下载界面、树形选文件与智能预设、三标签详情抽屉、批量粘贴、拖放种子与“设置 › 下载”页）；回环蜂群由 `tests/helpers/bt-swarm.ts` 在独立进程里起，磁力里带 `?passkey=` 用来验证它不泄漏。窗口：`plugins`（见[插件模块](plugins.md)）里的下载部分：在打包应用里验证无插件即见“下载”页、经页面从回环蜂群下载、选文件、发布、入库为作品、暂存清空、磁力密钥未出现，以及关闭模块后隐藏入口并停止引擎进程。基准：`btLoopback`（内置 `rqbit` 本机回环 200 MB 下载，读回成品核对所有分片哈希，未校验分片数必须为 0；记录吞吐），见[实现现状](../delivery/status.md)。
 
 限制：没有在公共 DHT 与真实 tracker 上测过；`rqbit v9.1.0` 暂不支持纯 BitTorrent v2（BEP 52 `urn:btmh:`），只支持 v1 与混合种子；速度限制是引擎客户端范围内取最严格的一个，不是按任务分别限制；只支持磁力与种子文件，不支持 HTTP 直链与其他来源；Agent 目前不能添加或管理下载；没有计划任务与带宽时间表；做种要求文件保持下载时的位置与名字，用户改名或移动后需要重新下载校验才能做种；真实资源的版权与来源合法性由用户负责，应用不提供任何来源。

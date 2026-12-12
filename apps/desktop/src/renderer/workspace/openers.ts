@@ -275,7 +275,7 @@ export function createOpeners(get: () => OpenerDeps): Openers {
         case "work": await into(); self.work(open.id, { ...how, ...(open.mediaKind ? { kind: open.mediaKind as WorkMediaKind } : {}), title: found.title }); return;
         case "resource": await into(); await self.resource({ resourceId: open.id, mediaKind: (open.mediaKind ?? "novel") as WorkMediaKind, workId: open.workId ?? null }, { ...how, title: found.title }); return;
         case "note": await into(); self.note(open.id, undefined, { ...how, title: found.title }); return;
-        case "download": self.downloads(); return;
+        case "download": self.downloads({ jobId: open.id }); return;
         default: {
           const projectId = found.contextId;
           if (!projectId) return;
@@ -346,8 +346,13 @@ export function createOpeners(get: () => OpenerDeps): Openers {
     search(query, scope) {
       get().openSearch({ ...(query ? { query } : {}), ...(scope !== undefined ? { scope } : {}) });
     },
-    downloads() {
-      management("downloads", {}, t("nav.downloads"));
+    downloads(options) {
+      const target: Record<string, unknown> = {};
+      if (options?.filter !== undefined) target.filter = options.filter;
+      if (options?.workId !== undefined) target.workId = options.workId;
+      if (options?.tab !== undefined) target.tab = options.tab;
+      if (options?.jobId !== undefined) target.jobId = options.jobId;
+      management("downloads", target, t("nav.downloads"));
     },
     keys() {
       get().enterSettings("shortcuts");

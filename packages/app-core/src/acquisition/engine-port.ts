@@ -19,8 +19,16 @@ export type AcquisitionEngineConfig = {
   listenIp?: string;
   /** Disable incoming TCP peer listener when no seeding / explicit listen port is needed. */
   disableTcpListen?: boolean;
-  /** Optional extra trackers appended to newly added torrents. */
+  /** Enable built-in curated public + ACG fallback trackers when `dht !== false` (default: true). */
+  useDefaultTrackers?: boolean;
+  /** Explicit override list for default fallback trackers (mainly for tests). */
   defaultTrackers?: string[];
+  /** Additional user-configured fallback tracker URLs appended to non-private public torrents. */
+  customTrackers?: string[];
+  /** Optional SOCKS5 proxy URL (`socks5://` or `socks5h://`) for BitTorrent connections. */
+  socksProxyUrl?: string | null;
+  /** Enable experimental uTP listener & transport (`--experimental-enable-utp-listen`). */
+  enableUtp?: boolean;
   /** Optional per-torrent peer cap (runtime tuning). */
   maxPeersPerTorrent?: number;
   /** Milliseconds of zero active/seeding jobs before unloading the managed engine process (0 disables idle unload). */
@@ -65,6 +73,29 @@ export type AcquisitionPeerDetail = {
   downloadSpeed?: number;
   uploadSpeed?: number;
   client?: string;
+  connKind?: string | null;
+  errors?: number;
+  checkedPieces?: number;
+};
+
+export type AcquisitionPeerCounts = {
+  live: number;
+  seeders: number;
+  connecting: number;
+  queued: number;
+  dead: number;
+  seen: number;
+};
+
+export type AcquisitionJobDiagnostics = {
+  peers: AcquisitionPeerDetail[];
+  peerCounts: AcquisitionPeerCounts;
+  /** Redacted tracker URLs (no query strings, passkeys, or userinfo). */
+  trackers: string[];
+  dht: AcquisitionDhtStats;
+  version: string | null;
+  pid: number | null;
+  fileProgress: Record<number, number>;
 };
 
 export type AcquisitionDhtStats = {
@@ -171,6 +202,7 @@ export interface AcquisitionEngine {
   /** Optional diagnostics hooks for peer and DHT inspection. */
   getPeerDetails?(jobId: string): Promise<AcquisitionPeerDetail[]>;
   getDhtStats?(): Promise<AcquisitionDhtStats>;
+  getJobDiagnostics?(jobId: string): Promise<AcquisitionJobDiagnostics>;
   onEvent(listener: (event: AcquisitionEngineEvent) => void): () => void;
   onState(listener: (info: AcquisitionEngineStateInfo) => void): () => void;
   shutdown(): Promise<void>;

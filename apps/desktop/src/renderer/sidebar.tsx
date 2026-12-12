@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Clock, Folder, FolderKanban, FolderOpen, LayoutGrid, Library, List, MessageSquarePlus, Plus, Search, SquareStack } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, Clock, Download, Film, Folder, FolderKanban, FolderOpen, Gauge, Hourglass, Inbox, LayoutGrid, Library, List, MessageSquarePlus, PauseCircle, Plus, Search, Settings, Share2, SquareStack } from "lucide-react";
 import {
-  CONVERSATION_SIDEBAR_FILTERS, contextKey, isCoverView, itemTypeOfView,
-  type ContextId, type ConversationSidebarFilter, type NoteSidebarFilter, type ObjectListKind, type RailView, type SidebarGroup, type SidebarItem, type SidebarItemType, type SidebarSection, type WorkspaceView,
+  ACQUISITION_STATUS_FILTERS, CONVERSATION_SIDEBAR_FILTERS, contextKey, isCoverView, itemTypeOfView,
+  type AcquisitionStatusFilter, type ContextId, type ConversationSidebarFilter, type NoteSidebarFilter, type ObjectListKind, type RailView, type SidebarGroup, type SidebarItem, type SidebarItemType, type SidebarSection, type WorkspaceView,
 } from "@manga/contracts";
 import type { WorkspaceTab } from "@manga/contracts/workspace-state";
 import type { WorkMediaKind } from "./lib/works.ts";
@@ -11,6 +11,7 @@ import { InlineRename } from "./components/inline-rename.tsx";
 import { Modal } from "./components/modal.tsx";
 import { attempt } from "./lib/api.ts";
 import { portraitCoverRatio, useCovers } from "./lib/covers.ts";
+import { formatSpeedLimits } from "./lib/download-model.ts";
 import { OBJECT_SPEC } from "./lib/object-kinds.ts";
 import { CoverImage } from "./pages/work-card.tsx";
 import { sectionKey, shownOf, useRail, useSidebarData, openKeysOf } from "./sidebar-data.ts";
@@ -24,7 +25,7 @@ export function manageAction(view: WorkspaceView, open: Openers): (() => void) |
   if (view === "note") return () => open.records({ type: "note" });
   if (view === "novel" || view === "comic" || view === "video") return () => open.library(view);
   if (view === "whiteboard" || view === "mindmap" || view === "draft" || view === "roughcut") return () => open.objects(view);
-  if (view === "downloads") return () => open.downloads();
+  if (view === "downloads") return () => open.downloads({ filter: "all", workId: null, tab: "tasks" });
   return null;
 }
 
@@ -575,16 +576,76 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
         : <p className="sidebar-empty" role="status" data-testid="sidebar-loading">{t("sidebar.loading")}</p>;
     }
     if (view === "downloads") {
-      const downloads = data.downloads;
-      const shown = downloads ? shownOf(downloads, more[sectionKey(view, null, "download")]) : { items: [], next: null };
+      const summary = data.downloadSummary ?? {
+        counts: { all: data.downloads?.total ?? 0, active: 0, queued: 0, paused: 0, seeding: 0, done: 0, problem: 0 },
+        works: [],
+        speedLimits: { downKbps: 0, upKbps: 0 },
+      };
+      const dlTarget = focusedTab?.kind === "downloads" ? (focusedTab.target ?? {}) : {};
+      const activeFilter: AcquisitionStatusFilter = typeof dlTarget.filter === "string" && (ACQUISITION_STATUS_FILTERS as readonly string[]).includes(dlTarget.filter)
+        ? (dlTarget.filter as AcquisitionStatusFilter)
+        : "all";
+      const activeWorkId = typeof dlTarget.workId === "string" && dlTarget.workId ? dlTarget.workId : null;
+      const filterIcon = (filter: AcquisitionStatusFilter) => {
+        switch (filter) {
+          case "all": return <Inbox size={14} aria-hidden="true" />;
+          case "active": return <Download size={14} aria-hidden="true" />;
+          case "queued": return <Hourglass size={14} aria-hidden="true" />;
+          case "paused": return <PauseCircle size={14} aria-hidden="true" />;
+          case "seeding": return <Share2 size={14} aria-hidden="true" />;
+          case "done": return <CheckCircle2 size={14} aria-hidden="true" />;
+          case "problem": return <AlertCircle size={14} aria-hidden="true" />;
+        }
+      };
       return (
-        <section className="sidebar-group" data-testid="sidebar-downloads">
-          {downloads && downloads.total === 0 ? <p className="sidebar-empty" data-testid="sidebar-empty-downloads">{t("sidebar.empty.download")}</p> : null}
-          <ul className="sidebar-rows sidebar-rows-flat">
-            {shown.items.map(renderItem)}
-            {downloads && shown.next !== null && downloads.total > shown.items.length ? <li><button type="button" className="sidebar-more" data-testid="sidebar-more-downloads" onClick={() => void loadMore(null, "download", shown.next)}>{t("sidebar.more", { n: downloads.total - shown.items.length })}</button></li> : null}
-          </ul>
-        </section>
+        <div className="sidebar-downloads-nav" data-testid="sidebar-downloads">
+          <section className="sidebar-group" aria-label={t("sidebar.downloads.statusTitle")} data-testid="sidebar-downloads-filters">
+            <h2 className="sidebar-group-title">{t("sidebar.downloads.statusTitle")}</h2>
+            <ul className="sidebar-dl-list">
+              {ACQUISITION_STATUS_FILTERS.map((filter) => {
+                const count = summary.counts[filter] ?? 0;
+                const currentItem = focusedTab?.kind === "downloads" && !activeWorkId && activeFilter === filter;
+                return (
+                  <li key={filter}>
+                    <button
+                      type="button"
+                      className="sidebar-dl-filter"
+                      data-testid={`sidebar-downloads-filter-${filter}`}
+                      aria-current={currentItem ? "true" : undefined}
+                      onClick={() => { done(); s.open.downloads({ filter, workId: null, tab: "tasks" }); }}
+                    >
+                      {filterIcon(filter)}
+                      <span className="truncate">{t(`downloads.filter.${filter}` as MessageKey)}</span>
+                      <span className="sidebar-dl-count" data-testid={`sidebar-downloads-count-${filter}`}>{count}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+          {summary.works.length > 0 ? (
+            <section className="sidebar-group" aria-label={t("sidebar.downloads.worksTitle")} data-testid="sidebar-downloads-works">
+              <h2 className="sidebar-group-title">{t("sidebar.downloads.worksTitle")}</h2>
+              <ul className="sidebar-dl-list">
+                {summary.works.map((work) => (
+                  <li key={work.workId}>
+                    <button
+                      type="button"
+                      className="sidebar-dl-filter"
+                      data-testid={`sidebar-downloads-work-${work.workId}`}
+                      aria-current={focusedTab?.kind === "downloads" && activeWorkId === work.workId ? "true" : undefined}
+                      onClick={() => { done(); s.open.downloads({ filter: "all", workId: work.workId, tab: "tasks" }); }}
+                    >
+                      <Film size={14} aria-hidden="true" />
+                      <span className="truncate">{work.title}</span>
+                      <span className="sidebar-dl-count">{work.count}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </div>
       );
     }
     if (view === "note") {
@@ -675,6 +736,28 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
         </div>
       ) : null}
       <div className="sidebar-scroll" data-testid="sidebar-scroll" onScroll={tipOff}>{body}</div>
+      {view === "downloads" ? (
+        <footer className="sidebar-dl-footer" data-testid="sidebar-downloads-footer">
+          <button
+            type="button"
+            className="sidebar-dl-speed"
+            data-testid="sidebar-downloads-speed"
+            onClick={() => { done(); s.open.settings("downloads"); }}
+          >
+            <Gauge size={14} aria-hidden="true" />
+            <span className="truncate">{formatSpeedLimits(t, data?.downloadSummary?.speedLimits ?? { downKbps: 0, upKbps: 0 })}</span>
+          </button>
+          <button
+            type="button"
+            className="sidebar-dl-settings"
+            data-testid="sidebar-downloads-settings"
+            onClick={() => { done(); s.open.settings("downloads"); }}
+          >
+            <Settings size={14} aria-hidden="true" />
+            <span>{t("sidebar.downloads.settings")}</span>
+          </button>
+        </footer>
+      ) : null}
       {tip ? (
         <div className="sidebar-tip" role="tooltip" data-testid="sidebar-tip" style={{ left: tip.left, top: tip.top }}>
           <strong>{tip.item.title}</strong>

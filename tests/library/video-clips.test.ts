@@ -539,7 +539,7 @@ describe("standalone video clips (Schema v21, manga.video)", () => {
     fs.writeFileSync(v20ManifestPath, JSON.stringify(v20Manifest, null, 2));
 
     const builtProject = buildProjectPackage(ctx.app.store, projectId);
-    expect(builtProject.manifest.dataVersion).toBe(21);
+    expect(builtProject.manifest.dataVersion).toBe(22);
     const clipSnap = builtProject.bundle.snapshots.find((s) => s.kind === "clip" && s.id === clip.id);
     expect(clipSnap).toBeDefined();
     expect(clipSnap!.label).toBe("导出的核心片段");
@@ -560,7 +560,7 @@ describe("standalone video clips (Schema v21, manga.video)", () => {
 
     const filesV22 = unzipSync(builtProject.data);
     const mfV22 = JSON.parse(strFromU8(filesV22["manifest.json"]!)) as { dataVersion: number };
-    mfV22.dataVersion = 22;
+    mfV22.dataVersion = 23;
     filesV22["manifest.json"] = strToU8(JSON.stringify(mfV22, null, 2));
     const v22ProjectZip = path.join(tempDir("proj-v22"), "proj-v22.manga-project.zip");
     fs.writeFileSync(v22ProjectZip, Buffer.from(zipSync(filesV22)));

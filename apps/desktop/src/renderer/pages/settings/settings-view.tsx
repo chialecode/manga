@@ -26,6 +26,7 @@ import { QuickTasksPage } from "./quick-tasks-page.tsx";
 import { SemanticPage } from "./semantic-page.tsx";
 import { ShortcutsPage } from "./shortcuts-page.tsx";
 import { DanmakuPage } from "./danmaku-page.tsx";
+import { SettingsDownloadsPage } from "./downloads-page.tsx";
 import { SettingsPage } from "./rows.tsx";
 import { StoragePage } from "./storage-page.tsx";
 import { UpdatePage } from "./update-page.tsx";
@@ -38,6 +39,7 @@ export function hiddenSettingsPages(facets: ReadonlySet<string>): Set<SettingsPa
   if (!facets.has("voice")) hidden.add("recording");
   if (!facets.has("metadata")) hidden.add("sources");
   if (!facets.has("danmaku")) hidden.add("danmaku");
+  if (!facets.has("acquisition")) hidden.add("downloads");
   if (!facets.has("semantic")) hidden.add("semantic");
   if (!facets.has("plugins")) hidden.add("plugins");
   if (!facets.has("agent")) { hidden.add("models"); hidden.add("agent"); hidden.add("quick"); hidden.add("usage"); }
@@ -159,6 +161,8 @@ export function SettingsView(props: SettingsViewProps) {
         return <ProvidersPage t={t} onError={props.onError} onNotice={props.onNotice} />;
       case "danmaku":
         return <DanmakuPage t={t} moduleOn={props.facets.has("danmaku")} onError={props.onError} onNotice={props.onNotice} />;
+      case "downloads":
+        return <SettingsDownloadsPage t={t} moduleOn={props.facets.has("acquisition")} onError={props.onError} onNotice={props.onNotice} />;
       case "storage":
         return (
           <StoragePage

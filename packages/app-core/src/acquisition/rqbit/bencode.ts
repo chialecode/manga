@@ -120,6 +120,8 @@ export type ParsedTorrent = {
   pieceLength: number;
   totalLength: number;
   files: AcquisitionEngineFile[];
+  /** Sanitized tracker URLs retained on this torrent. */
+  trackers: string[];
   /** Raw `info` dictionary bytes (used for exact infoHash preservation). */
   rawInfo: Buffer;
   /** Sanitized `.torrent` bytes (web seeds & ws/wss trackers removed, `info` bytes preserved verbatim). */
@@ -283,7 +285,7 @@ export function parseTorrentBytes(
   sanitizedParts.push(Buffer.from("e"));
   const sanitizedBytes = Buffer.concat(sanitizedParts);
 
-  return { infoHash, name, isMultiFile, isPrivate, pieceLength, totalLength, files, rawInfo, sanitizedBytes };
+  return { infoHash, name, isMultiFile, isPrivate, pieceLength, totalLength, files, trackers: cleanTrackers, rawInfo, sanitizedBytes };
 }
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
