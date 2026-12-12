@@ -10,10 +10,10 @@ type Call = Awaited<ReturnType<App["app"]["call"]>>;
 let counter = 0;
 const apps: App[] = [];
 
-async function boot() {
+async function boot(profileRoot?: string) {
   const asr = new FakeAsr();
   const llm = new FakeLlm();
-  const ctx = await startApp({ options: { vad: new EnergyVad(), asr, llm, voiceRetryBaseMs: 0 } });
+  const ctx = await startApp({ profileRoot, options: { vad: new EnergyVad(), asr, llm, voiceRetryBaseMs: 0 } });
   apps.push(ctx);
   return { ...ctx, asr, llm };
 }
@@ -221,5 +221,67 @@ describe("turning the voice module off and on", () => {
     const leftovers = fs.readdirSync(ctx.app.store.attachmentsDir).filter((name) => name.startsWith("capture-"));
     expect(leftovers).toEqual([]);
     expect(ctx.app.media.jobs.list({ active: true })).toEqual([]);
+  });
+
+  it("recovers an interrupted recording upon voice module activation without event-loop timer delay", async () => {
+    const first = await boot();
+    const r = seedResource(first.app.store);
+    const started = ok(await run(first, "capture.start", {
+      mode: "toggle",
+      retention: "discard",
+      resourceId: r.resourceId,
+      resourceRevisionId: r.revisionId,
+      locator: textLocator(0),
+    }));
+    const sessionId = started.sessionId as string;
+    const pcm = audio();
+    ok(await run(first, "capture.append", { sessionId, seq: 0, data: toBase64(pcm.subarray(0, samplesFor(5000))) }));
+    expect(first.app.voice.row(sessionId).stage).toBe("recording");
+
+    // Simulate an abrupt process exit while recording is still active.
+    const root = first.profileRoot;
+    first.app.close();
+    apps.splice(apps.indexOf(first), 1);
+
+    const second = await boot(root);
+    // Recovery runs via ctx.onActive before startApp resolves, so the session is no longer stuck in "recording".
+    expect(second.app.voice.row(sessionId).stage).not.toBe("recording");
+    const status = await settle(second, sessionId, ["done", "pending", "no_speech"]);
+    expect(status.stage).toBe("done");
+    expect(second.asr.calls.length).toBeGreaterThan(0);
+  });
+
+  it("does not run recovery when voice activation is immediately deactivated", async () => {
+    const ctx = await boot();
+    const r = seedResource(ctx.app.store);
+    const started = ok(await run(ctx, "capture.start", {
+      mode: "toggle",
+      retention: "discard",
+      resourceId: r.resourceId,
+      resourceRevisionId: r.revisionId,
+      locator: textLocator(0),
+    }));
+    const sessionId = started.sessionId as string;
+    ok(await run(ctx, "capture.append", { sessionId, seq: 0, data: toBase64(audio().subarray(0, samplesFor(5000))) }));
+
+    await ctx.app.runtime.deactivate("manga.voice");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(ctx.app.voice.row(sessionId).stage).toBe("recorded");
+    expect(ctx.asr.calls).toHaveLength(0);
+
+    // Concurrent activate + immediate deactivate cancels the onActive recovery callback.
+    const act = ctx.app.runtime.activate("manga.voice");
+    const deact = ctx.app.runtime.deactivate("manga.voice");
+    await Promise.all([act, deact]);
+    await ctx.app.media.jobs.idle();
+    expect(ctx.app.runtime.snapshot().modules["manga.voice"]?.state).toBe("disabled");
+    expect(ctx.app.voice.row(sessionId).stage).toBe("recorded");
+    expect(ctx.asr.calls).toHaveLength(0);
+
+    // Re-activating normally triggers recovery and completes transcription.
+    await ctx.app.runtime.activate("manga.voice");
+    const status = await settle(ctx, sessionId, ["done", "pending", "no_speech"]);
+    expect(status.stage).toBe("done");
+    expect(ctx.asr.calls.length).toBeGreaterThan(0);
   });
 });

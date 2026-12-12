@@ -13,6 +13,8 @@ export interface ModuleContext {
   facet: Facet;
   hostFacets?: Facet[];
   register(handle: ResourceHandle): Disposer;
+  /** Runs `fn` once this activation enters `active` while still current; cancelled automatically on failure or deactivation. */
+  onActive(fn: () => Promise<void> | void): () => void;
   isCurrent(): boolean;
 }
 

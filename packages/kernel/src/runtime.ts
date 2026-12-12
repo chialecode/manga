@@ -19,6 +19,7 @@ export type RuntimeOptions = {
   trustedScope?: (actor: Actor, requested: string) => boolean;
   isCommandAdmitted?: (commandId: string, envelope: CommandEnvelope) => boolean;
   hostFacets?: Facet[];
+  onActiveError?: (moduleId: string, error: unknown) => void;
 };
 
 export type RuntimeSnapshot = {
@@ -32,6 +33,13 @@ export type RuntimeSnapshot = {
   lastValidProfile?: ProfileConfig;
 };
 
+type PendingOnActive = {
+  epoch: number;
+  bindingEpoch: number;
+  fn: () => Promise<void> | void;
+  cancelled: boolean;
+};
+
 type ModuleSlot = {
   module: MangaModule;
   state: ModuleState;
@@ -40,6 +48,8 @@ type ModuleSlot = {
   scope: ResourceScope;
   activating?: Promise<void>;
   stopping?: Promise<void>;
+  pendingDeactivations: number;
+  onActiveCallbacks: PendingOnActive[];
   commands: string[];
 };
 
@@ -59,10 +69,12 @@ export class MangaRuntime {
   private readonly pauseResolvers = new Map<string, () => void>();
   private readonly hostFacets: Facet[];
   private readonly extraAdmission?: (commandId: string, envelope: CommandEnvelope) => boolean;
+  private readonly onActiveError?: (moduleId: string, error: unknown) => void;
 
   constructor(modules: MangaModule[], options: RuntimeOptions = {}) {
     this.hostFacets = options.hostFacets ?? ["service"];
     this.extraAdmission = options.isCommandAdmitted;
+    this.onActiveError = options.onActiveError;
     for (const module of modules) {
       this.slots.set(module.manifest.moduleId, {
         module,
@@ -70,6 +82,8 @@ export class MangaRuntime {
         epoch: 1,
         bindingEpoch: 1,
         scope: new ResourceScope(),
+        pendingDeactivations: 0,
+        onActiveCallbacks: [],
         commands: [],
       });
     }
@@ -210,31 +224,62 @@ export class MangaRuntime {
     if (slot.stopping) await slot.stopping;
     if (slot.state === "active") return;
     if (slot.activating) return slot.activating;
-    slot.state = "activating";
-    const work = this.runActivate(slot);
-    slot.activating = work;
-    try {
-      await work;
-      slot.state = "active";
-    } catch (error) {
-      slot.state = "failed";
-      this.removeCommands(slot);
-      let cleanupError;
-      try { await slot.scope.stop(); } catch (failure) { cleanupError = failure; }
-      if (!cleanupError) slot.scope = new ResourceScope();
-      if (cleanupError) throw new AggregateError([error, cleanupError], "activation and cleanup failed");
-      throw error;
-    } finally {
-      slot.activating = undefined;
-    }
+    let run!: Promise<void>;
+    run = (async () => {
+      slot.state = "activating";
+      const epoch = slot.epoch;
+      const bindingEpoch = slot.bindingEpoch;
+      let activated = false;
+      try {
+        await this.runActivate(slot);
+        if (slot.state === "activating" && slot.epoch === epoch && slot.bindingEpoch === bindingEpoch) {
+          slot.state = "active";
+          activated = true;
+        }
+      } catch (error) {
+        if (slot.epoch === epoch && slot.bindingEpoch === bindingEpoch) {
+          slot.state = "failed";
+          slot.epoch += 1;
+          this.clearOnActive(slot);
+          this.removeCommands(slot);
+          let cleanupError;
+          try { await slot.scope.stop(); } catch (failure) { cleanupError = failure; }
+          if (!cleanupError) slot.scope = new ResourceScope();
+          if (cleanupError) throw new AggregateError([error, cleanupError], "activation and cleanup failed");
+        }
+        throw error;
+      } finally {
+        if (slot.activating === run) slot.activating = undefined;
+      }
+      if (activated) {
+        if (slot.pendingDeactivations > 0) {
+          this.clearOnActive(slot);
+        } else {
+          this.flushOnActive(slot, epoch, bindingEpoch);
+        }
+      }
+    })();
+    slot.activating = run;
+    return run;
   }
 
   async deactivate(moduleId: string): Promise<void> {
     const slot = this.must(moduleId);
-    if (slot.activating) { try { await slot.activating; } catch { /* cleanup below */ } }
+    if (slot.activating) {
+      slot.pendingDeactivations += 1;
+      this.clearOnActive(slot);
+      try {
+        await slot.activating;
+      } catch {
+        /* cleanup below */
+      } finally {
+        slot.pendingDeactivations -= 1;
+      }
+    }
     if (slot.state === "disabled" || slot.state === "discovered") return;
     if (slot.stopping) return slot.stopping;
     slot.state = "draining";
+    this.clearOnActive(slot);
     this.gateway.cancelCommands(slot.commands);
     slot.epoch += 1;
     this.registryGeneration += 1;
@@ -279,6 +324,50 @@ export class MangaRuntime {
     slot.commands = [];
   }
 
+  private clearOnActive(slot: ModuleSlot): void {
+    for (const entry of slot.onActiveCallbacks.splice(0)) {
+      entry.cancelled = true;
+    }
+  }
+
+  private flushOnActive(slot: ModuleSlot, epoch: number, bindingEpoch: number): void {
+    const entries = slot.onActiveCallbacks.splice(0);
+    for (const entry of entries) {
+      if (entry.epoch !== epoch || entry.bindingEpoch !== bindingEpoch) continue;
+      this.invokeOnActive(slot, entry);
+    }
+  }
+
+  private invokeOnActive(slot: ModuleSlot, entry: PendingOnActive): void {
+    if (entry.cancelled) return;
+    if (
+      slot.state !== "active"
+      || slot.epoch !== entry.epoch
+      || slot.bindingEpoch !== entry.bindingEpoch
+      || slot.pendingDeactivations > 0
+    ) {
+      return;
+    }
+    try {
+      const result = entry.fn();
+      if (result && typeof (result as PromiseLike<void>).then === "function") {
+        void Promise.resolve(result).catch((error) => {
+          this.reportOnActiveError(slot.module.manifest.moduleId, error);
+        });
+      }
+    } catch (error) {
+      this.reportOnActiveError(slot.module.manifest.moduleId, error);
+    }
+  }
+
+  private reportOnActiveError(moduleId: string, error: unknown): void {
+    try {
+      this.onActiveError?.(moduleId, error);
+    } catch {
+      /* isolate callback error reporting */
+    }
+  }
+
   private context(slot: ModuleSlot): ModuleContext {
     const epoch = slot.epoch;
     const bindingEpoch = slot.bindingEpoch;
@@ -297,6 +386,32 @@ export class MangaRuntime {
           throw new Error("stale activation scope");
         }
         return scope.register(handle);
+      },
+      onActive: (fn: () => Promise<void> | void) => {
+        if (
+          slot.epoch !== epoch
+          || slot.bindingEpoch !== bindingEpoch
+          || slot.pendingDeactivations > 0
+          || (slot.state !== "activating" && slot.state !== "active")
+        ) {
+          return () => {};
+        }
+        const entry: PendingOnActive = { epoch, bindingEpoch, fn, cancelled: false };
+        slot.onActiveCallbacks.push(entry);
+        const cancel = () => {
+          if (entry.cancelled) return;
+          entry.cancelled = true;
+          const index = slot.onActiveCallbacks.indexOf(entry);
+          if (index >= 0) slot.onActiveCallbacks.splice(index, 1);
+        };
+        if (slot.state === "active") {
+          queueMicrotask(() => {
+            const index = slot.onActiveCallbacks.indexOf(entry);
+            if (index >= 0) slot.onActiveCallbacks.splice(index, 1);
+            this.invokeOnActive(slot, entry);
+          });
+        }
+        return cancel;
       },
     };
   }
