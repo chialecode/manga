@@ -30,9 +30,14 @@ afterEach(() => {
 });
 
 describe("useWorkDetail keeps what it loaded with the work it was loaded for", () => {
-  it("never shows the previous work, not in the render that asks for the next one nor when the previous answer comes late", async () => {
+  it("never renders one work with another's detail, not in the render that asks for the next one nor when the previous answer comes late", async () => {
     const host = installHost();
-    const { result, rerender } = renderHook(({ workId }) => useWorkDetail(workId, { metadata: false, voice: false }), { initialProps: { workId: "a" } });
+    const renders: Array<{ workId: string; shown: string | undefined }> = [];
+    const { result, rerender } = renderHook(({ workId }) => {
+      const state = useWorkDetail(workId, { metadata: false, voice: false });
+      renders.push({ workId, shown: state.detail?.id });
+      return state;
+    }, { initialProps: { workId: "a" } });
     await host.answer("a");
     expect(result.current.detail?.id).toBe("a");
 
@@ -48,6 +53,7 @@ describe("useWorkDetail keeps what it loaded with the work it was loaded for", (
 
     await host.answer("b");
     expect(result.current.detail?.id).toBe("b");
+    expect(renders.filter((render) => render.shown !== undefined && render.shown !== render.workId)).toEqual([]);
   });
 
   it("ignores a reload from a render of the previous work, so the next work does not stay loading", async () => {
@@ -65,5 +71,23 @@ describe("useWorkDetail keeps what it loaded with the work it was loaded for", (
     await host.answer("b");
     await waitFor(() => expect(result.current.status).toBe("ready"));
     expect(result.current.detail?.id).toBe("b");
+  });
+
+  it("hands a reload from a render of the same work with other modules over to the current one, so the change it followed shows", async () => {
+    const host = installHost();
+    const { result, rerender } = renderHook(({ voice }) => useWorkDetail("a", { metadata: false, voice }), { initialProps: { voice: false } });
+    await host.answer("a");
+    const staleReload = result.current.reload;
+
+    rerender({ voice: true });
+    await host.answer("a");
+    expect(result.current.status).toBe("ready");
+
+    let stale: unknown = "not answered";
+    await act(async () => { void staleReload().then((value) => { stale = value; }); });
+    await host.answer("a");
+    await waitFor(() => expect(stale).toMatchObject({ id: "a" }));
+    expect(result.current.status).toBe("ready");
+    expect(result.current.detail?.id).toBe("a");
   });
 });

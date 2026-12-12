@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { asArray, attempt, messageOf } from "./api.ts";
 import type { RelatedWorks, WorkDetail } from "./works.ts";
 
@@ -35,12 +35,13 @@ export function useWorkDetail(workId: string, options: { metadata: boolean; voic
   const key = `${workId}\n${options.metadata}\n${options.voice}`;
   const [loaded, setLoaded] = useState<{ key: string; data: Loaded }>(() => ({ key, data: UNLOADED }));
   const token = useRef(0);
-  const latestKey = useRef(key);
-  latestKey.current = key;
+  const latest = useRef<{ workId: string; key: string; reload: () => Promise<WorkDetail | null> } | null>(null);
 
   const reload = useCallback(async (): Promise<WorkDetail | null> => {
-    // A reload kept from a render of another work (a page action that finished after the switch) would take the current load's turn.
-    if (latestKey.current !== key) return null;
+    // A reload kept from an earlier render (a page action that finished after the work or its modules changed) must not take
+    // the current load's turn: for the same work it hands over to the current reload, for another work it does nothing.
+    const current = latest.current;
+    if (current && current.key !== key) return current.workId === workId ? current.reload() : null;
     const mine = ++token.current;
     const patch = (next: Partial<Loaded>) => {
       if (mine === token.current) setLoaded((prev) => ({ key, data: { ...(prev.key === key ? prev.data : UNLOADED), ...next } }));
@@ -91,6 +92,8 @@ export function useWorkDetail(workId: string, options: { metadata: boolean; voic
       return null;
     }
   }, [key, workId, options.metadata, options.voice]);
+
+  useLayoutEffect(() => { latest.current = { workId, key, reload }; }, [workId, key, reload]);
 
   useEffect(() => {
     void reload();
