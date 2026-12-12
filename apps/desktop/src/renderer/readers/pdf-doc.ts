@@ -30,7 +30,10 @@ function assetBase(): string {
 /** The pdf.js the packaged assets are built from; both PDF views check the loaded library against it. */
 export const EXPECTED_VERSION = "6.5.438";
 const MAX_OPEN = 2;
-type OpenPdfEntry = { task: PdfTask | null; doc: Promise<PdfDocumentProxy>; closed: boolean };
+type OpenPdfEntry = {
+  readonly doc: Promise<PdfDocumentProxy>;
+  readonly close: () => void;
+};
 const open = new Map<string, OpenPdfEntry>();
 
 /**
@@ -45,7 +48,19 @@ export function openPdfDocument(url: string): Promise<PdfDocumentProxy> {
     open.set(url, cached);
     return cached.doc;
   }
-  const entry: OpenPdfEntry = { task: null, doc: Promise.resolve(null as never), closed: false };
+  let closed = false;
+  let destroyed = false;
+  let task: PdfTask | null = null;
+  const destroyTask = (target: PdfTask | null) => {
+    if (!target || destroyed) return;
+    destroyed = true;
+    void target.destroy().catch(() => undefined);
+  };
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    destroyTask(task);
+  };
   const doc = (async () => {
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs") as unknown as {
       version: string;
@@ -53,10 +68,10 @@ export function openPdfDocument(url: string): Promise<PdfDocumentProxy> {
       getDocument: (source: Record<string, unknown>) => PdfTask;
     };
     if (pdfjs.version !== EXPECTED_VERSION) throw new Error(`pdf.js ${pdfjs.version} does not match ${EXPECTED_VERSION}`);
-    if (entry.closed) throw new Error("pdf document closed before opening");
+    if (closed) throw new Error("pdf document closed before opening");
     pdfjs.GlobalWorkerOptions.workerSrc = new URL(workerUrl, window.location.href).toString();
     const base = assetBase();
-    const task = pdfjs.getDocument({
+    const nextTask = pdfjs.getDocument({
       url,
       rangeChunkSize: 1 << 20,
       disableAutoFetch: true,
@@ -69,24 +84,24 @@ export function openPdfDocument(url: string): Promise<PdfDocumentProxy> {
       standardFontDataUrl: `${base}standard_fonts/`,
       wasmUrl: `${base}wasm/`,
     });
-    if (entry.closed) {
-      void task.destroy().catch(() => undefined);
+    if (closed) {
+      destroyTask(nextTask);
       throw new Error("pdf document closed before opening");
     }
-    entry.task = task;
+    task = nextTask;
     try {
-      const loaded = await task.promise;
-      if (entry.closed) {
-        void task.destroy().catch(() => undefined);
+      const loaded = await nextTask.promise;
+      if (closed) {
+        destroyTask(nextTask);
         throw new Error("pdf document closed before opening");
       }
       return loaded;
     } catch (error) {
-      void task.destroy().catch(() => undefined);
+      destroyTask(nextTask);
       throw error;
     }
   })();
-  entry.doc = doc;
+  const entry: OpenPdfEntry = { doc, close };
   open.set(url, entry);
   // A document that fails to open must not stay cached, or a retry with a fresh handle would never be tried.
   doc.catch(() => { if (open.get(url) === entry) open.delete(url); });
@@ -94,10 +109,7 @@ export function openPdfDocument(url: string): Promise<PdfDocumentProxy> {
     const oldest = open.keys().next().value as string;
     const stale = open.get(oldest);
     open.delete(oldest);
-    if (stale) {
-      stale.closed = true;
-      void stale.task?.destroy().catch(() => undefined);
-    }
+    stale?.close();
   }
   return doc;
 }
@@ -107,8 +119,7 @@ export function closePdfDocument(url: string): void {
   const entry = open.get(url);
   if (!entry) return;
   open.delete(url);
-  entry.closed = true;
-  void entry.task?.destroy().catch(() => undefined);
+  entry.close();
 }
 
 /** Cap on canvas pixels: a wide strip page at a high pixel ratio must not ask the GPU for a huge surface. */
