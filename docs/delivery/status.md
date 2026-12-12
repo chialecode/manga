@@ -137,11 +137,11 @@
 <a id="reader-engines"></a>
 ## 依赖与选型
 
-- **A-35**：整个项目尝试采用最新稳定依赖；每次实施重新查询 npm/GitHub Releases，精确版本进入 manifest 与锁文件，不用浮动 `latest`，不默认选 beta/rc；pnpm 的最小发行龄策略不绕过，版本太新时回退，不接受自动写入的豁免。不兼容时记录尝试版本、失败命令、上游限制、保留版本和复查条件，版本表与例外在 [ADR-0007](../decisions/0007-technology-stack.md)。
+- **A-35**：整个项目尝试采用最新稳定依赖；每次实施重新查询 npm/GitHub Releases，精确版本进入 manifest 与锁文件，不用浮动 `latest`，不默认选 beta/rc；2026-12-12 起已取消 7 天最小发行龄等待限制（`pnpm-workspace.yaml` 显式设为 `minimumReleaseAge: 0`）。不兼容时记录尝试版本、失败命令、上游限制、保留版本和复查条件，版本表与例外在 [ADR-0007](../decisions/0007-technology-stack.md)。
 - **笔记文件**：笔记写成 Markdown 用 `mdast-util-to-markdown` 2.1.2（MIT，固定精确版本；新发行的 2.1.3、2.2.0 暂不跟进，查询日期 2026-10-10，见[阶段报告 20.9](https://github.com/chialecode/manga/blob/b72b508/docs/delivery/stage-report.md#rework-3)）；自绘窗口按钮不加依赖，用 Electron 已有的窗口接口。
 - **阅读与播放**：PDF.js 已采用；播放用 Chromium 原生 `video` 加 FFmpeg 8.1 LGPL 与 JASSUB；漫画用 yauzl 与 sharp。EPUB/MOBI 目前用仓内适配器，生产引擎未定（[Q-14](https://github.com/chialecode/manga/issues/48)）：候选是 epub.js、Readium Web、foliate-js（MOBI/KF8 的候选 foliate-js 接口不稳定）；2026-09-25 的官方维护查询只证明样本级活跃，不构成适配结论。
 - **阅读引擎可替换的最小合同**：格式能力负责打开、页、文本、位置与资源读取，阅读界面消费能力，资源库持有永久身份；换引擎不静默创建修订，旧锚点映射失败时显示“待修复”；停用时释放任务、worker 与 object URL，并拒绝旧代次的结果。
-- **bot 路线（LOOP-03，外部启用在 ACT-04）**：Dependabot 原生 npm/Actions 已生效（A-132：7 天冷却期，版本更新 PR 每周维护时按风险分级处理，告警与自动安全修复 PR 已打开，Dependabot 不自动合并）；PR 设计依据与模板检查；复核既有 DCO App；可选的建议性 AI review（先手动试跑，不向 fork 暴露 secrets）；发布前评估 CodeQL/依赖审查与签名。优先复用 GitHub 原生能力，不启用 stale、欢迎或自动标签。
+- **bot 路线（LOOP-03，外部启用在 ACT-04）**：Dependabot 原生 npm/Actions 已生效（A-132，2026-12-12 修订：已取消 7 天冷却期，npm 与 Actions 均改为每日检查，有新版本立即按每日计划提示；版本更新 PR 按风险分级处理，告警与自动安全修复 PR 已打开，Dependabot 不自动合并）；PR 设计依据与模板检查；复核既有 DCO App；可选的建议性 AI review（先手动试跑，不向 fork 暴露 secrets）；发布前评估 CodeQL/依赖审查与签名。优先复用 GitHub 原生能力，不启用 stale、欢迎或自动标签。
 
 <a id="defaults"></a>
 ## 实现中采用的默认

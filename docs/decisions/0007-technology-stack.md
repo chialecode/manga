@@ -156,6 +156,8 @@ Agent 的待审操作与门禁提速这一阶段开始时与门禁前各盘点�
 
 ## 2026-11-14 最小发行龄改为 7 天（A-132）
 
+> **2026-12-12 更新：** 7 天最小发行龄与 Dependabot 冷却期已按用户要求取消，现行配置见下文“2026-12-12 取消 7 天最小发行龄限制”。
+
 此后的盘点按“满 7 天的最新稳定版”取：`pnpm-workspace.yaml` 写入 `minimumReleaseAge: 10080`（分钟，此前仓库内没有这项配置），Dependabot 冷却期同为 7 天。盘点命令改为 `node scripts/deps.mjs`（基于 `pnpm outdated -r` 与 npm 源的发行时间，分同主版本与主版本），漏洞检查为 `node scripts/deps.mjs --audit`，见[开发流程第 6 节](../dev-rules/development-workflow.md#dependency-inventory)。以下各节记录的是当时 14 天的口径。
 
 ## 2026-11-14 依赖盘点（DeepSeek 插件阶段）
@@ -196,6 +198,10 @@ Agent 的待审操作与门禁提速这一阶段开始时与门禁前各盘点�
 | 同主版本 24 项满 7 天直接依赖（PR `#222`，已合并；替代 `#188`、`#189` 并补齐新满龄项） | `@types/node 26.6.6`、`@types/react 19.3.0`、`vitest 5.1.1`、`knip 6.46.1`、`electron 45.4.1`、`vite 8.3.8`、`dockview-react 8.9.1`、`@earendil-works/pi-ai 1.5.2`、`@napi-rs/canvas 1.1.1`、`sharp 0.35.5`、`mdast-util-to-markdown 2.2.3`、`sherpa-onnx-node` 与 `sherpa-onnx-win-x64 2.0.2`、Tiptap 五件 `3.34.0`、`@codemirror/commands 6.11.1`、`@codemirror/view 6.43.15`、`@tanstack/react-virtual 3.14.26`、`lucide-react 1.76.0`、`mermaid 12.3.0`、`tailwind-merge 3.7.0` | `@types/node 26.6.11`、`@types/react 19.3.3`、`vitest 5.1.2`、`knip 6.49.0`、`electron 45.5.0`、`vite 8.4.0`、`dockview-react 8.10.0`（同步 `dockview` / `dockview-core 8.10.0`）、`@earendil-works/pi-ai 1.7.0`、`@napi-rs/canvas 1.2.1`、`sharp 0.35.6`、`mdast-util-to-markdown 2.2.5`、`sherpa-onnx-node` 与 `sherpa-onnx-win-x64 2.0.3`、Tiptap 五件 `3.35.1`、`@codemirror/commands 6.11.2`、`@codemirror/view 6.44.2`、`@tanstack/react-virtual 3.14.29`、`lucide-react 1.84.0`、`mermaid 12.4.0`、`tailwind-merge 3.7.1` | 全部同主版本升级。执行 `pnpm dedupe` 合并 `@codemirror/view` 为单一 `6.44.2` 实例，消除 `apps/desktop` 类型检查中 `KeyBinding` 跨实例冲突；`deps.mjs` 确认剩余满龄同主版本直接依赖为 0，`deps.mjs --audit` 通过 |
 | `@xyflow/react`（主版本，`risk:high` PR 替代 `#190`） | 12.12.1 | 13.0.3 | 主版本升级（2026-11-24 发行，满 7 天；传递引入 MIT 许可的 `zustand 5.1.0` 与 `react-compiler-runtime 1.0.0`）。同步修复 v13 三处静默/边界变更：（1）`fitViewOptions.padding` 数值改为像素单位，将 `mindmap-tab.tsx` 与 `whiteboard-tab.tsx` 的 `0.2` 改为百分比 `"10%"`（并统一传给导图 `Controls`）；（2）v13 在 `@layer xyflow` 对 `.react-flow` 设置 `color-scheme: light dark` 与 `light-dark(...)`，在 `styles.css` 为 `:root` 显式声明 `color-scheme: light` 并在未分层 `styles-canvas.css` 对 `.wb-canvas .react-flow, .mm-canvas .react-flow` 设 `color-scheme: inherit`，防止跟随系统深浅色而偏离 MANGA `data-theme`；（3）`@xyflow/system@1.0.1` `XYDrag` 结束回调新增 `domNode?.contains(event.sourceEvent.target)` 校验，同步修正烟测/基准 `creative-walk.ts` 与 `bench-canvas.ts` 中直接对 `window` 派发合成 `mouseup` 的写法为对坐标下 DOM 节点派发（与真实浏览器冒泡一致）。已补充单测回归并通过打包 `creative`/`window-walk` 烟测 |
 | `jsdom`（主版本） | 30.1.3 | 保持 30.1.3 | 主版本 `31.0.1` 按单锁文件 PR 规则留待后续独立 `risk:high` PR 评估（复查条件同 2026-11-21 记录） |
+
+## 2026-12-12 取消 7 天最小发行龄限制
+
+按用户要求取消上游依赖 7 天等待限制并让依赖 bot 在有新版本时尽快提示：`pnpm-workspace.yaml` 将 `minimumReleaseAge` 从 `10080` 显式改为 `0`（避免 pnpm 11 默认 1440 分钟等待期），`.github/dependabot.yml` 移除 npm 与 Actions 的 `cooldown` 并将两者的 `schedule.interval` 均改为 `daily`；`scripts/deps.mjs` 同步支持 `minimumReleaseAge: 0`，盘点立即列出全部较新稳定版本。上方历史盘点记录保留当时按 14 天 / 7 天口径执行的实况。
 
 ## 2026-11-13 依赖盘点与语音输入选型
 
