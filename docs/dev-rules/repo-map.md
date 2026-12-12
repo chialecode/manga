@@ -84,7 +84,7 @@
 | `node scripts/samples/generate-media-samples.mjs` | 可用 | 生成合成漫画/视频/字幕/录音样本到 `dist/samples/media` |
 | `node scripts/voice-eval/run-eval.mjs` | 可用 | 运行 80 句虚构二次元语料 × 3 种声学条件的离线识别、音近替换、润色与采集前端开关对比，写 `dist/samples/voice-eval/eval-results.json` |
 | `node scripts/tools/fetch-ffmpeg.mjs`、`fetch-silero-vad.mjs`、`fetch-gtcrn.mjs`、`fetch-subtitle-font.mjs`、`fetch-speech-asr.mjs` | 需网络 | 按锁文件下载并校验随包工具与门禁离线极速 ASR 模型 |
-| `node scripts/deps.mjs` | 需网络 | 依赖版本盘点与满 7 天可升级项检查（npm 与锁文件） |
+| `node scripts/deps.mjs` | 需网络 | 依赖版本盘点与最新可升级项检查（`minimumReleaseAge: 0`，无等待期，npm 与锁文件） |
 | `node scripts/pack-plugin.mjs [目录] [--out 目录]` | 需第一方私钥 | 构建 `plugins/` 下的插件并签名到 `dist/plugins`；私钥取自 `MANGA_PLUGIN_SIGNING_KEY` 或 `%APPDATA%\manga-release\plugin-signing.key`，不输出私钥 |
 | `node scripts/check-docs.mjs`、`check-deps.mjs`、`check-publication.mjs`、`check-gate-cases.mjs` | 可用 | 文档/依赖方向/公开内容/`gate.json` 必需用例正则匹配，含反例自测 |
 

@@ -125,12 +125,12 @@ node scripts/verify.mjs
 
 依赖更新策略由 [决定记录](../decisions/0002-local-first-github.md)维护（A-36、A-132）。[dependabot.yml](../../.github/dependabot.yml)配置 GitHub 原生 Dependabot：
 
-- **npm（pnpm workspace）：** 每周；React、Tiptap 各成一组，其余同主版本更新合为一组，主版本单独 PR；最多 3 个未关闭 PR。
-- **Actions：** 每月合为一组，最多 1 个未关闭 PR；Action 固定完整 SHA，Dependabot 同步更新 SHA 与版本注释。
-- 两者都有 7 天冷却期（`cooldown.default-days: 7`，与 `minimumReleaseAge` 一致），关闭自动 rebase，不启用自动合并。
-- **版本更新 PR** 在[每周维护](development-workflow.md#weekly)时按风险分级处理：npm 同主版本更新组在 CI 与本机快速门禁通过后按低风险合并；主版本更新与 GitHub Actions 更新加 `risk:high`，由用户合并；不采用的写明原因关闭。
+- **npm（pnpm workspace）：** 每日（`schedule.interval: daily`，北京时间 `02:00`）；React、Tiptap 各成一组，其余同主版本更新合为一组，主版本单独 PR；最多 3 个未关闭 PR。
+- **Actions：** 每日（`schedule.interval: daily`，北京时间 `02:00`）合为一组，最多 1 个未关闭 PR；Action 固定完整 SHA，Dependabot 同步更新 SHA 与版本注释。
+- 两者均不设冷却期（已移除 `cooldown`，与 `pnpm-workspace.yaml` 的 `minimumReleaseAge: 0` 一致），有新版本按每日计划尽快提示；关闭自动 rebase，不启用自动合并。
+- **版本更新 PR** 在[每周维护](development-workflow.md#weekly)或收到 PR 提示时按风险分级处理：npm 同主版本更新组在 CI 与本机快速门禁通过后按低风险合并；主版本更新与 GitHub Actions 更新加 `risk:high`，由用户合并；不采用的写明原因关闭。
 
-Dependabot 告警与自动安全修复 PR 已打开（2026-11-14 用户授权，Agent 经 API 打开并核对）。安全修复 PR 不受冷却期与 PR 数量上限约束，不等每周维护，有就尽快评审，风险分级同上；它合并后照常纳入每周正式版构建检查。本地的漏洞检查是 `node scripts/deps.mjs --audit`，见[质量门禁](quality-gates.md)。
+Dependabot 告警与自动安全修复 PR 已打开（2026-11-14 用户授权，Agent 经 API 打开并核对）。安全修复 PR 不受 PR 数量上限约束，不等每周维护，有就尽快评审，风险分级同上；它合并后照常纳入每周正式版构建检查。本地的漏洞检查是 `node scripts/deps.mjs --audit`，见[质量门禁](quality-gates.md)。
 
 自动 AI review、DCO、设计/模板检查等按 A-36 路线逐项核对当前远端状态和接入前提；不因参考配置存在就宣称本仓已安装或生效。接入前写清用途、权限、触发事件和最大消息量；stale、欢迎评论和自动标签目前无明确需求，不默认启用，不重复 GitHub 原生已有能力。
 

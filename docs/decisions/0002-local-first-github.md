@@ -80,3 +80,7 @@ A-24 替代此前可以提前推送或创建 draft PR 交审的默认安排：pu
 ## 2026-11-14 依赖 bot 生效与安全告警（A-132）
 
 Dependabot 已覆盖 npm（pnpm workspace，每周）与 Actions（每月），两者都加 7 天冷却期；依赖 PR 平时只开不合，在阶段开始时集中处理。用户当日授权并由 Agent 通过 API 打开 Dependabot 告警与自动安全修复 PR，取代上文“不启用自动安全修复 PR”：安全修复 PR 不受冷却期和开启数量上限约束，也不等阶段开始，有就尽快评审合并。仍不启用自动合并，不安装第三方 App。
+
+## 2026-12-12 取消 7 天依赖冷却期并改为每日检查
+
+按用户要求取消上游依赖 7 天等待限制并让依赖 bot 在有新版本时尽快提示：`.github/dependabot.yml` 移除 npm 与 Actions 两个生态的 `cooldown` 配置，并将两者的 `schedule.interval` 分别由 `weekly` / `monthly` 调整为 `daily`（北京时间 `02:00`）；同步将 `pnpm-workspace.yaml` 的 `minimumReleaseAge` 显式设为 `0`（避免 pnpm 11 默认 1440 分钟等待期）。分组、PR 数量上限、关闭自动 rebase 与不启用自动合并保持不变；现行规则见 [Git 与 GitHub 第 5 节](../dev-rules/git-and-github.md#5-dependabot-与低频操作)。

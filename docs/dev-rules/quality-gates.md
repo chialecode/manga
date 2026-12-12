@@ -46,7 +46,7 @@ node scripts/verify.mjs
 node scripts/quick-gate.mjs [--phases a,b] # 日常的快速门禁（约 5 分钟内，见下方“两级门禁”）：verify、与分支/工作区改动相关的测试、点名的打包烟测阶段；不写证据
 pnpm test:fast                     # 本机快速 Vitest（跳过约 42 s 的 30 分钟合成 WAV `voice-long` 项目；`pnpm test`、`stage test` 与 CI 仍跑全量）
 node scripts/stage.mjs gate        # 整套门禁（发布前，以及改到打包、安装、更新、签名或发布链路时跑），按最早暴露失败的顺序跑，结果仍然有效的步骤不重跑；不更新本机开发版；第一步是依赖漏洞检查
-node scripts/deps.mjs [--json]     # 依赖盘点：满 7 天的新版本（同主版本／主版本），只出报告；每周维护与整套门禁前各跑一次（开发流程第 6 节）
+node scripts/deps.mjs [--json]     # 依赖盘点：按 pnpm-workspace.yaml 的 minimumReleaseAge（当前为 0，无等待期）列出较新稳定版本（同主版本／主版本），只出报告；每周维护与整套门禁前各跑一次（开发流程第 6 节）
 node scripts/deps.mjs --audit      # 已知漏洞：未登记在 scripts/deps-exceptions.json 或例外过了复查日期则失败（退出码 1），跑不起来退出码 2（未执行）
 node scripts/stage.mjs test        # 全部 Vitest + 脚本自测，按必需用例匹配并写 cases.json、test-run.json
 node scripts/stage.mjs bench       # 10,000 元数据 / 50,000 检索块的服务与隐藏 Electron 窗口基准，另含 5000 文件后台扫描、封面读取与 1000 条消息停靠栏、3000 条弹幕的播放、后台保留一个播放器的内存增量、调用追踪的开销与笔记写成 Markdown 文件的耗时，以及更新与发布的记录项
