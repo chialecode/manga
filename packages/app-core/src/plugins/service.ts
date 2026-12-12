@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { strToU8, zipSync } from "fflate";
-import { MangaError, parseProviderFile, type ProviderFile, PLUGIN_PERMISSIONS, PluginManifestSchema, PluginSignatureSchema, type PluginFacet, type PluginManifest, type PluginPermission, type PluginSlot, type PluginTrust } from "@manga/contracts";
+import { MangaError, parseAcquisitionSourceFile, parseProviderFile, type AcquisitionSourceFile, type ProviderFile, PLUGIN_PERMISSIONS, PluginManifestSchema, PluginSignatureSchema, type PluginFacet, type PluginManifest, type PluginPermission, type PluginSlot, type PluginTrust } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import { writeExportFile } from "../creative/export-file.ts";
 import { LEGACY_BT_PLUGIN_ID } from "../acquisition/engine-port.ts";
@@ -82,6 +82,8 @@ export class PluginService {
   private readonly o: PluginOptions;
   /** Provider files read from verified installed copies, by `<id>@<version>`. */
   private readonly providerFiles = new Map<string, ProviderFile>();
+  /** Declarative acquisition source files read from verified installed copies, by `<id>@<version>`. */
+  private readonly sourceFiles = new Map<string, AcquisitionSourceFile>();
   private chain: Promise<unknown> = Promise.resolve();
 
   constructor(options: PluginOptions) {
@@ -354,6 +356,7 @@ export class PluginService {
     if (missing.length) throw refuse("permissions", "the plugin has permissions that were not confirmed", { missing }, "FORBIDDEN");
     if (parts.manifest.entry === null) {
       this.cacheProvider(id, row.version, parts);
+      this.cacheAcquisitionSource(id, row.version, parts);
       return;
     }
     fs.mkdirSync(this.dataPath(id), { recursive: true });
@@ -430,6 +433,7 @@ export class PluginService {
       })();
       fs.rmSync(path.join(this.o.pluginsDir, id), { recursive: true, force: true });
       for (const key of [...this.providerFiles.keys()]) if (key.startsWith(`${id}@`)) this.providerFiles.delete(key);
+      for (const key of [...this.sourceFiles.keys()]) if (key.startsWith(`${id}@`)) this.sourceFiles.delete(key);
       const hasData = fs.existsSync(this.dataPath(id)) && this.dirBytes(this.dataPath(id)) > 0;
       if (deleteData || !hasData) fs.rmSync(this.dataPath(id), { recursive: true, force: true });
       else this.sqlite.prepare("INSERT OR REPLACE INTO plugin_leftovers(plugin_id, name, uninstalled_at) VALUES (?,?,?)").run(id, name, new Date().toISOString());
@@ -550,8 +554,9 @@ export class PluginService {
   restore(): Promise<void> {
     return this.serialize(async () => {
       this.retireLegacyPlugins();
-      // Declarative provider files are warmed first so model providers are ready without waiting on executable worker startup.
+      // Declarative provider and acquisition source files are warmed first without waiting on executable worker startup.
       this.providerFilesEnabled();
+      this.acquisitionSourceFilesEnabled();
       for (const row of this.sqlite.prepare("SELECT * FROM plugins WHERE enabled = 1").all() as Row[]) {
         try { await this.startProcess(row.id); this.sqlite.prepare("UPDATE plugins SET last_error = NULL WHERE id = ?").run(row.id); } catch (error) {
           this.sqlite.prepare("UPDATE plugins SET last_error = ?, updated_at = ? WHERE id = ?").run(error instanceof Error ? error.message.slice(0, 500) : String(error), new Date().toISOString(), row.id);
@@ -597,6 +602,40 @@ export class PluginService {
         try {
           const version = this.versionRow(row.id, row.version);
           file = this.cacheProvider(row.id, row.version, this.loadFrom(this.versionDir(row.id, row.version), version.key_id).parts);
+          if (row.last_error) this.sqlite.prepare("UPDATE plugins SET last_error = NULL WHERE id = ?").run(row.id);
+        } catch (error) {
+          this.sqlite.prepare("UPDATE plugins SET last_error = ?, updated_at = ? WHERE id = ?").run(error instanceof Error ? error.message.slice(0, 500) : String(error), new Date().toISOString(), row.id);
+          continue;
+        }
+      }
+      if (file && file.id === item.id) found.push({ pluginId: row.id, version: row.version, file });
+    }
+    return found;
+  }
+
+  private cacheAcquisitionSource(id: string, version: string, parts: PluginParts): AcquisitionSourceFile | undefined {
+    if (!parts.manifest.source) return undefined;
+    const bytes = parts.files.get(parts.manifest.source);
+    const parsed = bytes ? parseAcquisitionSourceFile(bytes) : undefined;
+    if (!parsed?.ok) throw refuse("source-file", "the acquisition source file is not valid");
+    this.sourceFiles.set(`${id}@${version}`, parsed.file);
+    return parsed.file;
+  }
+
+  /**
+   * Declarative source files of enabled, trusted, compatible plugins that fill `acquisition.source` (ACQ-04, A-161).
+   * Each file is loaded from the installed copy only after re-verifying its Ed25519 signature against the live trust store.
+   */
+  acquisitionSourceFilesEnabled(): Array<{ pluginId: string; version: string; file: AcquisitionSourceFile }> {
+    const found: Array<{ pluginId: string; version: string; file: AcquisitionSourceFile }> = [];
+    for (const item of this.providers("acquisition.source")) {
+      const row = this.row(item.pluginId);
+      const key = `${row.id}@${row.version}`;
+      let file = this.sourceFiles.get(key);
+      if (!file) {
+        try {
+          const version = this.versionRow(row.id, row.version);
+          file = this.cacheAcquisitionSource(row.id, row.version, this.loadFrom(this.versionDir(row.id, row.version), version.key_id).parts);
           if (row.last_error) this.sqlite.prepare("UPDATE plugins SET last_error = NULL WHERE id = ?").run(row.id);
         } catch (error) {
           this.sqlite.prepare("UPDATE plugins SET last_error = ?, updated_at = ? WHERE id = ?").run(error instanceof Error ? error.message.slice(0, 500) : String(error), new Date().toISOString(), row.id);

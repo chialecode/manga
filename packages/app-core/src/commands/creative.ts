@@ -13,7 +13,7 @@ import { webSearch } from "../providers/web-search.ts";
 import { classifyCloudFetchUrl, fetchWithDeepSeek, hasAvailableFetchService } from "../providers/web-fetch.ts";
 
 /** What these commands use of the application. */
-export type CreativeHost = Pick<MangaProductApp, "acquisition" | "agentAccess" | "assertWritable" | "closed" | "drafts" | "embeds" | "grantOf" | "grants" | "mindmaps" | "notify" | "pluginRuntime" | "plugins" | "projects" | "proposals" | "providers" | "requireModule" | "research" | "resolvePath" | "resolvePathFor" | "roughcuts" | "runtime" | "semantic" | "store" | "uiFacets" | "vault" | "whiteboards">;
+export type CreativeHost = Pick<MangaProductApp, "acquisition" | "acquisitionSources" | "agentAccess" | "assertWritable" | "closed" | "drafts" | "embeds" | "grantOf" | "grants" | "mindmaps" | "notify" | "pluginRuntime" | "plugins" | "projects" | "proposals" | "providers" | "requireModule" | "research" | "resolvePath" | "resolvePathFor" | "roughcuts" | "runtime" | "semantic" | "store" | "uiFacets" | "vault" | "whiteboards">;
 
 export function projectsModule(app: CreativeHost): MangaModule {
   const moduleId = "manga.projects";
@@ -99,7 +99,7 @@ export function projectsModule(app: CreativeHost): MangaModule {
 }
 
 /** What bringing projects in from a package needs from the application: keeping pages, indexing excerpts, and taking out a project that a replace overwrites. */
-export function creativePackageHooks(app: CreativeHost): Omit<CreativeHooks, "mapTarget"> {
+export function creativePackageHooks(app: Pick<CreativeHost, "research" | "store" | "projects">): Omit<CreativeHooks, "mapTarget"> {
   return {
     adoptPage: (page, preferredId) => app.research.adoptPage(page, preferredId),
     indexExcerpt: (row) => app.research.indexExcerpt(row),
@@ -488,6 +488,17 @@ export function acquisitionModule(app: CreativeHost): MangaModule {
         const value = input<{ jobId: string; entryIndex?: number }>(envelope);
         return app.acquisition.revealEntry(value.jobId, value.entryIndex);
       }, { write: false });
+      reg("acquisition.sources", () => ({ sources: app.acquisitionSources.list() }), { write: false });
+      reg("acquisition.search", (envelope, signal) => {
+        const value = input<{ sourceRef: string; query: string; category?: string; order?: string; teamId?: string; page: number; bypassCache?: boolean }>(envelope);
+        return app.acquisitionSources.search(value.sourceRef, { query: value.query, category: value.category, order: value.order, teamId: value.teamId, page: value.page, bypassCache: value.bypassCache }, signal);
+      }, { write: false });
+      reg("acquisition.setSourceConfig", (envelope) => {
+        const value = input<{ sourceRef: string; customBaseUrl: string | null }>(envelope);
+        const source = app.acquisitionSources.setSourceConfig(value.sourceRef, value.customBaseUrl);
+        app.notify("acquisition.sourcesChanged", { sourceRef: value.sourceRef });
+        return { source };
+      });
     },
   });
 }

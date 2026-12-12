@@ -48,6 +48,7 @@ export type WorkDetail = WorkSummary & {
   /** First outside-library folder to pre-fill when adding as a library path (owner-only, A-156). */
   folderToAdd?: string | null;
   suggestedQuery?: string;
+  searchCandidates?: string[];
   linkedSource?: {
     providerId: string;
     externalId: string;

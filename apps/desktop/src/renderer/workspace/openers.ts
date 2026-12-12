@@ -347,12 +347,43 @@ export function createOpeners(get: () => OpenerDeps): Openers {
       get().openSearch({ ...(query ? { query } : {}), ...(scope !== undefined ? { scope } : {}) });
     },
     downloads(options) {
+      const resolvedTab = options?.tab ?? options?.view;
       const target: Record<string, unknown> = {};
       if (options?.filter !== undefined) target.filter = options.filter;
-      if (options?.workId !== undefined) target.workId = options.workId;
-      if (options?.tab !== undefined) target.tab = options.tab;
+      // Preserve task-list workId filtering only when opening tasks; search jumps carry workId in the transient launch payload.
+      if (options?.workId !== undefined && resolvedTab !== "search") target.workId = options.workId;
+      if (resolvedTab !== undefined) target.tab = resolvedTab;
       if (options?.jobId !== undefined) target.jobId = options.jobId;
-      management("downloads", target, t("nav.downloads"));
+      const hasLaunch = Boolean(
+        options && (
+          options.query !== undefined
+          || options.candidates !== undefined
+          || options.workTitle !== undefined
+          || options.mediaKind !== undefined
+          || options.ownedOrdinals !== undefined
+          || options.sourceId !== undefined
+          || resolvedTab !== undefined
+        ),
+      );
+      const launchPayload = hasLaunch ? {
+        ...(resolvedTab ? { view: resolvedTab } : {}),
+        ...(options?.query !== undefined ? { query: options.query } : {}),
+        ...(options?.candidates !== undefined ? { candidates: options.candidates } : {}),
+        ...(options?.workId ? { workId: options.workId } : {}),
+        ...(options?.workTitle !== undefined ? { workTitle: options.workTitle } : {}),
+        ...(options?.mediaKind !== undefined ? { mediaKind: options.mediaKind } : {}),
+        ...(options?.ownedOrdinals !== undefined ? { ownedOrdinals: options.ownedOrdinals } : {}),
+        ...(options?.sourceId !== undefined ? { sourceId: options.sourceId } : {}),
+      } : undefined;
+      const existing = c().tabsOf().find((tab) => tab.kind === "downloads");
+      if (existing) {
+        const differs = Object.entries(target).some(([name, value]) => existing.target[name] !== value);
+        if (differs) c().navigate(existing.id, { ...existing.target, ...target }, t("nav.downloads"));
+        if (launchPayload) c().launch(existing.id, launchPayload);
+        c().focusTab(existing.id);
+        return;
+      }
+      c().open({ kind: "downloads", target, title: t("nav.downloads"), ...(launchPayload ? { launch: launchPayload } : {}) });
     },
     keys() {
       get().enterSettings("shortcuts");

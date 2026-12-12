@@ -15,6 +15,8 @@ import { Modal } from "../../components/modal.tsx";
 import { AddDownloadModal } from "./add-download-modal.tsx";
 import { DownloadFileTree } from "./file-tree.tsx";
 import { TaskDetailDrawer } from "./task-detail-drawer.tsx";
+import type { DownloadsLaunchOptions } from "../../workspace/services.tsx";
+import { DownloadSearchView } from "./search-view.tsx";
 
 type T = Translator["t"];
 
@@ -30,8 +32,10 @@ export function DownloadsPage(props: {
   t: T;
   filter?: AcquisitionStatusFilter;
   workId?: string | null;
+  tab?: "tasks" | "search";
   focusJobId?: string | null;
-  onFilterChange?: (next: { filter?: AcquisitionStatusFilter; workId?: string | null }) => void;
+  launch?: (DownloadsLaunchOptions & { n: number }) | null;
+  onFilterChange?: (next: { filter?: AcquisitionStatusFilter; workId?: string | null; tab?: "tasks" | "search" }) => void;
   onOpenSettings: (page: SettingsPageId) => void;
   onOpenResource?: (input: { resourceId: string; mediaKind?: WorkMediaKind | null; workId?: string | null }) => void;
   onOpenWork?: (workId: string, options?: { title?: string }) => void;
@@ -43,6 +47,21 @@ export function DownloadsPage(props: {
   const { t } = props;
   const activeFilter: AcquisitionStatusFilter = props.filter ?? "all";
   const activeWorkId = props.workId ?? null;
+  const [view, setView] = useState<"tasks" | "search">(props.tab === "search" || props.launch?.view === "search" ? "search" : "tasks");
+  const lastLaunchN = useRef(0);
+  useEffect(() => {
+    if (props.tab) setView(props.tab);
+  }, [props.tab]);
+  useEffect(() => {
+    if (!props.launch || props.launch.n === lastLaunchN.current) return;
+    lastLaunchN.current = props.launch.n;
+    if (props.launch.view === "search" || props.launch.query) setView("search");
+    else if (props.launch.view === "tasks") setView("tasks");
+  }, [props.launch]);
+  const switchView = (next: "tasks" | "search") => {
+    setView(next);
+    props.onFilterChange?.({ tab: next });
+  };
   const [list, setList] = useState<DownloadList | null>(null);
   const [paths, setPaths] = useState<LibraryPathOption[]>([]);
   const [settings, setSettings] = useState<AcquisitionSettings>(DEFAULT_ACQUISITION_SETTINGS);
@@ -260,7 +279,29 @@ export function DownloadsPage(props: {
     >
       <header className="dl-toolbar">
         <div className="dl-toolbar-left">
-          <h2 id="downloads-title">{headingLabel}</h2>
+          <h2 id="downloads-title">{view === "search" ? t("downloads.tab.search") : headingLabel}</h2>
+          <div className="downloads-view-tabs" role="tablist" aria-label={t("downloads.title")}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === "tasks"}
+              className={`downloads-view-tab${view === "tasks" ? " is-active" : ""}`}
+              data-testid="downloads-view-tasks"
+              onClick={() => switchView("tasks")}
+            >
+              {t("downloads.tab.tasks")}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === "search"}
+              className={`downloads-view-tab${view === "search" ? " is-active" : ""}`}
+              data-testid="downloads-view-search"
+              onClick={() => switchView("search")}
+            >
+              {t("downloads.tab.search")}
+            </button>
+          </div>
           <span
             className={`dl-engine-pill${engine?.running ? " dl-engine-ok" : " dl-engine-warn"}`}
             data-testid="downloads-engine"
@@ -299,67 +340,85 @@ export function DownloadsPage(props: {
         </div>
       ) : null}
 
-      {list !== null && paths.length === 0 ? (
-        <div className="dl-setup-callout" data-testid="downloads-add-no-path">
-          <p className="detail-muted">{t("downloads.add.pathNone")}</p>
-          <div className="dl-setup-actions">
-            <span className="detail-muted">{t("downloads.add.defaultHint")}</span>
-            <select aria-label={t("library.path.kind")} data-testid="downloads-default-kind" value={defaultKind} onChange={(event) => setDefaultKind(event.target.value)}>
-              {(["video", "comic", "novel"] as const).map((kind) => <option key={kind} value={kind}>{t(`shelf.kind.${kind}`)}</option>)}
-            </select>
-            <button type="button" className="secondary-button btn-sm" data-testid="downloads-default-use" onClick={() => void ensureDefault(defaultKind)}>
-              {t("downloads.add.defaultUse")}
-            </button>
-            <button type="button" className="secondary-button btn-sm" data-testid="downloads-open-library" onClick={() => props.onOpenSettings("library")}>
-              {t("downloads.openLibrary")}
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {activeWorkId ? (
-        <div className="dl-work-filter-bar" data-testid="downloads-work-filter">
-          <Film size={14} aria-hidden="true" />
-          <span>{t("downloads.filter.workBanner", { title: activeWorkTitle ?? activeWorkId })}</span>
-          <button
-            type="button"
-            className="dl-link-btn"
-            data-testid="downloads-clear-work-filter"
-            onClick={() => props.onFilterChange?.({ filter: activeFilter, workId: null })}
-          >
-            <X size={13} aria-hidden="true" /> {t("downloads.filter.clearWork")}
-          </button>
-        </div>
-      ) : null}
-
-      {list === null ? (
-        <p className="detail-muted dl-empty-state" role="status">{t("status.loading")}</p>
-      ) : visibleJobs.length === 0 ? (
-        <div className="dl-empty-state" data-testid="downloads-empty">
-          <p className="detail-muted">{allJobs.length === 0 ? t("downloads.empty") : t("downloads.emptyFiltered")}</p>
-        </div>
+      {view === "search" ? (
+        <DownloadSearchView
+          t={t}
+          paths={paths}
+          defaultLibraryPathId={settings.defaultLibraryPathId}
+          engineRunning={Boolean(engine?.running)}
+          launch={props.launch ?? null}
+          onEnsureDefault={ensureDefault}
+          onOpenSettings={props.onOpenSettings}
+          onAdded={(job) => { put((current) => (current ? { ...current, jobs: mergeJob(current.jobs, job) } : current)); }}
+          onError={props.onError}
+          onNotice={props.onNotice}
+          failure={failure}
+        />
       ) : (
-        <ul className="downloads-list" data-testid="downloads-list">
-          {visibleJobs.map((job) => (
-            <li key={job.id}>
-              <JobCard
-                t={t}
-                job={job}
-                engineRunning={Boolean(engine?.running)}
-                busy={busy === job.id}
-                picked={picked[job.id]}
-                onPick={(next) => setPicked((all) => ({ ...all, [job.id]: next }))}
-                onRun={(commandId, input) => run(job.id, commandId, input)}
-                onOpenDetail={() => { setDetailJobId(job.id); void refreshJob(job.id); }}
-                onOpenResource={props.onOpenResource}
-                onOpenWork={props.onOpenWork}
-                onReveal={() => void revealEntry(job.id)}
-                onCancel={() => setCancelling(job)}
-                onRemoved={() => { props.onNotice(t("downloads.notice.removed")); void load(); }}
-              />
-            </li>
-          ))}
-        </ul>
+        <>
+          {list !== null && paths.length === 0 ? (
+            <div className="dl-setup-callout" data-testid="downloads-add-no-path">
+              <p className="detail-muted">{t("downloads.add.pathNone")}</p>
+              <div className="dl-setup-actions">
+                <span className="detail-muted">{t("downloads.add.defaultHint")}</span>
+                <select aria-label={t("library.path.kind")} data-testid="downloads-default-kind" value={defaultKind} onChange={(event) => setDefaultKind(event.target.value)}>
+                  {(["video", "comic", "novel"] as const).map((kind) => <option key={kind} value={kind}>{t(`shelf.kind.${kind}`)}</option>)}
+                </select>
+                <button type="button" className="secondary-button btn-sm" data-testid="downloads-default-use" onClick={() => void ensureDefault(defaultKind)}>
+                  {t("downloads.add.defaultUse")}
+                </button>
+                <button type="button" className="secondary-button btn-sm" data-testid="downloads-open-library" onClick={() => props.onOpenSettings("library")}>
+                  {t("downloads.openLibrary")}
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {activeWorkId ? (
+            <div className="dl-work-filter-bar" data-testid="downloads-work-filter">
+              <Film size={14} aria-hidden="true" />
+              <span>{t("downloads.filter.workBanner", { title: activeWorkTitle ?? activeWorkId })}</span>
+              <button
+                type="button"
+                className="dl-link-btn"
+                data-testid="downloads-clear-work-filter"
+                onClick={() => props.onFilterChange?.({ filter: activeFilter, workId: null })}
+              >
+                <X size={13} aria-hidden="true" /> {t("downloads.filter.clearWork")}
+              </button>
+            </div>
+          ) : null}
+
+          {list === null ? (
+            <p className="detail-muted dl-empty-state" role="status">{t("status.loading")}</p>
+          ) : visibleJobs.length === 0 ? (
+            <div className="dl-empty-state" data-testid="downloads-empty">
+              <p className="detail-muted">{allJobs.length === 0 ? t("downloads.empty") : t("downloads.emptyFiltered")}</p>
+            </div>
+          ) : (
+            <ul className="downloads-list" data-testid="downloads-list">
+              {visibleJobs.map((job) => (
+                <li key={job.id}>
+                  <JobCard
+                    t={t}
+                    job={job}
+                    engineRunning={Boolean(engine?.running)}
+                    busy={busy === job.id}
+                    picked={picked[job.id]}
+                    onPick={(next) => setPicked((all) => ({ ...all, [job.id]: next }))}
+                    onRun={(commandId, input) => run(job.id, commandId, input)}
+                    onOpenDetail={() => { setDetailJobId(job.id); void refreshJob(job.id); }}
+                    onOpenResource={props.onOpenResource}
+                    onOpenWork={props.onOpenWork}
+                    onReveal={() => void revealEntry(job.id)}
+                    onCancel={() => setCancelling(job)}
+                    onRemoved={() => { props.onNotice(t("downloads.notice.removed")); void load(); }}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
       )}
 
       <footer className="dl-footer">

@@ -42,11 +42,12 @@ export async function runPluginsSmoke(input: { appService: MangaProductApp; gran
   await call("settings.skipAi", {});
   await toRail(view);
 
-  // ---- 1. offered, not installed: the package is there, nothing is installed until a person says so ----
+  // ---- 1. offered, not installed: the packages are there, nothing is installed until a person says so ----
   const before = await call("plugin.bundled", {}) as { status: string; value?: { bundled?: Array<{ id: string; installed?: boolean }> } };
   const offered = (before.value?.bundled ?? []).find((item) => item.id === PLUGIN_ID);
+  const dmhyOffered = (before.value?.bundled ?? []).find((item) => item.id === "manga.source-dmhy");
   const retired = (before.value?.bundled ?? []).some((item) => item.id === "manga.acquisition-bt");
-  record("offered-not-installed", before.status === "ok" && Boolean(offered) && offered?.installed !== true && !retired, { bundled: (before.value?.bundled ?? []).map((item) => ({ id: item.id, installed: item.installed })) });
+  record("offered-not-installed", before.status === "ok" && Boolean(offered) && offered?.installed !== true && Boolean(dmhyOffered) && dmhyOffered?.installed !== true && !retired, { bundled: (before.value?.bundled ?? []).map((item) => ({ id: item.id, installed: item.installed })) });
   const nothingYet = ((await call("plugin.list", {})).value as Listed | undefined)?.plugins?.length === 0;
   record("nothing-installed-by-itself", nothingYet);
 

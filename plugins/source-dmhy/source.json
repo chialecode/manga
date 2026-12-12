@@ -1,0 +1,138 @@
+{
+  "format": "manga-acquisition-source-v1",
+  "id": "dmhy",
+  "name": "动漫花园（DMHY）",
+  "description": "动漫花园（share.dmhy.org）公开磁力资源检索，支持分类、字幕组、排序与翻页。",
+  "baseUrl": "https://share.dmhy.org",
+  "hosts": ["share.dmhy.org"],
+  "allowCustomBaseUrl": true,
+  "adapter": "html-table@1",
+  "search": {
+    "path": "/topics/list",
+    "pagedPath": "/topics/list/page/{page}",
+    "queryParam": "keyword",
+    "headers": {
+      "Accept-Language": "zh-CN,zh;q=0.9,zh-TW;q=0.8,en;q=0.6"
+    },
+    "maxPages": 50
+  },
+  "filters": {
+    "category": {
+      "param": "sort_id",
+      "default": "0",
+      "mediaDefaults": {
+        "video": "2",
+        "comic": "3",
+        "novel": "0"
+      },
+      "options": [
+        { "value": "0", "label": "全部" },
+        { "value": "2", "label": "动画" },
+        { "value": "31", "label": "季度全集", "batch": true },
+        { "value": "3", "label": "漫画" },
+        { "value": "41", "label": "港台原版漫画" },
+        { "value": "42", "label": "日文原版漫画" },
+        { "value": "4", "label": "音乐" },
+        { "value": "43", "label": "动漫音乐" },
+        { "value": "44", "label": "同人音乐" },
+        { "value": "15", "label": "流行音乐" },
+        { "value": "6", "label": "日剧" },
+        { "value": "7", "label": "RAW" },
+        { "value": "9", "label": "游戏" },
+        { "value": "12", "label": "特摄" },
+        { "value": "1", "label": "其他" }
+      ]
+    },
+    "order": {
+      "param": "order",
+      "default": "date-desc",
+      "options": [
+        { "value": "date-desc", "label": "最新发布" },
+        { "value": "date-asc", "label": "最早发布" },
+        { "value": "rel", "label": "相关度" }
+      ]
+    },
+    "team": {
+      "param": "team_id",
+      "label": "字幕组"
+    }
+  },
+  "html": {
+    "rows": "#topic_list tbody tr",
+    "nextPage": ".nav_title a[href*='/page/']",
+    "fields": {
+      "publishedAt": {
+        "selector": "td:nth-child(1) span",
+        "fallbackSelector": "td:nth-child(1)",
+        "transform": "utc8-datetime"
+      },
+      "categoryLabel": {
+        "selector": "td:nth-child(2) a",
+        "fallbackSelector": "td:nth-child(2)",
+        "transform": "trim"
+      },
+      "categoryId": {
+        "selector": "td:nth-child(2) a",
+        "attr": "href",
+        "transform": "path-after",
+        "param": "sort_id"
+      },
+      "teamName": {
+        "selector": "td.title span.tag a",
+        "fallbackSelector": "td:nth-child(3) a[href*='team_id']",
+        "transform": "trim"
+      },
+      "teamId": {
+        "selector": "td.title span.tag a",
+        "attr": "href",
+        "fallbackSelector": "td:nth-child(3) a[href*='team_id']",
+        "fallbackAttr": "href",
+        "transform": "path-after",
+        "param": "team_id"
+      },
+      "title": {
+        "selector": "td.title > a[href*='/topics/view/']",
+        "fallbackSelector": "td:nth-child(3) a[href*='/topics/view/']",
+        "transform": "trim"
+      },
+      "detailUrl": {
+        "selector": "td.title > a[href*='/topics/view/']",
+        "attr": "href",
+        "fallbackSelector": "td:nth-child(3) a[href*='/topics/view/']",
+        "fallbackAttr": "href",
+        "transform": "resolve-url"
+      },
+      "magnet": {
+        "selector": "a.arrow-magnet",
+        "attr": "href",
+        "fallbackSelector": "a[href^='magnet:?']",
+        "fallbackAttr": "href",
+        "transform": "magnet-uri"
+      },
+      "size": {
+        "selector": "td:nth-child(5)",
+        "transform": "trim"
+      },
+      "seeders": {
+        "selector": "span.btl_1",
+        "fallbackSelector": "td:nth-child(6)",
+        "transform": "int"
+      },
+      "leechers": {
+        "selector": "span.bts_1",
+        "fallbackSelector": "td:nth-child(7)",
+        "transform": "int"
+      },
+      "completed": {
+        "selector": "span.btc_1",
+        "fallbackSelector": "td:nth-child(8)",
+        "transform": "int"
+      },
+      "uploader": {
+        "selector": "td:nth-child(9) a",
+        "fallbackSelector": "td:nth-child(9)",
+        "transform": "trim"
+      }
+    }
+  }
+}

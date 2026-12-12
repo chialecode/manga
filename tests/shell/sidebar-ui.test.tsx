@@ -273,6 +273,7 @@ describe("AT-111 AT-114 AT-119 a view of one kind", () => {
     expect(screen.getByTestId("sidebar-downloads-settings").textContent).toContain("下载设置");
     expect(screen.queryByTestId("sidebar-projects")).toBeNull();
     expect(screen.getByTestId("sidebar-manage").textContent).toContain("全部任务");
+    expect(screen.getByTestId("sidebar-downloads-search").textContent).toContain("搜索资源");
   });
 
   it("reads its list again, once for a burst, when a change is made outside it, and not for a position saved inside a project", async () => {

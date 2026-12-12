@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ACQUISITION_STATUS_FILTERS, type AcquisitionStatusFilter } from "@manga/contracts";
 import { DownloadsPage } from "../../pages/downloads/downloads-page.tsx";
 import { isKnownKind } from "../model.ts";
-import { useServices } from "../services.tsx";
+import { useServices, type DownloadsLaunchOptions } from "../services.tsx";
 import { useTabEnv } from "../tab-env.tsx";
 import { LibraryTab } from "./library-tab.tsx";
 import { NoteTab } from "./note-tab.tsx";
@@ -20,14 +20,24 @@ function DownloadsTab() {
     ? (target.filter as AcquisitionStatusFilter)
     : "all";
   const workId = typeof target.workId === "string" && target.workId ? target.workId : null;
+  const tab: "tasks" | "search" = target.tab === "search" ? "search" : "tasks";
   const focusJobId = typeof target.jobId === "string" && target.jobId ? target.jobId : null;
+  const [launch, setLaunch] = useState<(DownloadsLaunchOptions & { n: number }) | null>(null);
+  const envRef = useRef(env);
+  envRef.current = env;
+  useEffect(() => {
+    const incoming = envRef.current.takeLaunch();
+    if (incoming) setLaunch(incoming as DownloadsLaunchOptions & { n: number });
+  }, [env.launchN]);
   return (
     <div className="page-host" data-testid="page-downloads-host">
       <DownloadsPage
         t={s.t}
         filter={filter}
         workId={workId}
+        tab={tab}
         focusJobId={focusJobId}
+        launch={launch}
         onFilterChange={(next) => s.open.downloads(next)}
         onOpenSettings={(page) => s.open.settings(page)}
         onOpenResource={(input) => void s.open.resource(input)}

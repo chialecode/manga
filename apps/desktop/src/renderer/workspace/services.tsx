@@ -17,12 +17,31 @@ import type { useKeyBindings } from "../hooks/use-key-bindings.ts";
 import type { UpdateHandle } from "../hooks/use-update.ts";
 import type { ReadingStylePatch } from "@manga/contracts/reading";
 
-/** Navigation options for opening or filtering the Downloads tab. */
+/** Transient one-shot launch payload when jumping into the Downloads search view (e.g. from a work homepage). */
+export type DownloadsLaunchOptions = {
+  view?: "search" | "tasks";
+  query?: string;
+  candidates?: string[];
+  workId?: string;
+  workTitle?: string;
+  mediaKind?: WorkMediaKind;
+  ownedOrdinals?: number[];
+  sourceId?: string;
+};
+
+/** Navigation and launch options for opening or filtering the Downloads tab. */
 export type DownloadsOpenOptions = {
   filter?: AcquisitionStatusFilter;
   workId?: string | null;
   tab?: "tasks" | "search";
   jobId?: string | null;
+  view?: "search" | "tasks";
+  query?: string;
+  candidates?: string[];
+  workTitle?: string;
+  mediaKind?: WorkMediaKind;
+  ownedOrdinals?: number[];
+  sourceId?: string;
 };
 
 /** How an open is done: behind the tab in front (Ctrl + click, middle click), or as a tab of its own. */
