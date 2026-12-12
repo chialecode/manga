@@ -85,7 +85,7 @@ export interface MangaHost {
   quit?(): Promise<void>;
   /** Only pages on the allow list open, in the system browser. */
   openExternal?(url: string): Promise<boolean>;
-  /** Reading aloud (计划 4.7): PCM comes back through `onSpeech` in pieces, then the end or the failure. */
+  /** Reading aloud: PCM comes back through `onSpeech` in pieces, then the end or the failure. */
   speak?(id: string, request: Omit<SpeechRequest, "voice"> & { voice?: string }): void;
   stopSpeaking?(id: string): void;
   onSpeech?(listener: (message: SpeechEvent) => void): () => void;

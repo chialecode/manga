@@ -163,7 +163,7 @@ export function stageBundledAssets(resourcesDir: string, sources: Sources): Asse
     assets.push(record(resourcesDir, id, name));
   }
 
-  // Application icons (计划 4.6, AT-162): the multi-size Windows icon and the 512×512 PNG for the window and the installer.
+  // Application icons (AT-162): the multi-size Windows icon and the 512×512 PNG for the window and the installer.
   const iconDir = existsSync(path.join(root, "apps", "desktop", "assets", "icon.ico"))
     ? path.join(root, "apps", "desktop", "assets")
     : path.join(repoRoot, "apps", "desktop", "assets");

@@ -37,7 +37,7 @@ import {
 } from "../../scripts/stage/installer-lib.mjs";
 import { LIGHT_COMIC_EXTENSIONS, LIGHT_IMAGE_EXTENSIONS, LIGHT_VIDEO_EXTENSIONS } from "@manga/app-core/light";
 
-// AT-150 / AT-160 / AT-162 / 计划 4.6, 4.8, 4.10: per user, no elevation, the folder can be changed and defaults to manga / manga-dev under
+// AT-150 / AT-160 / AT-162: per user, no elevation, the folder can be changed and defaults to manga / manga-dev under
 // %LOCALAPPDATA%\Programs, uninstalling keeps the data, Simplified Chinese UI, application icons, publisher/description/copyright metadata,
 // app-update.yml publisherName enforcement, test installation identities, and real-installation snapshots.
 

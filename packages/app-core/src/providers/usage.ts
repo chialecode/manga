@@ -24,7 +24,7 @@ export function providerFileOf(app: UsageHost, connectionId: string | null): Pro
   return row && splitProviderRef(row.provider_ref) ? app.providers.get(row.provider_ref)?.file : undefined;
 }
 
-/** The estimated cost of a use from the provider file's price list, or null when it has none (计划 4.9: an estimate, never a bill). */
+/** The estimated cost of a use from the provider file's price list, or null when it has none (an estimate, never a bill). */
 export function estimateCost(file: ProviderFile | undefined, use: Pick<ServiceUse, "service" | "unit" | "quantity">): number | null {
   if (!file) return null;
   const kind = use.service === "chat-search" ? "search" : use.service;

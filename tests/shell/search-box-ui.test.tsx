@@ -48,7 +48,7 @@ const input = () => screen.getByTestId("search-input") as HTMLInputElement;
 const LATE = { timeout: 2000 };
 /**
  * The window takes up its keys in an effect after the sidebar is drawn; under the load of the whole suite that can be a moment later, and a Ctrl+K
- * before it is lost (LOOP-27). The box opens in the same act as the key, so the key is pressed again only while the box is not there, until it is.
+ * before it is lost. The box opens in the same act as the key, so the key is pressed again only while the box is not there, until it is.
  */
 async function openBox(host: ReturnType<typeof installHost>) {
   await screen.findByTestId("sidebar");

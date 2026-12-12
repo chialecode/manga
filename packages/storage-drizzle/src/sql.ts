@@ -1377,7 +1377,7 @@ CREATE VIEW IF NOT EXISTS progress_latest AS
 `;
 
 /**
- * v13: the pictures and video clips frozen for an Agent task are kept once per content (LOOP-05, 计划 4.4). A run's snapshot names them by hash; the bytes
+ * v13: the pictures and video clips frozen for an Agent task are kept once per content. A run's snapshot names them by hash; the bytes
  * live here, and a run's references go with the run. The record of a model request says what was delivered (a picture, a file, a video clip, text or
  * frames instead, and why), without the content.
  */
@@ -1406,7 +1406,7 @@ CREATE INDEX IF NOT EXISTS agent_run_media_hash ON agent_run_media(hash);
 `;
 
 /**
- * v14: pending and decided proposals made by an Agent in a project conversation (A-121, 计划 4.1). Only user confirmation through
+ * v14: pending and decided proposals made by an Agent in a project conversation (A-121). Only user confirmation through
  * `proposal.apply` executes the underlying owner command; the rows go with the conversation or project when either is deleted.
  */
 export const V14_TABLES_SQL = `
@@ -1430,7 +1430,7 @@ CREATE INDEX IF NOT EXISTS agent_proposals_session_status ON agent_proposals(ses
 `;
 
 /**
- * v15 (A-129, 计划 4.10): the things a person took out of "最近" (a work `work:<id>` or a resource of no work `resource:<id>`, the keys of the list),
+ * v15 (A-129): the things a person took out of "最近" (a work `work:<id>` or a resource of no work `resource:<id>`, the keys of the list),
  * listed again once there is a newer action on them there; and the furthest position of each revision in any context, which the library shows.
  * Progress, notes and every other piece of the person's content are not touched by a dismissal. A dismissal goes with its work or resource.
  */
@@ -1533,7 +1533,7 @@ WHERE heard IS NOT NULL AND trim(heard) <> '';
 `;
 
 /**
- * v17 (计划 4.2, 4.9): provider accounts. A connection added from a provider plugin keeps its account and the model's id in the provider's catalogue;
+ * v17: provider accounts. A connection added from a provider plugin keeps its account and the model's id in the provider's catalogue;
  * the key is the account's, and every connection of the account refers to the same credential, so changing it once changes it for all. A connection
  * added by hand has neither. The adapter of every older connection is the OpenAI-compatible one it always was. The use of the provider's services
  * (seconds recognised, characters spoken, searches) is recorded per call, without the text.

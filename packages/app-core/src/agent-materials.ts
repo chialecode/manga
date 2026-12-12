@@ -64,7 +64,7 @@ export type PreparedImage = {
 export type StashedImage = PreparedImage & { id: string };
 
 /**
- * A still as a run's snapshot keeps it (计划 4.4): the bytes are in `agent_media` under `hash`; the source, size and how it was made stay here. `stamp` is the
+ * A still as a run's snapshot keeps it: the bytes are in `agent_media` under `hash`; the source, size and how it was made stay here. `stamp` is the
  * source file as it was, so a retry after the retention period extracts again only from the same file. `expired` is set when the bytes were let go.
  * `base64` is only ever read: a v12 snapshot that was not moved still carries its picture inline.
  */
@@ -158,9 +158,9 @@ export type FrozenMedia = {
   images?: FrozenImage[];
   /** Text-only fallback metadata for attached screenshots when the active model lacks vision. */
   screenshotTexts?: FrozenScreenshotText[];
-  /** Whole PDFs sent as files (计划 4.5). */
+  /** Whole PDFs sent as files. */
   files?: FrozenFile[];
-  /** The stretch of the video sent as a clip (计划 4.5). */
+  /** The stretch of the video sent as a clip. */
   clip?: FrozenClip;
   /** What was decided at send time for the PDFs and the video: sent whole, or text and frames with the reason. */
   delivery?: DeliveryNote[];
@@ -324,7 +324,7 @@ export class AgentMaterials {
     return { materialId, ...image };
   }
 
-  /** The same still taken again from where it first came from (a retry after the retention period, 计划 4.4); it does not stay in the stash. */
+  /** The same still taken again from where it first came from (a retry after the retention period); it does not stay in the stash. */
   async extractAgain(origin: ImageOrigin, size: { width: number; height: number }, signal?: AbortSignal): Promise<PreparedImage> {
     const maxEdge = Math.max(size.width, size.height);
     if (origin.kind === "screenshot") {

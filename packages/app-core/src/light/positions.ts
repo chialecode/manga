@@ -9,7 +9,7 @@ export type LightPosition =
 
 /**
  * What `positions.json` keeps. A comic page's id is the name of its image (in a folder) or of its entry in the archive, so only its SHA-256 is
- * kept (`page`): the file holds no name and no path (A-128, 4.4).
+ * kept (`page`): the file holds no name and no path (A-128).
  */
 export type StoredLightPosition =
   | { kind: "video"; positionMs: number; durationMs: number; finished: boolean; at: string }

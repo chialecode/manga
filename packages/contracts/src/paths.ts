@@ -36,7 +36,7 @@ export const LocationLayoutSchema = z.object({
   writable: z.boolean(),
   offline: z.boolean(),
   recovery: z.enum(["none", "choose-directory", "retry"]).default("none"),
-  /** The move from where earlier versions kept the profile, when this start made or tried it (计划 4.9). */
+  /** The move from where earlier versions kept the profile, when this start made or tried it. */
   upgrade: z.object({
     state: z.enum(["migrated", "failed"]),
     from: z.string().min(1),

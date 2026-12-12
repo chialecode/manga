@@ -3,7 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 
 /**
- * How an installer asks light open to leave (4.6). Light open writes `light-instance.json` into its own `runtime` folder while it runs and watches
+ * How an installer asks light open to leave. Light open writes `light-instance.json` into its own `runtime` folder while it runs and watches
  * for `quit-request.json` there; it then has every window remember its place and exits. Whoever is about to run an installer (`stage install-dev`,
  * the release's "restart to update" and install on quit) writes the request and waits for the process to be gone, ten seconds at most. Node only:
  * the full application, light open and the stage scripts all use it.

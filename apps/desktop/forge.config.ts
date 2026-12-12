@@ -88,7 +88,7 @@ export default {
       ProductName: "MANGA",
     },
     // The Electron zip is checked against the checksums the installed electron package carries, not a SHASUMS256.txt fetched from GitHub on every
-    // package: a GitHub error (a 504 once ended a gate run) no longer fails a build whose zip is already in the cache (LOOP-27).
+    // package: a GitHub error (a 504 once ended a gate run) no longer fails a build whose zip is already in the cache.
     download: { checksums: JSON.parse(readFileSync(path.join(repoRoot, "node_modules", "electron", "checksums.json"), "utf8")) as Record<string, string> },
   },
   rebuildConfig: {
@@ -118,7 +118,7 @@ export default {
         stageBundledAssets(resources, { rendererDir: path.join(desktopRoot, ".vite/renderer/main_window"), buildDir: path.join(desktopRoot, ".vite/build") });
         // The plugins that come with the application are signed with the first party's key at this point; without the key the package is not made.
         await stageBundledPlugins(resources);
-        // The channel and build metadata are part of the package (计划 4.1, 4.9): a package from the repository is a development build unless the release is asked for.
+        // The channel and build metadata are part of the package: a package from the repository is a development build unless the release is asked for.
         const channel = buildChannel();
         const buildInfo = createBuildInfo({ channel, cwd: repoRoot });
         writeFileSync(path.join(resources, "channel.json"), `${JSON.stringify({ channel })}\n`);

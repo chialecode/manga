@@ -142,7 +142,7 @@ export function packagedExecutable() {
 
 /**
  * Every `sleep(` call in `apps/desktop/src/main/smoke/` (other than the definition of `sleep` itself) must carry an adjacent single-line
- * `// real time: <reason>` comment explaining why wall-clock elapsed time is what is being tested (LOOP-29).
+ * `// real time: <reason>` comment explaining why wall-clock elapsed time is what is being tested.
  */
 export function findUncommentedSmokeSleeps(smokeDir = path.join(repoRoot, "apps/desktop/src/main/smoke")) {
   if (!fs.existsSync(smokeDir)) return [];

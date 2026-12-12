@@ -19,7 +19,7 @@ export function peekSchemaMeta(profileDir: string, key: string): string | undefi
 }
 
 /**
- * Before a library's files are copied while it is closed (the move of an old profile, 计划 4.9): fold its write-ahead log into the database so the copy
+ * Before a library's files are copied while it is closed (the move of an old profile): fold its write-ahead log into the database so the copy
  * is whole. A library that cannot be written to (read-only media) is left as it is; the caller copies its log with it.
  */
 export function checkpointClosedLibrary(profileDir: string): boolean {

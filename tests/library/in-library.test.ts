@@ -8,7 +8,7 @@ import { startApp } from "../helpers/app.ts";
 const ROOT = path.resolve(import.meta.dirname, "../..");
 
 /**
- * Every query that lists resources for a person to open, by the function it is in (A-113, 计划 4.13). Each uses the one condition `inLibrarySql`;
+ * Every query that lists resources for a person to open, by the function it is in (A-113). Each uses the one condition `inLibrarySql`;
  * a new list of resources is added here.
  */
 const LISTS: Array<{ file: string; fn: string }> = [

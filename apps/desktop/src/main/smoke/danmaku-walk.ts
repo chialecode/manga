@@ -159,7 +159,7 @@ export async function walkDanmaku(view: BrowserWindow, observe: Observe, shot?: 
       const searchStarted = Date.now();
       await realClick(view, "danmaku-search-go");
       // Up to a little past the client's own 15 s limit, so a search that does not answer ends as the application's error (shown in the panel), not as the walk's impatience.
-      // The longer wait is for the record only: a list that comes later than the 8 s the walk always allowed still fails (LOOP-21).
+      // The longer wait is for the record only: a list that comes later than the 8 s the walk always allowed still fails.
       const found = await waitForTestId(view, "danmaku-candidate-900102", "data-testid", null, 17_000);
       const searchMs = Date.now() - searchStarted;
       detail.searchMs = searchMs;
@@ -303,7 +303,7 @@ async function brightOnScreen(view: BrowserWindow, box: Box): Promise<number> {
 }
 
 /**
- * The comments above the picture (A-111, 计划 4.12): with a window taller than the picture and the area at a quarter, the layer is the top of the play area and
+ * The comments above the picture (A-111): with a window taller than the picture and the area at a quarter, the layer is the top of the play area and
  * its first rows are in the black bar above the picture, which the canvas, a hit test and the screen's own pixels all show; with a window wider than the picture the
  * layer spans the bars on both sides; window full screen and screen full screen are the same; and a screenshot is the picture alone, with the comments on it.
  */

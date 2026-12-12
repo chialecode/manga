@@ -83,7 +83,7 @@ const MEDIA_VIEWS = new Set<string>(["novel", "comic", "video"]);
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 
 /**
- * The feature view a tab belongs to (A-107, 计划 4.1), or null when it is shown in the home only (the library overview, a project's page, the records of
+ * The feature view a tab belongs to (A-107), or null when it is shown in the home only (the library overview, a project's page, the records of
  * every kind, a kind this version does not know). Every tab is in the home as well.
  */
 export function viewOfTab(tab: Pick<WorkspaceTab, "kind" | "target">): WorkspaceFeatureView | null {
@@ -114,7 +114,7 @@ export const WorkspaceViewLayoutSchema = z.object({
 }).catchall(z.unknown());
 export type WorkspaceViewLayout = z.infer<typeof WorkspaceViewLayoutSchema>;
 
-/** Where a closed tab was (计划 4.8): the view, the column (in reading order, from 0) and its place in that column's strip. Kept on the closed tab. */
+/** Where a closed tab was: the view, the column (in reading order, from 0) and its place in that column's strip. Kept on the closed tab. */
 export const ClosedPlaceSchema = z.object({ view: z.string().min(1).max(32), column: z.number().int().nonnegative(), index: z.number().int().nonnegative() }).strict();
 export type ClosedPlace = z.infer<typeof ClosedPlaceSchema>;
 
@@ -143,7 +143,7 @@ export function featureViewsOf(tabs: readonly Pick<WorkspaceTab, "id" | "kind" |
   return views;
 }
 
-/** A version 1 state read as version 2 (计划 4.1); anything else is left for the schema to judge. */
+/** A version 1 state read as version 2; anything else is left for the schema to judge. */
 export function upgradeWorkspaceState(raw: unknown): unknown {
   if (!raw || typeof raw !== "object" || (raw as { version?: unknown }).version !== 1) return raw;
   const old = raw as { tabs?: unknown; focusedTab?: unknown };

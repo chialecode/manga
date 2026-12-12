@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * The file a declarative provider plugin carries (PLUG-07, 计划 4.1): where a service is, what models and services it offers, and how the host talks to
+ * The file a declarative provider plugin carries (PLUG-07): where a service is, what models and services it offers, and how the host talks to
  * each. The plugin runs no code: every request is made by MANGA itself through one of the host's own adapters, only to the hosts the file declares, with
  * the key kept in the main process. A file that names an adapter the host does not have, an address that is not https, or a host it does not declare is
  * refused when the package is inspected.

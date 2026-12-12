@@ -1,4 +1,4 @@
-// Builds dist/samples/legacy-e44-credentials: the Profile an Electron 44 build saved credentials into (计划 4.1).
+// Builds dist/samples/legacy-e44-credentials: the Profile an Electron 44 build saved credentials into.
 // It needs Electron 44; once the repository is on a later Electron it fetches 44.9.3 with `pnpm dlx` (no change to the lock file).
 import fs from "node:fs";
 import path from "node:path";

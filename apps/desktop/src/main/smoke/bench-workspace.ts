@@ -159,7 +159,7 @@ async function openNote(view: BrowserWindow, noteId: string): Promise<boolean> {
 }
 
 /**
- * The project's draft page (LOOP-24 item 5): the draft view's list, the project's group opened, then the draft's row. The quad is laid out in the
+ * The project's draft page: the draft view's list, the project's group opened, then the draft's row. The quad is laid out in the
  * project's context, so the row opens there without switching.
  */
 async function openDraft(view: BrowserWindow, seeds: Seeds): Promise<boolean> {
@@ -345,7 +345,7 @@ export async function measureWorkspaceBench(appService: MangaProductApp, grant: 
     await openFromShelf(view, "novel", seeds.novels[0]!, 12_000, []),
     await openFromShelf(view, "comic", seeds.comic, 12_000, []),
     await openFromShelf(view, "video", seeds.videoA, 12_000, []),
-    // The shelves share one library tab now (LOOP-24 item 4), so a second video keeps the strip at the eight tabs the gate names.
+    // The shelves share one library tab now, so a second video keeps the strip at the eight tabs the gate names.
     await openFromShelf(view, "video", seeds.videoB, 12_000, []),
     await openNote(view, seeds.noteId),
   ];

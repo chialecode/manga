@@ -38,7 +38,7 @@ const IDLE_MS = 2500;
 const COMPACT_BELOW_PX = 640;
 
 /**
- * Light open's video player (READ-05, 4.4): the full app's player hooks and controls (source, playback, subtitles, the bar, the clock, volume, the
+ * Light open's video player (READ-05): the full app's player hooks and controls (source, playback, subtitles, the bar, the clock, volume, the
  * keys) in a shell of its own. No danmaku, screenshots, notes, recording, Agent, works or rough cut; "previous" and "next" are the folder's files.
  */
 export function LightVideoPlayer(props: { t: T; opened: VideoOpened; resume: unknown; onSibling: (direction: 1 | -1) => void }) {

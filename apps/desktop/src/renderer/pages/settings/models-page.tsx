@@ -13,7 +13,7 @@ import { ConnectionDialog, protocolName, purposeName, runtimeName, type PlainTes
 import { ProviderDialog, type AddFromProviderInput, type DiscoverResult, type ProviderAccount, type ProviderInfo } from "./provider-dialog.tsx";
 import { SettingsPage, SettingsRow, SettingsSection } from "./rows.tsx";
 
-/** What the models page does with provider plugins (计划 4.2). */
+/** What the models page does with provider plugins. */
 export type ProviderActions = {
   providers: { providers: ProviderInfo[]; accounts: ProviderAccount[]; offered: Array<{ pluginId: string; name: string; state: "not-installed" | "disabled" }> } | null;
   onDiscover: (input: { providerRef: string; accountId?: string; secret?: string }) => Promise<DiscoverResult>;
@@ -201,7 +201,7 @@ export function ModelsPage(props: {
     const rawTest = (value as ConnectionTestResult | null | undefined) ?? null;
     return fromProvider && available && rawTest && !rawTest.ok && rawTest.failure?.category === "provider" ? null : rawTest;
   };
-  // Connections by account: those added by hand first, as before, then each account's under its heading (计划 4.2 列表).
+  // Connections by account: those added by hand first, as before, then each account's under its heading.
   const manual = connections.filter((connection) => !connection.account);
   const accountRows = new Map<string, { account: AccountRef; items: Connection[] }>();
   for (const connection of connections) {
@@ -275,7 +275,7 @@ export function ModelsPage(props: {
     try { await props.onTestConnection(id, purpose); } finally { setProbing(null); }
   };
 
-  /** One connection; one whose provider plugin is off can be deleted but not changed or tested (计划 4.2 列表). */
+  /** One connection; one whose provider plugin is off can be deleted but not changed or tested. */
   const row = (connection: Connection, available: boolean) => {
     const id = String(connection.id);
     const purpose = String(connection.purpose);

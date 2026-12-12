@@ -193,7 +193,7 @@ export function App() {
     const state = await window.manga.state();
     if (gen !== refreshGen.current) return;
     setHost(state);
-    // The move of an old profile at this start (计划 4.9) is told once: done, or why the old place is still in use.
+    // The move of an old profile at this start is told once: done, or why the old place is still in use.
     const upgrade = state.layout.upgrade;
     if (upgrade && !upgradeTold.current) {
       upgradeTold.current = true;
@@ -237,7 +237,7 @@ export function App() {
     window.addEventListener("pagehide", save);
     window.addEventListener("beforeunload", save);
     document.addEventListener("visibilitychange", onVisibility);
-    // The window is about to close (LOOP-23): the main process waits for this answer, at most a moment, before it lets the window go.
+    // The window is about to close: the main process waits for this answer, at most a moment, before it lets the window go.
     const stopSaveNow = window.manga?.onSaveNow?.(() => Promise.all([
       controller.flushAll({ onlyDirty: true }),
       railQueueRef.current?.flush() ?? Promise.resolve(),

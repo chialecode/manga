@@ -6,7 +6,7 @@ import { startApp } from "../helpers/app.ts";
 import { FakeDandan } from "../helpers/fake-dandan.ts";
 import { startFakeBangumi, type FakeBangumi } from "../helpers/fake-bangumi.ts";
 
-// AT-141 / 计划 4.1: every credential read goes through one asynchronous function; a ciphertext the platform wants renewed is written back once,
+// AT-141: every credential read goes through one asynchronous function; a ciphertext the platform wants renewed is written back once,
 // only over what was read; a failed write-back does not fail the read; without protection nothing is written.
 
 type Row = { ref: string; ciphertext: Buffer };

@@ -11,7 +11,7 @@ import { Bubble, type BubbleActions } from "./bubbles.tsx";
  * kind) follows the conversation and message components of Vercel ai-elements (Apache-2.0, https://github.com/vercel/ai-elements).
  * The code is written for MANGA's own message kinds and styles; nothing is imported from the `ai` package. The scroll behaviour
  * is `use-stick-to-bottom` (MIT, https://github.com/stackblitz-labs/use-stick-to-bottom); only the rows near the viewport are rendered,
- * by `@tanstack/react-virtual` (MIT, https://github.com/TanStack/virtual) over the same scroll container (LOOP-07).
+ * by `@tanstack/react-virtual` (MIT, https://github.com/TanStack/virtual) over the same scroll container.
  */
 
 type T = Translator["t"];

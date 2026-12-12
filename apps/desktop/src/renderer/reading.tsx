@@ -127,7 +127,7 @@ export function ReadingPane(props: {
   /** "Match with Bangumi" in the title area; given only while the work is known and not linked. */
   onMatch?: () => void;
   labelsExtra: { sourceNeedsReview: string; sourceMissing: string; sourceRepair: string };
-  /** Reading the novel aloud (计划 4.8): given while a speech connection is there. */
+  /** Reading the novel aloud: given while a speech connection is there. */
   readAloud?: { available: boolean; costHint: boolean; voice?: string; connectionId?: string; onCostHintOff: () => void };
 }) {
   const t = props.t ?? DEFAULT_T;
@@ -814,7 +814,7 @@ export function ReadingPane(props: {
   );
 }
 
-/** Before a novel is read aloud (计划 4.8, Q-41): what it is billed by, how much of the chapter is left, and “不再提示”. */
+/** Before a novel is read aloud (Q-41): what it is billed by, how much of the chapter is left, and “不再提示”. */
 function NovelCostAsk(props: { t: Translator["t"]; chars: number; onGo: (never: boolean) => void; onCancel: () => void }) {
   const { t } = props;
   const [never, setNever] = useState(false);

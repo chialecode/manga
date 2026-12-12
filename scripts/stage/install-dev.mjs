@@ -376,7 +376,7 @@ export function readGitBranch(cwd = repoRoot) {
 }
 
 /**
- * Automatic local update of the `development` channel (`node scripts/stage.mjs install-dev`, 计划 4.2, AT-158, A-139, A-140).
+ * Automatic local update of the `development` channel (`node scripts/stage.mjs install-dev`, AT-158, A-139, A-140).
  *
  * Rules:
  * - Works on both PR branches (before asking the user to review/merge a PR) and `main` (to keep `main` synced after merge).
@@ -604,7 +604,7 @@ export async function runInstallDev(options = {}) {
     }
   }
 
-  // Light open runs the same executable: it keeps its positions and leaves first (4.6, within 10 seconds), or nothing is installed.
+  // Light open runs the same executable: it keeps its positions and leaves first (within 10 seconds), or nothing is installed.
   const lightRuntimeDir = path.join(localAppData, meta.dirName, "light", "runtime");
   const light = await (options.askLightToQuitFn ?? askLightToQuit)(lightRuntimeDir, { timeoutMs: options.lightQuitTimeoutMs ?? LIGHT_QUIT_WAIT_MS });
   if (!light.ok) {
@@ -794,7 +794,7 @@ export async function runInstallDev(options = {}) {
       if (!exited) {
         // Withdraw the request. The main process observes this and must not close after its write barrier releases.
         withdrawRequest();
-        // Never force-kill: leave the running development instance alive and abort this update (计划 4.2, AT-158).
+        // Never force-kill: leave the running development instance alive and abort this update (AT-158).
         return finalize(
           {
             status: "aborted",

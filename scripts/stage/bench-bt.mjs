@@ -35,7 +35,7 @@ function verifyPieces(file, torrentFile) {
 }
 
 // The rig and the swarm come from the test helpers, which make their folders in the system's temporary folder (manga-test-*, manga-plugin-*) and
-// leave them; the ones made during this bench are removed when it ends (LOOP-26), the ones that were there before are not touched.
+// leave them; the ones made during this bench are removed when it ends, the ones that were there before are not touched.
 const HELPER_TEMP = /^manga-(test|plugin-\d+)-/;
 const helperTemp = () => new Set(fs.readdirSync(os.tmpdir()).filter((name) => HELPER_TEMP.test(name)));
 

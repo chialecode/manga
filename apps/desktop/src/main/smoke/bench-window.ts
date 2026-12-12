@@ -523,7 +523,7 @@ export async function measurePaneBench(view: BrowserWindow, resourceId: string, 
     pages += 1;
     await waitUntil(view, `Number(document.querySelector('[data-testid="chat-rows"]')?.getAttribute("data-count") ?? 0) > ${count} || !document.querySelector('[data-testid="chat-older"]')`, 3000);
   }
-  // The list is virtual (LOOP-07): only the rows near the viewport are in the page, so what is loaded is the list's own count.
+  // The list is virtual: only the rows near the viewport are in the page, so what is loaded is the list's own count.
   const loaded = await js<number>(view, `Number(document.querySelector('[data-testid="chat-rows"]')?.getAttribute("data-count") ?? 0)`);
   const totalSteps = Math.max(1, rounds) * 60;
   const measured = await js<{ scrollMs: number[]; inputMs: number[]; domNodes: number; height: number; client: number }>(view, `new Promise((resolve) => {

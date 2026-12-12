@@ -5,7 +5,7 @@ const nodeBuiltins = [...builtinModules, ...builtinModules.map((name) => `node:$
 
 /**
  * The packaged main entry (`main.cjs`, A-128): Node and Electron only. It picks light open (`light-main.cjs`) or the full application
- * (`full-main.cjs`) by the command line and watches the first starts after an update (4.2). Nothing of `@manga/*` is in it.
+ * (`full-main.cjs`) by the command line and watches the first starts after an update. Nothing of `@manga/*` is in it.
  */
 export const bootstrapBuild = {
   build: {

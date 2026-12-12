@@ -102,7 +102,7 @@ export type ProductAppOptions = LaunchRequest & {
   ffmpegTools?: FfmpegTools | null;
   /** Shown to Bangumi in the User-Agent and exposed in diagnostics/settings. */
   appVersion?: string;
-  /** Build metadata (`version`, `channel`, `commit`, `builtAt`, `schemaVersion`, 计划 4.1). */
+  /** Build metadata (`version`, `channel`, `commit`, `builtAt`, `schemaVersion`). */
   buildInfo?: Partial<BuildInfo>;
   /** Network entry for metadata sources. The desktop host passes Electron's `net.fetch` so system proxies apply. */
   netFetch?: FetchLike;
@@ -143,7 +143,7 @@ export type ProductAppOptions = LaunchRequest & {
    * packages that come with the application, the keys of the first party, and the runtime's limits.
    */
   plugins?: { spawn?: PluginSpawner; bundledDir?: string; firstPartyKeys?: ReadonlyArray<{ publicKey: string; label: string }>; limits?: Partial<RuntimeLimits> };
-  /** Provider plugins (计划 4.1): for tests and the packaged walkthroughs only, the origin of the fake service every provider is served from. */
+  /** Provider plugins: for tests and the packaged walkthroughs only, the origin of the fake service every provider is served from. */
   providers?: { testOrigin?: string; lookup?: (host: string) => Promise<string[]> };
   /**
    * Danmaku (DanDanPlay open API): the application credentials built into the release (injected into the main process at build time; they never reach the
@@ -152,7 +152,7 @@ export type ProductAppOptions = LaunchRequest & {
   danmaku?: { credentials?: DandanCredentials | null; origin?: string; client?: Partial<Pick<DandanClientOptions, "allowHttp" | "extraRedirectHosts" | "timeoutMs" | "now">>; now?: () => number };
   /** Acquisition (ACQ-01—03): the network an engine may use (tests keep it to the loopback), the free-space probe, and a hook that stops a publish where a crash would. */
   acquisition?: Pick<AcquisitionOptions, "network" | "freeBytes" | "forceCopy" | "fault" | "progressPersistMs" | "progressNoticeMs">;
-  /** Release update service configuration (计划 4.3, 4.4). */
+  /** Release update service configuration. */
   update?: Partial<Omit<UpdateServiceOptions, "store" | "layout" | "buildInfo" | "log" | "notify">>;
   /** Hold a non-cancellable write barrier for the given duration in ms (for testing AT-158 `--quit-for-update` timeout). */
   holdWriteMs?: number;
@@ -206,7 +206,7 @@ export class MangaProductApp {
   readonly scan: ScanService;
   readonly plugins: PluginService;
   readonly providers: ProviderRegistry;
-  /** Reading aloud through a provider's speech service (计划 4.7). */
+  /** Reading aloud through a provider's speech service. */
   readonly speech: SpeechService;
   readonly pluginRuntime: PluginRuntime;
   readonly acquisition: AcquisitionService;
@@ -344,7 +344,7 @@ export class MangaProductApp {
       bundledDir: options.plugins?.bundledDir, appVersion: this.appVersion, trust: new TrustStore(this.store, options.plugins?.firstPartyKeys), runtime: this.pluginRuntime,
       notify: (topic, payload) => {
         this.notify(topic, payload);
-        // A provider plugin turned off, removed or no longer trusted: what is under way on its behalf stops, and the model settings show it at once (计划 4.1).
+        // A provider plugin turned off, removed or no longer trusted: what is under way on its behalf stops, and the model settings show it at once.
         if (topic === "plugin.changed") {
           this.providers.cancelUnavailable();
           clearStaleProviderFailures(this);
@@ -472,7 +472,7 @@ export class MangaProductApp {
         this.notify("job.changed", { jobId: job.id, kind: job.kind, key: job.key, state: job.state, progress: job.progress, error: job.error });
       }
     });
-    // The old place a first start moved the profile from (计划 4.9): remembered so settings can offer to clean it, once the person agrees.
+    // The old place a first start moved the profile from: remembered so settings can offer to clean it, once the person agrees.
     if (this.layout.upgrade?.state === "migrated") {
       this.store.setMeta("legacyLocation", JSON.stringify({ root: this.layout.upgrade.from, carried: this.layout.upgrade.carried, at: new Date().toISOString(), cleaned: false }));
     }
@@ -610,13 +610,13 @@ export class MangaProductApp {
   startScheduler(): void {
     this.scan.startScheduler();
     this.update.startScheduler();
-    // The pictures of ended tasks are let go after the retention period: once shortly after the start, when the window has settled, then every day (计划 4.4).
+    // The pictures of ended tasks are let go after the retention period: once shortly after the start, when the window has settled, then every day.
     const sweep = () => { if (!this.closed) this.sweepAgentMedia(); };
     this.mediaSweepTimers.push(setTimeout(sweep, 30_000), setInterval(sweep, 86_400_000));
     for (const timer of this.mediaSweepTimers) timer.unref?.();
   }
 
-  /** Reasons why an immediate restart-to-update would interrupt active work (计划 4.3, AT-159). */
+  /** Reasons why an immediate restart-to-update would interrupt active work (AT-159). */
   busyReasons(): UpdateBusyReason[] {
     const reasons: UpdateBusyReason[] = [];
     try {
@@ -649,7 +649,7 @@ export class MangaProductApp {
     }
   }
 
-  /** Track a non-cancellable write operation that `--quit-for-update` must wait for before closing SQLite (计划 4.2, AT-158). */
+  /** Track a non-cancellable write operation that `--quit-for-update` must wait for before closing SQLite (AT-158). */
   beginBlockingWrite<T>(work: Promise<T> | (() => Promise<T>)): Promise<T> {
     const task = (typeof work === "function" ? Promise.resolve().then(work) : Promise.resolve(work)).finally(() => {
       this.blockingWrites.delete(task);
@@ -697,7 +697,7 @@ export class MangaProductApp {
   }
 
   /**
-   * Prepare for `--quit-for-update` (计划 4.2, AT-158):
+   * Prepare for `--quit-for-update` (AT-158):
    * 1. Stop any active voice recording (saving recorded audio).
    * 2. Cancel cancellable background tasks (library scan, exports, agent runs, voice transcription pipeline).
    * 3. Wait for non-cancellable writes (`layoutTask`, `blockingWrites`) to finish before closing the database.
@@ -988,7 +988,7 @@ export class MangaProductApp {
 
   /**
    * Resolves the ASR engine for in-app dictation: user's explicit `dictationEngine`, else an installed local model (when runtime is present), else the first configured transcription connection.
-   * An installed local model that failed to load still wins over a connection, so its failure is reported instead of the audio silently leaving the machine (计划 4.4).
+   * An installed local model that failed to load still wins over a connection, so its failure is reported instead of the audio silently leaving the machine.
    */
   resolveDictationEngine(): AsrEngineSelection | null {
     const settings = readRecordingSettings(this.store);
@@ -1377,7 +1377,7 @@ export class MangaProductApp {
     const input = envelope.input as { text: string; readAllowlist?: string[]; resourceId?: string; withinProgress?: boolean; mediaKind?: "novel" | "comic" | "video" };
     const allowlist = this.grants.intersectRead(grant, input.readAllowlist);
     const found = this.store.search({ text: input.text, readAllowlist: allowlist, resourceIds: input.resourceId ? [input.resourceId] : undefined });
-    // Only resources in a library path are listed (A-113), and the search box's medium keeps its own (计划 4.8); the hits of notes are not resources.
+    // Only resources in a library path are listed (A-113), and the search box's medium keeps its own; the hits of notes are not resources.
     const listed = resourcesListed(this.store, found.flatMap((hit) => (hit.resourceId ? [hit.resourceId] : [])), input.mediaKind);
     const hits = found.filter((hit) => (hit.resourceId ? listed.has(hit.resourceId) : !input.mediaKind));
     const spoiler = grant.access !== "owner" && readShell(this.store).spoilerGuard;

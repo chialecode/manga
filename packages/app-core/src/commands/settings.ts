@@ -111,7 +111,7 @@ export function settingsModule(app: SettingsHost & Pick<MangaProductApp, "plugin
       app.runtime.registerCommand("manga.settings", "connections.delete", (envelope) => deleteConnection(app, envelope));
       app.runtime.registerCommand("manga.settings", "connections.setProfile", (envelope) => setProfile(app, envelope));
       app.runtime.registerCommand("manga.settings", "connections.probe", (envelope, signal) => probeConnection(app, envelope, signal));
-      // Models from provider plugins (计划 4.2): in the settings, not the plugins module, so a connection's account stays manageable with the plugin off.
+      // Models from provider plugins: in the settings, not the plugins module, so a connection's account stays manageable with the plugin off.
       app.runtime.registerCommand("manga.settings", "providers.list", () => listProviders(app));
       app.runtime.registerCommand("manga.settings", "providers.discover", (envelope, signal) => discoverModels(app, envelope, signal));
       app.runtime.registerCommand("manga.settings", "providers.add", (envelope, signal) => addFromProvider(app, envelope, signal));
@@ -201,7 +201,7 @@ export async function settingsSnapshot(app: SettingsHost) {
 
 type LegacyRecord = { root: string; carried: string[]; at: string; cleaned: boolean };
 
-/** The application data an upgrade left at the old place (计划 4.9): what the clean-up would delete, never a partition still in use. */
+/** The application data an upgrade left at the old place: what the clean-up would delete, never a partition still in use. */
 function legacyTargets(app: SettingsHost, record: LegacyRecord): string[] {
   const inUse = Object.values(app.layout.partitions);
   return [...APP_PARTITIONS, "launcher"]
@@ -229,7 +229,7 @@ export function legacyLocation(app: SettingsHost): { root: string; bytes: number
 }
 
 /**
- * Delete the application data the move left at the old place, after the person confirmed it (计划 4.9). The person's files there are still in use and
+ * Delete the application data the move left at the old place, after the person confirmed it. The person's files there are still in use and
  * stay; so does the marker that sends an older version to the new place.
  */
 export function cleanLegacyLocation(app: SettingsHost, envelope: CommandEnvelope) {

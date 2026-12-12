@@ -69,7 +69,7 @@ export function extractCommitInfo(entry, repository = "chialecode/manga") {
 }
 
 /**
- * Generate Chinese release notes (`RELEASE-NOTES.md`) from merged PRs/commits and release metadata (计划 4.5, 4.9).
+ * Generate Chinese release notes (`RELEASE-NOTES.md`) from merged PRs/commits and release metadata.
  */
 export function formatReleaseNotesMarkdown({
   version,
@@ -135,7 +135,7 @@ export function formatReleaseNotesMarkdown({
 }
 
 /**
- * Pure decision function for the weekly release / build-check workflow `decide` job (计划 4.9, AT-163):
+ * Pure decision function for the weekly release / build-check workflow `decide` job (AT-163):
  * - No `v0.1.*` tag yet -> `shouldRelease: true`, `version: "0.1.1"`.
  * - Highest `v0.1.*` tag has 0 commits after it:
  *   - default (`alwaysBuild: false`) -> `shouldRelease: false`, `reason: "本周没有新的合并"`.

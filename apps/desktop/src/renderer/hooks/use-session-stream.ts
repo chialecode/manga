@@ -244,7 +244,7 @@ export function useSessionStream(
   const request = useRef(0);
   const streamKey = sessionId ? `ses:${sessionId}` : "";
   const current = useRef<string>("");
-  /** The oldest message loaded once an older page was read: a refresh reads from it to the newest and keeps those pages (LOOP-07). */
+  /** The oldest message loaded once an older page was read: a refresh reads from it to the newest and keeps those pages. */
   const oldest = useRef<string | undefined>(undefined);
   const olderBusy = useRef(false);
   /** A refresh is on its way; one that an older page overtook is asked again so the change it carried is not missed. */

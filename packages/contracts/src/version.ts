@@ -18,7 +18,7 @@ export type BuildInfo = z.infer<typeof BuildInfoSchema>;
 const RELEASE_TAG_RE = /^v?0\.1\.(\d+)$/;
 
 /**
- * Compute the next `0.1.<patch>` release version from existing tags (计划 4.1, AT-157).
+ * Compute the next `0.1.<patch>` release version from existing tags (AT-157).
  * - Returns `"0.1.1"` when no `v0.1.*` tag exists (or only `v0.1.0` exists).
  * - Returns `0.1.<highest + 1>` when `v0.1.*` tags exist, even when non-contiguous.
  * - Never auto-bumps to `0.2` or `1.0`; ignores non-`0.1.*` and pre-release tags.
@@ -38,7 +38,7 @@ export function computeNextReleaseVersion(tags: Iterable<string>): string {
 }
 
 /**
- * Format a UTC date as a 12-digit `YYYYMMDDHHmm` timestamp with no leading zero (计划 4.1).
+ * Format a UTC date as a 12-digit `YYYYMMDDHHmm` timestamp with no leading zero.
  */
 export function formatUtcBuildTimestamp(date: Date = new Date()): string {
   const year = date.getUTCFullYear();
@@ -50,7 +50,7 @@ export function formatUtcBuildTimestamp(date: Date = new Date()): string {
 }
 
 /**
- * Compute a development version `<nextReleaseVersion>-dev.<YYYYMMDDHHmm>` (计划 4.1, AT-157).
+ * Compute a development version `<nextReleaseVersion>-dev.<YYYYMMDDHHmm>` (AT-157).
  */
 export function computeDevVersion(tags: Iterable<string>, date: Date = new Date()): string {
   return `${computeNextReleaseVersion(tags)}-dev.${formatUtcBuildTimestamp(date)}`;

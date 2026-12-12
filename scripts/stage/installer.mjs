@@ -21,7 +21,7 @@ import { readUninstallRegistryEntries } from "./win-process.mjs";
 
 /**
  * A real installation, upgrade rehearsal (`0.1.1` -> `0.1.2`), and removal of both channels on this machine using isolated test installation identities
- * (`MANGA Test` / `app.manga.desktop.test` / `manga-test` and `MANGA Dev Test` / `app.manga.desktop.dev.test` / `manga-dev-test`, 计划 4.8, 5.3 W7,
+ * (`MANGA Test` / `app.manga.desktop.test` / `manga-test` and `MANGA Dev Test` / `app.manga.desktop.dev.test` / `manga-dev-test`,
  * AT-150, AT-162), run on its own (`node scripts/stage.mjs installer`).
  *
  * Real installations (`MANGA` and `MANGA Dev`) are never refused or touched: a snapshot is taken before and after, and `compareRealInstallations`
@@ -130,7 +130,7 @@ const roamingBefore = roamingNames();
 let failure = null;
 let updateRehearsal = null;
 try {
-  // Clean up any test-identity leftovers from a prior interrupted run, leaving real installations completely untouched (计划 4.8).
+  // Clean up any test-identity leftovers from a prior interrupted run, leaving real installations completely untouched.
   await removeTestLeftovers();
   step(
     "test identities clean before run",
@@ -184,7 +184,7 @@ try {
     // A silent first installation makes both shortcuts.
     step(`${channel}: Start menu and desktop shortcuts after a silent first install`, shortcuts(channel).every((file) => fs.existsSync(file)));
     step(`${channel}: the executable and the windows show the channel's icon`, showsChannelIcon(channel));
-    // "Open with" (4.5, AT-166): every ProgID, OpenWithProgids value, Applications entry and Capabilities value is there with this folder's
+    // "Open with" (AT-166): every ProgID, OpenWithProgids value, Applications entry and Capabilities value is there with this folder's
     // executable, and no extension's own default value changed.
     const openWith = readOpenWithState(channel, { testIdentity: true, exePath: exeOf(channel) });
     const wrong = openWith.values.filter((value) => value.actual !== value.expected);
@@ -238,7 +238,7 @@ try {
   }
   step("nothing written to the roaming profile", JSON.stringify(roamingNames()) === JSON.stringify(roamingBefore), { before: roamingBefore.length, after: roamingNames().length });
 
-  // Upgrade rehearsal over a running copy (`0.1.1` -> `0.1.2`, 计划 4.6, 5.3 W7, AT-162):
+  // Upgrade rehearsal over a running copy (`0.1.1` -> `0.1.2`, AT-162):
   // install the `0.1.2` test-identity release installer over the running `0.1.1` copy without naming a folder,
   // and verify the running copy closes, the folder and existing data are preserved, and the installed version is `0.1.2`.
   // The `0.1.2` installer was made with the others at the start.
@@ -312,7 +312,7 @@ try {
     );
   }
 
-  // The way back after an update that does not start (4.2, update-rollback): 0.1.2 fails on purpose, the third start asks, "再试一次" stays and
+  // The way back after an update that does not start (update-rollback): 0.1.2 fails on purpose, the third start asks, "再试一次" stays and
   // "回到 0.1.1" reinstalls 0.1.1 with the library from before the update.
   const rollback = await rehearseRollback({
     exe: exeOf("release"), installDir: installDir("release"), appRoot: releaseAppRoot, previousInstaller: installers.release,

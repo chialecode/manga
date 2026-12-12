@@ -38,9 +38,9 @@ export type ChatViewProps = ChatDeps & {
   semantic?: boolean;
   /** Whether the 联网 switch also reads web pages (the research module is on and the conversation belongs to a project). */
   webpage?: boolean;
-  /** Whether the 联网 switch can search the web (计划 4.4); when not, its hover text says why. */
+  /** Whether the 联网 switch can search the web; when not, its hover text says why. */
   webSearch?: boolean;
-  /** Whether finished answers can be read aloud (计划 4.7). */
+  /** Whether finished answers can be read aloud. */
   readAloud?: boolean;
   /** Whether WebSocket streaming TTS is available on the active speech service. */
   streamingTts?: boolean;

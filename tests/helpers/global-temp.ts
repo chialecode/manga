@@ -4,7 +4,7 @@ import path from "node:path";
 
 /**
  * Every temporary directory a test run makes, in the test processes and in what they start, lands under one root of this run, which is removed when
- * the run ends (LOOP-25). `MANGA_KEEP_TEST_TMP=1` keeps it for looking at what a failed test left behind.
+ * the run ends. `MANGA_KEEP_TEST_TMP=1` keeps it for looking at what a failed test left behind.
  *
  * The person's own application places are moved under that root too (LOCALAPPDATA, APPDATA, Documents, Downloads): a test that opens the product on
  * the release or development channel with only a profile root would otherwise write that root into the real launcher pointer

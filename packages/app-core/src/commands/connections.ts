@@ -61,7 +61,7 @@ export function listConnections(app: ConnectionsHost) {
       lastTest,
       createdAt: row.created_at,
       adapterId: row.adapter_id,
-      // A connection from a provider plugin: its account, and whether the plugin is usable now (计划 4.2 列表).
+      // A connection from a provider plugin: its account, and whether the plugin is usable now.
       account: row.account_id ? { id: row.account_id, label: row.account_label ?? "", providerRef: row.provider_ref ?? "", available } : null,
       providerModel: row.provider_model ?? null,
     };
@@ -86,7 +86,7 @@ export async function upsertConnection(app: ConnectionsHost, envelope: CommandEn
   const baseUrl = normalizeBaseUrl(input.baseUrl);
   const id = input.id ?? createId("conn");
   const existing = app.store.sqlite.prepare("SELECT credential_ref, base_url, protocol, model_id, runtime, profile_json, verified_capabilities_json, account_id, purpose FROM provider_connections WHERE id = ?").get(id) as { credential_ref: string | null; base_url: string; protocol: string; model_id: string; runtime: string | null; profile_json: string | null; verified_capabilities_json: string; account_id: string | null; purpose: string } | undefined;
-  // A connection from a provider keeps the provider's address, protocol, model and key: those change with the provider and the account, not here (计划 4.2).
+  // A connection from a provider keeps the provider's address, protocol, model and key: those change with the provider and the account, not here.
   if (existing?.account_id && (input.credentialHandle || normalizeBaseUrl(input.baseUrl) !== existing.base_url || input.protocol !== existing.protocol || input.modelId !== existing.model_id || input.purpose !== existing.purpose)) {
     throw new MangaError("VALIDATION_ERROR", "这个连接来自提供者插件：地址、模型与用途随插件，密钥在账户上修改", { details: { reason: "provider_connection" } });
   }
@@ -473,7 +473,7 @@ export function deleteConnection(app: ConnectionsHost, envelope: CommandEnvelope
   const input = envelope.input as { connectionId: string };
   const row = app.store.sqlite.prepare("SELECT credential_ref, account_id FROM provider_connections WHERE id = ?").get(input.connectionId) as { credential_ref: string | null; account_id: string | null } | undefined;
   app.store.sqlite.prepare("DELETE FROM provider_connections WHERE id = ?").run(input.connectionId);
-  // The key of a provider connection is its account's, shared with the others; it goes with the account, not with one connection (计划 4.2).
+  // The key of a provider connection is its account's, shared with the others; it goes with the account, not with one connection.
   const own = Boolean(row?.credential_ref) && !row?.account_id;
   if (own) app.store.sqlite.prepare("DELETE FROM credentials WHERE ref = ?").run(row!.credential_ref);
   app.notify("settings.changed", {});
@@ -483,7 +483,7 @@ export function deleteConnection(app: ConnectionsHost, envelope: CommandEnvelope
 const SPEECH_TEST_TEXT = "你好，这是朗读测试。";
 
 /**
- * The test of a provider's recognition, speech or search (计划 4.9): a built-in synthetic WAV, a fixed short sentence, a fixed word with one result. Only
+ * The test of a provider's recognition, speech or search: a built-in synthetic WAV, a fixed short sentence, a fixed word with one result. Only
  * when the person presses the button; the result is kept with the connection and the use is recorded like any other.
  */
 async function testService(app: ConnectionsHost, row: ConnectionRow, apiKey: string, kind: "transcription" | "speech" | "search" | "fetch" | "ocr", signal: AbortSignal, providerSignal?: AbortSignal) {

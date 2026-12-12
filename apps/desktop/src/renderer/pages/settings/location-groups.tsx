@@ -7,7 +7,7 @@ import "../../styles-settings-data.css";
 
 type T = Translator["t"];
 
-/** The three places data lives (A-118, 计划 4.9): what the application keeps for itself, what the person makes, and downloads. */
+/** The three places data lives (A-118): what the application keeps for itself, what the person makes, and downloads. */
 export const LOCATION_GROUPS = [
   { id: "app", partitions: ["data", "backups", "logs", "cache", "runtime"] },
   { id: "files", partitions: ["works", "projects", "attachments", "resources", "exports"] },

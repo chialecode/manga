@@ -11,7 +11,7 @@ import { startApp, waitForRun } from "../helpers/app.ts";
 import { inLibrary, requireSamples, samplePath } from "../helpers/samples.ts";
 import { mediaPrerequisitesAbsent } from "../helpers/prerequisites.ts";
 
-// AT-145 / AT-146 / 计划 4.5: a whole PDF and a clip of the video go to a model only when its profile takes them, the protocol and runtime carry them,
+// AT-145 / AT-146: a whole PDF and a clip of the video go to a model only when its profile takes them, the protocol and runtime carry them,
 // the material is whole and inside the spoiler range, and the size and length fit. Otherwise text and frames go as before and the call record says why.
 
 type App = Awaited<ReturnType<typeof startApp>>;

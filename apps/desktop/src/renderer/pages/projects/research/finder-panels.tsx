@@ -226,7 +226,7 @@ export function PagesPanel(props: {
 type WebResult = { title: string; url: string; site: string | null; publishedAt: string | null; snippet: string | null; summary: string | null };
 
 /**
- * Searching the web through the provider's search service (计划 4.5): the results with their site, date and summary; each can be fetched and saved as a page
+ * Searching the web through the provider's search service: the results with their site, date and summary; each can be fetched and saved as a page
  * of the project (the usual `webpage.fetch`) or opened in the browser. Without a search service the panel says how to add one.
  */
 export function WebSearchPanel(props: {
@@ -312,7 +312,7 @@ export function WebSearchPanel(props: {
   );
 }
 
-/** What a failed search says, by kind (计划 4.5): the key, the balance, the rate limit, the service, the time. */
+/** What a failed search says, by kind: the key, the balance, the rate limit, the service, the time. */
 function webSearchProblem(t: T, error: { code: string; message: string; details?: unknown }): string {
   const details = (error.details ?? {}) as { status?: number; kind?: string; reason?: string };
   if (details.reason === "plugin_disabled") return t("models.plain.reason.provider");

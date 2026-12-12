@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { DrizzleStore, PRODUCT_SCHEMA_VERSION } from "@manga/storage-drizzle";
 import { seedV12 } from "../helpers/legacy-v12.ts";
 
-// AT-156 / 计划 4.1: v13 → v14 adds `agent_proposals` and its session-status index. Backup first, one transaction, every work, project,
+// AT-156: v13 → v14 adds `agent_proposals` and its session-status index. Backup first, one transaction, every work, project,
 // session, creative object and run preserved; interrupted or failed migrations leave the library at v13 and finish on retry; a newer schema is refused.
 
 const tablesOf = (db: Database.Database) => (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map((row) => row.name);

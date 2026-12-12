@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { billedChars, novelParagraphs } from "../../apps/desktop/src/renderer/reader/use-read-novel.ts";
 import { ReadAloudController, readAloudProblem, type SpeechMessage, type SpeechRequest, type SpeechSink, type SpeechTransport } from "../../apps/desktop/src/renderer/voice/read-aloud.ts";
 
-/** The read-aloud controller of the window (计划 4.7, 4.8): one reading at a time, paragraphs fetched one ahead, pause and stop, failures shown. */
+/** The read-aloud controller of the window: one reading at a time, paragraphs fetched one ahead, pause and stop, failures shown. */
 
 function fakes() {
   let listener: (message: SpeechMessage) => void = () => undefined;

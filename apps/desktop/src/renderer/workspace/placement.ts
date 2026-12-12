@@ -1,7 +1,7 @@
 import type { WorkspaceView } from "@manga/contracts";
 
 /**
- * Where the content of each tab is on the page (A-107, 计划 4.1). A tab's content is drawn once into a node of its own; the node is moved into the slot of
+ * Where the content of each tab is on the page (A-107). A tab's content is drawn once into a node of its own; the node is moved into the slot of
  * the tab in the dock of the view on screen, or into the context's hidden parking layer when that view does not hold the tab. Moving keeps the
  * content's state: React does not see it, and a video moved within the document keeps playing from where it is (`moveBefore` keeps even the
  * focus and a running transition, where the browser has it).

@@ -18,7 +18,7 @@
 .reader-more.reader-more-up { top: auto; bottom: calc(100% + 4px); }
 .reader-more { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding-top: 6px; border-top: 1px dashed var(--color-border); }
 /* The scrollbar's room is kept even when the page is short: a PDF page is painted at the width it finds, so a bar appearing once it has been
-   painted would change that width and paint it again, replacing the text layer under a selection (LOOP-06). */
+   painted would change that width and paint it again, replacing the text layer under a selection. */
 .reader-scroll { flex: 1; min-height: 0; overflow: auto; padding: 16px; scrollbar-gutter: stable; }
 .reader-text, .reader-paged { overflow-wrap: anywhere; }
 .reader-paragraph { overflow-wrap: anywhere; }
@@ -136,6 +136,6 @@ button.editable-number:hover:not(:disabled) { background: var(--color-muted); co
 .reader[data-window-full] .comic-region-bar { top: calc(var(--column-top-h) + 8px); }
 .reader[data-window-full]:has(> .reader-source, > .reader-notice:not(.comic-region-bar)) { padding-top: var(--column-top-h); }
 
-/* Reading aloud (计划 4.8): the paragraph being heard is marked softly, and the question after a stop sits above the pages. */
+/* Reading aloud: the paragraph being heard is marked softly, and the question after a stop sits above the pages. */
 .reader-novel [data-reading-aloud] mark { background: color-mix(in srgb, var(--color-accent) 16%, transparent); color: inherit; border-radius: 2px; }
 .reader-read-ask { display: flex; align-items: center; gap: 8px; padding: 6px 12px; font-size: 13px; border-bottom: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-text); }

@@ -3,7 +3,7 @@ import type { SearchHit } from "@manga/contracts";
 import { startApp } from "../helpers/app.ts";
 import { ok, run } from "../helpers/creative-project.ts";
 
-/** The search box's body search in a medium's scope (计划 4.8, AT-128) and in the library paths only (A-113). Synthetic texts only. */
+/** The search box's body search in a medium's scope (AT-128) and in the library paths only (A-113). Synthetic texts only. */
 type App = Awaited<ReturnType<typeof startApp>>;
 const apps: App[] = [];
 afterEach(() => { while (apps.length) apps.pop()!.app.close(); });
