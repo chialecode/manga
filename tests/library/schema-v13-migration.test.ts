@@ -18,7 +18,7 @@ function crashChild(dir: string, crashAt: string) {
   });
 }
 
-describe("schema v13 migration (the frozen pictures of tasks, AT-144, LOOP-05)", () => {
+describe("schema v13 migration (the frozen pictures of tasks, AT-144)", () => {
   it("moves every inline picture to one copy per content, keeps the hashes, backs up first and does nothing on the next start", () => {
     const seeded = seedV12({ runs: 300 });
     const before = fs.statSync(path.join(seeded.data, "manga.sqlite")).size;

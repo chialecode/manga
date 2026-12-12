@@ -52,7 +52,7 @@ function makeProposal(overrides: Partial<ProposalCard> & { id: string }): Propos
   };
 }
 
-describe("proposal cards & batch actions in MessageList (W4, AT-151, AT-154)", () => {
+describe("proposal cards & batch actions in MessageList (AT-151, AT-154)", () => {
   it("renders a delete proposal with irreversible warning and danger button, and calls proposal.apply / proposal.reject", async () => {
     const calls: Array<{ commandId: string; input: Record<string, unknown> }> = [];
     (window as unknown as { manga: unknown }).manga = {
@@ -265,7 +265,7 @@ describe("proposal cards & batch actions in MessageList (W4, AT-151, AT-154)", (
   });
 });
 
-describe("Composer per-task opt-in menu & tags (W5, AT-155)", () => {
+describe("Composer per-task opt-in menu & tags (AT-155)", () => {
   function OptInHarness(props: { online: boolean; semantic: boolean; webpage: boolean }) {
     const [composer, setComposer] = useState<ComposerState>(emptyComposer());
     const composerProps: ComposerProps = {

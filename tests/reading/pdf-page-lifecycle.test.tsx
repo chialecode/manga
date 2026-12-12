@@ -77,7 +77,7 @@ it("reuses the pdf document across page turns, discards late text, and destroys 
   expect(fake.destroy).toHaveBeenCalledTimes(2);
 });
 
-it("paints a page once at its opening width and again only after the width has held still (LOOP-06)", async () => {
+it("paints a page once at its opening width and again only after the width has held still", async () => {
   let width = 600;
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
   let changed: () => void = () => undefined;

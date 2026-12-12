@@ -240,7 +240,7 @@ describe("AT-111 AT-114 AT-119 a view of one kind", () => {
     expect(focusedTitle()).toBe("对话管理");
   });
 
-  it("keeps one library tab in a view: a work and the library pages go to it even with another tab in front (AT-147, LOOP-24 4)", async () => {
+  it("keeps one library tab in a view: a work and the library pages go to it even with another tab in front (AT-147)", async () => {
     start({ items: [{ type: "comic", id: "wc2", title: "另一本漫画", contextId: null }] });
     const libraryTabs = () => [...(document.querySelector("[data-testid='context-host'][data-active='true']") ?? document).querySelectorAll("[data-testid='tab'][data-kind='library']")];
     await waitFor(() => expect(libraryTabs()).toHaveLength(1));
@@ -643,7 +643,7 @@ describe("AT-199 the home opens a conversation at its place (A-148), while Note 
   });
 });
 
-describe("AT-128 the keys on a tab (LOOP-24 3)", () => {
+describe("AT-128 the keys on a tab", () => {
   it("does not close a tab on Delete or Backspace, and leaves the other keys and the text boxes alone", async () => {
     start();
     await waitFor(() => expect(screen.getByTestId("session-open-ses_old")).toBeTruthy());

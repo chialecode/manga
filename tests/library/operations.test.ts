@@ -515,7 +515,7 @@ describe("the message stream of a session", () => {
     } finally { ctx.app.close(); }
   });
 
-  it("reads from a loaded message to the newest for a refresh: older ones still said to exist, at most 5000 (LOOP-07)", async () => {
+  it("reads from a loaded message to the newest for a refresh: older ones still said to exist, at most 5000", async () => {
     const ctx = await startApp();
     try {
       const comic = seedComic(ctx.app, { title: "从这条起", pageCount: 2 });

@@ -91,7 +91,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("Dictation controller, capsule, and inline revert/suggestion pill (U1)", () => {
+describe("Dictation controller, capsule, and inline revert/suggestion pill", () => {
   it("streams hold-to-talk audio on solo RightAlt, inserts raw then polished text, expands replacements, and reverts to raw", async () => {
     let clock = 1_000;
     const mic = createFakeMic("Logitech Studio USB");
@@ -535,7 +535,7 @@ describe("Dictation controller, capsule, and inline revert/suggestion pill (U1)"
   });
 });
 
-describe("Audio capture constraints, system loopback AEC fallback, and DebugPanel diagnostics (A1)", () => {
+describe("Audio capture constraints, system loopback AEC fallback, and DebugPanel diagnostics", () => {
   it("disables browser noiseSuppression by default, falls back when echoCancellation 'all' is unsupported, and renders applied settings in DebugPanel", async () => {
     installHost({ "debug.context": () => ({ scope: { page: "chat" }, model: null, tools: [], budget: {} }) });
 

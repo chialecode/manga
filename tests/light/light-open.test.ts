@@ -58,7 +58,7 @@ function sameShape(a: unknown, b: unknown, at = "$"): string[] {
   return a === b || typeof a === typeof b ? [] : [`${at}: ${typeof a} != ${typeof b}`];
 }
 
-describe("light open answers the full app's commands in the same shapes (AT-167, AT-168, 4.3)", () => {
+describe("light open answers the full app's commands in the same shapes (AT-167, AT-168)", () => {
   it.skipIf(mediaPrerequisitesAbsent)("comic.pages and comic.pageHandles of a CBZ, and the video commands of an MP4", async () => {
     requireSamples(["cbz-basic", "video-mp4-h264-aac"]);
     const ctx = await startApp();
@@ -106,7 +106,7 @@ describe("light open answers the full app's commands in the same shapes (AT-167,
   });
 });
 
-describe("light open's boundaries (AT-167, AT-168, AT-170, 4.3, 4.6)", () => {
+describe("light open's boundaries (AT-167, AT-168, AT-170)", () => {
   it("refuses every command it does not list, and any session it did not open", async () => {
     const service = light({ tools: null });
     expect(LIGHT_COMMANDS).not.toContain("library.read");
@@ -182,7 +182,7 @@ describe("light open's boundaries (AT-167, AT-168, AT-170, 4.3, 4.6)", () => {
     expect(list(root).filter((file) => !file.startsWith(cacheDir)).map((file) => path.relative(root, file)).sort()).toEqual([path.join("files", "1.png"), path.join("files", "2.png")]);
   });
 
-  it.skipIf(mediaPrerequisitesAbsent)("evicts the least-recently-used play copy when light open's cache budget is exceeded (AT-167, 4.3)", async () => {
+  it.skipIf(mediaPrerequisitesAbsent)("evicts the least-recently-used play copy when light open's cache budget is exceeded (AT-167)", async () => {
     requireSamples(["video-mp4-h264-aac"]);
     const dir = scratch("light-budget");
     const ep1 = path.join(dir, "ep1.mp4");
@@ -226,7 +226,7 @@ describe("light open's boundaries (AT-167, AT-168, AT-170, 4.3, 4.6)", () => {
   });
 });
 
-describe("light open's positions and windows (AT-167, AT-168, AT-170, 4.4, 6)", () => {
+describe("light open's positions and windows (AT-167, AT-168, AT-170)", () => {
   it("keeps at most 500 positions by hash, never a name or a path, and starts a finished file from the beginning", () => {
     const file = path.join(scratch("light-positions"), "positions.json");
     const positions = new LightPositions(file, 3);

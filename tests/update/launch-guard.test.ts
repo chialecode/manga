@@ -38,7 +38,7 @@ function updatedTo(appRoot: string, version: string) {
   return paths;
 }
 
-describe("the starts after an update are watched, and two failures in a row ask (AT-165, 4.2)", () => {
+describe("the starts after an update are watched, and two failures in a row ask (AT-165)", () => {
   it("does not watch a start that did not come by an update", () => {
     const paths = guardPaths(scratch());
     expect(beginLaunch(paths, "0.1.3")).toEqual({ kind: "ordinary" });
@@ -80,7 +80,7 @@ describe("the starts after an update are watched, and two failures in a row ask 
   });
 });
 
-describe("going back (AT-165, 4.2)", () => {
+describe("going back (AT-165)", () => {
   function kept(root: string, overrides: Partial<PreviousInstaller> = {}) {
     const paths = updatedTo(root, "0.1.3");
     const dir = path.join(paths.updaterCache, "previous");
@@ -192,7 +192,7 @@ describe("going back (AT-165, 4.2)", () => {
   });
 });
 
-describe("bootstrap start guard rules (AT-165, 4.1, 4.2)", () => {
+describe("bootstrap start guard rules (AT-165)", () => {
   function packagedResources(channel: "release" | "development", version = "0.1.3", testIdentity = false) {
     const resourcesPath = scratch("resources");
     writeJson(path.join(resourcesPath, "channel.json"), { channel, testIdentity });
@@ -267,7 +267,7 @@ describe("bootstrap start guard rules (AT-165, 4.1, 4.2)", () => {
   });
 });
 
-describe("light open leaves before an install (AT-169, 4.6)", () => {
+describe("light open leaves before an install (AT-169)", () => {
   const instance = (pid: number) => ({ pid, execPath: "manga.exe", channel: "release", testIdentity: true, startedAt: new Date().toISOString() });
 
   it("is a plain yes when nothing is running or the marker is left by a process that is gone", async () => {

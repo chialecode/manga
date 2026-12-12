@@ -505,7 +505,7 @@ test("report accepts declared blocked and not-run limits only with an owner and 
   assert.equal(evaluate(dir).engineeringReviewable, false);
 });
 
-test("report rejects a test-run that left temporary directories behind (LOOP-28)", () => {
+test("report rejects a test-run that left temporary directories behind", () => {
   const dir = passing();
   const run = read(dir, "test-run.json");
   run.tempDirs = { before: 0, after: 2, removed: 1, left: 2, prefixes: ["manga-test-"] };
@@ -534,7 +534,7 @@ test("report requires actual temporary directory counts instead of treating abse
   assert.equal(evaluate(dir).engineeringReviewable, false);
 });
 
-test("smoke directory has zero uncommented sleep( calls, and counterexample is caught (LOOP-29)", () => {
+test("smoke directory has zero uncommented sleep( calls, and counterexample is caught", () => {
   assert.deepEqual(findUncommentedSmokeSleeps(), []);
   const fakeSmoke = scratch("manga-smoke-sleep-");
   fs.writeFileSync(path.join(fakeSmoke, "walk.ts"), [

@@ -61,7 +61,7 @@ function makeEmptySnapshotOptions(root: string) {
   };
 }
 
-describe("W2: Local development auto-update `stage install-dev` & `--quit-for-update` (AT-158)", () => {
+describe("Local development auto-update `stage install-dev` & `--quit-for-update` (AT-158)", () => {
   it("skips when MANGA_DEV_AUTO_INSTALL=0 or on CI, installs the development channel the first time when it is not installed, always writing install-dev.json (AT-158, A-139)", async () => {
     const temp = makeTempDir("manga-install-dev-skip-");
     const snapOpts = makeEmptySnapshotOptions(temp);
@@ -353,7 +353,7 @@ describe("W2: Local development auto-update `stage install-dev` & `--quit-for-up
   });
 });
 
-describe("W5: One-command release `stage release` & upgrade rehearsal (AT-161)", () => {
+describe("One-command release `stage release` & upgrade rehearsal (AT-161)", () => {
   it("refuses when the working tree is dirty or when stage gate evidence is stale (AT-161)", async () => {
     const temp = makeTempDir("manga-release-prereq-");
     const keyInfo = makeTestSigningKey(temp);
@@ -503,7 +503,7 @@ describe("W5: One-command release `stage release` & upgrade rehearsal (AT-161)",
   });
 });
 
-describe("W9: GitHub Actions weekly release workflow, `decideWeeklyRelease`, and `--ci` missing-key guard (AT-163)", () => {
+describe("GitHub Actions weekly release workflow, `decideWeeklyRelease`, and `--ci` missing-key guard (AT-163)", () => {
   it("statically validates `.github/workflows/release.yml` and rejects security boundary violations (AT-163)", () => {
     const valid = validateWorkflows();
     expect(valid.ok).toBe(true);

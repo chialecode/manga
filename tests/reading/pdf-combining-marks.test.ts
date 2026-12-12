@@ -46,7 +46,7 @@ async function draw(text: string, options: Parameters<typeof buildEmbeddedFontPd
   return { ctx, width: w, height: h, ink, accentOffsetEm: accentOffsetEm(ink) };
 }
 
-describe.skipIf(!hasFont)("combining marks in a PDF drawn with a real embedded font (LOOP-04)", () => {
+describe.skipIf(!hasFont)("combining marks in a PDF drawn with a real embedded font", () => {
   it("draws the accent over its letter when the file positions it, and where the pen stands after the letter when the file does not", async () => {
     const precomposed = await draw(PRECOMPOSED, {});
     const raw = await draw(`e${MARK}`, {});

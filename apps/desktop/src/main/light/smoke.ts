@@ -4,7 +4,7 @@ import path from "node:path";
 import type { LightMediaService, LightPositions } from "@manga/app-core/light";
 
 /**
- * Light open's packaged-window checks (第 7 节: light-video, light-video-copy, light-comic, light-multi), run inside light open's own process when it
+ * Light open's packaged-window checks (light-video, light-video-copy, light-comic, light-multi), run inside light open's own process when it
  * is started with `--manga-smoke`. The harness (`scripts/stage/package.mjs`) starts it on synthetic samples with a fresh application data root and
  * reads the report it writes; the harness itself checks what is outside the process (the files written, the single-instance locks, the timings).
  * Keys go in as real input events; nothing here reaches into React.
@@ -269,7 +269,7 @@ export async function runLightSmoke(input: Input): Promise<void> {
       const enough = await (async () => { const until = Date.now() + 60_000; while (Date.now() < until) { if (input.windows().length >= want) return true; await sleep(100); } return false; })();
       rows.push({ name: `${phase}-windows`, status: enough ? "passed" : "failed", detail: { windows: input.windows().length, want, pid: process.pid } });
       write({ waiting: true });
-      // lightSecondOpenMs (第 7 节): each file opened into this running process, from the moment its process was started to the first frame.
+      // lightSecondOpenMs: each file opened into this running process, from the moment its process was started to the first frame.
       const secondOpens = Number(process.env.MANGA_SMOKE_SECOND_OPENS ?? 0);
       if (secondOpens > 0) {
         const secondOpenMs: number[] = [];

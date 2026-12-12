@@ -219,7 +219,7 @@ export async function measureMemoryBench(appService: MangaProductApp, grant: str
 }
 
 /**
- * The full application's comparison for light open (第 7 节, recorded, not a limit): from the start of its process to the first frame of a video
+ * The full application's comparison for light open (recorded, not a limit): from the start of its process to the first frame of a video
  * that is not in the library yet. Its folder is added as a library path, scanned, and the video opened from the shelf, as a person would.
  */
 export async function measureOpenVideo(appService: MangaProductApp, grant: string, view: BrowserWindow, file: string): Promise<Record<string, unknown> & { ok: boolean }> {

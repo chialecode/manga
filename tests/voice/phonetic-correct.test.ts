@@ -31,7 +31,7 @@ function makeTerm(
   };
 }
 
-describe("voice phonetic recall & deterministic replacement (R1)", () => {
+describe("voice phonetic recall & deterministic replacement", () => {
   it("exports threshold constants and enforces hIsTone && iIsTone cost rule", () => {
     expect(DIRECT_REPLACE_THRESHOLD).toBe(0.9);
     expect(CANDIDATE_RECALL_THRESHOLD).toBe(0.75);

@@ -1,6 +1,6 @@
 import type { Pause, SpeechSegment } from "./vad-segmenter.ts";
 
-/** The most audio one upload carries (plan 5.4: a block is at most 30 s). */
+/** The most audio one upload carries (a block is at most 30 s). */
 export const MAX_CHUNK_MS = 30_000;
 /** Speech segments closer than this travel in one block, with the quiet between them kept so times stay one-to-one. */
 export const MERGE_GAP_MS = 1_500;

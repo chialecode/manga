@@ -321,7 +321,7 @@ describe("a context that has nothing yet, and one that is gone (AT-111)", () => 
     expect(seed).not.toHaveBeenCalled();
   });
 
-  it("keeps a context that was saved with every tab closed empty, and does not seed it (LOOP-24)", async () => {
+  it("keeps a context that was saved with every tab closed empty, and does not seed it", async () => {
     const seed = vi.fn(() => [{ kind: "library", target: {}, title: "资源库" }]);
     const stored = { version: 1, preset: "single", layout: null, focusedTab: null, closed: [], tabs: [] } as unknown as WorkspaceState;
     const { controller } = setup({ "": stored }, seed);

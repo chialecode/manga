@@ -281,7 +281,7 @@ describe("Update review: actual electron-updater paths and recovery (AT-159, AT-
     }
   });
 
-  it("keeps the running version's installer as the way back, one at a time, only when it is still the recorded one (AT-165, 4.2, LOOP-32)", async () => {
+  it("keeps the running version's installer as the way back, one at a time, only when it is still the recorded one (AT-165)", async () => {
     const { app, oldBytes, bytes, blockSize } = await updateFixture();
     const cache = path.join(app.layout.partitions.cache, "updater");
     app.update.seedCurrentInstallerCache(oldBytes, serializeBlockMapGzip(buildBlockMap(oldBytes, blockSize)));
@@ -315,7 +315,7 @@ describe("Update review: actual electron-updater paths and recovery (AT-159, AT-
     expect(fs.existsSync(path.join(cache, "previous"))).toBe(false);
   });
 
-  it("skips the version it went back from until the person cancels the skip, and logs the rollback once (AT-165, 4.2)", async () => {
+  it("skips the version it went back from until the person cancels the skip, and logs the rollback once (AT-165)", async () => {
     const { app } = await updateFixture();
     const data = app.layout.partitions.data;
     fs.writeFileSync(path.join(data, "update-skip.json"), JSON.stringify({ version: "0.1.2", at: "2026-11-09T00:00:00.000Z" }));
@@ -341,7 +341,7 @@ describe("Update review: actual electron-updater paths and recovery (AT-159, AT-
     expect(fs.existsSync(path.join(data, "rollback-record.json"))).toBe(false);
   });
 
-  it("does not install while light open will not leave, and says so (AT-169, 4.6)", async () => {
+  it("does not install while light open will not leave, and says so (AT-169)", async () => {
     let installerRuns = 0;
     const { app } = await updateFixture({
       onBeforeInstall: () => { throw new MangaError("UPDATE_UNAVAILABLE", "请先关闭轻量播放窗口", { details: { reason: "light-open-running" } }); },
@@ -441,7 +441,7 @@ function createTempEnv() {
   };
 }
 
-describe("W3 & W4: Release UpdateService, Ed25519 signature verification & publisherName enforcement (AT-159, AT-160)", () => {
+describe("Release UpdateService, Ed25519 signature verification & publisherName enforcement (AT-159, AT-160)", () => {
   it("embeds the dedicated release update Ed25519 public key in app-core", () => {
     expect(RELEASE_UPDATE_PUBLIC_KEYS).toEqual([
       {
@@ -955,7 +955,7 @@ describe("W3 & W4: Release UpdateService, Ed25519 signature verification & publi
     expect(app.update.getSettings().autoCheck).toBe(false);
   });
 
-  it("proves NsisUpdater skips verification without publisherName and UpdateService refuses unverified packages when publisherName is removed (计划 3.1, AT-160)", async () => {
+  it("proves NsisUpdater skips verification without publisherName and UpdateService refuses unverified packages when publisherName is removed (AT-160)", async () => {
     const env = createTempEnv();
     const keys = makeTestKeyPair();
     const server = await startFakeReleaseServer();

@@ -30,7 +30,7 @@ function makeSpeechPcmBase64(durationMs = 400): string {
   return buf.toString("base64");
 }
 
-describe("Dictation session state machine, 30d history / 24h audio, and learn-from-edits (H1 + U1)", () => {
+describe("Dictation session state machine, 30d history / 24h audio, and learn-from-edits", () => {
   const cleanups: Array<() => void> = [];
 
   afterEach(() => {

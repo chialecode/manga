@@ -8,7 +8,7 @@ import { caller, js, toRail } from "./common.ts";
 import { median, readMemory } from "./bench-reader.ts";
 
 /**
- * The workspace in the real window (plan 7, AT-117): tabs, contexts, readers kept loaded and a four-column layout with a video playing. Every
+ * The workspace in the real window (AT-117): tabs, contexts, readers kept loaded and a four-column layout with a video playing. Every
  * press is a real pointer press on the title or the sidebar row, so the strip and the sidebar handle it as they handle a person's; the clock
  * runs inside the page, from the press that reaches it to the poll where the awaited content is drawn, so the polling from this process
  * adds nothing to the figure. The window is shown (a hidden one presents no frames) and made large enough for four columns.

@@ -7,7 +7,7 @@ import { repoRoot } from "./lib.mjs";
 import { isProcessAlive, killProcessTreeBestEffort } from "./win-process.mjs";
 
 /**
- * Light open in the packaged build (READ-05, A-128, 第 7 节): the windows (`light-video`, `light-video-copy`, `light-comic`, `light-multi`), what
+ * Light open in the packaged build (READ-05, A-128): the windows (`light-video`, `light-video-copy`, `light-comic`, `light-multi`), what
  * light open writes, its own single-instance lock beside the full application's, and what its bundles carry (`light-boundary`). Synthetic samples
  * only, a fresh application data root for each run, nothing from GitHub.
  */
@@ -87,7 +87,7 @@ export function lightSamples(samplesRoot, into) {
   return { first: path.join(show, "第 01 话.mp4"), second: path.join(show, "第 02 话.mp4"), last: path.join(show, "第 10 话.mp4"), book: path.join(books, "第 1 卷.cbz"), book2: path.join(books, "第 2 卷.cbz"), picture: path.join(pictures, "3.png"), copyNeeded, unsupported };
 }
 
-/** A 1080p H.264 file that plays as it is, for the light open benchmarks (第 7 节). */
+/** A 1080p H.264 file that plays as it is, for the light open benchmarks. */
 export function benchVideo(into, seconds = 12) {
   const file = path.join(into, "bench-1080p.mp4");
   const made = spawnSync(ffmpegPath(), ["-v", "error", "-y", "-f", "lavfi", "-i", `testsrc2=size=1920x1080:rate=24:duration=${seconds}`, "-f", "lavfi", "-i", `sine=frequency=440:duration=${seconds}`, "-c:v", "libopenh264", "-g", "48", "-b:v", "2000k", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", "-shortest", file], { encoding: "utf8" });
@@ -317,7 +317,7 @@ export async function observeLightUpdate({ appPath, samplesRoot, runInstallDev }
 }
 
 /**
- * The light open benchmarks (第 7 节): five cold opens of a 1080p H.264 video to its first frame and of a CBZ to its first page (light open not
+ * The light open benchmarks: five cold opens of a 1080p H.264 video to its first frame and of a CBZ to its first page (light open not
  * running before each), and five opens of a video into a light open that is already running. Recorded beside them: the working set with one video
  * playing, and the full application opening the same video from outside its library (start of the process to the first frame). The first cold run
  * of a fresh data root also makes Chromium's profile; it is recorded as `firstEverMs` and not counted.

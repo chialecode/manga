@@ -4,7 +4,7 @@ import { js, type caller } from "./common.ts";
 import { longChaptersEpub } from "./fixtures.ts";
 
 /**
- * What a view switch, a drag and a book by the page cost in the real window (plan 7), after the workspace's own figures, in the same window:
+ * What a view switch, a drag and a book by the page cost in the real window, after the workspace's own figures, in the same window:
  *
  * - a view: a real press on its icon until its sidebar and its main area are drawn, with both tabs loaded, and the first time after the page was loaded again;
  * - the covers of a media view: the same press after a load, until every cover of the view's grid has its picture;
