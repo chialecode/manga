@@ -4,7 +4,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import type { AcquisitionSearchResult, AcquisitionSourceDescriptor } from "@manga/contracts/acquisition-source";
 import { createTranslator } from "@manga/i18n";
 import { DownloadsPage } from "../../apps/desktop/src/renderer/pages/downloads/downloads-page.tsx";
+import { applyLocalFacets, INITIAL_LOCAL_FACETS } from "../../apps/desktop/src/renderer/pages/downloads/search-view.tsx";
 import { WorkHome } from "../../apps/desktop/src/renderer/pages/work-home.tsx";
+import { createOpeners } from "../../apps/desktop/src/renderer/workspace/openers.ts";
 import type { WorkDetail } from "../../apps/desktop/src/renderer/lib/works.ts";
 
 const i18n = createTranslator("zh-CN");
@@ -83,6 +85,7 @@ const SAMPLE_RESULT: AcquisitionSearchResult = {
         isBatch: false,
         episode: 1,
         normalizedTitle: "[桜都字幕组] 学生会也有洞 [01][1080p][简繁日内封][mkv] 桜都字幕组",
+        normalizedTitleTrad: "[桜都字幕組] 學生會也有洞 [01][1080p][簡繁日內封][mkv] 桜都字幕組",
       },
     },
     {
@@ -113,6 +116,7 @@ const SAMPLE_RESULT: AcquisitionSearchResult = {
         isBatch: false,
         episode: 2,
         normalizedTitle: "[lolihouse] 学生会也有洞 [02][2160p][繁中][mp4] lolihouse",
+        normalizedTitleTrad: "[lolihouse] 學生會也有洞 [02][2160p][繁中][mp4] lolihouse",
       },
     },
   ],
@@ -330,5 +334,139 @@ describe("downloads search UI and work homepage jump-to-search", () => {
       mediaKind: "video",
       ownedOrdinals: [1],
     });
+  });
+
+  it("preserves active search state and workContext on plain { tab: 'search' } navigation and consumes one-shot launch payloads", async () => {
+    const navigate = vi.fn();
+    const launch = vi.fn();
+    const focusTab = vi.fn();
+    const open = vi.fn();
+    const existingTab = { id: "tab-dl", kind: "downloads", target: { tab: "search" } };
+    const openers = createOpeners(() => ({
+      controller: {
+        tabsOf: () => [existingTab],
+        navigate,
+        launch,
+        focusTab,
+        open,
+      } as never,
+      t: i18n.t,
+      setError: vi.fn(),
+      setNotice: vi.fn(),
+      setOpenBlock: vi.fn(),
+      reviewRecording: vi.fn(),
+      switchContext: vi.fn(async () => undefined),
+      conversationsChanged: vi.fn(),
+      changed: vi.fn(),
+      newProject: vi.fn(),
+      enterSettings: vi.fn(),
+      leaveSettings: vi.fn(),
+      openSearch: vi.fn(),
+      showInDock: vi.fn(),
+    }));
+
+    // Plain sidebar/tab click `{ tab: "search" }` must NOT emit a blank launch payload.
+    openers.downloads({ tab: "search" });
+    expect(launch).not.toHaveBeenCalled();
+    expect(focusTab).toHaveBeenCalledWith("tab-dl");
+
+    // WorkHome jump DOES emit a launch payload without overwriting task-list `target.workId`.
+    openers.downloads({ view: "search", query: "学生会也有洞", workId: "work-1" });
+    expect(launch).toHaveBeenCalledWith("tab-dl", { view: "search", query: "学生会也有洞", workId: "work-1" });
+    expect(navigate).not.toHaveBeenCalled();
+
+    // Verify DownloadsPage consumes launch once, ignores empty launch payloads, and does not replay on tasks -> search remount.
+    const searchCalls: Array<Record<string, unknown>> = [];
+    const addCalls: Array<Record<string, unknown>> = [];
+    (window as unknown as { manga: unknown }).manga = {
+      command: async ({ commandId, input }: { commandId: string; input: Record<string, unknown> }) => {
+        if (commandId === "acquisition.list") return { status: "ok", value: { engine: { available: true, running: true, engineId: "builtin.rqbit", state: "running", reason: null }, jobs: [] } };
+        if (commandId === "library.paths.list") return { status: "ok", value: { paths: [{ id: "path-video", path: "/library/anime", mediaKind: "video", reachable: true }] } };
+        if (commandId === "acquisition.sources") return { status: "ok", value: { sources: [DMHY_DESCRIPTOR] } };
+        if (commandId === "acquisition.search") { searchCalls.push(input); return { status: "ok", value: SAMPLE_RESULT }; }
+        if (commandId === "acquisition.add") { addCalls.push(input); return { status: "ok", value: { job: { id: "job-1" } } }; }
+        return { status: "ok", value: {} };
+      },
+    };
+
+    const consumed: number[] = [];
+    const initialLaunch = {
+      n: 1,
+      view: "search" as const,
+      query: "学生会也有洞",
+      candidates: ["学生会也有洞", "學生會也有洞"],
+      workId: "work-1",
+      workTitle: "学生会也有洞",
+      mediaKind: "video" as const,
+      ownedOrdinals: [1],
+    };
+    const view = render(
+      <DownloadsPage
+        t={i18n.t}
+        tab="search"
+        launch={initialLaunch}
+        onConsumeLaunch={(n) => consumed.push(n)}
+        onOpenSettings={vi.fn()}
+        onError={vi.fn()}
+        onNotice={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => expect(searchCalls).toHaveLength(1));
+    expect(consumed).toEqual([1]);
+
+    // An empty `{ view: "search" }` launch must NOT wipe query or workContext.
+    view.rerender(
+      <DownloadsPage
+        t={i18n.t}
+        tab="search"
+        launch={{ n: 2, view: "search" }}
+        onConsumeLaunch={(n) => consumed.push(n)}
+        onOpenSettings={vi.fn()}
+        onError={vi.fn()}
+        onNotice={vi.fn()}
+      />,
+    );
+    expect((screen.getByTestId("download-search-input") as HTMLInputElement).value).toBe("学生会也有洞");
+    expect(screen.getByTestId("download-search-owned")).toBeTruthy();
+
+    // 1-click Download still carries `workId: "work-1"`.
+    fireEvent.click(screen.getAllByTestId("download-search-add")[0]!);
+    await waitFor(() => expect(addCalls).toHaveLength(1));
+    expect(addCalls[0]).toMatchObject({ workId: "work-1" });
+
+    // Simulate parent clearing consumed launch (`launch={null}`), switching to Tasks and back to Search: no replay!
+    view.rerender(
+      <DownloadsPage
+        t={i18n.t}
+        tab="tasks"
+        launch={null}
+        onConsumeLaunch={(n) => consumed.push(n)}
+        onOpenSettings={vi.fn()}
+        onError={vi.fn()}
+        onNotice={vi.fn()}
+      />,
+    );
+    view.rerender(
+      <DownloadsPage
+        t={i18n.t}
+        tab="search"
+        launch={null}
+        onConsumeLaunch={(n) => consumed.push(n)}
+        onOpenSettings={vi.fn()}
+        onError={vi.fn()}
+        onNotice={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId("download-search-input")).toBeTruthy());
+    expect(searchCalls).toHaveLength(1);
+  });
+
+  it("matches Simplified and Traditional Chinese bidirectionally in local facet keyword filtering", () => {
+    // Simplified title matched by Traditional keyword, and Traditional title matched by Simplified keyword.
+    const tradQuery = applyLocalFacets(SAMPLE_RESULT.items, { ...INITIAL_LOCAL_FACETS, keyword: "學生會也有洞" });
+    expect(tradQuery).toHaveLength(2);
+    const simpQuery = applyLocalFacets(SAMPLE_RESULT.items, { ...INITIAL_LOCAL_FACETS, keyword: "学生会也有洞" });
+    expect(simpQuery).toHaveLength(2);
   });
 });

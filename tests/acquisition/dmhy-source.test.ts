@@ -406,6 +406,8 @@ describe("DMHY declarative source search, pagination, caching & challenge handli
       isBatch: false,
       episode: 5,
     });
+    expect(f.normalizedTitle).toContain("葬送的芙莉莲");
+    expect(f.normalizedTitleTrad).toContain("葬送的芙莉蓮");
     expect(f.subtitles).toContain("cht");
     expect(f.tags).toEqual(expect.arrayContaining(["AVC", "WebRip"]));
   });

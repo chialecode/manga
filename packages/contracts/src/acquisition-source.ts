@@ -51,7 +51,10 @@ const safeRelativePath = z.string().min(1).max(200)
   .refine((value) => !value.split("/").some((segment) => segment === "." || segment === ".."), "path traversal segments are not allowed");
 
 const ALLOWED_HEADER_NAMES = new Set(["accept", "accept-language"]);
-const SafeHeadersSchema = z.record(z.string().min(1).max(40), z.string().min(1).max(200))
+const SafeHeadersSchema = z.record(
+  z.string().min(1).max(40),
+  z.string().min(1).max(200).refine((value) => !/[\r\n\u0000]/.test(value), "header values must not contain line breaks or control characters"),
+)
   .refine((headers) => Object.keys(headers).length <= 4, "at most 4 request headers may be declared")
   .refine((headers) => Object.keys(headers).every((name) => ALLOWED_HEADER_NAMES.has(name.toLowerCase())), "only Accept and Accept-Language headers may be declared");
 
@@ -239,6 +242,8 @@ export type AcquisitionSourceFacets = {
   episode: number | null;
   /** Simplified-normalized lowercase text for S2T/T2S-insensitive client-side filtering. */
   normalizedTitle: string;
+  /** Traditional-normalized lowercase text for bidirectional S2T/T2S client-side filtering. */
+  normalizedTitleTrad?: string;
 };
 
 export type AcquisitionSearchItem = {

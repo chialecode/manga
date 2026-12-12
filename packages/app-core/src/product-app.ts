@@ -371,6 +371,7 @@ export class MangaProductApp {
     this.acquisitionSources = new AcquisitionSourceRegistry({
       store: this.store,
       plugins: this.plugins,
+      pluginsEnabled: () => this.featureEnabled("plugins"),
       netFetch: options.netFetch,
       userAgent: bangumiUserAgent(this.appVersion),
       ...(options.acquisitionSources ?? {}),
@@ -775,6 +776,7 @@ export class MangaProductApp {
     this.noteFiles.dispose();
     for (const timer of this.mediaSweepTimers.splice(0)) clearTimeout(timer);
     this.scan.dispose();
+    this.acquisitionSources.cancelAll();
     this.acquisition.dispose();
     void this.acquisitionEngine.shutdown().catch(() => undefined);
     void this.roughcuts.dispose();
@@ -929,6 +931,10 @@ export class MangaProductApp {
     const next = { ...current, revision: current.revision + 1, enabledFeatures: [...on], disabledFeatures: [...off] };
     await this.runtime.applyProfile(next);
     this.store.setMeta("lastValidProfile", JSON.stringify(this.runtime.snapshot().lastValidProfile ?? next));
+    if (featureId === "plugins") {
+      if (!enabled) this.acquisitionSources.cancelUnavailable();
+      this.notify("acquisition.sourcesChanged", {});
+    }
     this.notify("settings.changed", { featureId, enabled });
     return this.listModules();
   }

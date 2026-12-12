@@ -14,6 +14,13 @@ export function normalizeSearchText(input: string): string {
   return convertChineseVariant(collapsed, "simplified").toLowerCase();
 }
 
+/** Normalizes CJK/Latin text to lowercase Traditional Chinese (NFKC) for bidirectional S2T/T2S local filtering. */
+export function normalizeSearchTextTraditional(input: string): string {
+  const collapsed = input.normalize("NFKC").replace(/\s+/g, " ").trim();
+  if (!collapsed) return "";
+  return convertChineseVariant(collapsed, "traditional").toLowerCase();
+}
+
 /** Converts a Simplified Chinese title to Traditional Chinese when it differs; returns null when identical. */
 export function toTraditionalVariant(input: string): string | null {
   const trimmed = input.trim();
@@ -156,6 +163,8 @@ export function extractFacets(input: {
   const container = detectContainer(title);
   const tags = detectCodecTags(title);
   const episode = detectEpisode(title, parsed?.episode?.number, isBatch);
-  const normalizedTitle = normalizeSearchText(fansub ? `${title} ${fansub}` : title);
-  return { fansub, resolution, subtitles, container, tags, isBatch, episode, normalizedTitle };
+  const combined = fansub ? `${title} ${fansub}` : title;
+  const normalizedTitle = normalizeSearchText(combined);
+  const normalizedTitleTrad = normalizeSearchTextTraditional(combined);
+  return { fansub, resolution, subtitles, container, tags, isBatch, episode, normalizedTitle, normalizedTitleTrad };
 }

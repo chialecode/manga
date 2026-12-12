@@ -354,6 +354,8 @@ export function createOpeners(get: () => OpenerDeps): Openers {
       if (options?.workId !== undefined && resolvedTab !== "search") target.workId = options.workId;
       if (resolvedTab !== undefined) target.tab = resolvedTab;
       if (options?.jobId !== undefined) target.jobId = options.jobId;
+      // Only emit a one-shot launch payload when real search launch parameters are supplied; plain tab/sidebar
+      // switches (`{ tab: "search" }`) navigate `target.tab` without resetting active search filters or workContext.
       const hasLaunch = Boolean(
         options && (
           options.query !== undefined
@@ -362,7 +364,7 @@ export function createOpeners(get: () => OpenerDeps): Openers {
           || options.mediaKind !== undefined
           || options.ownedOrdinals !== undefined
           || options.sourceId !== undefined
-          || resolvedTab !== undefined
+          || (resolvedTab === "search" && options.workId !== undefined)
         ),
       );
       const launchPayload = hasLaunch ? {

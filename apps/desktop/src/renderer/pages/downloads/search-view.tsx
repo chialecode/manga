@@ -58,8 +58,9 @@ export function applyLocalFacets(items: readonly AcquisitionSearchItem[], state:
     if (state.onlySeeded && (item.seeders === null || item.seeders <= 0)) return false;
     if (kw) {
       const rawHit = item.title.normalize("NFKC").toLowerCase().includes(kw) || (item.teamName ?? "").normalize("NFKC").toLowerCase().includes(kw);
-      const normHit = item.facets.normalizedTitle.includes(kw);
-      if (!rawHit && !normHit) return false;
+      const simpHit = item.facets.normalizedTitle.includes(kw);
+      const tradHit = (item.facets.normalizedTitleTrad ?? "").includes(kw);
+      if (!rawHit && !simpHit && !tradHit) return false;
     }
     return true;
   });
@@ -99,6 +100,19 @@ function searchErrorCopy(t: T, error: CommandError): { message: string; browseUr
   };
 }
 
+function hasSearchLaunchPayload(launch: DownloadsLaunchOptions | null | undefined): boolean {
+  if (!launch) return false;
+  return (
+    launch.query !== undefined
+    || (Array.isArray(launch.candidates) && launch.candidates.length > 0)
+    || launch.workId !== undefined
+    || launch.workTitle !== undefined
+    || launch.mediaKind !== undefined
+    || (Array.isArray(launch.ownedOrdinals) && launch.ownedOrdinals.length > 0)
+    || launch.sourceId !== undefined
+  );
+}
+
 /**
  * Search & smart-filtering view for enabled declarative `acquisition.source` plugins (ACQ-04, A-161).
  * Keeps server-side queries (keyword, category, order, team_id, pagination) clearly separate from
@@ -110,6 +124,7 @@ export function DownloadSearchView(props: {
   defaultLibraryPathId?: string | null;
   engineRunning: boolean;
   launch: (DownloadsLaunchOptions & { n: number }) | null;
+  onConsumeLaunch?: (n: number) => void;
   onEnsureDefault: (mediaKind: string) => Promise<string | null>;
   onOpenSettings: (page: SettingsPageId) => void;
   onAdded: (job: DownloadJob) => void;
@@ -150,6 +165,8 @@ export function DownloadSearchView(props: {
   const alive = useRef(true);
   const searchSeq = useRef(0);
   const handledLaunchN = useRef(0);
+  const onConsumeLaunchRef = useRef(props.onConsumeLaunch);
+  onConsumeLaunchRef.current = props.onConsumeLaunch;
   useEffect(() => () => { alive.current = false; }, []);
 
   const activeSource = useMemo(
@@ -245,6 +262,8 @@ export function DownloadSearchView(props: {
     const launch = props.launch;
     if (!launch || launch.n === handledLaunchN.current || sources === null) return;
     handledLaunchN.current = launch.n;
+    onConsumeLaunchRef.current?.(launch.n);
+    if (!hasSearchLaunchPayload(launch)) return;
 
     const preferredSource = (launch.sourceId ? sources.find((item) => item.sourceId === launch.sourceId || item.ref === launch.sourceId) : undefined) ?? sources[0];
     if (preferredSource) setSelectedRef(preferredSource.ref);

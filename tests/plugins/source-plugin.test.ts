@@ -87,6 +87,7 @@ describe("declarative acquisition.source manifest and package checks", () => {
     expect(check(sourceText((f) => { f.baseUrl = "https://other.example"; }))).toBe("refused");
     expect(check(sourceText((f) => { f.hosts = ["localhost"]; f.baseUrl = "https://localhost"; }))).toBe("refused");
     expect(check(sourceText((f) => { f.search.headers = { Cookie: "secret=1" }; }))).toBe("refused");
+    expect(check(sourceText((f) => { f.search.headers = { "Accept-Language": "zh-CN\r\nX-Injected: 1" }; }))).toBe("refused");
     expect(check(sourceText((f) => { f.search.path = "/../secret"; }))).toBe("refused");
     expect(check(sourceText((f) => { delete f.html; }))).toBe("refused");
     expect(check("{not json")).toBe("refused");
@@ -211,6 +212,31 @@ describe("acquisition.source plugin lifecycle, abort-on-disable & mirror config"
     expect((listedOn.value as { sources: Array<{ ref: string; customBaseUrl: string | null }> }).sources).toEqual([
       expect.objectContaining({ ref, customBaseUrl: "https://mirror.dmhy.example" }),
     ]);
+
+    // Disabling the `plugins` module hides declarative sources, aborts inflight searches, and refuses new ones; re-enabling restores them.
+    const modOffStarted = new Promise<void>((resolve) => { slowStarted = resolve; });
+    const modOffInflight = run(ctx, "acquisition.search", { sourceRef: ref, query: "slow", page: 1 });
+    await modOffStarted;
+    expect((await run(ctx, "settings.setModule", { featureId: "plugins", enabled: false })).status).toBe("ok");
+    const modOffAborted = await modOffInflight;
+    expect(modOffAborted.status).toBe("error");
+    expect(modOffAborted.error?.code).toBe("PROVIDER_UNAVAILABLE");
+    const listedPluginsOff = await run(ctx, "acquisition.sources", {});
+    expect((listedPluginsOff.value as { sources: unknown[] }).sources).toEqual([]);
+    const refusedPluginsOff = await run(ctx, "acquisition.search", { sourceRef: ref, query: "abc", page: 1 });
+    expect(refusedPluginsOff.status).toBe("error");
+    expect(refusedPluginsOff.error?.code).toBe("PROVIDER_UNAVAILABLE");
+    expect((await run(ctx, "settings.setModule", { featureId: "plugins", enabled: true })).status).toBe("ok");
+    const listedPluginsBack = await run(ctx, "acquisition.sources", {});
+    expect((listedPluginsBack.value as { sources: Array<{ ref: string }> }).sources.map((s) => s.ref)).toEqual([ref]);
+
+    // Disabling the `acquisition` module aborts both command-scoped and direct registry inflight searches immediately.
+    const acqOffStarted = new Promise<void>((resolve) => { slowStarted = resolve; });
+    const acqOffDirect = ctx.app.acquisitionSources.search(ref, { query: "slow", page: 1 });
+    await acqOffStarted;
+    expect((await run(ctx, "settings.setModule", { featureId: "acquisition", enabled: false })).status).toBe("ok");
+    await expect(acqOffDirect).rejects.toMatchObject({ code: "PROVIDER_UNAVAILABLE" });
+    expect((await run(ctx, "settings.setModule", { featureId: "acquisition", enabled: true })).status).toBe("ok");
 
     expect((await run(ctx, "plugin.trust.remove", { keyId })).status).toBe("ok");
     const listedUntrusted = await run(ctx, "acquisition.sources", {});

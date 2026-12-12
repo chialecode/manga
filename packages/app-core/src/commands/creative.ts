@@ -401,10 +401,13 @@ export function pluginsModule(app: CreativeHost): MangaModule {
   const fileOf = (value: { pathHandle?: string; bundledId?: string }) => ({ path: value.bundledId ? app.plugins.bundledFile(value.bundledId) : app.resolvePathFor(value.pathHandle ?? "", ["file", "import"]) });
   return creativeModule(app, {
     moduleId: "manga.plugins", featureId: "plugins", displayName: "插件",
-    // Switching the feature off stops every plugin's process; switching it on (and the application's start) starts what the person had enabled.
-    onDeactivate: () => { void app.pluginRuntime.stopAll(); },
+    // Switching the feature off stops every plugin's process and cancels declarative source searches; switching it on (and the application's start) starts what the person had enabled.
+    onDeactivate: () => {
+      void app.pluginRuntime.stopAll();
+      app.acquisitionSources.cancelDeclarative();
+    },
     register: (reg, input) => {
-      if (!app.closed) void app.plugins.restore().catch(() => undefined);
+      if (!app.closed) void app.plugins.restore().then(() => { app.notify("acquisition.sourcesChanged", {}); }).catch(() => undefined);
       reg("plugin.list", () => app.plugins.list(), { write: false });
       reg("plugin.bundled", () => ({ bundled: app.plugins.bundled() }), { write: false });
       reg("plugin.inspect", (envelope) => app.plugins.inspect(fileOf(input(envelope))), { write: false });
@@ -431,7 +434,10 @@ export function acquisitionModule(app: CreativeHost): MangaModule {
   type Budget = { maxBytes?: number; downKbps?: number; upKbps?: number };
   return creativeModule(app, {
     moduleId: "manga.acquisition", featureId: "acquisition", displayName: "下载",
-    onDeactivate: () => { void app.acquisition.suspend(); },
+    onDeactivate: () => {
+      app.acquisitionSources.cancelAll();
+      void app.acquisition.suspend();
+    },
     register: (reg, input) => {
       if (!app.closed) app.acquisition.recover();
       reg("acquisition.list", () => app.acquisition.list(), { write: false });

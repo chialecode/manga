@@ -35,6 +35,7 @@ export function DownloadsPage(props: {
   tab?: "tasks" | "search";
   focusJobId?: string | null;
   launch?: (DownloadsLaunchOptions & { n: number }) | null;
+  onConsumeLaunch?: (n: number) => void;
   onFilterChange?: (next: { filter?: AcquisitionStatusFilter; workId?: string | null; tab?: "tasks" | "search" }) => void;
   onOpenSettings: (page: SettingsPageId) => void;
   onOpenResource?: (input: { resourceId: string; mediaKind?: WorkMediaKind | null; workId?: string | null }) => void;
@@ -56,10 +57,14 @@ export function DownloadsPage(props: {
     if (!props.launch || props.launch.n === lastLaunchN.current) return;
     lastLaunchN.current = props.launch.n;
     if (props.launch.view === "search" || props.launch.query) setView("search");
-    else if (props.launch.view === "tasks") setView("tasks");
-  }, [props.launch]);
+    else if (props.launch.view === "tasks") {
+      setView("tasks");
+      props.onConsumeLaunch?.(props.launch.n);
+    }
+  }, [props.launch, props.onConsumeLaunch]);
   const switchView = (next: "tasks" | "search") => {
     setView(next);
+    if (next === "tasks" && props.launch) props.onConsumeLaunch?.(props.launch.n);
     props.onFilterChange?.({ tab: next });
   };
   const [list, setList] = useState<DownloadList | null>(null);
@@ -347,6 +352,7 @@ export function DownloadsPage(props: {
           defaultLibraryPathId={settings.defaultLibraryPathId}
           engineRunning={Boolean(engine?.running)}
           launch={props.launch ?? null}
+          onConsumeLaunch={props.onConsumeLaunch}
           onEnsureDefault={ensureDefault}
           onOpenSettings={props.onOpenSettings}
           onAdded={(job) => { put((current) => (current ? { ...current, jobs: mergeJob(current.jobs, job) } : current)); }}

@@ -58,6 +58,8 @@ type FetchLike = (url: string, init?: { method?: string; headers?: Record<string
 export type AcquisitionSourceRegistryOptions = {
   store: DrizzleStore;
   plugins: PluginService;
+  /** Returns whether the `plugins` module is currently enabled; when false, declarative plugin sources are hidden and refused. */
+  pluginsEnabled?: () => boolean;
   netFetch?: FetchLike;
   userAgent?: string;
   /** Tests only: route declarative source requests to a local loopback origin. Never set in product builds. */
@@ -107,6 +109,7 @@ function getDotPath(value: unknown, dotPath: string): unknown {
   let current: unknown = value;
   for (const part of dotPath.split(".")) {
     if (!current || typeof current !== "object" || Array.isArray(current)) return undefined;
+    if (!Object.hasOwn(current, part)) return undefined;
     current = (current as Record<string, unknown>)[part];
   }
   return current;
@@ -212,6 +215,7 @@ export class AcquisitionSourceRegistry {
     effectiveBaseUrl: string;
     allowedHosts: string[];
   }> {
+    if (this.o.pluginsEnabled && !this.o.pluginsEnabled()) return [];
     const configs = readStoredConfigs(this.o.store);
     const testOrigin = this.o.testOrigin;
     const testHost = testOrigin ? new URL(testOrigin).hostname.toLowerCase() : null;
@@ -400,6 +404,37 @@ export class AcquisitionSourceRegistry {
     return cancelled;
   }
 
+  /** Cancels every inflight declarative plugin source search and drops their cache (e.g. when the `plugins` module deactivates). */
+  cancelDeclarative(): number {
+    const extra = new Set((this.o.extraSources ?? []).map((source) => source.ref));
+    let cancelled = 0;
+    for (const [ref, controllers] of this.inflight) {
+      if (extra.has(ref)) continue;
+      for (const controller of controllers) {
+        controller.abort(sourceUnavailable(ref));
+        cancelled += 1;
+      }
+    }
+    for (const key of [...this.cache.keys()]) {
+      const ref = key.split("\u0000")[0] ?? "";
+      if (!extra.has(ref)) this.cache.delete(key);
+    }
+    return cancelled;
+  }
+
+  /** Cancels every inflight search request (declarative or host-adapter) and clears cached search pages. */
+  cancelAll(): number {
+    let cancelled = 0;
+    for (const [ref, controllers] of this.inflight) {
+      for (const controller of controllers) {
+        controller.abort(sourceUnavailable(ref));
+        cancelled += 1;
+      }
+    }
+    this.cache.clear();
+    return cancelled;
+  }
+
   private clearCacheFor(ref: string): void {
     for (const key of [...this.cache.keys()]) {
       if (key.startsWith(`${ref}\u0000`)) this.cache.delete(key);
@@ -542,6 +577,7 @@ export class AcquisitionSourceRegistry {
         });
         if (response.status >= 300 && response.status < 400) {
           const location = response.headers.get("location");
+          void response.body?.cancel().catch(() => undefined);
           if (!location || hop === MAX_REDIRECTS) {
             throw new MangaError("PROVIDER_UNAVAILABLE", "来源重定向次数过多或地址无效", {
               retryable: false,

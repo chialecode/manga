@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ACQUISITION_STATUS_FILTERS, type AcquisitionStatusFilter } from "@manga/contracts";
 import { DownloadsPage } from "../../pages/downloads/downloads-page.tsx";
 import { isKnownKind } from "../model.ts";
@@ -23,6 +23,9 @@ function DownloadsTab() {
   const tab: "tasks" | "search" = target.tab === "search" ? "search" : "tasks";
   const focusJobId = typeof target.jobId === "string" && target.jobId ? target.jobId : null;
   const [launch, setLaunch] = useState<(DownloadsLaunchOptions & { n: number }) | null>(null);
+  const consumeLaunch = useCallback((n: number) => {
+    setLaunch((current) => (current && current.n === n ? null : current));
+  }, []);
   const envRef = useRef(env);
   envRef.current = env;
   useEffect(() => {
@@ -38,6 +41,7 @@ function DownloadsTab() {
         tab={tab}
         focusJobId={focusJobId}
         launch={launch}
+        onConsumeLaunch={consumeLaunch}
         onFilterChange={(next) => s.open.downloads(next)}
         onOpenSettings={(page) => s.open.settings(page)}
         onOpenResource={(input) => void s.open.resource(input)}
