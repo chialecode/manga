@@ -37,4 +37,5 @@
 ## 打包与安装
 
 - **electron-builder 的卸载项不写 `InstallLocation`。** 它只把目录写进 `HKCU\Software\<guid>`；要让卸载项自己带目录，在 `customInstall`（在它自己的注册表写入之后运行）里写 `WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" InstallLocation "$INSTDIR"`。卸载项的名字来自 `nsis.guid`（不设时由 `appId` 算出一个 UUID）。证据：[#96](https://github.com/chialecode/manga/issues/96)。出现 1 次。
+- **几个 PR 轮流装同一个 `MANGA Dev` 时，先看它现在装的是哪个分支、资料库有没有被别的分支迁移过。** 带新迁移的分支一启动就把资料库升上去，之后再装没有这个迁移的分支，安装完成了却启动不了（`API_INCOMPATIBLE`；#267 修好之前连提示都没有），还覆盖了别人交给用户测试的构建。装之前看 `install-dev.json` 的 `branch` 与 `oldVersion`：对方分支带迁移就先不装，在 PR 里说明，等它合并、本分支 rebase 后再装（#268 会让 `install-dev` 自己跳过）。证据：#259 与 #264，2026-12-13。出现 1 次。
 - **会进公开证据的回执不能写本机路径。** `install-dev.json` 会复制进 `docs/evidence/`，公开内容检查把任何带盘符的路径当本机路径；目录写成 `%LOCALAPPDATA%\Programs\...` 这样的形式。证据：[#96](https://github.com/chialecode/manga/issues/96)。出现 1 次。

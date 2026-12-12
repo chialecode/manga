@@ -201,10 +201,7 @@ export class MindmapService {
       const created: string[] = [];
       for (const action of input.actions) this.apply(draft, action, created);
       if (draft.nodes.size > MAX_NODES) throw bad("the mind map has too many topics", "limit");
-      const b = new Map<string, Record<string, unknown> | null>(before.map((node) => [node.id, node as unknown as Record<string, unknown>]));
-      const a = new Map<string, Record<string, unknown> | null>([...draft.nodes].map(([id, node]) => [id, node as unknown as Record<string, unknown>]));
-      for (const node of before) if (!draft.nodes.has(node.id)) a.set(node.id, null);
-      const { forward, inverse } = diffRows("mindmap_nodes", b, a);
+      const { forward, inverse } = diffRows("mindmap_nodes", before, draft.nodes);
       if (!forward.length) return { doc: this.get(row.id), created };
       applyOps(this.store, forward, TABLES);
       this.syncEmbeds(row.id);

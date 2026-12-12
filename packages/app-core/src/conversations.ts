@@ -795,7 +795,6 @@ export class ConversationService {
       found.push({ id, kind: row.kind, scope: scopeOfSessionRow(row) });
     }
     const counts = { sessions: 0, runs: 0, messages: 0, toolEvents: 0, requests: 0, grants: 0 };
-    const replaced: ConversationRemoval["replaced"] = {};
     sqlite.transaction(() => {
       for (const item of found) {
         for (const run of runsOf.all(item.id) as Array<{ id: string }>) {
@@ -822,7 +821,7 @@ export class ConversationService {
         this.store.setMeta(key, "");
       }
     })();
-    return { removed: found.map((item) => item.id), skipped, counts, replaced };
+    return { removed: found.map((item) => item.id), skipped, counts };
   }
 }
 
@@ -851,8 +850,6 @@ export type ConversationRemoval = {
   removed: string[];
   skipped: Array<{ sessionId: string; reason: "missing" | "running" }>;
   counts: { sessions: number; runs: number; messages: number; toolEvents: number; requests: number; grants: number };
-  /** Kept for notice/return shape compatibility; deleting a current conversation no longer spawns an empty replacement. */
-  replaced: { recent?: ConversationView };
 };
 /** Whether a run is being carried out by this process right now. */
 export type LiveRun = (runId: string) => boolean;

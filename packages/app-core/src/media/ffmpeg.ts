@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { MangaError } from "@manga/contracts";
 import type { VideoProbe, VideoStreamInfo } from "@manga/contracts";
-import { findWorkspaceRoot } from "../shared/utils.ts";
+import { electronResourcesPath, findWorkspaceRoot } from "../shared/utils.ts";
 import { Lane, runTool, type ToolRun, type ToolRunOptions } from "./process-runner.ts";
 
 export type FfmpegTools = { binDir: string; ffmpeg: string; ffprobe: string };
@@ -24,7 +24,7 @@ export function locateFfmpeg(options: { env?: NodeJS.ProcessEnv; resourcesPath?:
   const env = options.env ?? process.env;
   const candidates: string[] = [];
   if (env.MANGA_FFMPEG_DIR) candidates.push(env.MANGA_FFMPEG_DIR, path.join(env.MANGA_FFMPEG_DIR, "bin"));
-  const resources = options.resourcesPath ?? (process as unknown as { resourcesPath?: string }).resourcesPath;
+  const resources = options.resourcesPath ?? electronResourcesPath();
   if (resources) candidates.push(path.join(resources, "ffmpeg", "bin"), path.join(resources, "ffmpeg"));
   const root = findWorkspaceRoot(options.cwd ?? process.cwd()) ?? findWorkspaceRoot(import.meta.dirname ?? ".");
   if (root) {

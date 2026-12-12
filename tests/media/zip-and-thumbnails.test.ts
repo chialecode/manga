@@ -24,6 +24,30 @@ describe("unsafeEntryName", () => {
   it("a name that starts with a drive letter and a slash is refused", () => expect(unsafeEntryName(DRIVE_ENTRY)).toBe("drive letter"));
 });
 
+describe("ZipPool cancellation", () => {
+  it("refuses a read cancelled while its member opens without leaving an unhandled stream error", async () => {
+    const file = path.join(root, "cancel-while-opening.cbz");
+    fs.writeFileSync(file, buildZip([{ name: "001.png", data: new Uint8Array(64) }]));
+    const pool = new ZipPool();
+    const uncaught: unknown[] = [];
+    const record = (error: unknown) => { uncaught.push(error); };
+    process.on("uncaughtException", record);
+    try {
+      await pool.index(file);
+      const controller = new AbortController();
+      // The archive is already open, so the abort lands while the member's stream is being opened.
+      const pending = pool.read(file, "001.png", { signal: controller.signal });
+      controller.abort();
+      await expect(pending).rejects.toMatchObject({ code: "CANCELLED" });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(uncaught).toEqual([]);
+    } finally {
+      process.off("uncaughtException", record);
+      pool.close();
+    }
+  });
+});
+
 describe.skipIf(mediaPrerequisitesAbsent)("ZipPool on the synthetic CBZ files", () => {
   requireSamples(["cbz-basic", "cbz-traversal", "cbz-bomb", "cbz-encrypted", "cbz-comicinfo"]);
 

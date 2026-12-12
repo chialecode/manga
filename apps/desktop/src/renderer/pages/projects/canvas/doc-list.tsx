@@ -71,14 +71,6 @@ export function ProjectObjectList<S extends DocSummary>(props: { ctx: ProjectTab
     return () => { off?.(); };
   }, [reload, projectId]);
 
-  // Defensive redirect if a legacy focus targeting this creative kind reaches the list.
-  const focusId = ctx.focus?.kind === kind.prefix ? ctx.focus.id : null;
-  useEffect(() => {
-    if (!focusId) return;
-    ctxRef.current.onFocus(null);
-    ctxRef.current.onOpenObject?.(kindRef.current.prefix, focusId);
-  }, [focusId]);
-
   async function create() {
     if (busy) return;
     setBusy(true);
