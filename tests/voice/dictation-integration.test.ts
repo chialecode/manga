@@ -200,11 +200,11 @@ describe("voice dictation end-to-end integration", () => {
 
     const stageNotices: Array<{ stage: string; rawText: string; finalText: string }> = [];
     const offNotice = app.onNotice((notice) => {
-      if (notice.topic === "dictation.changed" && typeof notice.payload.stage === "string") {
+      if (notice.topic === "dictation.changed" && "stage" in notice.payload) {
         stageNotices.push({
-          stage: String(notice.payload.stage),
-          rawText: String(notice.payload.rawText ?? ""),
-          finalText: String(notice.payload.finalText ?? ""),
+          stage: notice.payload.stage,
+          rawText: notice.payload.rawText,
+          finalText: notice.payload.finalText,
         });
       }
     });

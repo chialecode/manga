@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { MangaError, createId } from "@manga/contracts";
-import type { CaptureAudioState, CaptureEventReason, CaptureStage, CaptureStopReason, SegmentAnchor, SourceLocator } from "@manga/contracts";
+import type { CaptureAudioState, CaptureEventReason, CaptureStage, CaptureStopReason, NoticeEmitter, SegmentAnchor, SourceLocator } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import type { MediaServices } from "../media/services.ts";
 import { PCM_BYTES_PER_MS, PCM_SAMPLE_RATE, RETAINED_MEDIA_TYPE, pcmDurationMs, retainedName, stagingName } from "./audio-files.ts";
@@ -37,7 +37,7 @@ export type CaptureDeps = {
   vad: VadEngine;
   asr?: AsrPort;
   llm?: LlmPort;
-  notify: (topic: string, payload: Record<string, unknown>) => void;
+  notify: NoticeEmitter<"capture.changed" | "capture.progress" | "capture.draft">;
   /** Checks that a locator names a place its revision has. */
   validateLocator?: (revisionId: string, locator: SourceLocator) => void;
   /** Base delay of the transcription retry backoff; tests set it to 0. */

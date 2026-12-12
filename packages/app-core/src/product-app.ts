@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { contextKey, MangaError, ProfileConfigSchema, createId, validateCommandInput, type Actor, type AgentStreamEvent, type AsrEngineSelection, type CommandEnvelope, type CommandResult, type ContextId, type LocationLayout, type RoughcutExportView, type ScopeGrant, type UpdateBusyReason, type VideoClipTaskView, type VideoClipView } from "@manga/contracts";
+import { contextKey, createAppNotice, MangaError, ProfileConfigSchema, createId, validateCommandInput, type Actor, type AgentStreamEvent, type AsrEngineSelection, type CommandEnvelope, type CommandResult, type ContextId, type LocationLayout, type NoticeListener, type NoticePayload, type NoticeTopic, type ScopeGrant, type UpdateBusyReason, type VideoClipTaskView, type VideoClipView } from "@manga/contracts";
 import { MangaRuntime } from "@manga/kernel";
 import { DrizzleStore, acquireHostLock, releaseHostLock } from "@manga/storage-drizzle";
 import type { ChatMessage } from "@manga/model-protocol";
@@ -160,8 +160,6 @@ export type ProductAppOptions = LaunchRequest & {
 
 export type CreativeReg = (commandId: string, handler: (envelope: CommandEnvelope, signal: AbortSignal) => unknown, options?: { write?: boolean }) => void;
 
-export type AppNotice = { topic: string; payload: Record<string, unknown> };
-
 export class MangaProductApp {
   readonly runtime: MangaRuntime;
   readonly store: DrizzleStore;
@@ -212,7 +210,7 @@ export class MangaProductApp {
   readonly acquisition: AcquisitionService;
   private readonly vadEngine: VadEngine;
   readonly onlineProviders: OnlineProvider[];
-  private readonly noticeListeners = new Set<(notice: AppNotice) => void>();
+  private readonly noticeListeners = new Set<NoticeListener>();
   private readonly agentStreamListeners = new Set<(event: AgentStreamEvent) => void>();
   readonly uiFacets = new Set<string>();
   private readonly lock;
@@ -399,7 +397,7 @@ export class MangaProductApp {
       unloadModel: async () => { await this.localAsr?.unload?.(); },
       resetRuntimeModelStatus: (modelId) => { this.localAsr?.resetModelStatus?.(modelId); },
       getRuntimeStatus: (modelId) => (this.localAsr ? this.localAsr.getModelStatus(modelId) : { status: "unloaded" }),
-      onProgress: (progress) => this.notify("asrModel.changed", progress as unknown as Record<string, unknown>),
+      onProgress: (progress) => this.notify("asrModel.changed", progress),
       ...options.asrModels,
     });
     this.asrEngine = new AsrEngine({
@@ -1467,7 +1465,7 @@ export class MangaProductApp {
     return row.resolved_path;
   }
 
-  onNotice(listener: (notice: AppNotice) => void): () => void {
+  onNotice(listener: NoticeListener): () => void {
     this.noticeListeners.add(listener);
     return () => { this.noticeListeners.delete(listener); };
   }
@@ -1483,10 +1481,11 @@ export class MangaProductApp {
     }
   }
 
-  notify(topic: string, payload: Record<string, unknown>): void {
-    if (topic === "roughcut.export") this.proposals?.onRoughcutExport(payload as unknown as RoughcutExportView);
+  notify<T extends NoticeTopic>(topic: T, payload: NoticePayload<T>): void {
+    const notice = createAppNotice(topic, payload);
+    if (notice.topic === "roughcut.export") this.proposals?.onRoughcutExport(notice.payload);
     for (const listener of this.noticeListeners) {
-      try { listener({ topic, payload }); } catch { /* a broken subscriber must not stop an import */ }
+      try { listener(notice); } catch { /* a broken subscriber must not stop an import */ }
     }
   }
 

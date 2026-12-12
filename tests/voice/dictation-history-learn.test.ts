@@ -98,7 +98,7 @@ describe("Dictation session state machine, 30d history / 24h audio, and learn-fr
       },
       history,
       notify: (topic, payload) => {
-        notifications.push({ topic, payload: payload as unknown as DictationSessionSnapshot });
+        if ("dictationId" in payload) notifications.push({ topic, payload });
       },
       readSettings: () => runtimeSettings,
       maxDurationMs: over?.maxDurationMs,

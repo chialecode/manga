@@ -12,6 +12,7 @@ import {
   type ErrorCode,
   type JustUpdatedInfo,
   type LocationLayout,
+  type NoticeEmitter,
   type UpdateBusyReason,
   type UpdateRestartResult,
   type UpdateSettings,
@@ -72,7 +73,7 @@ export type UpdateServiceOptions = {
   layout: LocationLayout;
   buildInfo: BuildInfo;
   log: OperationLog;
-  notify: (topic: string, payload: Record<string, unknown>) => void;
+  notify: NoticeEmitter<"update.changed">;
   resourcesPath?: string;
   /** Path to `app-update.yml`. When provided (or when `packaged` is true), `publisherName` in `app-update.yml` is enforced. */
   appUpdateConfigPath?: string;
@@ -106,7 +107,7 @@ export class UpdateService {
   private readonly layout: LocationLayout;
   private buildInfo: BuildInfo;
   private readonly log: OperationLog;
-  private readonly notify: (topic: string, payload: Record<string, unknown>) => void;
+  private readonly notify: NoticeEmitter<"update.changed">;
   private readonly fetchFn: FetchLike;
   private readonly now: () => number;
   private readonly cacheDir: string;
@@ -554,7 +555,7 @@ export class UpdateService {
   private emitStatus(): void {
     if (this.disposed) return;
     try {
-      this.notify("update.changed", this.status() as unknown as Record<string, unknown>);
+      this.notify("update.changed", this.status());
     } catch {
       // ignore listener errors
     }

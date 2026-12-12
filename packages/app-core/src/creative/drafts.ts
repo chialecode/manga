@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { MangaError, createId, DRAFT_TEXT_LIMIT, type DraftSourceKind, type DraftSuggestionKind, type DraftSuggestionStatus } from "@manga/contracts";
+import { MangaError, createId, DRAFT_TEXT_LIMIT, type DraftSourceKind, type DraftSuggestionKind, type DraftSuggestionStatus, type NoticeEmitter } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import type { LlmPort } from "../voice/ports.ts";
 import { featureOfKind, isObjectKind } from "./objects.ts";
@@ -44,7 +44,7 @@ export type SuggestionDetail = Omit<SuggestionView, "sources"> & {
 export type DraftHooks = {
   llm: () => LlmPort;
   featureOn?: (featureId: string) => boolean;
-  notify?: (topic: string, payload: Record<string, unknown>) => void;
+  notify?: NoticeEmitter<"draft.suggestion">;
   /** The text connection the project's conversations use, when it picked one. */
   projectConnection?: (projectId: string) => string | null;
 };

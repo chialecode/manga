@@ -278,8 +278,8 @@ describe("the list of conversations (AT-103)", () => {
 
   it("writes the deletion to the operation log, and announces it so the windows can follow", async () => {
     const ctx = await boot();
-    const notices: Array<{ topic: string; payload: Record<string, any> }> = [];
-    ctx.app.onNotice((notice) => { if (notice.topic === "conversation.deleted") notices.push(notice as never); });
+    const notices: Array<{ topic: "conversation.deleted"; payload: { sessionIds: string[] } }> = [];
+    ctx.app.onNotice((notice) => { if (notice.topic === "conversation.deleted") notices.push(notice); });
     const session = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { contextId: null })).sessionId;
     ok(await run(ctx, "conversation.delete", { sessionIds: [session] }));
     expect(notices).toHaveLength(1);

@@ -8,7 +8,7 @@ import {
   importLibraryPackageResolved,
   previewLibraryPackage,
 } from "@manga/app-core";
-import type { ClipChangedNotice, VideoClipTaskView, VideoClipView } from "@manga/contracts";
+import type { AppNotice, ClipChangedNotice, VideoClipTaskView, VideoClipView } from "@manga/contracts";
 import { startMockProvider } from "@manga/model-protocol";
 import { DrizzleStore } from "@manga/storage-drizzle";
 import { buildProjectPackage, importProjectPackage, previewProjectPackage } from "../../packages/app-core/src/creative/project-package.ts";
@@ -62,7 +62,7 @@ describe("standalone video clips (Schema v21, manga.video)", () => {
   it("supports full CRUD, validation, auto-title, MRU tags, batchTags, scope.records, operation_log, clip.changed notices, and shell roughcutTab", async () => {
     const ctx = await startApp();
     apps.push(ctx);
-    const notices: Array<{ topic: string; payload: Record<string, unknown> }> = [];
+    const notices: AppNotice[] = [];
     ctx.app.onNotice((notice) => notices.push(notice));
 
     const video = seedVideo(ctx.app, {
@@ -226,9 +226,9 @@ describe("standalone video clips (Schema v21, manga.video)", () => {
     expect(deleted).toEqual({ deleted: true, clipId: slackClip.id });
     expect(ok<{ deleted: boolean; clipId: string }>(await run(ctx, "clip.delete", { clipId: slackClip.id })).deleted).toBe(false);
 
-    const clipNotices = notices
+    const clipNotices: ClipChangedNotice[] = notices
       .filter((n) => n.topic === "clip.changed")
-      .map((n) => n.payload as unknown as ClipChangedNotice);
+      .map((n) => n.payload);
     expect(clipNotices).toEqual(expect.arrayContaining([
       expect.objectContaining({ clipId: created.id, action: "created" }),
       expect.objectContaining({ clipId: created.id, action: "updated" }),

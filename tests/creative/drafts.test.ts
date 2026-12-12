@@ -389,7 +389,7 @@ describe("drafts belong to the owner and their project", () => {
     const notices: DraftChangedNotice[] = [];
     ctx.app.onNotice((notice) => {
       if (notice.topic === "draft.changed") {
-        notices.push(notice.payload as unknown as DraftChangedNotice);
+        notices.push(notice.payload);
       }
     });
 

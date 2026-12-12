@@ -404,7 +404,7 @@ describe("whiteboards (AT-26)", () => {
     const notices: WhiteboardChangedNotice[] = [];
     ctx.app.onNotice((notice) => {
       if (notice.topic === "whiteboard.changed") {
-        notices.push(notice.payload as unknown as WhiteboardChangedNotice);
+        notices.push(notice.payload);
       }
     });
 

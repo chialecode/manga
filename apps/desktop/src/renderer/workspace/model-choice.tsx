@@ -312,9 +312,8 @@ export function useModelChoice(params: {
     const off = window.manga?.onNotice?.((notice) => {
       if (notice.topic === "settings.changed") void defaultChoiceStore.load();
       else if (notice.topic === "conversation.choiceChanged") {
-        const sid = typeof notice.payload.sessionId === "string" ? notice.payload.sessionId : null;
-        const choice = notice.payload.choice as AgentChatSettings | null | undefined;
-        if (sid && choice) sessionChoiceStore.hydrate(sid, choice);
+        const { sessionId: sid, choice } = notice.payload;
+        if (typeof sid === "string" && choice) sessionChoiceStore.hydrate(sid, choice);
       } else if (notice.topic === "conversation.deleted") {
         const ids = Array.isArray(notice.payload.sessionIds) ? notice.payload.sessionIds.filter((id): id is string => typeof id === "string") : [];
         if (ids.length) sessionChoiceStore.forget(ids);

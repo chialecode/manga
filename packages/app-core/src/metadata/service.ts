@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { METADATA_FIELD_KEYS, MangaError, createId, type CommandEnvelope, type MetadataFieldKey, type MetadataFieldValue, type WorkMediaKind } from "@manga/contracts";
+import { METADATA_FIELD_KEYS, MangaError, createId, type CommandEnvelope, type MetadataFieldKey, type MetadataFieldValue, type NoticeEmitter, type WorkMediaKind } from "@manga/contracts";
 import type { DrizzleStore, Mutation } from "@manga/storage-drizzle";
 import { parseProjection, projectionMutation, readOverride, type SnapshotPatch } from "../works-service.ts";
 import { projectedValue, type FieldOverride, type ProjectedField, type ProjectionSourceId } from "../domain/metadata-projection.ts";
@@ -82,7 +82,7 @@ export type MetadataDeps = {
   providers: () => OnlineProvider[];
   /** Plain credentials are kept by the host; the service only learns whether one exists. */
   credentials: { remove(ref: string): void };
-  notify: (topic: string, payload: Record<string, unknown>) => void;
+  notify: NoticeEmitter<"work.updated" | "metadata.findMissing">;
 };
 
 const failureOf = (providerId: string, error: unknown) => {

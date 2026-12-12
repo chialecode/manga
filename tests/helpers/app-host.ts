@@ -1,4 +1,4 @@
-import { DEFAULT_RAIL_PREFERENCE, applyRailPatch, sidebarShown, type RailPatch, type RailPreference, type RailView, type SidebarPlace, type SidebarProgress } from "@manga/contracts";
+import { createAppNotice, DEFAULT_RAIL_PREFERENCE, applyRailPatch, sidebarShown, type AppNotice, type NoticeEmitter, type NoticeListener, type RailPatch, type RailPreference, type RailView, type SidebarPlace, type SidebarProgress } from "@manga/contracts";
 import { DEFAULT_SHELL_PREFERENCE, type ShellPreference } from "@manga/contracts/reading";
 
 /** A synthetic host for the whole renderer: the commands the app asks, answered from small in-memory tables, with every call kept. */
@@ -469,7 +469,7 @@ export function contextHandlers(options: Pick<HostOptions, "facets" | "projects"
 
 export function installHost(options: HostOptions = {}) {
   const calls: Call[] = [];
-  const noticeListeners = new Set<(notice: { topic: string; payload: Record<string, unknown> }) => void>();
+  const noticeListeners = new Set<NoticeListener>();
   const channel = options.channel ?? "test";
   const appVersion = options.appVersion ?? options.buildInfo?.version ?? "0.1.0";
   const buildInfo = options.buildInfo ?? {
@@ -618,7 +618,7 @@ export function installHost(options: HostOptions = {}) {
         return { status: "error", error: { code: failure.code ?? "INTERNAL", message: failure.message ?? "failed" } };
       }
     },
-    onNotice: (listener: (notice: { topic: string; payload: Record<string, unknown> }) => void) => {
+    onNotice: (listener: NoticeListener) => {
       noticeListeners.add(listener);
       return () => { noticeListeners.delete(listener); };
     },
@@ -630,9 +630,10 @@ export function installHost(options: HostOptions = {}) {
     state,
     sessions,
     of: (id: string) => calls.filter((call) => call.commandId === id),
-    emitNotice: (topic: string, payload: Record<string, unknown>) => {
-      for (const listener of [...noticeListeners]) listener({ topic, payload });
-    },
+    emitNotice: ((topic, payload) => {
+      const notice = createAppNotice(topic, payload);
+      for (const listener of [...noticeListeners]) listener(notice);
+    }) as NoticeEmitter,
   };
 }
 

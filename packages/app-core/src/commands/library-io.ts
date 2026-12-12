@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { contextKey, MangaError, createId, type CommandEnvelope, type ContextId, type Ordinal, type ScopeGrant } from "@manga/contracts";
+import { contextKey, createAppNotice, MangaError, createId, type CommandEnvelope, type ContextId, type Ordinal, type ScopeGrant } from "@manga/contracts";
 import { decodeTextBuffer, normalizeText, type TextEncoding } from "../domain/text.ts";
 import { parseDocument, type ParsedDocument } from "../domain/formats.ts";
 import { persistParsedDocument, readDocument, readOriginal, readShell, readSlice, selectionQuote } from "../reading-service.ts";
@@ -129,7 +129,8 @@ export function scanHost(app: LibraryIoHost): ScanHost {
     forgetWorkCovers: (workIds) => app.covers.forgetWorkCovers(workIds),
     notify: (topic, payload) => {
       app.notify(topic, payload);
-      if (topic === "scan.finished") logScan(app, payload.job as ScanJob);
+      const notice = createAppNotice(topic, payload);
+      if (notice.topic === "scan.finished") logScan(app, notice.payload.job);
     },
   };
 }

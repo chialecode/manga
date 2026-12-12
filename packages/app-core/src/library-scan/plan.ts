@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
+import type { ScanKind } from "@manga/contracts";
 import { comparePaths, IMAGE_EXTENSIONS, isIgnoredName, NOVEL_EXTENSIONS, VIDEO_EXTENSIONS } from "../comic/scan.ts";
 
-export type ScanKind = "novel" | "comic" | "video";
+export type { ScanKind };
 
 /** One entry the walker saw below a library path. `p` is the path below the root with forward slashes. */
 export type WalkEntry = { p: string; t: "f" | "d"; s: number; m: number };

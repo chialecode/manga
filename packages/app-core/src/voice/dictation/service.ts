@@ -9,6 +9,7 @@ import {
   type DictationStopReason,
   type DictationTimings,
   MangaError,
+  type NoticeEmitter,
   type PolishMode,
   type PolishPrompts,
   createId,
@@ -136,7 +137,7 @@ export type DictationServiceOptions = {
   polisher?: DictationPolisherPort;
   llm?: PolishLlmClient | null;
   history: DictationHistoryService;
-  notify: (topic: string, payload: Record<string, unknown>) => void;
+  notify: NoticeEmitter<"dictation.changed">;
   readSettings?: () => Partial<DictationRuntimeSettings>;
   preflight?: (settings: DictationRuntimeSettings) => { loadingModel?: boolean } | void;
   maxDurationMs?: number;
@@ -153,7 +154,7 @@ export class DictationService {
   private readonly corrector: DictationCorrectorPort;
   private readonly polisher: DictationPolisherPort;
   readonly history: DictationHistoryService;
-  private readonly notify: (topic: string, payload: Record<string, unknown>) => void;
+  private readonly notify: NoticeEmitter<"dictation.changed">;
   private readonly readSettingsFn: () => DictationRuntimeSettings;
   private readonly preflight?: (settings: DictationRuntimeSettings) => { loadingModel?: boolean } | void;
   private readonly maxDurationMs: number;
@@ -236,7 +237,7 @@ export class DictationService {
       ...(session.snapshot.timings ? { timings: { ...session.snapshot.timings } } : {}),
     };
     if (!this.isSessionStale(session)) {
-      this.notify("dictation.changed", copy as unknown as Record<string, unknown>);
+      this.notify("dictation.changed", copy);
     }
     return copy;
   }

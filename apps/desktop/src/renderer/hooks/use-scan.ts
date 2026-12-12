@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { LibraryPath, ScanJob, ScanSchedule } from "../../../../../packages/app-core/src/library-scan/service.ts";
+import type { LibraryPath, ScanJob, ScanSchedule } from "@manga/contracts";
 import { asArray, attempt } from "../lib/api.ts";
 
 export type { LibraryPath, ScanJob, ScanSchedule };
@@ -34,7 +34,7 @@ export function useScan(enabled = true) {
     if (!enabled) return;
     const off = window.manga.onNotice?.((notice) => {
       if (notice.topic === "scan.progress") {
-        const job = notice.payload.job as ScanJob | undefined;
+        const { job } = notice.payload;
         if (job) setStatus((current) => ({ ...current, running: job.status === "running" || job.status === "queued" ? job : current.running?.id === job.id ? null : current.running }));
       } else if (notice.topic === "scan.finished") void reload();
     });

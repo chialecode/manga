@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import zlib from "node:zlib";
-import { MangaError, createId, type PageRegion } from "@manga/contracts";
+import { MangaError, createId, type NoticeEmitter, type PageRegion } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import { virtualCoordsForResource } from "./domain/virtual-entry.ts";
 import { addedTagsOf, normalizeTags, parseTagsJson, recentTagsMutation } from "./tags.ts";
@@ -159,9 +159,9 @@ const viewOf = (row: Row, available: boolean): ScreenshotView => ({
 export class ScreenshotService {
   private readonly store: DrizzleStore;
   private readonly files: WorkFolders;
-  private readonly notify: (topic: string, payload: Record<string, unknown>) => void;
+  private readonly notify: NoticeEmitter<"screenshot.saved" | "screenshot.tagged" | "screenshot.deleted">;
 
-  constructor(store: DrizzleStore, files: WorkFolders, notify: (topic: string, payload: Record<string, unknown>) => void = () => undefined) {
+  constructor(store: DrizzleStore, files: WorkFolders, notify: NoticeEmitter<"screenshot.saved" | "screenshot.tagged" | "screenshot.deleted"> = () => undefined) {
     this.store = store;
     this.files = files;
     this.notify = notify;
