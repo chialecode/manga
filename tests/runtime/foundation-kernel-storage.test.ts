@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MangaRuntime, ResourceScope, SequencedBus } from "../../packages/kernel/src/index.ts";
-import type { MangaModule } from "../../packages/plugin-sdk/src/index.ts";
+import type { MangaModule, ModuleContext } from "../../packages/plugin-sdk/src/index.ts";
 import { DrizzleStore, acquireHostLock, matchQuery, releaseHostLock } from "@manga/storage-drizzle";
 
 const tmpDirs: string[] = [];
@@ -153,6 +153,380 @@ describe("kernel: planner, runtime, scope, bus", () => {
     const all = bus.snapshotFrom(0);
     expect(all).toHaveLength(5);
     expect(all.map((e) => e.seq)).toEqual([8, 9, 10, 11, 12]);
+  });
+
+  it("runs ctx.onActive callbacks in order once active, supports manual cancel, and admits commands", async () => {
+    const events: string[] = [];
+    let activeCtx!: ModuleContext;
+    const mod: MangaModule = {
+      manifest: {
+        moduleId: "manga.post",
+        version: "1.0.0",
+        displayName: "Post",
+        featureId: "post",
+        contributes: [{ capabilityId: "post.api", version: "1.0.0" }],
+        needs: [],
+      },
+      activate: (ctx) => {
+        activeCtx = ctx;
+        events.push(`activate:current=${ctx.isCurrent()}`);
+        runtime.registerCommand("manga.post", "post.ping", () => "pong");
+        ctx.onActive(() => {
+          events.push(`cb1:current=${ctx.isCurrent()}:state=${runtime.snapshot().modules["manga.post"]?.state}`);
+        });
+        const cancelSecond = ctx.onActive(() => {
+          events.push("cb2");
+        });
+        cancelSecond();
+        ctx.onActive(() => {
+          events.push("cb3");
+        });
+        events.push("activate:end");
+      },
+      deactivate: () => {},
+    };
+
+    const runtime = new MangaRuntime([mod]);
+    await runtime.activate("manga.post");
+
+    expect(events).toEqual([
+      "activate:current=false",
+      "activate:end",
+      "cb1:current=true:state=active",
+      "cb3",
+    ]);
+
+    const res = await runtime.gateway.execute(runtime.gateway.sealFromTrusted({
+      untrusted: { commandId: "post.ping", idempotencyKey: "post-ping-1", input: {} },
+      actor: { kind: "user", id: "owner" },
+      scopeHandle: "library",
+    }));
+    expect(res).toMatchObject({ status: "ok", value: "pong" });
+
+    // Registering onActive on an already-active current context runs asynchronously unless cancelled.
+    const postActive: string[] = [];
+    activeCtx.onActive(() => { postActive.push(`late:${activeCtx.isCurrent()}`); });
+    const cancelLate = activeCtx.onActive(() => { postActive.push("cancelled-late"); });
+    cancelLate();
+    expect(postActive).toEqual([]);
+    await Promise.resolve();
+    expect(postActive).toEqual(["late:true"]);
+  });
+
+  it("cancels ctx.onActive callbacks when activation fails and isolates the failed context from later activations", async () => {
+    let attempt = 0;
+    let failedSyncCtx!: ModuleContext;
+    let failedAsyncCtx!: ModuleContext;
+    const ran: string[] = [];
+
+    const mod: MangaModule = {
+      manifest: {
+        moduleId: "manga.flaky",
+        version: "1.0.0",
+        displayName: "Flaky",
+        featureId: "flaky",
+        contributes: [{ capabilityId: "flaky.api", version: "1.0.0" }],
+        needs: [],
+      },
+      activate: async (ctx) => {
+        attempt += 1;
+        if (attempt === 1) {
+          failedSyncCtx = ctx;
+          ctx.onActive(() => { ran.push("sync-fail"); });
+          throw new Error("sync boom");
+        }
+        if (attempt === 2) {
+          failedAsyncCtx = ctx;
+          ctx.onActive(() => { ran.push("async-fail"); });
+          await Promise.resolve();
+          throw new Error("async boom");
+        }
+        ctx.onActive(() => { ran.push(`ok:epoch=${ctx.epoch}:current=${ctx.isCurrent()}`); });
+      },
+      deactivate: () => {},
+    };
+
+    const runtime = new MangaRuntime([mod]);
+    await expect(runtime.activate("manga.flaky")).rejects.toThrow("sync boom");
+    expect(runtime.snapshot().modules["manga.flaky"]?.state).toBe("failed");
+    expect(ran).toEqual([]);
+
+    await expect(runtime.activate("manga.flaky")).rejects.toThrow("async boom");
+    expect(runtime.snapshot().modules["manga.flaky"]?.state).toBe("failed");
+    expect(ran).toEqual([]);
+
+    await runtime.activate("manga.flaky");
+    expect(runtime.snapshot().modules["manga.flaky"]?.state).toBe("active");
+    expect(ran).toEqual(["ok:epoch=3:current=true"]);
+
+    expect(failedSyncCtx.isCurrent()).toBe(false);
+    expect(failedAsyncCtx.isCurrent()).toBe(false);
+    failedSyncCtx.onActive(() => { ran.push("stale-sync"); });
+    failedAsyncCtx.onActive(() => { ran.push("stale-async"); });
+    await Promise.resolve();
+    expect(ran).toEqual(["ok:epoch=3:current=true"]);
+  });
+
+  it("cancels ctx.onActive callbacks when deactivated during activation, immediately after, or from an earlier callback", async () => {
+    let releaseGate!: () => void;
+    let gate = new Promise<void>((resolve) => { releaseGate = resolve; });
+    const asyncRan: string[] = [];
+
+    const asyncMod: MangaModule = {
+      manifest: {
+        moduleId: "manga.async-cancel",
+        version: "1.0.0",
+        displayName: "AsyncCancel",
+        featureId: "async-cancel",
+        contributes: [{ capabilityId: "async-cancel.api", version: "1.0.0" }],
+        needs: [],
+      },
+      activate: async (ctx) => {
+        ctx.onActive(() => { asyncRan.push("before-gate"); });
+        await gate;
+        ctx.onActive(() => { asyncRan.push("after-gate"); });
+      },
+      deactivate: () => {},
+    };
+
+    const syncRan: string[] = [];
+    const syncMod: MangaModule = {
+      manifest: {
+        moduleId: "manga.sync-cancel",
+        version: "1.0.0",
+        displayName: "SyncCancel",
+        featureId: "sync-cancel",
+        contributes: [{ capabilityId: "sync-cancel.api", version: "1.0.0" }],
+        needs: [],
+      },
+      activate: (ctx) => {
+        ctx.onActive(() => { syncRan.push("sync-immediate"); });
+      },
+      deactivate: () => {},
+    };
+
+    const selfStopRan: string[] = [];
+    let selfDeactivate!: Promise<void>;
+    const selfStopMod: MangaModule = {
+      manifest: {
+        moduleId: "manga.self-stop",
+        version: "1.0.0",
+        displayName: "SelfStop",
+        featureId: "self-stop",
+        contributes: [{ capabilityId: "self-stop.api", version: "1.0.0" }],
+        needs: [],
+      },
+      activate: (ctx) => {
+        ctx.onActive(() => {
+          selfStopRan.push("first");
+          selfDeactivate = runtime.deactivate("manga.self-stop");
+        });
+        ctx.onActive(() => {
+          selfStopRan.push("second");
+        });
+      },
+      deactivate: () => {},
+    };
+
+    const runtime = new MangaRuntime([asyncMod, syncMod, selfStopMod]);
+
+    // Case 1: deactivated while awaiting async activate.
+    const actAsync = runtime.activate("manga.async-cancel");
+    const deactAsync = runtime.deactivate("manga.async-cancel");
+    releaseGate();
+    await Promise.all([actAsync, deactAsync]);
+    expect(runtime.snapshot().modules["manga.async-cancel"]?.state).toBe("disabled");
+    expect(asyncRan).toEqual([]);
+
+    // Case 2: synchronous activate followed immediately by deactivate in the same tick.
+    const actSync = runtime.activate("manga.sync-cancel");
+    const deactSync = runtime.deactivate("manga.sync-cancel");
+    await Promise.all([actSync, deactSync]);
+    expect(runtime.snapshot().modules["manga.sync-cancel"]?.state).toBe("disabled");
+    expect(syncRan).toEqual([]);
+
+    // Case 3: first onActive callback deactivates the module before subsequent callbacks run.
+    await runtime.activate("manga.self-stop");
+    await selfDeactivate;
+    expect(selfStopRan).toEqual(["first"]);
+    expect(runtime.snapshot().modules["manga.self-stop"]?.state).toBe("disabled");
+
+    // Case 4: post-active registration cancelled when deactivated before microtask flushes.
+    gate = Promise.resolve();
+    let liveCtx!: ModuleContext;
+    const postCancelRan: string[] = [];
+    const postMod: MangaModule = {
+      manifest: {
+        moduleId: "manga.post-cancel",
+        version: "1.0.0",
+        displayName: "PostCancel",
+        featureId: "post-cancel",
+        contributes: [{ capabilityId: "post-cancel.api", version: "1.0.0" }],
+        needs: [],
+      },
+      activate: (ctx) => { liveCtx = ctx; },
+      deactivate: () => {},
+    };
+    const postRuntime = new MangaRuntime([postMod]);
+    await postRuntime.activate("manga.post-cancel");
+    liveCtx.onActive(() => { postCancelRan.push("should-not-run"); });
+    await postRuntime.deactivate("manga.post-cancel");
+    await Promise.resolve();
+    expect(postCancelRan).toEqual([]);
+  });
+
+  it("isolates ctx.onActive callbacks across repeated enable/disable cycles and binding epoch changes", async () => {
+    const contexts: ModuleContext[] = [];
+    const ran: Array<{ epoch: number; bindingEpoch: number; current: boolean }> = [];
+
+    const providerA: MangaModule = {
+      manifest: {
+        moduleId: "manga.prov-a",
+        version: "1.0.0",
+        displayName: "ProvA",
+        featureId: "provA",
+        contributes: [{ capabilityId: "shared.prov", version: "1.0.0" }],
+        needs: [],
+      },
+      activate: () => {},
+      deactivate: () => {},
+    };
+    const providerB: MangaModule = {
+      manifest: {
+        moduleId: "manga.prov-b",
+        version: "1.0.0",
+        displayName: "ProvB",
+        featureId: "provB",
+        contributes: [{ capabilityId: "shared.prov", version: "1.0.0" }],
+        needs: [],
+      },
+      activate: () => {},
+      deactivate: () => {},
+    };
+    const consumer: MangaModule = {
+      manifest: {
+        moduleId: "manga.consumer",
+        version: "1.0.0",
+        displayName: "Consumer",
+        featureId: "consumer",
+        contributes: [{ capabilityId: "consumer.api", version: "1.0.0" }],
+        needs: [{ capabilityId: "shared.prov", version: "1.0.0", cardinality: "single", required: true }],
+      },
+      activate: (ctx) => {
+        contexts.push(ctx);
+        ctx.onActive(() => {
+          ran.push({ epoch: ctx.epoch, bindingEpoch: ctx.bindingEpoch, current: ctx.isCurrent() });
+        });
+      },
+      deactivate: (ctx) => {
+        ctx.onActive(() => {
+          ran.push({ epoch: -1, bindingEpoch: -1, current: ctx.isCurrent() });
+        });
+      },
+    };
+
+    const runtime = new MangaRuntime([providerA, providerB, consumer]);
+    for (let cycle = 1; cycle <= 4; cycle += 1) {
+      await runtime.applyProfile({
+        profileId: "p",
+        revision: cycle * 2 - 1,
+        enabledFeatures: ["provA", "consumer"],
+        disabledFeatures: ["provB"],
+        preferredProviders: { "shared.prov": ["manga.prov-a"] },
+      });
+      await runtime.applyProfile({
+        profileId: "p",
+        revision: cycle * 2,
+        enabledFeatures: ["provA"],
+        disabledFeatures: ["provB", "consumer"],
+        preferredProviders: { "shared.prov": ["manga.prov-a"] },
+      });
+    }
+
+    // Live rebind to a different provider while consumer stays enabled advances both epoch and bindingEpoch.
+    await runtime.applyProfile({
+      profileId: "p",
+      revision: 9,
+      enabledFeatures: ["provA", "consumer"],
+      disabledFeatures: ["provB"],
+      preferredProviders: { "shared.prov": ["manga.prov-a"] },
+    });
+    const beforeRebind = ran.at(-1)!;
+    await runtime.applyProfile({
+      profileId: "p",
+      revision: 10,
+      enabledFeatures: ["provB", "consumer"],
+      disabledFeatures: ["provA"],
+      preferredProviders: { "shared.prov": ["manga.prov-b"] },
+    });
+    const afterRebind = ran.at(-1)!;
+
+    expect(contexts).toHaveLength(6);
+    expect(ran.map((item) => ({ epoch: item.epoch, current: item.current }))).toEqual([
+      { epoch: 1, current: true },
+      { epoch: 2, current: true },
+      { epoch: 3, current: true },
+      { epoch: 4, current: true },
+      { epoch: 5, current: true },
+      { epoch: 6, current: true },
+    ]);
+    expect(afterRebind.bindingEpoch).toBeGreaterThan(beforeRebind.bindingEpoch);
+
+    // Stale contexts from previous epochs/bindings must never fire callbacks even while the module is active.
+    const staleRan: number[] = [];
+    for (const stale of contexts.slice(0, -1)) {
+      expect(stale.isCurrent()).toBe(false);
+      stale.onActive(() => { staleRan.push(stale.epoch); });
+    }
+    await Promise.resolve();
+    expect(staleRan).toEqual([]);
+  });
+
+  it("isolates synchronous throws and async rejections inside ctx.onActive callbacks", async () => {
+    const errors: Array<{ moduleId: string; message: string }> = [];
+    const seen: string[] = [];
+
+    const mod: MangaModule = {
+      manifest: {
+        moduleId: "manga.noisy",
+        version: "1.0.0",
+        displayName: "Noisy",
+        featureId: "noisy",
+        contributes: [{ capabilityId: "noisy.api", version: "1.0.0" }],
+        needs: [],
+      },
+      activate: (ctx) => {
+        ctx.onActive(() => {
+          seen.push("sync-throw");
+          throw new Error("sync callback boom");
+        });
+        ctx.onActive(async () => {
+          seen.push("async-reject");
+          await Promise.resolve();
+          throw new Error("async callback boom");
+        });
+        ctx.onActive(() => {
+          seen.push("after-errors");
+        });
+      },
+      deactivate: () => {},
+    };
+
+    const runtime = new MangaRuntime([mod], {
+      onActiveError: (moduleId, error) => {
+        errors.push({ moduleId, message: error instanceof Error ? error.message : String(error) });
+      },
+    });
+
+    await runtime.activate("manga.noisy");
+    await vi.waitFor(() => expect(errors).toHaveLength(2));
+
+    expect(runtime.snapshot().modules["manga.noisy"]?.state).toBe("active");
+    expect(seen).toEqual(["sync-throw", "async-reject", "after-errors"]);
+    expect(errors).toEqual([
+      { moduleId: "manga.noisy", message: "sync callback boom" },
+      { moduleId: "manga.noisy", message: "async callback boom" },
+    ]);
   });
 });
 

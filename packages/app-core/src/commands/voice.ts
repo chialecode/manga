@@ -196,14 +196,14 @@ export function voiceModule(app: VoiceHost): MangaModule {
       }
       app.voice.bind(() => ctx.isCurrent());
       app.dictation.bind(() => ctx.isCurrent());
-      // The module only counts as current once activation has finished, so picking up unfinished recordings waits for that.
-      const resume = setTimeout(() => { if (!app.closed && ctx.isCurrent()) app.voice.recover(); }, 0);
-      // Recording, filtering and uploads belong to app activation: turning the module off saves what was recorded and ends the rest.
+      ctx.onActive(() => {
+        if (!app.closed) app.voice.recover();
+      });
+      // Recording, filtering and uploads belong to this activation: turning the module off saves what was recorded and ends the rest.
       ctx.register({
         kind: "ipc",
         id: `voice-work-${ctx.epoch}`,
         dispose: () => {
-          clearTimeout(resume);
           app.media.handles.bumpGeneration(moduleId);
           app.dictation.deactivate();
           app.voice.dictionary.cancelAllEnrich();
@@ -484,7 +484,7 @@ export function voiceModule(app: VoiceHost): MangaModule {
         app.notify("dictionary.changed", { suggestionId: out.suggestion.id, status: out.suggestion.status });
         return out;
       }));
-      // What a block of audio of app work would be sent with, and how much of the dictionary did not fit.
+      // What a block of audio of this work would be sent with, and how much of the dictionary did not fit.
       reg("dictionary.prompt", (envelope) => call(envelope, () => {
         const settings = readRecordingSettings(app.store);
         const connection = app.voice.asr.resolve();
