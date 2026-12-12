@@ -14,7 +14,7 @@ import type { DeliveryNote } from "./agent-trace.ts";
 import type { VideoService } from "./video/service.ts";
 
 /**
- * Whole PDFs and video clips for a model that takes them (LOOP-17, 计划 4.5). Decided once, when the task is sent: a PDF the person put into the task goes
+ * Whole PDFs and video clips for a model that takes them. Decided once, when the task is sent: a PDF the person put into the task goes
  * as the file, and the stretch of video asked about as a clip, only when all four conditions hold (the model's profile, the protocol and runtime, the
  * material and the spoiler range, the size and length); otherwise the text and frame pictures go as before, and the call record says why.
  */
@@ -44,7 +44,7 @@ export const CLIP_BEFORE_MS = 10_000;
 /** A whole PDF a run sends. The bytes are not copied: the file is read when the request is made and its hash must still match. */
 export type FrozenFile = { resourceId: string; revisionId: string; filename: string; bytes: number; pages: number; sha256: string };
 
-/** A video clip a run sends; its bytes are kept with the run like a still (计划 4.4), under the same retention period. */
+/** A video clip a run sends; its bytes are kept with the run like a still, under the same retention period. */
 export type FrozenClip = { resourceId: string; revisionId: string; startMs: number; endMs: number; seconds: number; bytes: number; hash: string; stamp: SourceStamp | null; expired?: true };
 
 type NativeDecision = { files: FrozenFile[]; clip?: FrozenClip; clipBytes?: Buffer; delivery: DeliveryNote[] };

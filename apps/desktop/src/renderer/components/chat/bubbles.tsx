@@ -69,7 +69,7 @@ export type BubbleActions = {
   onOpenTrace?: (runId: string) => void;
   /** Called after a proposal is applied or rejected so the stream and workspace refresh. */
   onProposalChanged?: () => void;
-  /** Whether a finished answer can be read aloud: a speech connection is configured and its plugin is on (计划 4.7). */
+  /** Whether a finished answer can be read aloud: a speech connection is configured and its plugin is on. */
   readAloud?: boolean;
   /** Whether WebSocket streaming TTS is available on the active speech service. */
   streamingTts?: boolean;
@@ -423,7 +423,7 @@ function ReadingBars(props: { active: boolean }) {
 }
 
 /**
- * Reads a finished answer aloud (计划 4.7): only the answer's cleaned text (without Markdown syntax, code blocks, or URLs),
+ * Reads a finished answer aloud: only the answer's cleaned text (without Markdown syntax, code blocks, or URLs),
  * never its thinking or sources. Supports voice switching (`stella`/`tide`) and WebSocket streaming TTS when available.
  */
 function ReadAloudButton(props: { t: T; id: string; text: string; streamingTts?: boolean }) {

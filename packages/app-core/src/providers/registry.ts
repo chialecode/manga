@@ -11,7 +11,7 @@ function isPrivateProviderHost(hostname: string): boolean {
 }
 
 /**
- * The providers the enabled provider plugins declare (PLUG-07, 计划 4.1), and the one gate every request on a provider's behalf goes through. A connection
+ * The providers the enabled provider plugins declare (PLUG-07), and the one gate every request on a provider's behalf goes through. A connection
  * added from a provider keeps working only while its plugin is enabled, trusted and unchanged: otherwise every call is refused before a request is made,
  * and what is under way is cancelled. Requests go only to the https hosts the provider file declares, never to a private address.
  */
@@ -31,7 +31,7 @@ export type ProviderRegistryOptions = {
   lookup?: (host: string) => Promise<string[]>;
 };
 
-/** The words for a connection whose provider is gone: the plugin is off, uninstalled, or no longer trusted (计划 4.1). */
+/** The words for a connection whose provider is gone: the plugin is off, uninstalled, or no longer trusted. */
 export const providerUnavailable = (ref: string) => new MangaError("PROVIDER_UNAVAILABLE", "插件已停用：去插件页启用", { details: { reason: "plugin_disabled", provider: ref } });
 
 export class ProviderRegistry {

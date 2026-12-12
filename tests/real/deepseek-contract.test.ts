@@ -27,7 +27,7 @@ import { startApp, tempProfile, waitForRun } from "../helpers/app.ts";
 import { makeKey, tmpDir } from "../helpers/plugin-fixtures.ts";
 
 /**
- * Contract check of DeepSeek's real service (计划 4.10, ACT-23). It runs only when MANGA_LIVE_DEEPSEEK_KEY_FILE names a file holding the key, and never in CI.
+ * Contract check of DeepSeek's real service (ACT-23). It runs only when MANGA_LIVE_DEEPSEEK_KEY_FILE names a file holding the key, and never in CI.
  *
  * - the key is read from that file only; it is never printed, and everything this test writes passes a filter that puts `<key>` in its place;
  * - everything sent is made up here: short sentences, a drawn picture, a fictional name; nothing from a library;
@@ -225,7 +225,7 @@ describe.skipIf(!enabled)("DeepSeek, the real service", () => {
       record(`tool-loop-${runtime}`, final ? "ok" : "failed", { steps });
       expect(final?.text.length ?? 0).toBeGreaterThan(0);
       if (runtime === "native") {
-        // The next user turn sends the earlier assistant messages without their thinking (计划 4.3): the service must take it.
+        // The next user turn sends the earlier assistant messages without their thinking: the service must take it.
         const next = [...messages.map((message) => ({ ...message, reasoning: undefined })), { role: "assistant" as const, content: final!.text }, { role: "user" as const, content: "再用一句话总结。" }];
         const again = await chat({ messages: next, tools: [LOOKUP], reasoningEffort: "high" });
         record("next-turn-without-reasoning", "ok", shape(again));

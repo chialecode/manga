@@ -35,7 +35,7 @@ const appRoot = appRootOf(channel);
 const dirs = lightDirsOf(appRoot);
 const version = packagedVersion(process.resourcesPath) ?? app.getVersion();
 
-// Its own Chromium profile, and so its own single-instance lock, before the lock is taken (4.6): the full application's lock is in `runtime`.
+// Its own Chromium profile, and so its own single-instance lock, before the lock is taken: the full application's lock is in `runtime`.
 fs.mkdirSync(dirs.runtime, { recursive: true });
 app.setPath("userData", dirs.runtime);
 app.setPath("sessionData", dirs.runtime);
@@ -143,7 +143,7 @@ async function openIn(entry: LightWindow, file: string | null): Promise<void> {
         return;
       }
       entry.opened = opened;
-      // An image opened from Explorer starts at that image (4.3); otherwise the file goes on where it was left.
+      // An image opened from Explorer starts at that image; otherwise the file goes on where it was left.
       const startsAtImage = opened.kind === "comic" && opened.startPageId !== null;
       entry.resume = startsAtImage ? null : positions.resume(opened.key, service.pageIdsOf(opened.sessionId));
     } catch (error) {
@@ -343,7 +343,7 @@ function registerIpc(): void {
   });
 }
 
-/** Leave for an installer (4.6): every window hands over its place, then the process exits. A test identity can be told to refuse. */
+/** Leave for an installer: every window hands over its place, then the process exits. A test identity can be told to refuse. */
 async function leaveForUpdate(): Promise<void> {
   const request = readQuitRequest(dirs.runtime);
   if (!request || quitting) return;

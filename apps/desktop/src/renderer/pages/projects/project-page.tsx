@@ -61,7 +61,7 @@ export type ProjectTabContext = {
   onOpenHit?: (hit: SemanticHitView) => void;
   /** The settings page of the module, for a tab that finds it is not set up yet. */
   onOpenSettings?: (page: "semantic" | "models") => void;
-  /** A web search service is configured (计划 4.5): the material search offers "搜索网页". */
+  /** A web search service is configured: the material search offers "搜索网页". */
   webSearch?: boolean;
 };
 

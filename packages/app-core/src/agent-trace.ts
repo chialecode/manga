@@ -17,7 +17,7 @@ import { REDACTED_SECRET, redactDeep } from "./ops/redact.ts";
 export type TraceStatus = "running" | "ok" | "error" | "cancelled";
 
 /**
- * What a request delivered of a task's material, without the content (AGENT-07, 计划 4.5): a picture, a whole file (PDF), a video clip, or the text or
+ * What a request delivered of a task's material, without the content (AGENT-07): a picture, a whole file (PDF), a video clip, or the text or
  * frames sent instead, with the size, pages or length and, for a fallback or a picture extracted again, the reason. Kept in every trace mode.
  */
 export type DeliveryNote = {

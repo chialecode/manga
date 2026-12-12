@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { DrizzleStore, PRODUCT_SCHEMA_VERSION, frozenImageHashes } from "@manga/storage-drizzle";
 import { seedV12 } from "../helpers/legacy-v12.ts";
 
-// AT-144 / 计划 4.4: v12 → v13 moves the pictures frozen inline in run snapshots into one copy per content. Backup first, one transaction, the hashes
+// AT-144: v12 → v13 moves the pictures frozen inline in run snapshots into one copy per content. Backup first, one transaction, the hashes
 // of every picture the same before and after, interrupted or failed migrations leave the library as it was, and a newer library is refused.
 
 const tablesOf = (db: Database.Database) => (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map((row) => row.name);

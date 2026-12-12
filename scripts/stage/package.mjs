@@ -60,7 +60,7 @@ const onlyPhases = process.env.MANGA_PACKAGE_PHASES ? process.env.MANGA_PACKAGE_
 // `stage install-dev` builds what it installs (MANGA_PACKAGE_BUILD_ONLY=1): the package (reused when its inputs are unchanged) and the development
 // installer, with no walks, no gate and no evidence; the gate's results are left as they are.
 const buildOnly = process.env.MANGA_PACKAGE_BUILD_ONLY === "1";
-// LOOP-27: the gate asks for consecutive full passes on the same inputs. A full run counts on from the result before it when that one passed on the
+// The gate asks for consecutive full passes on the same inputs. A full run counts on from the result before it when that one passed on the
 // same inputs, and removes it first, so a run that fails leaves no result and the count starts again.
 let passStreak = 1;
 if (!onlyPhases && !buildOnly) {
@@ -171,7 +171,7 @@ if (buildOnly) {
 // The digest of the directory as this run starts on it: the installer the run before made is reused only for this same directory (below).
 const appDigestAtStart = readEvidence(outDir, "build-stamp.json")?.appDigest ?? null;
 const evidence = runDir();
-// What this run makes in the system's temporary folder is removed when it passes and kept, by name in the log, when it fails (LOOP-26).
+// What this run makes in the system's temporary folder is removed when it passes and kept, by name in the log, when it fails.
 const tempWatch = watchGateTemp("stage-package");
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "manga-package-"));
 const selectedPhases = onlyPhases ? config.package.smoke.filter((name) => onlyPhases.includes(name)) : config.package.smoke;
@@ -181,7 +181,7 @@ const OWN_PROFILE = new Set(["window-walk", "creative", "plugins", "deepseek", "
 // The restart of the workspace is the next start of the Profile the window walk used (it left two contexts in a known shape); the upgrade check starts on a
 // synthetic v11 library made here, before the application has seen it.
 const SAME_PROFILE_AS = { "workspace-restart": "window-walk", "workspace-closed": "window-walk", "credentials-async-restart": "credentials-async", "migrate-v13-restart": "migrate-v13" };
-// The Profile an Electron 44 build saved three credentials into (计划 4.1), made by node scripts/samples/build-legacy-credentials.mjs.
+// The Profile an Electron 44 build saved three credentials into, made by node scripts/samples/build-legacy-credentials.mjs.
 const legacyCredentials = path.join(root, "dist/samples/legacy-e44-credentials");
 // The model key this build saves in the credentials phase, opened again after the restart.
 const RENEWED_MODEL_KEY = "saved-by-e45-synthetic-model-key";
@@ -268,7 +268,7 @@ async function startCredentialServices() {
     stop: async () => { await legacy.close(); await renewed.close(); await bangumi.stop(); },
   };
 }
-// The fake DeepSeek of the DeepSeek walk (计划第 7 节): it accepts only the walk's synthetic key; the tool loop takes three scripted steps.
+// The fake DeepSeek of the DeepSeek walk: it accepts only the walk's synthetic key; the tool loop takes three scripted steps.
 const SMOKE_DEEPSEEK_KEY = ["sk", "smoke", "deepseek", "walk"].join("-");
 function startWalkDeepSeek() {
   return startMockDeepSeek({ key: SMOKE_DEEPSEEK_KEY, toolScript: [1, 2, 3].map(() => ({ name: "library.list", arguments: "{}" })), answer: "三步都查完了。", asrText: "合成的识别结果" });
@@ -311,7 +311,7 @@ function credentialTraffic(services, phase) {
   }
   return { status: problems.length === 0 ? "passed" : "failed", detail: { dandan: signed.length, bangumi: api.length, problems } };
 }
-// A synthetic v12 library (计划 4.4): 300 runs with their pictures inline, one real JPEG shared by every third run; its runs dated yesterday so the
+// A synthetic v12 library: 300 runs with their pictures inline, one real JPEG shared by every third run; its runs dated yesterday so the
 // retention clean-up of this start leaves them alone. What was seeded is written for the walk; the size and hashes stay here for the checks after it.
 async function seedMigration(home) {
   const bytes = await sharp({ create: { width: 640, height: 480, channels: 3, background: { r: 70, g: 110, b: 150 } } }).jpeg({ quality: 80 }).toBuffer();
@@ -482,7 +482,7 @@ async function smoke(phase) {
   }
   if (phase === "formats") {
     if (report.pages !== true || report.contexts !== true || report.failureVisible !== true) throw new Error("formats smoke did not show four format pages, the switch of context and the failed import");
-    // LOOP-06: the PDF page is painted once at its opening width and not again once the width has held still; the selection survives.
+    // The PDF page is painted once at its opening width and not again once the width has held still; the selection survives.
     const loop = report.loop06 ?? {};
     if (loop.settled?.stable !== true || loop.tagged !== true || loop.repainted !== false || loop.atEnd?.nodeConnected !== true) throw new Error(`formats smoke lost the PDF selection to a repaint: ${JSON.stringify(loop)}`);
   }
@@ -515,7 +515,7 @@ async function smoke(phase) {
   return report;
 }
 // Starts of the packaged application that the harness drives from outside: on a library newer than this build, and with the system folders of a
-// machine replaced by temporary ones (计划 4.9, 4.10). The packaged build is started with the variables a person's machine would give it.
+// machine replaced by temporary ones. The packaged build is started with the variables a person's machine would give it.
 function packagedEnv(extra) {
   const env = { ...process.env, ELECTRON_ENABLE_LOGGING: "1", ...extra };
   for (const name of Object.keys(env)) if (name.toUpperCase() === "ELECTRON_RUN_AS_NODE") delete env[name];
@@ -1095,7 +1095,7 @@ async function runUpdatePhase() {
     await observeInstallDev(),
     await observeReleaseWorkflow(),
     await observeInstallerInfo(),
-    // Light open leaves before install-dev installs, or nothing is installed (4.6).
+    // Light open leaves before install-dev installs, or nothing is installed.
     ...await observeLightUpdate({ appPath, samplesRoot, runInstallDev }),
   ];
   const combined = [...(windowReport.observations ?? []), ...extraObservations];
@@ -1174,11 +1174,11 @@ const observations = [
   ...(smokeReports["workspace-migrated"]?.observations ?? []),
   ...(smokeReports.creative?.observations ?? []),
   ...(smokeReports.trace?.observations ?? []),
-  // The dependency and Agent loop stage (计划第 7 节).
+  // The dependency and Agent loop stage.
   ...(smokeReports.loop?.observations ?? []),
   ...(smokeReports.voice?.observations ?? []),
   ...(smokeReports.dictation?.observations ?? []),
-  // The DeepSeek plugin stage (计划第 7 节): the walk, and what the fake service saw during it.
+  // The DeepSeek plugin stage: the walk, and what the fake service saw during it.
   ...(smokeReports.deepseek?.observations ?? []),
   ...(smokeReports.deepseek?.deepseekNetwork ? [{ name: "deepseek-network", status: smokeReports.deepseek.deepseekNetwork.status, detail: smokeReports.deepseek.deepseekNetwork.detail }] : []),
   ...(smokeReports.light?.observations ?? []),
@@ -1210,7 +1210,7 @@ function missingAssetCheck() {
   }
 }
 const missingAsset = missingAssetCheck();
-// The per-user installer of the package's own channel (计划 4.10): made from this directory and its configuration checked; installing it for real is
+// The per-user installer of the package's own channel: made from this directory and its configuration checked; installing it for real is
 // node scripts/stage.mjs installer, run on its own.
 const installerDir = path.join(path.dirname(desktopPackageDir), "installer");
 const packagedChannel = JSON.parse(fs.readFileSync(path.join(appPath, "resources", "channel.json"), "utf8")).channel;
@@ -1291,7 +1291,7 @@ fs.writeFileSync(path.join(evidence, "package.json"), `${JSON.stringify({
     opened: smokeReports.formats?.opened ?? null,
   },
   viewports: smokeReports.reading?.viewports ?? null,
-  // LOOP-06: the PDF page's paints around the selection, from the real window.
+  // The PDF page's paints around the selection, from the real window.
   loop06: smokeReports.formats?.loop06 ?? null,
   agent: { runningShown: smokeReports.agent?.runningShown ?? false, stoppedShown: smokeReports.agent?.stoppedShown ?? false, conversationShown: smokeReports["agent-restart"]?.conversationShown ?? false },
   windowWalk: { ok: smokeReports["window-walk"]?.ok ?? false, observations: observations.length, seconds: phaseTimings["window-walk"] ?? null },

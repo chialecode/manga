@@ -10,7 +10,7 @@ import { sha512File } from "../shared/utils.ts";
 export { rawPublicKey };
 
 /**
- * Built-in Ed25519 public key for MANGA release installer updates (计划 4.4, AT-160).
+ * Built-in Ed25519 public key for MANGA release installer updates (AT-160).
  * Separate from plugin `FIRST_PARTY_KEYS` so compromise of one key never affects the other.
  */
 export const RELEASE_UPDATE_PUBLIC_KEYS: ReadonlyArray<{ publicKey: string; label: string }> = [
@@ -56,7 +56,7 @@ export function sha512FileBase64(filePath: string): string {
 }
 
 /**
- * Canonical signed message for a release installer (计划 4.4):
+ * Canonical signed message for a release installer:
  * Covers format, exact version, installer fileName (`manga-setup-<version>.exe`), and SHA-512,
  * preventing an older version's valid installer from being replayed as a newer version.
  */
@@ -68,7 +68,7 @@ export function updateSigningMessage(input: { version: string; fileName: string;
 }
 
 /**
- * Sign a release installer `.exe` and optionally write the detached `<installerPath>.sig` file (计划 4.4, W4).
+ * Sign a release installer `.exe` and optionally write the detached `<installerPath>.sig` file.
  */
 export function signReleaseInstaller(options: {
   installerPath: string;
@@ -117,7 +117,7 @@ export function signReleaseInstaller(options: {
 }
 
 /**
- * Verify a downloaded release installer against its detached `.sig` and built-in Ed25519 public keys (计划 4.4, AT-160).
+ * Verify a downloaded release installer against its detached `.sig` and built-in Ed25519 public keys (AT-160).
  */
 export function verifyReleaseInstaller(options: {
   installerPath: string;
@@ -279,7 +279,7 @@ function publisherNames(yamlText: string): string[] {
 }
 
 /**
- * Check that `app-update.yml` has `provider: github`, `owner: chialecode`, `repo: manga`, and `publisherName` including `chialecode` (计划 3.1, 4.4).
+ * Check that `app-update.yml` has `provider: github`, `owner: chialecode`, `repo: manga`, and `publisherName` including `chialecode`.
  */
 export function checkAppUpdateConfig(yamlText: string | null | undefined): string[] {
   const problems: string[] = [];
@@ -331,7 +331,7 @@ export type LatestManifest = {
 };
 
 /**
- * Format a `latest.yml` manifest for a release installer (计划 4.3, 4.5).
+ * Format a `latest.yml` manifest for a release installer.
  */
 export function formatLatestYaml(input: {
   version: string;
@@ -366,7 +366,7 @@ export function formatLatestYaml(input: {
 }
 
 /**
- * Parse and validate a `latest.yml` manifest (计划 4.3, 4.4).
+ * Parse and validate a `latest.yml` manifest.
  */
 export function parseLatestYaml(yamlText: string): LatestManifest {
   if (typeof yamlText !== "string" || !yamlText.trim()) {

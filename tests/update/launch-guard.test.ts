@@ -25,7 +25,7 @@ import { LIGHT_QUIT_ACK_FILE, LIGHT_QUIT_REQUEST_FILE, answerQuitRequest, askLig
 import { appRootOf, channelInfoOf, lightDirsOf } from "../../apps/desktop/src/main/launch-paths.ts";
 
 /**
- * The way back after an update that does not start (4.2, LOOP-32) and light open's leaving before an install (4.6). Synthetic folders only.
+ * The way back after an update that does not start and light open's leaving before an install. Synthetic folders only.
  */
 const dirs: string[] = [];
 afterEach(() => { while (dirs.length) fs.rmSync(dirs.pop()!, { recursive: true, force: true }); });

@@ -16,7 +16,7 @@ export type ConnectionForm = {
   /** The numbers and switches of the model as typed, and as they were when the form was opened (only a change is saved). */
   profile?: ProfileForm;
   profileBefore?: ProfileForm;
-  /** The provider's name, for a connection added from a provider plugin: its address, model, purpose and key are not changed here (计划 4.2). */
+  /** The provider's name, for a connection added from a provider plugin: its address, model, purpose and key are not changed here. */
   provider?: string;
 };
 

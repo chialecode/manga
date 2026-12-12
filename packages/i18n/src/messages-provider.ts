@@ -1,5 +1,5 @@
 /**
- * Messages for models from provider plugins (PLUG-07, 计划 4.1/4.2): adding a provider's models and services under an account, the account's key, the
+ * Messages for models from provider plugins (PLUG-07): adding a provider's models and services under an account, the account's key, the
  * reasoning levels a provider declares, and the failures that come with a paid service (balance, a busy service, a plugin that is off).
  */
 export const zhCNProvider = {

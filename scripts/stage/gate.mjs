@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { fingerprintKeysOf, loadGate, readJson, repoRoot as root, runDir, stageFingerprints } from "./lib.mjs";
 
 /**
- * node scripts/stage.mjs gate: the whole stage gate in one command, in the order that finds a failure soonest (LOOP-27, quality gates 2):
+ * node scripts/stage.mjs gate: the whole stage gate in one command, in the order that finds a failure soonest (quality gates 2):
  *
  *   dependency audit → verify (without its test run) → test → package → installer → bench → report → package until the consecutive passes are reached → report
  *

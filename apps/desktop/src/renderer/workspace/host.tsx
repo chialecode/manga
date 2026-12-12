@@ -306,7 +306,7 @@ function ColumnSwitcher(props: { contextKey: string; view: WorkspaceView }) {
 }
 
 /**
- * The dock of one view of a context. The dock of the view on screen is shown; the others stay laid out under it, hidden as a layer (计划 4.8), so going
+ * The dock of one view of a context. The dock of the view on screen is shown; the others stay laid out under it, hidden as a layer, so going
  * back to a view is immediate and its columns keep their sizes. The dock's own layout is the controller's to save and restore (`WorkspaceController.attach`).
  */
 function ViewDock(props: { contextKey: string; view: WorkspaceView; width: number }) {
@@ -424,7 +424,7 @@ function TabContents(props: { contextKey: string }) {
 }
 
 /**
- * Delete and Backspace on a tab do not close it (LOOP-24 3, 计划 4.8): dockview has no option for it, so the two keys are stopped on the way down when
+ * Delete and Backspace on a tab do not close it: dockview has no option for it, so the two keys are stopped on the way down when
  * the tab itself has the focus. Every other key (the arrows, Home, End, Enter, Space) still reaches dockview, Ctrl+W still closes, and a text box
  * inside a tab is not a tab, so Backspace deletes there as always. A change of dockview's keys is caught by `tests/shell/workspace-keys.test.tsx`.
  */

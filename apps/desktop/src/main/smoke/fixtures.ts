@@ -9,7 +9,7 @@ import { callOk as value, type SmokeCall as Call } from "./common.ts";
 
 export { value, type Call };
 
-/** A conversation of `total` messages on a book: pure AI questions and answers of every length, plus sample notes on the book (synthetic, LOOP-07). */
+/** A conversation of `total` messages on a book: pure AI questions and answers of every length, plus sample notes on the book (synthetic). */
 export async function seedLongSession(appService: MangaProductApp, call: Call, total: number): Promise<{ resourceId: string; workId: string | null; sessionId: string; noteIds: string[]; runIds: string[] }> {
   const imported = await value<{ resourceId: string; workId?: string }>(call, "library.importDocument", { title: total === 5000 ? "长对话的书" : `长对话的书（${total}）`, format: "txt", bytes: [...new TextEncoder().encode("长对话用的合成正文。".repeat(200))] });
   const sqlite = appService.store.sqlite;

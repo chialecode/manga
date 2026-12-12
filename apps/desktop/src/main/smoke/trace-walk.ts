@@ -149,7 +149,7 @@ const SECOND_LINE = "顺便列出出现过的地点";
 const OWN_NAME = "我自己起的名字";
 
 /**
- * AT-127 (计划 4.7) in the real window: a new conversation is named by the start of the first thing said in it, and the tab, the conversations' sidebar and
+ * AT-127 in the real window: a new conversation is named by the start of the first thing said in it, and the tab, the conversations' sidebar and
  * the dock all show that name; a name the person gave stays when more is said.
  */
 async function walkAutoTitle(view: BrowserWindow, call: ReturnType<typeof caller>, observe: (name: string, ok: boolean, detail: unknown) => boolean): Promise<void> {

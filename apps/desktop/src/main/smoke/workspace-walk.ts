@@ -49,7 +49,7 @@ const near = (a: number, b: number, tolerance = 2) => Math.abs(a - b) <= toleran
 const RECT_OF = `(id) => { const el = document.querySelector('[data-testid="' + id + '"]'); if (!el) return null; const b = el.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height, r: b.right, b: b.bottom }; }`;
 /** The context in front, as the dock of it says. */
 const HOST = `document.querySelector('[data-testid="context-host"][data-active="true"]')`;
-/** The layout of the view on screen in the context in front (each view of a context has its own, 计划 4.1): its columns, and whether one fills the window. */
+/** The layout of the view on screen in the context in front (each view of a context has its own): its columns, and whether one fills the window. */
 const DOCK = `${HOST}?.querySelector('[data-testid="view-dock"]')`;
 /** The page in front of the context in front: the contexts and tabs out of sight keep their own pages, with the same test ids. */
 const FRONT = `${HOST}?.querySelector('[data-testid="tab-panel"][data-focused="true"]')`;
@@ -434,7 +434,7 @@ async function walkTabs(env: WorkspaceEnv): Promise<Opened> {
     detail.reopen = { gone, back, ready, place, placeAfter, of: stripAfter.length };
     if (!gone) problems.push("the close button left the tab");
     if (!back || !ready) problems.push("Ctrl+Shift+T did not bring the closed video back");
-    // The tab comes back with its page and its reading position, where it was closed (its view, its column, its place: LOOP-24 2), and takes the focus there.
+    // The tab comes back with its page and its reading position, where it was closed (its view, its column, its place), and takes the focus there.
     else if (placeAfter !== place) problems.push(`the reopened tab is number ${placeAfter + 1} of ${stripAfter.length} in the strip, not number ${place + 1} where it was closed`);
   }
 

@@ -7,7 +7,7 @@ import { readBuildInfoIfPresent } from "./version-lib.mjs";
 import { isProcessAlive } from "./win-process.mjs";
 
 /**
- * `update-rollback` (4.2, LOOP-32), run by `stage installer` on its test identity: the release test identity has `previous` installed and
+ * `update-rollback`, run by `stage installer` on its test identity: the release test identity has `previous` installed and
  * `next` installed over it. The way back is set up as an update would leave it (the previous installer kept with its SHA-512, the record of the
  * install, the backup taken before the update), and `next` is started with the test identity's failure switch:
  *

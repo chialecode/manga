@@ -31,11 +31,11 @@ export const VIDEO_SECOND_TOKENS = 300;
 
 export function messageTokens(message: ChatMessage): number {
   let sum = MESSAGE_OVERHEAD + estimateTokens(message.content);
-  // The thinking of the turn under way goes back to DeepSeek with its message (计划 4.3), and costs what it says.
+  // The thinking of the turn under way goes back to DeepSeek with its message, and costs what it says.
   if (message.reasoning) sum += estimateTokens(message.reasoning);
   for (const call of message.toolCalls ?? []) sum += estimateTokens(call.name) + estimateTokens(call.arguments) + MESSAGE_OVERHEAD;
   sum += (message.images?.length ?? 0) * IMAGE_TOKENS;
-  // A file or a clip cannot be counted before it is sent; a page and a second are taken at a cautious size (计划 4.5).
+  // A file or a clip cannot be counted before it is sent; a page and a second are taken at a cautious size.
   for (const file of message.files ?? []) sum += file.pages * PDF_PAGE_TOKENS;
   for (const video of message.videos ?? []) sum += Math.ceil(video.seconds) * VIDEO_SECOND_TOKENS;
   return sum;
@@ -244,7 +244,7 @@ export async function fitContext(input: {
 
   let messages = input.messages;
   let trimmedCount = 0;
-  // 0. The thinking that goes back with the turn's messages is dropped first (计划 4.3); the field stays, empty, as the service expects it.
+  // 0. The thinking that goes back with the turn's messages is dropped first; the field stays, empty, as the service expects it.
   if (messages.some((message) => message.reasoning)) {
     messages = messages.map((message) => (message.reasoning ? { ...message, reasoning: "" } : message));
     if (size(messages) <= limit) return { messages, tokensBefore: before, tokensAfter: size(messages), trimmed: 0, compacted: null };

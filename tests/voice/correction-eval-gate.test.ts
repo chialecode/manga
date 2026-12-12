@@ -125,7 +125,7 @@ describe("AT-181 / AT-183: 200+ pair voice correction quality & 10k-term latency
     expect(variantsCovered.has("speech10db")).toBe(true);
     expect(phoneticConfusionPairs).toBeGreaterThanOrEqual(15);
 
-    // Confirm threshold constants match specification (4.8).
+    // The thresholds are the ones docs/modules/voice.md states.
     expect(DIRECT_REPLACE_THRESHOLD).toBe(0.9);
     expect(CANDIDATE_RECALL_THRESHOLD).toBe(0.75);
     expect(MAX_POLISH_CANDIDATES).toBe(15);

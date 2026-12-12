@@ -1,6 +1,6 @@
 import type { CommandResult, ScopeGrant } from "@manga/contracts";
 
-/** The tools that read the resources of a task's scope (LOOP-20, 计划 4.9). */
+/** The tools that read the resources of a task's scope. */
 const SCOPED_READ_COMMANDS = new Set(["library.find", "library.list", "library.read", "library.getResource", "library.contextSnapshot", "comic.pages", "material.subtitleWindow", "semantic.search"]);
 
 /**

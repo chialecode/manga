@@ -5,7 +5,7 @@ import { readAloud, useReadAloud } from "../voice/read-aloud.ts";
 export type NovelParagraph = { start: number; end: number; text: string };
 
 /**
- * The paragraphs of a text window from the one that holds `from` on (计划 4.8): split at line breaks like the reader's own layout, blank ones left out.
+ * The paragraphs of a text window from the one that holds `from` on: split at line breaks like the reader's own layout, blank ones left out.
  */
 export function novelParagraphs(text: string, sliceStart: number, from: number): NovelParagraph[] {
   const chars = [...text];
@@ -51,7 +51,7 @@ export type ReadNovelInput = {
 };
 
 /**
- * Reading a novel aloud (计划 4.8): from the page on screen, paragraph by paragraph; the paragraph being heard is marked and the pages follow it; at the end
+ * Reading a novel aloud: from the page on screen, paragraph by paragraph; the paragraph being heard is marked and the pages follow it; at the end
  * of the loaded text it goes on into the next window and the next chapter. Stopping asks whether the reading position moves to where it stopped.
  */
 /**

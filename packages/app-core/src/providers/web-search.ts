@@ -7,7 +7,7 @@ import { recordServiceUse } from "./usage.ts";
 /** What `web.search` uses of the application. */
 export type WebSearchHost = ProviderAccessHost;
 
-/** The statuses a search is tried again on (计划 4.5): a timeout the service reports, the rate limit and the service's own errors, twice at most. */
+/** The statuses a search is tried again on: a timeout the service reports, the rate limit and the service's own errors, twice at most. */
 const RETRY_STATUSES = [408, 429, 500, 502, 503, 504];
 
 export type WebSearchAnswer = {

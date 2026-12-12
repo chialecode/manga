@@ -294,7 +294,7 @@ export async function runNoteFileBench({ runs, blocks }) {
 }
 
 /**
- * Pending proposals in a project of `objects` objects (计划第 7 节, AT-151—AT-156):
+ * Pending proposals in a project of `objects` objects (AT-151—AT-156):
  * - `propose`: time to propose deleting an object (`proposal.delete`, including backlink query across embeds, whiteboard reference cards and mind map node refs, plus preview generation) in a project with 500 objects;
  * - `apply`: time from confirming a proposal (`proposal.apply`) until both the target object and the proposal card (`proposal.list`) are updated;
  * - `migrationV14`: recorded time to migrate a v13 profile database (with projects, sessions, runs and messages) to schema v14 with pre-migration backup.

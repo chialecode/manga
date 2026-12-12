@@ -286,7 +286,7 @@ function updateContinuedAssistantMessage(
 }
 
 /**
- * The bytes of a run's frozen stills (计划 4.4). A kept picture is sent as it was frozen (the same bytes, checked against its hash). One whose retention
+ * The bytes of a run's frozen stills. A kept picture is sent as it was frozen (the same bytes, checked against its hash). One whose retention
  * period is over is taken again from its source, but only from the same revision and the same file; when the source changed or is gone the run stops
  * and says why, instead of sending a different picture (CTX-02). The delivery notes say which was which, for the call record.
  */
@@ -325,7 +325,7 @@ export async function frozenImageParts(app: AgentRunHost, runId: string, images:
 }
 
 /**
- * The whole PDFs and the clip a run sends (计划 4.5). A PDF is read now and must still be the file the task was sent with. The clip is the kept one; after
+ * The whole PDFs and the clip a run sends. A PDF is read now and must still be the file the task was sent with. The clip is the kept one; after
  * the retention period it is cut again from the same file, or the run stops and says why. The delivery notes are the ones decided at send time.
  */
 export async function frozenNativeParts(app: AgentRunHost, runId: string, media: FrozenMedia, signal: AbortSignal): Promise<{ files: FilePart[]; videos: VideoPart[]; delivery: DeliveryNote[] }> {
@@ -373,7 +373,7 @@ export async function attachImages(app: AgentRunHost, runId: string, textConnect
   let reading = at >= 0 ? messages.splice(at, 1)[0] : undefined;
   if (!reading) {
     const sight = route.connection;
-    // A vision connection added from a provider is behind the same gate as the run's own: with its plugin off, no request is made (计划 4.1).
+    // A vision connection added from a provider is behind the same gate as the run's own: with its plugin off, no request is made.
     const access = await connectionAccess(app, sight, signal);
     const sightKey = access.apiKey;
     let result: Awaited<ReturnType<typeof modelComplete>>;
@@ -408,7 +408,7 @@ export async function runAgentLoop(
   runtime: AiRuntimeId,
   options: RunLoopOptions = {},
 ): Promise<RunLoopResult> {
-  // A connection from a provider plugin is tracked for the length of the run, so turning the plugin off cancels it (计划 4.1).
+  // A connection from a provider plugin is tracked for the length of the run, so turning the plugin off cancels it.
   const releases: Array<() => void> = [];
   const cleanupTasks: Array<() => Promise<void>> = [];
   try {
@@ -952,7 +952,7 @@ async function agentLoop(
               }
               if (applied) app.notify("conversation.renamed", { sessionId, title: applied });
             }
-            // The searches the service ran are billed apart from the tokens (计划 4.4, 4.8).
+            // The searches the service ran are billed apart from the tokens.
             if (event.usage?.searches) {
               totalSearches += event.usage.searches;
               recordServiceUse(app, { connectionId: connection.id, modelId: connection.model_id, service: "search", task: "agent", unit: "search", quantity: event.usage.searches, status: "ok", runId });

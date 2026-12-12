@@ -87,7 +87,7 @@ export async function modelLimitsOf(baseUrl: string, apiKey: string, modelId: st
  */
 export function requestLimits(profile: ModelProfile, baseUrl?: string): Pick<TextRequest, "maxOutputTokens" | "maxTokensField" | "reasoningEffort" | "contextWindow" | "dialect"> {
   const reasons = profile.capabilities.includes("reasoning");
-  // DeepSeek (计划 4.3): `max_tokens`, and thinking switched on or off explicitly from the level (no level is "关闭思考").
+  // DeepSeek: `max_tokens`, and thinking switched on or off explicitly from the level (no level is "关闭思考").
   const dialect = dialectOf(profile, baseUrl ?? "");
   return {
     ...(profile.source.maxOutput !== "default" ? { maxOutputTokens: profile.maxOutput } : {}),

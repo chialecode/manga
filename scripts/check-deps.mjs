@@ -103,7 +103,7 @@ export function checkTree(base = root) {
 }
 
 /**
- * Light open (A-128, 4.1): what the bootstrap entry, light open's main process and its page reach, followed import by import from each entry. The
+ * Light open (A-128): what the bootstrap entry, light open's main process and its page reach, followed import by import from each entry. The
  * bootstrap uses Node and Electron alone; light open's main process reaches the application only through `@manga/app-core/light`; its page only
  * the readers' hooks and controls, the base controls and the theme. None of them may reach the library database, plugins, the Agent or updates.
  */
@@ -183,7 +183,7 @@ function resolveWorkspaceImport(base, fromFile, spec) {
 }
 
 /**
- * Local speech native addon isolation (计划 4.5, 5.4): `sherpa-onnx-node` and `asr-host.ts` belong exclusively to the
+ * Local speech native addon isolation: `sherpa-onnx-node` and `asr-host.ts` belong exclusively to the
  * `asr-host.cjs` utilityProcess bundle. Neither `main` (`src/main/index.ts`) nor any workspace package it reaches may import them.
  */
 export function checkMainClosure(base = root, entry = "apps/desktop/src/main/index.ts") {
@@ -216,7 +216,7 @@ export function checkMainClosure(base = root, entry = "apps/desktop/src/main/ind
   return errors;
 }
 
-// Electron 45 deprecates the synchronous safeStorage interface and 46 removes it (计划 4.1): product and test code use only the asynchronous one.
+// Electron 45 deprecates the synchronous safeStorage interface and 46 removes it: product and test code use only the asynchronous one.
 // The one exception is the sample that reproduces what the Electron 44 release wrote.
 const SYNC_SAFE_STORAGE = /\b(?:isEncryptionAvailable|encryptString|decryptString)\s*\(/;
 const SYNC_SAFE_STORAGE_ALLOWED = new Set(["scripts/samples/legacy-credentials-e44.ts"]);

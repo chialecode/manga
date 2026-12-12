@@ -5,7 +5,7 @@ import { caller, capturePage, ensureDock, js, leaveSettings, openSettingsPage, t
 import type { Observation } from "./window-walk.ts";
 
 /**
- * The DeepSeek provider plugin in the packaged window (计划第 7 节, AT-184—AT-191). The plugin comes with the application and the walk installs it from the
+ * The DeepSeek provider plugin in the packaged window (AT-184—AT-191). The plugin comes with the application and the walk installs it from the
  * plugin page; its requests go to the fake DeepSeek the stage script runs on the loopback address (MANGA_SMOKE_PROVIDER_ORIGIN), which accepts only the
  * synthetic key below. What the fake service saw is checked by the stage script after the window has closed: the walk writes when the plugin was off, so
  * the script can see that no request came in that time. The window is muted: reading aloud plays the fake service's tone, and nobody should hear it.

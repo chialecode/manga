@@ -8,12 +8,12 @@ import { seedLongSession, value, type Call } from "./fixtures.ts";
 import { caller, capturePage, ensureDock, js, openSettingsPage, leaveSettings, toRail, type FlowResult } from "./common.ts";
 
 /**
- * The window observations of the dependency and Agent loop stage (计划第 7 节), on a Profile of their own, all synthetic:
- * - `workspace-last-tab-empty`: the last tab of "最近" closed, the page reloaded, a project entered and left: the main area stays empty (LOOP-24 1).
+ * The window observations of the dependency and Agent loop stage, on a Profile of their own, all synthetic:
+ * - `workspace-last-tab-empty`: the last tab of "最近" closed, the page reloaded, a project entered and left: the main area stays empty.
  * - `library-tab-single`: readers opened from the shelf, the library reached from the management entry and the search box: one library tab in a
- *   view, and it is brought in front from another column (LOOP-24 4).
- * - `chat-long-session`: a conversation of 5000 messages in the right pane (LOOP-07).
- * - `agent-media-native`, `agent-media-retain`: whole PDFs and clips for models that take them, and the retention of frozen pictures (LOOP-17, LOOP-05),
+ *   view, and it is brought in front from another column.
+ * - `chat-long-session`: a conversation of 5000 messages in the right pane.
+ * - `agent-media-native`, `agent-media-retain`: whole PDFs and clips for models that take them, and the retention of frozen pictures,
  *   run by the packaged application against stand-in models on the loopback address, with the record shown in the window.
  * The screenshots are the ones the plan names: the long list in its middle, the model dialog's limits, an expired picture, the settings' locations.
  */

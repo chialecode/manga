@@ -79,7 +79,7 @@ export function resolveBuildVersion(
     : computeDevVersion(tags, options.date ?? new Date());
 }
 
-/** Create a validated `BuildInfo` object for packaging or installer staging (计划 4.1). */
+/** Create a validated `BuildInfo` object for packaging or installer staging. */
 export function createBuildInfo(options: {
   channel: Channel;
   version?: string;

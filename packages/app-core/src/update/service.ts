@@ -38,7 +38,7 @@ import {
 
 export const DEFAULT_UPDATE_INITIAL_DELAY_MS = 10 * 60 * 1000;
 export const DEFAULT_UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
-/** The version the person went back from after it did not start (4.2); written by the bootstrap's rollback, cleared from 设置 › 更新. */
+/** The version the person went back from after it did not start; written by the bootstrap's rollback, cleared from 设置 › 更新. */
 export const UPDATE_SKIP_FILE = "update-skip.json";
 /** The bootstrap's note of a rollback, put in the operation log by the version it went back to. */
 export const UPDATE_ROLLBACK_RECORD = "rollback-record.json";
@@ -284,7 +284,7 @@ export class UpdateService {
   }
 
   /**
-   * Keep the installer of the running version as the way back (4.2): copied to `cache\updater\previous\` with its version and SHA-512, one at a
+   * Keep the installer of the running version as the way back: copied to `cache\updater\previous\` with its version and SHA-512, one at a
    * time. Only an installer recorded as this version, whose bytes are still the recorded ones, is kept; without one the update goes on as before
    * and a failed start offers the download page instead.
    */
@@ -324,7 +324,7 @@ export class UpdateService {
     return typeof name === "string" && name !== "" && name !== ":memory:" ? path.resolve(name) : null;
   }
 
-  /** The version skipped after going back from it (4.2), or null. */
+  /** The version skipped after going back from it, or null. */
   skippedVersion(): string | null {
     try {
       const body = JSON.parse(fs.readFileSync(path.join(this.layout.partitions.data, UPDATE_SKIP_FILE), "utf8")) as { version?: unknown };
@@ -729,14 +729,14 @@ export class UpdateService {
       return this.rejectWithVerifyFailure("invalid-manifest", "更新清单格式无效，已保留当前版本");
     }
 
-    // Ignore draft or pre-release entries in the release channel (计划 4.3).
+    // Ignore draft or pre-release entries in the release channel.
     if (manifest.draft || manifest.prerelease) {
       this.state = "idle";
       this.emitStatus();
       return this.status();
     }
 
-    // Validate version ordering (`allowDowngrade = false`, 计划 4.4, AT-160).
+    // Validate version ordering (`allowDowngrade = false`, AT-160).
     let cmp: number;
     try {
       cmp = compareReleaseVersions(manifest.version, this.buildInfo.version);
@@ -751,7 +751,7 @@ export class UpdateService {
       this.emitStatus();
       return this.status();
     }
-    // The version the person went back from is not offered again until a newer one comes or they cancel the skip (4.2).
+    // The version the person went back from is not offered again until a newer one comes or they cancel the skip.
     if (this.skippedVersion() === manifest.version) {
       this.state = "idle";
       this.availableVersion = null;
@@ -806,7 +806,7 @@ export class UpdateService {
       this.errorCode = "UPDATE_UNAVAILABLE";
       this.error = UPDATE_ERROR_MESSAGES.UPDATE_OFFLINE;
     } else {
-      // Automatic check stays silent when offline (计划 4.3, AT-160).
+      // Automatic check stays silent when offline (AT-160).
       this.state = this.verifiedReceipt ? "ready" : "idle";
       this.error = null;
       this.errorCode = null;
@@ -942,7 +942,7 @@ export class UpdateService {
             if (this.disposed || (diffErr instanceof MangaError && diffErr.code === "UPDATE_VERIFY_FAILED")) {
               throw diffErr;
             }
-            // Fall back to full / resumed download (计划 3.1, 4.3).
+            // Fall back to full / resumed download.
             completedDifferentially = false;
           }
         }
@@ -965,7 +965,7 @@ export class UpdateService {
     this.downloadedInstallerPath = finalPath;
     if (this.disposed) { this.cleanupPendingFiles(); return this.status(); }
 
-    // Fetch detached `.sig` file (计划 4.4, AT-160).
+    // Fetch detached `.sig` file (AT-160).
     let sigText: string;
     try {
       const sigResp = suppliedSignature === null ? await this.fetchSecure(sigUrl) : null;
@@ -997,7 +997,7 @@ export class UpdateService {
       return this.rejectWithVerifyFailure(hookError.reason, hookError.message, manifest.version);
     }
 
-    // Step 2: Defense-in-depth verification (计划第 9 节:任何路径都不能执行未经 Ed25519 校验的安装包，包括 publisherName 缺失、.sig 缺失、下载中断后续传的文件).
+    // Step 2: Defense-in-depth verification (任何路径都不能执行未经 Ed25519 校验的安装包，包括 publisherName 缺失、.sig 缺失、下载中断后续传的文件).
     const verified = this.verifyReadyInstallerOnDisk(finalPath, manifest.version, manifest.fileName, manifest.sha512, sigText);
     if (!verified.ok) {
       return this.rejectWithVerifyFailure(verified.reason, verified.message, manifest.version);
@@ -1183,7 +1183,7 @@ export class UpdateService {
   }
 
   /**
-   * Defense-in-depth check before marking an update `ready` or executing any installer (计划第 9 节, AT-160).
+   * Defense-in-depth check before marking an update `ready` or executing any installer (AT-160).
    */
   private verifyReadyInstallerOnDisk(
     installerPath: string,
@@ -1260,7 +1260,7 @@ export class UpdateService {
   }
 
   /**
-   * Execute "重启以更新" (`update.restartToUpdate`, 计划 4.3, AT-159).
+   * Execute "重启以更新" (`update.restartToUpdate`, AT-159).
    * If work is in progress and `force !== true`, returns `{ status: "busy", restarted: false, busyReasons }`.
    */
   async restartToUpdate(input: { force?: boolean; busyReasons?: UpdateBusyReason[] } = {}): Promise<UpdateRestartResult> {
@@ -1279,7 +1279,7 @@ export class UpdateService {
       };
     }
 
-    // Re-verify on disk before executing (计划第 9 节).
+    // Re-verify on disk before executing.
     const expectedFileName = this.pendingManifest?.fileName ?? path.basename(this.downloadedInstallerPath);
     const verified = this.verifyReadyInstallerOnDisk(
       this.downloadedInstallerPath,
@@ -1313,7 +1313,7 @@ export class UpdateService {
   }
 
   /**
-   * Install the ready update silently before the window closes (计划 4.3, AT-159) if not already triggered.
+   * Install the ready update silently before the window closes (AT-159) if not already triggered.
    */
   async installOnQuit(): Promise<boolean> {
     if (this.disposed || this.installTriggered || this.buildInfo.channel !== "release") return false;

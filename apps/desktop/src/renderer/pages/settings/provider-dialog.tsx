@@ -26,7 +26,7 @@ type T = Translator["t"];
 const levelsText = (t: T, levels: string[]) => levels.map((level) => t(`models.effort.${level}` as MessageKey)).join("、");
 
 /**
- * Adding a provider's models (计划 4.2): an account or a new key, the models that key can use read from the service (or the plugin's catalogue, marked
+ * Adding a provider's models: an account or a new key, the models that key can use read from the service (or the plugin's catalogue, marked
  * as not checked online), and the services. One confirmation creates the account and every chosen connection together.
  */
 export function ProviderDialog(props: {

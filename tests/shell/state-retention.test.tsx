@@ -370,7 +370,7 @@ describe("AT-87 AT-112 two contexts are two workspaces", () => {
 
   it("AT-131 hides the whole workspace behind the settings with the one rule for hidden layers, and keeps it in the page", () => {
     const css = readFileSync("apps/desktop/src/renderer/styles-frame.css", "utf8");
-    // One rule hides every layer that stays mounted, its descendants included, over their own `visibility: visible` (计划 4.8).
+    // One rule hides every layer that stays mounted, its descendants included, over their own `visibility: visible`.
     expect(css).toMatch(/\[data-hidden-layer\], \[data-hidden-layer\] \* \{ visibility: hidden !important; \}/);
     expect(css).toMatch(/\[data-hidden-layer\] \{[^}]*pointer-events: none/);
     expect(css).not.toMatch(/\[data-hidden-layer\][^{]*\{[^}]*display: none/);

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { MangaError } from "@manga/contracts";
 import { completeText, startMockDeepSeek, streamText, type ChatMessage, type StreamEvent, type TextRequest } from "@manga/model-protocol";
 
-// AT-186 (计划 4.3): DeepSeek's thinking switch, effort levels and the passing back of `reasoning_content` in a tool loop, on both runtimes, against the fake
+// AT-186: DeepSeek's thinking switch, effort levels and the passing back of `reasoning_content` in a tool loop, on both runtimes, against the fake
 // service that refuses a tool loop without it the way the documentation says the real one does.
 const tool = { name: "lookup", description: "look up a step", parameters: { type: "object", properties: { step: { type: "integer" } } } };
 let server: Awaited<ReturnType<typeof startMockDeepSeek>> | undefined;

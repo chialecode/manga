@@ -155,7 +155,7 @@ export function TraceDialog(props: { t: T; runId: string; formatNumber: (value: 
   const [picked, setPicked] = useState<string | null>(null);
   const [stills, setStills] = useState<FrozenStill[]>([]);
 
-  // The pictures the task froze: kept ones by their size, ones past the retention period as a placeholder of the same shape (计划第 6 节).
+  // The pictures the task froze: kept ones by their size, ones past the retention period as a placeholder of the same shape.
   useEffect(() => {
     let live = true;
     void attempt<{ media?: { images?: FrozenStill[] } }>("agent.getRun", { runId }).then((result) => {

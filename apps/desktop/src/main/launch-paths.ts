@@ -43,7 +43,7 @@ export function appRootOf(info: ChannelInfo, env: NodeJS.ProcessEnv = process.en
   return path.join(localAppData(env), info.testIdentity && info.channel !== "test" ? `${base}-test` : base);
 }
 
-/** Light open's whole footprint (4.6): its Chromium profile and running marker, its positions, its play copies and its logs. */
+/** Light open's whole footprint: its Chromium profile and running marker, its positions, its play copies and its logs. */
 export function lightDirsOf(appRoot: string) {
   const root = path.join(appRoot, "light");
   return { root, runtime: path.join(root, "runtime"), positions: path.join(root, "positions.json"), cache: path.join(root, "cache"), logs: path.join(root, "logs"), windowState: path.join(root, "window.json") };

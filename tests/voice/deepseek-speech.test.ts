@@ -3,7 +3,7 @@ import { speechBilledChars } from "@manga/model-protocol";
 import { splitForSpeech } from "../../packages/app-core/src/providers/speech.ts";
 import { call, deepseekApp } from "../helpers/provider-fixture.ts";
 
-/** Reading aloud through DeepSeek's speech (计划 4.7, AT-191): split into requests, played as it arrives, cached for 10 minutes, a break is an error. */
+/** Reading aloud through DeepSeek's speech (AT-191): split into requests, played as it arrives, cached for 10 minutes, a break is an error. */
 
 const rigs: Array<Awaited<ReturnType<typeof deepseekApp>>> = [];
 afterEach(async () => { while (rigs.length) await rigs.pop()!.close(); });
