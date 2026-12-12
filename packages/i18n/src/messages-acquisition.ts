@@ -106,6 +106,7 @@ export const zhCNAcquisition = {
 
   "downloads.error.PATH_ESCAPE": "这个种子里有不允许的文件名，已拒绝，没有写入任何文件。",
   "downloads.error.INVALID_SOURCE": "这个来源不是可用的种子。",
+  "downloads.error.METADATA_TIMEOUT": "获取文件列表超时，未能在限定时间内找到可用节点。请检查网络或代理设置后重试，或换一个来源。",
   "downloads.error.PIECE_VERIFY": "下载到的数据和种子里的校验值对不上，来源的数据有问题。",
   "downloads.error.QUOTA_EXCEEDED": "超过了你给这个下载设的大小上限。",
   "downloads.error.DISK_FULL": "磁盘空间不够。腾出空间后重试。",

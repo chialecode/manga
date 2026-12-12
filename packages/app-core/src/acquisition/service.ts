@@ -5,6 +5,7 @@ import type { DrizzleStore } from "@manga/storage-drizzle";
 import type { ScanService } from "../library-scan/service.ts";
 import type { AcquisitionEngine, AcquisitionEngineEvent, AcquisitionEngineStateInfo } from "./engine-port.ts";
 import { TargetTaken, absUnder, decidePlacement, normalizeSubdir, publishFile, sha256File, unsafeEntryPath } from "./files.ts";
+import { base32ToHex } from "./rqbit/bencode.ts";
 
 /**
  * Fetching things through the built-in BitTorrent engine (A-160), into a folder the person already authorized as a library path (ACQ-01—03). The engine only moves
@@ -130,7 +131,7 @@ const infoHashOf = (magnet: string): string | null => {
   if (!match) return null;
   const value = match[1]!;
   if (value.length === 40 && /^[0-9a-f]+$/i.test(value)) return value.toLowerCase();
-  return value.length === 32 ? value.toUpperCase() : null;
+  return value.length === 32 ? base32ToHex(value) : null;
 };
 
 export class AcquisitionService {

@@ -114,6 +114,22 @@ describe("what a download needs from the engine, and what it refuses", () => {
     const logged = ctx.app.store.sqlite.prepare("SELECT category, action, object_kind AS kind FROM operation_log WHERE action LIKE 'acquisition.%'").all();
     expect(logged).toEqual(expect.arrayContaining([{ category: "acquisition", action: "acquisition.add", kind: "download" }, { category: "acquisition", action: "acquisition.select", kind: "download" }]));
   });
+
+  it("normalizes 32-char Base32 magnet hashes to 40-char lowercase hex and refuses Base32/hex duplicates immediately", async () => {
+    const ctx = await start();
+    const { pathId } = await addLibrary(ctx);
+    const base32Magnet = "magnet:?xt=urn:btih:LGFNYW4QJ7YYHRTQLK4WE74OHY7Z7JQG";
+    const hexHash = "598adc5b904ff183c6705ab9627f8e3e3f9fa606";
+    const hexMagnet = `magnet:?xt=urn:btih:${hexHash}`;
+
+    const added = ok<{ jobId: string; job: { infoHash: string } }>(await run(ctx, "acquisition.add", { magnet: base32Magnet, pathId }));
+    expect(added.job.infoHash).toBe(hexHash);
+
+    // Adding the equivalent 40-char hex magnet is refused immediately before calling the engine again.
+    const addCallsBefore = (await engineLog(ctx)).filter((c) => c.method === "engine.add").length;
+    expect(fails(await run(ctx, "acquisition.add", { magnet: hexMagnet, pathId })).details?.reason).toBe("duplicate");
+    expect((await engineLog(ctx)).filter((c) => c.method === "engine.add").length).toBe(addCallsBefore);
+  });
 });
 
 describe("choosing files, the limit set for a download, and the room it needs", () => {

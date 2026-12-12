@@ -15,13 +15,22 @@ import {
   validateSocksUrl,
 } from "../../packages/app-core/src/acquisition/rqbit/index.ts";
 import { locateRqbit } from "../../packages/app-core/src/acquisition/locate-rqbit.ts";
+import { appendMagnetTrackers } from "../../packages/app-core/src/acquisition/rqbit/bencode.ts";
+import { DEFAULT_METADATA_TIMEOUT_MS, type RqbitLiveStats } from "../../packages/app-core/src/acquisition/rqbit/client.ts";
 import {
+  DEFAULT_PUBLIC_TRACKERS,
+  classifyMetadataError,
   createPoisonSwarmState,
+  effectivePublicTrackers,
   evaluatePoisonSwarmTick,
   parseScopedPieceVerifyLog,
 } from "../../packages/app-core/src/acquisition/rqbit/engine.ts";
-import { RqbitProcess } from "../../packages/app-core/src/acquisition/rqbit/process.ts";
-import type { RqbitLiveStats } from "../../packages/app-core/src/acquisition/rqbit/client.ts";
+import {
+  DEFAULT_DHT_BOOTSTRAP_ADDRS,
+  RqbitProcess,
+  buildRqbitArgs,
+} from "../../packages/app-core/src/acquisition/rqbit/process.ts";
+import { errorKey } from "../../apps/desktop/src/renderer/lib/download-model.ts";
 import { LOOPBACK } from "../helpers/acquisition-rig.ts";
 import { startSwarm, type Swarm } from "../helpers/bt-swarm.ts";
 import { tmpDir } from "../helpers/plugin-fixtures.ts";
@@ -95,6 +104,87 @@ describe("rqbit parser, redaction, and configuration helpers", () => {
       }),
     );
     expect(() => parseTorrentBytes(v2Only)).toThrow(/v2|BEP 52/i);
+  });
+
+  it("injects public fallback trackers and DHT bootstrap addrs only when dht !== false, and never into BEP 27 private torrents", () => {
+    // Public mode (`dht !== false`) uses curated public/ACG fallback trackers and extended DHT bootstrap routers.
+    const publicTrackers = effectivePublicTrackers({});
+    expect(publicTrackers).toEqual(DEFAULT_PUBLIC_TRACKERS);
+    expect(publicTrackers.length).toBeGreaterThanOrEqual(5);
+    const publicArgs = buildRqbitArgs({ defaultOutputDir: "stage-out", dht: true }, null, false);
+    const bootIdx = publicArgs.indexOf("--dht-bootstrap-addrs");
+    expect(bootIdx).toBeGreaterThan(-1);
+    expect(publicArgs[bootIdx + 1]).toBe(DEFAULT_DHT_BOOTSTRAP_ADDRS.join(","));
+    expect(publicArgs).not.toContain("--disable-dht");
+
+    // Offline loopback mode (`dht === false`) uses ZERO fallback trackers and disables DHT with no bootstrap addrs.
+    expect(effectivePublicTrackers({ dht: false })).toEqual([]);
+    const offlineArgs = buildRqbitArgs({ defaultOutputDir: "stage-out", dht: false }, 55555, false);
+    expect(offlineArgs).toContain("--disable-dht");
+    expect(offlineArgs).not.toContain("--dht-bootstrap-addrs");
+
+    // Bare Base32 magnet gets fallback trackers appended and deduplicated in public mode, untouched in offline mode.
+    const bare = parseAndSanitizeMagnet("magnet:?xt=urn:btih:LGFNYW4QJ7YYHRTQLK4WE74OHY7Z7JQG");
+    expect(bare.infoHash).toBe("598adc5b904ff183c6705ab9627f8e3e3f9fa606");
+    expect(bare.trackers).toEqual([]);
+    const withPublic = appendMagnetTrackers(bare.sanitizedMagnet, publicTrackers);
+    const reparsedPublic = parseAndSanitizeMagnet(withPublic);
+    expect(reparsedPublic.trackers).toEqual(publicTrackers);
+    expect(appendMagnetTrackers(withPublic, publicTrackers)).toBe(withPublic);
+    expect(appendMagnetTrackers(bare.sanitizedMagnet, effectivePublicTrackers({ dht: false }))).toBe(bare.sanitizedMagnet);
+
+    // BEP 27 private torrent (`info.private === 1`) MUST NOT receive public fallback trackers (preserves only its own tracker).
+    const pieces = crypto.createHash("sha1").update("private-data").digest();
+    const privateTorrent = Buffer.from(
+      bencode.encode({
+        announce: "https://private.example.invalid/announce?passkey=XYZ",
+        info: { name: Buffer.from("secret.bin"), length: 12, "piece length": 16384, pieces, private: 1 },
+      }),
+    );
+    const parsedPrivate = parseTorrentBytes(privateTorrent, publicTrackers);
+    expect(parsedPrivate.isPrivate).toBe(true);
+    const privateText = parsedPrivate.sanitizedBytes.toString("latin1");
+    expect(privateText).toContain("https://private.example.invalid/announce?passkey=XYZ");
+    for (const pub of publicTrackers) expect(privateText).not.toContain(pub);
+
+    // Resolved bare `info` dict of a private magnet keeps ONLY `ownTrackers`, never `publicTrackers`.
+    const barePrivateInfo = Buffer.from(
+      bencode.encode({ name: Buffer.from("secret.bin"), length: 12, "piece length": 16384, pieces, private: 1 }),
+    );
+    const parsedPrivateMagnet = parseTorrentBytes(barePrivateInfo, publicTrackers, {
+      ownTrackers: ["https://private.example.invalid/announce"],
+    });
+    expect(parsedPrivateMagnet.isPrivate).toBe(true);
+    const privateMagnetText = parsedPrivateMagnet.sanitizedBytes.toString("latin1");
+    expect(privateMagnetText).toContain("https://private.example.invalid/announce");
+    for (const pub of publicTrackers) expect(privateMagnetText).not.toContain(pub);
+
+    // Non-private torrent DOES merge fallback trackers without changing SHA-1 infoHash.
+    const publicTorrent = Buffer.from(
+      bencode.encode({
+        info: { name: Buffer.from("public.bin"), length: 12, "piece length": 16384, pieces },
+      }),
+    );
+    const parsedPublicTorrent = parseTorrentBytes(publicTorrent, publicTrackers);
+    expect(parsedPublicTorrent.isPrivate).toBe(false);
+    expect(parsedPublicTorrent.sanitizedBytes.toString("latin1")).toContain(publicTrackers[0]!);
+    expect(parseTorrentBytes(parsedPublicTorrent.sanitizedBytes).infoHash).toBe(parsedPublicTorrent.infoHash);
+  });
+
+  it("bounds metadata resolution timeout to 90s and maps timeout errors to METADATA_TIMEOUT", () => {
+    expect(DEFAULT_METADATA_TIMEOUT_MS).toBe(90_000);
+    expect(classifyMetadataError(Object.assign(new Error("rqbit HTTP timeout after 90000ms"), { code: "ETIMEDOUT" }))).toEqual({
+      code: "METADATA_TIMEOUT",
+      message: "timed out waiting for torrent metadata from DHT and trackers",
+    });
+    expect(classifyMetadataError(new Error("pure BitTorrent v2 (btmh) magnet links are not supported"))).toMatchObject({
+      code: "INVALID_SOURCE",
+    });
+    expect(classifyMetadataError(new Error("connection reset"))).toEqual({
+      code: "ENGINE",
+      message: "connection reset",
+    });
+    expect(errorKey("METADATA_TIMEOUT")).toBe("downloads.error.METADATA_TIMEOUT");
   });
 
   it("converts rqbit MiB/s speed, ETA duration, SOCKS5 URL validation, and redacts sensitive secrets", () => {

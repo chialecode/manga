@@ -115,6 +115,8 @@ export type ParsedTorrent = {
   infoHash: string;
   name: string;
   isMultiFile: boolean;
+  /** True when BEP 27 `info.private === 1` (public fallback trackers must never be injected). */
+  isPrivate: boolean;
   pieceLength: number;
   totalLength: number;
   files: AcquisitionEngineFile[];
@@ -145,10 +147,16 @@ function sanitizeTrackers(rawTrackers: string[]): string[] {
 /**
  * Parses and validates a `.torrent` file (or raw `info` dict returned by metadata resolution).
  * Rejects pure BitTorrent v2 (BEP 52) torrents without a v1 `pieces` table, drops web seeds
- * (`url-list`, `httpseeds`) and WebRTC trackers (`ws://`, `wss://`), and optionally merges
- * sanitized trackers (e.g. from the originating magnet link) without altering the `info` bytes.
+ * (`url-list`, `httpseeds`) and WebRTC trackers (`ws://`, `wss://`), and merges sanitized trackers
+ * without altering the `info` bytes. When BEP 27 `info.private === 1`, `extraTrackers` (public
+ * fallback trackers) are never injected; only the torrent's own trackers and explicit `ownTrackers`
+ * from the originating magnet are kept.
  */
-export function parseTorrentBytes(bytes: Buffer, extraTrackers: string[] = []): ParsedTorrent {
+export function parseTorrentBytes(
+  bytes: Buffer,
+  extraTrackers: readonly string[] = [],
+  options: { ownTrackers?: readonly string[] } = {},
+): ParsedTorrent {
   let rootSlice: DecodeSlice;
   try {
     rootSlice = decodeAt(bytes, 0, 0, true);
@@ -193,6 +201,7 @@ export function parseTorrentBytes(bytes: Buffer, extraTrackers: string[] = []): 
   }
 
   const infoHash = createHash("sha1").update(rawInfo).digest("hex");
+  const isPrivate = infoMap.get("private") === 1;
   const filesList = infoMap.get("files");
   const files: AcquisitionEngineFile[] = [];
   let isMultiFile = false;
@@ -241,7 +250,8 @@ export function parseTorrentBytes(bytes: Buffer, extraTrackers: string[] = []): 
       }
     }
   }
-  trackers.push(...extraTrackers);
+  if (options.ownTrackers?.length) trackers.push(...options.ownTrackers);
+  if (!isPrivate && extraTrackers.length > 0) trackers.push(...extraTrackers);
   const cleanTrackers = sanitizeTrackers(trackers);
 
   // Re-encode outer dictionary preserving `rawInfo` bytes verbatim so SHA-1 infoHash never changes.
@@ -267,12 +277,12 @@ export function parseTorrentBytes(bytes: Buffer, extraTrackers: string[] = []): 
   sanitizedParts.push(Buffer.from("e"));
   const sanitizedBytes = Buffer.concat(sanitizedParts);
 
-  return { infoHash, name, isMultiFile, pieceLength, totalLength, files, rawInfo, sanitizedBytes };
+  return { infoHash, name, isMultiFile, isPrivate, pieceLength, totalLength, files, rawInfo, sanitizedBytes };
 }
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
-function base32ToHex(input: string): string | null {
+export function base32ToHex(input: string): string | null {
   const upper = input.toUpperCase();
   let bits = 0;
   let value = 0;
@@ -372,4 +382,20 @@ export function parseAndSanitizeMagnet(rawMagnet: string): ParsedMagnet {
     trackers,
     displayName,
   };
+}
+
+/** Appends sanitized, deduplicated fallback trackers to a normalized magnet URI without duplicating existing `tr=` entries. */
+export function appendMagnetTrackers(sanitizedMagnet: string, extraTrackers: readonly string[]): string {
+  const cleanExtra = sanitizeTrackers([...extraTrackers]);
+  if (cleanExtra.length === 0) return sanitizedMagnet;
+  const parsed = parseAndSanitizeMagnet(sanitizedMagnet);
+  const existing = new Set(parsed.trackers);
+  const added: string[] = [];
+  for (const tracker of cleanExtra) {
+    if (existing.has(tracker)) continue;
+    existing.add(tracker);
+    added.push(`tr=${encodeURIComponent(tracker)}`);
+  }
+  if (added.length === 0) return sanitizedMagnet;
+  return `${sanitizedMagnet}&${added.join("&")}`;
 }

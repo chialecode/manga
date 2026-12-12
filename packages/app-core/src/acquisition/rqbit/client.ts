@@ -5,6 +5,9 @@ import http from "node:http";
  * Uses `node:http` directly against `127.0.0.1` so ambient HTTP_PROXY/HTTPS_PROXY variables can never intercept local control traffic.
  */
 
+/** Default bounded timeout (90 s) for resolving magnet metadata before failing with `METADATA_TIMEOUT`. */
+export const DEFAULT_METADATA_TIMEOUT_MS = 90_000;
+
 export type RqbitFileAttributes = {
   symlink?: boolean;
   hidden?: boolean;
@@ -320,7 +323,7 @@ export class RqbitClient {
       body: magnet,
       contentType: "text/plain; charset=utf-8",
       accept: "application/x-bittorrent",
-      timeoutMs: options.timeoutMs ?? 600_000,
+      timeoutMs: options.timeoutMs ?? DEFAULT_METADATA_TIMEOUT_MS,
       signal: options.signal,
     });
   }

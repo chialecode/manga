@@ -148,6 +148,8 @@ export type RqbitEngineOptions = {
   idleUnloadMs?: number;
   /** Polling interval in milliseconds for torrent stats while jobs are active. */
   pollMs?: number;
+  /** Timeout in milliseconds for resolving magnet metadata before failing with `METADATA_TIMEOUT` (default: 90_000). */
+  metadataTimeoutMs?: number;
 };
 
 export interface AcquisitionEngine {

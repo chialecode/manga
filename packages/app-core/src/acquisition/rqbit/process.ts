@@ -23,6 +23,15 @@ const HTTP_LISTEN_RE = /started HTTP API at http:\/\/(127\.0\.0\.1|\[::1\]):(\d+
 const VALID_SOCKS_RE = /^socks5h?:\/\/[^\s"'<>]+$/i;
 const MAX_U32 = 0xffff_ffff;
 
+/** Standard public BitTorrent DHT bootstrap routers passed when public DHT is enabled (`dht !== false`). */
+export const DEFAULT_DHT_BOOTSTRAP_ADDRS: readonly string[] = [
+  "router.bittorrent.com:6881",
+  "router.utorrent.com:6881",
+  "dht.transmissionbt.com:6881",
+  "dht.libtorrent.org:25401",
+  "dht.aelitis.com:6881",
+];
+
 export type RqbitProcessSettings = {
   /** Override path to the `rqbit.exe` binary (tests or packaged desktop main). */
   binaryPath?: string;
@@ -32,6 +41,8 @@ export type RqbitProcessSettings = {
   defaultOutputDir: string;
   /** Enable public DHT (default: true). Set false for offline loopback tests. */
   dht?: boolean;
+  /** Override DHT bootstrap routers (`--dht-bootstrap-addrs`) when `dht !== false`. */
+  dhtBootstrapAddrs?: readonly string[];
   /** Enable LAN Local Service Discovery (default: false). */
   lsd?: boolean;
   /** Enable router UPnP port forwarding (default: false). */
@@ -113,6 +124,43 @@ export type RqbitRunning = {
   client: RqbitClient;
 };
 
+/** Builds the CLI argument vector for `rqbit server start` (exported for unit verification of offline vs public flags). */
+export function buildRqbitArgs(
+  settings: RqbitProcessSettings,
+  listenPort: number | null,
+  disableTcpListen: boolean,
+): string[] {
+  const args: string[] = [
+    "-v", "info",
+    "--http-api-listen-addr", "127.0.0.1:0",
+    // Disable global OS-level DHT state file so dev/release/test instances never collide on DHT persistence.
+    "--disable-dht-persistence",
+  ];
+  if (settings.dht === false) {
+    args.push("--disable-dht");
+  } else {
+    const bootstrap = settings.dhtBootstrapAddrs ?? DEFAULT_DHT_BOOTSTRAP_ADDRS;
+    if (bootstrap.length > 0) args.push("--dht-bootstrap-addrs", bootstrap.join(","));
+  }
+  if (!settings.lsd) args.push("--disable-lsd");
+  if (!settings.upnp) args.push("--disable-upnp-port-forward");
+  if (settings.utp) args.push("--experimental-enable-utp-listen");
+  if (settings.ipv4Only) args.push("--ipv4-only");
+  if (disableTcpListen) args.push("--disable-tcp-listen");
+  if (settings.listenIp) args.push("--listen-ip", settings.listenIp);
+  if (listenPort !== null) args.push("--listen-port", String(listenPort));
+  if (settings.trackersFile && fs.existsSync(settings.trackersFile)) args.push("--trackers-filename", settings.trackersFile);
+  if (settings.disableTrackers) args.push("--disable-trackers");
+  if (settings.trackerRefreshInterval) args.push("--tracker-refresh-interval", settings.trackerRefreshInterval);
+  if (typeof settings.peerLimit === "number" && settings.peerLimit > 0) args.push("--peer-limit", String(Math.floor(settings.peerLimit)));
+  if (typeof settings.downBps === "number" && settings.downBps > 0) args.push("--ratelimit-download", String(Math.min(MAX_U32, Math.floor(settings.downBps))));
+  if (typeof settings.upBps === "number" && settings.upBps > 0) args.push("--ratelimit-upload", String(Math.min(MAX_U32, Math.floor(settings.upBps))));
+  // Keep disk thread count modest so background downloads stay quiet.
+  args.push("--max-blocking-threads", "4");
+  args.push("server", "start", settings.defaultOutputDir, "--disable-persistence");
+  return args;
+}
+
 export class RqbitProcess {
   private child: ChildProcess | null = null;
   private running: RqbitRunning | null = null;
@@ -175,29 +223,7 @@ export class RqbitProcess {
       }
     }
 
-    const args: string[] = [
-      "-v", "info",
-      "--http-api-listen-addr", "127.0.0.1:0",
-      // Disable global OS-level DHT state file so dev/release/test instances never collide on DHT persistence.
-      "--disable-dht-persistence",
-    ];
-    if (settings.dht === false) args.push("--disable-dht");
-    if (!settings.lsd) args.push("--disable-lsd");
-    if (!settings.upnp) args.push("--disable-upnp-port-forward");
-    if (settings.utp) args.push("--experimental-enable-utp-listen");
-    if (settings.ipv4Only) args.push("--ipv4-only");
-    if (disableTcpListen) args.push("--disable-tcp-listen");
-    if (settings.listenIp) args.push("--listen-ip", settings.listenIp);
-    if (listenPort !== null) args.push("--listen-port", String(listenPort));
-    if (settings.trackersFile && fs.existsSync(settings.trackersFile)) args.push("--trackers-filename", settings.trackersFile);
-    if (settings.disableTrackers) args.push("--disable-trackers");
-    if (settings.trackerRefreshInterval) args.push("--tracker-refresh-interval", settings.trackerRefreshInterval);
-    if (typeof settings.peerLimit === "number" && settings.peerLimit > 0) args.push("--peer-limit", String(Math.floor(settings.peerLimit)));
-    if (typeof settings.downBps === "number" && settings.downBps > 0) args.push("--ratelimit-download", String(Math.min(MAX_U32, Math.floor(settings.downBps))));
-    if (typeof settings.upBps === "number" && settings.upBps > 0) args.push("--ratelimit-upload", String(Math.min(MAX_U32, Math.floor(settings.upBps))));
-    // Keep disk thread count modest so background downloads stay quiet.
-    args.push("--max-blocking-threads", "4");
-    args.push("server", "start", settings.defaultOutputDir, "--disable-persistence");
+    const args = buildRqbitArgs(settings, listenPort, disableTcpListen);
 
     const user = "manga";
     const password = randomBytes(18).toString("hex");

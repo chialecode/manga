@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import crypto from "node:crypto";
+import { base32ToHex } from "../../packages/app-core/src/acquisition/rqbit/bencode.ts";
 import type {
   AcquisitionAddRequest,
   AcquisitionEngine,
@@ -56,8 +57,13 @@ export class FakeEngine implements AcquisitionEngine {
     if (this.jobs.has(request.jobId)) throw new Error("that job is already running");
     this.jobs.set(request.jobId, request);
     this.log.push({ method: "engine.add", params: { jobId: request.jobId, dir: request.dir, stateDir: request.stateDir, selected: request.selected ?? null, source: request.magnet ? "magnet" : "torrent" } });
-    const m = /xt=urn:btih:([0-9a-fA-F]{40})/.exec(String(request.magnet ?? ""));
-    if (m) return { infoHash: m[1]!.toLowerCase() };
+    const m = /xt=urn:btih:([0-9a-zA-Z]{32,40})/.exec(String(request.magnet ?? ""));
+    if (m) {
+      const h = m[1]!;
+      if (h.length === 40 && /^[0-9a-fA-F]+$/.test(h)) return { infoHash: h.toLowerCase() };
+      const hex = h.length === 32 ? base32ToHex(h) : null;
+      if (hex) return { infoHash: hex };
+    }
     if (request.torrentPath) return { infoHash: crypto.createHash("sha1").update(fs.readFileSync(request.torrentPath)).digest("hex") };
     return { infoHash: "0".repeat(40) };
   }

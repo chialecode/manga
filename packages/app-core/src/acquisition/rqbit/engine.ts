@@ -19,8 +19,8 @@ import {
 } from "../engine-port.ts";
 import { unsafeEntryPath } from "../files.ts";
 import { locateRqbit } from "../locate-rqbit.ts";
-import { parseAndSanitizeMagnet, parseTorrentBytes, type ParsedTorrent } from "./bencode.ts";
-import { RqbitHttpError, redactRqbitText, rqbitSpeedToBytesPerSec, type RqbitLiveStats } from "./client.ts";
+import { appendMagnetTrackers, parseAndSanitizeMagnet, parseTorrentBytes, type ParsedTorrent } from "./bencode.ts";
+import { DEFAULT_METADATA_TIMEOUT_MS, RqbitHttpError, redactRqbitText, rqbitSpeedToBytesPerSec, type RqbitLiveStats } from "./client.ts";
 import { RqbitProcess, type RqbitProcessSettings, type RqbitRunning } from "./process.ts";
 
 /**
@@ -152,6 +152,42 @@ const LOOPBACK_POISON_STALL_MS = 2_500;
 const PUBLIC_POISON_STALL_MS = 15_000;
 const SCOPED_PIECE_VERIFY_LOG_RE = /checksum\s+for\s+piece=\d+\s+did\s+not\s+validate\b/i;
 
+/**
+ * Curated fallback trackers (public UDP + ACG HTTP/HTTPS) appended ONLY when public networking is enabled (`dht !== false`)
+ * and ONLY for non-private torrents (`info.private !== 1`), so bare magnets without `&tr=` still resolve promptly even on
+ * networks where DHT bootstrap routers are blocked or slow. Offline loopback mode (`dht === false`) uses zero fallback trackers.
+ */
+export const DEFAULT_PUBLIC_TRACKERS: readonly string[] = [
+  "udp://tracker.opentrackr.org:1337/announce",
+  "udp://open.stealth.si:80/announce",
+  "udp://tracker.torrent.eu.org:451/announce",
+  "udp://exodus.desync.com:6969/announce",
+  "udp://open.demonii.com:1337/announce",
+  "http://t.acg.rip:6699/announce",
+  "https://tr.bangumi.moe:9696/announce",
+  "http://tr.bangumi.moe:6969/announce",
+  "http://open.acgnxtracker.com:80/announce",
+];
+
+/** Returns fallback trackers to apply for `config`: empty when `dht === false` (offline loopback), otherwise explicit `defaultTrackers` or `DEFAULT_PUBLIC_TRACKERS`. */
+export function effectivePublicTrackers(config: AcquisitionEngineConfig): string[] {
+  if (config.dht === false) return [];
+  return config.defaultTrackers !== undefined ? [...config.defaultTrackers] : [...DEFAULT_PUBLIC_TRACKERS];
+}
+
+/** Maps a metadata resolution failure into a host error code (`METADATA_TIMEOUT`, `INVALID_SOURCE`, or `ENGINE`). */
+export function classifyMetadataError(error: unknown): { code: string; message: string } {
+  const errCode = (error as { code?: string } | null)?.code;
+  const message = redactRqbitText(error instanceof Error ? error.message : String(error));
+  if (errCode === "ETIMEDOUT" || /\btimeout\b|timed out/i.test(message)) {
+    return { code: "METADATA_TIMEOUT", message: "timed out waiting for torrent metadata from DHT and trackers" };
+  }
+  if (/\bv2\b|BEP ?52|btmh/i.test(message)) {
+    return { code: "INVALID_SOURCE", message };
+  }
+  return { code: "ENGINE", message };
+}
+
 function isSafeParsedTorrent(parsed: ParsedTorrent): boolean {
   if (parsed.files.length === 0) return false;
   if (unsafeEntryPath(parsed.name)) return false;
@@ -169,6 +205,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
   private readonly explicitExecutablePath: string | null | undefined;
   private readonly stagingRoot: string;
   private readonly pollMs: number;
+  private readonly metadataTimeoutMs: number;
   private idleUnloadMs: number;
   private config: AcquisitionEngineConfig;
   private limits: AcquisitionRateLimits = { downKbps: 0, upKbps: 0 };
@@ -190,6 +227,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
     this.config = { ...(options.network ?? {}) };
     this.idleUnloadMs = options.idleUnloadMs ?? options.network?.idleUnloadMs ?? DEFAULT_IDLE_UNLOAD_MS;
     this.pollMs = options.pollMs ?? DEFAULT_POLL_MS;
+    this.metadataTimeoutMs = options.metadataTimeoutMs ?? DEFAULT_METADATA_TIMEOUT_MS;
 
     this.proc.onLog((line) => this.handleProcessLog(line));
     this.proc.onExit(({ planned, code, signal, tail }) => this.handleProcessExit(planned, code, signal, tail));
@@ -432,7 +470,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
       throw new Error("a magnet link or torrent file is required");
     }
 
-    const extraTrackers = this.config.defaultTrackers ?? [];
+    const fallbackTrackers = effectivePublicTrackers(this.config);
     const preSelected = Array.isArray(request.selected) && request.selected.length > 0
       ? [...new Set(request.selected)].sort((a, b) => a - b)
       : [];
@@ -444,7 +482,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
       } catch {
         throw new Error("this is not a valid torrent file");
       }
-      const parsed = parseTorrentBytes(raw, extraTrackers);
+      const parsed = parseTorrentBytes(raw, fallbackTrackers);
       this.validateNoDuplicates(request.jobId, parsed.infoHash);
       if (!isSafeParsedTorrent(parsed)) {
         // Defer emitting PATH_ESCAPE to match AcquisitionService's path-escape handling if needed, or reject cleanly.
@@ -534,19 +572,28 @@ export class RqbitTransferEngine implements AcquisitionEngine {
     this.jobs.set(job.jobId, job);
     this.clearIdleTimer();
 
-    void this.resolveMagnetAsync(job, parsedMagnet.sanitizedMagnet, [...parsedMagnet.trackers, ...extraTrackers]);
+    const resolveUri = appendMagnetTrackers(parsedMagnet.sanitizedMagnet, fallbackTrackers);
+    void this.resolveMagnetAsync(job, resolveUri, parsedMagnet.trackers, fallbackTrackers);
     return { infoHash: parsedMagnet.infoHash };
   }
 
-  private async resolveMagnetAsync(job: TrackedJob, sanitizedMagnet: string, trackers: string[]): Promise<void> {
+  private async resolveMagnetAsync(
+    job: TrackedJob,
+    resolveUri: string,
+    ownMagnetTrackers: string[],
+    fallbackTrackers: string[],
+  ): Promise<void> {
     try {
       const running = await this.ensureProcess();
       if (job.abort.signal.aborted || this.jobs.get(job.jobId) !== job) return;
 
-      const rawMetadata = await running.client.resolveMagnet(sanitizedMagnet, { signal: job.abort.signal });
+      const rawMetadata = await running.client.resolveMagnet(resolveUri, {
+        timeoutMs: this.metadataTimeoutMs,
+        signal: job.abort.signal,
+      });
       if (job.abort.signal.aborted || this.jobs.get(job.jobId) !== job) return;
 
-      const parsed = parseTorrentBytes(rawMetadata, trackers);
+      const parsed = parseTorrentBytes(rawMetadata, fallbackTrackers, { ownTrackers: ownMagnetTrackers });
       if (!isSafeParsedTorrent(parsed)) {
         this.jobs.delete(job.jobId);
         this.emitEvent({ name: "acq.error", payload: { jobId: job.jobId, code: "PATH_ESCAPE", message: "the torrent holds a file name that is not allowed" } });
@@ -580,8 +627,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
     } catch (error) {
       if (job.abort.signal.aborted || this.jobs.get(job.jobId) !== job) return;
       this.jobs.delete(job.jobId);
-      const message = redactRqbitText(error instanceof Error ? error.message : String(error));
-      const code = /\bv2\b|BEP ?52|btmh/i.test(message) ? "INVALID_SOURCE" : "ENGINE";
+      const { code, message } = classifyMetadataError(error);
       this.emitEvent({ name: "acq.error", payload: { jobId: job.jobId, code, message } });
       this.maybeScheduleIdleUnload();
     }
@@ -673,7 +719,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
     } catch {
       throw new Error("torrent file for seeding is missing");
     }
-    const parsed = parseTorrentBytes(raw, this.config.defaultTrackers ?? []);
+    const parsed = parseTorrentBytes(raw, effectivePublicTrackers(this.config));
     this.validateNoDuplicates(request.jobId, parsed.infoHash);
     if (!isSafeParsedTorrent(parsed)) throw new Error("unsafe path in torrent file");
 
