@@ -374,12 +374,13 @@ export function registerMainIpcHandlers(input: {
       input.onUpdateRestartFailed();
     }
     if (payload.commandId === "acquisition.revealEntry" && result.status === "ok") {
-      const revealed = result.value as { path?: string } | undefined;
-      if (typeof revealed?.path === "string" && !input.smoke) {
+      const revealed = result.value as { path?: string; exists?: boolean } | undefined;
+      if (typeof revealed?.path === "string" && revealed.exists !== false && !input.smoke) {
         const kind = await revealResolvedPath(revealed.path);
         return { ...result, value: { revealed: kind !== "missing", kind } };
       }
-      return { ...result, value: { revealed: Boolean(revealed?.path), kind: revealed?.path ? "file" : "missing" } };
+      const present = Boolean(revealed?.exists && revealed?.path);
+      return { ...result, value: { revealed: present, kind: present ? "file" : "missing" } };
     }
     return result;
   });

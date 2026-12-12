@@ -78,6 +78,10 @@ export function DownloadsPage(props: {
     setList(value);
   }, []);
 
+  const handleJobUpdated = useCallback((updated: DownloadJob) => {
+    put((current) => (current ? { ...current, jobs: mergeJob(current.jobs, updated) } : current));
+  }, [put]);
+
   /** A job with its files, for choosing cards, done cards (1-click open), and the detail drawer. */
   const refreshJob = useCallback(async (jobId: string) => {
     const result = await attempt<{ job: DownloadJob }>("acquisition.get", { jobId });
@@ -406,7 +410,7 @@ export function DownloadsPage(props: {
           busy={busy === detailJob.id}
           failure={failure}
           onRun={(commandId, input) => run(detailJob.id, commandId, input)}
-          onJobUpdated={(updated) => put((current) => (current ? { ...current, jobs: mergeJob(current.jobs, updated) } : current))}
+          onJobUpdated={handleJobUpdated}
           onCancel={() => setCancelling(detailJob)}
           onOpenResource={props.onOpenResource}
           onOpenWork={props.onOpenWork}

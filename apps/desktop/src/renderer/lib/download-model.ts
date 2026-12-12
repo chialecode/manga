@@ -68,15 +68,21 @@ export type DownloadJob = {
 };
 
 export type DownloadPeer = {
-  addr: string;
-  client: string | null;
-  connKind: "tcp" | "utp" | "socks" | "unknown";
+  address: string;
+  client?: string | null;
+  connKind?: "tcp" | "utp" | "socks" | "unknown" | string | null;
   state: string;
   downloadedBytes: number;
   uploadedBytes: number;
-  errors: number;
-  checkedPieces: number;
+  errors?: number;
+  checkedPieces?: number;
 };
+
+export function normalizePeerConnKind(raw: string | null | undefined): "tcp" | "utp" | "socks" | "unknown" {
+  const lower = (raw ?? "").trim().toLowerCase();
+  if (lower === "tcp" || lower === "utp" || lower === "socks") return lower;
+  return "unknown";
+}
 
 export type DownloadPeerCounts = {
   queued: number;

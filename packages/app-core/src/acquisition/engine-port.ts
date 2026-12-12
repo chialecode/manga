@@ -65,6 +65,8 @@ export type AcquisitionEngineStatus = {
   pid?: number | null;
 };
 
+export type AcquisitionPeerConnKind = "tcp" | "utp" | "socks" | "unknown";
+
 export type AcquisitionPeerDetail = {
   address: string;
   state: string;
@@ -73,7 +75,7 @@ export type AcquisitionPeerDetail = {
   downloadSpeed?: number;
   uploadSpeed?: number;
   client?: string;
-  connKind?: string | null;
+  connKind: AcquisitionPeerConnKind;
   errors?: number;
   checkedPieces?: number;
 };

@@ -7,6 +7,7 @@ import type {
   AcquisitionEngineConfig,
   AcquisitionEngineEvent,
   AcquisitionEngineStateInfo,
+  AcquisitionJobDiagnostics,
   AcquisitionSeedRequest,
 } from "../../packages/app-core/src/acquisition/engine-port.ts";
 
@@ -26,6 +27,8 @@ export class FakeEngine implements AcquisitionEngine {
   readonly log: Call[] = [];
   /** Whether the engine's files are there; false is an application installed without them. */
   available = true;
+  /** Optional canned diagnostics per jobId for testing TaskDetailDrawer Peers & Diagnostics tabs. */
+  readonly diagnostics = new Map<string, AcquisitionJobDiagnostics>();
   private current: AcquisitionEngineStateInfo = { state: "stopped", available: true, pid: null };
   private readonly jobs = new Map<string, AcquisitionAddRequest | AcquisitionSeedRequest>();
   private readonly events = new Set<(event: AcquisitionEngineEvent) => void>();
@@ -49,6 +52,7 @@ export class FakeEngine implements AcquisitionEngine {
   async configure(config: AcquisitionEngineConfig): Promise<void> { this.log.push({ method: "engine.configure", params: { ...config } }); }
   async info() { return { engine: "fake", resumeFormat: this.resumeFormat, version: "1.0.0" }; }
   async status() { return { jobs: [...this.jobs.keys()].map((jobId) => ({ jobId, infoHash: "", state: "running" })), pid: this.current.pid }; }
+  async getJobDiagnostics(jobId: string): Promise<AcquisitionJobDiagnostics | null> { return this.diagnostics.get(jobId) ?? null; }
   async setLimits(limits: { downKbps: number; upKbps: number }): Promise<void> { this.log.push({ method: "engine.limits", params: { ...limits } }); }
 
   async add(request: AcquisitionAddRequest): Promise<{ infoHash: string }> {

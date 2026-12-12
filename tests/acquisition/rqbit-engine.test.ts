@@ -23,6 +23,7 @@ import {
   createPoisonSwarmState,
   effectivePublicTrackers,
   evaluatePoisonSwarmTick,
+  normalizePeerConnKind,
   parseScopedPieceVerifyLog,
 } from "../../packages/app-core/src/acquisition/rqbit/engine.ts";
 import {
@@ -119,9 +120,11 @@ describe("rqbit parser, redaction, and configuration helpers", () => {
 
     // Explicit empty defaultTrackers disables public defaults even when dht is enabled.
     expect(effectivePublicTrackers({ dht: true, defaultTrackers: [] })).toEqual([]);
-    // Credentialed private trackers suppress public fallback trackers during magnet resolution.
+    // Credentialed private trackers (query, userinfo, /announce/<token>, and /<alnum-passkey>/announce) suppress public fallback trackers.
     expect(hasCredentialedTracker(["https://private.example.invalid/announce?passkey=XYZ"])).toBe(true);
     expect(hasCredentialedTracker(["https://private.example.invalid/announce?x=1&token=ABC"])).toBe(true);
+    expect(hasCredentialedTracker(["https://private.example.invalid/announce/GazelleAlnumPasskey12345"])).toBe(true);
+    expect(hasCredentialedTracker(["https://private.example.invalid/aB3dE6fG9hJ2kL5mN8pQ1rS4tU7vW0xY/announce"])).toBe(true);
     const userinfoTracker = ["http://", "demo", ":", "pw", "@private.example.invalid/announce"].join("");
     expect(hasCredentialedTracker([userinfoTracker])).toBe(true);
     expect(hasCredentialedTracker(publicTrackers)).toBe(false);
@@ -238,9 +241,19 @@ describe("rqbit parser, redaction, and configuration helpers", () => {
     expect(validateSocksUrl("")).toBeNull();
     expect(validateSocksUrl("socks5h://127.0.0.1:1080")).toBe("socks5h://127.0.0.1:1080");
     expect(() => validateSocksUrl("http://127.0.0.1:8080")).toThrow(/socks5/i);
-    const cleaned = redactRqbitText("failed magnet:?xt=urn:btih:abc&tr=http://t/?passkey=SECRET1 via socks5://user:pass@127.0.0.1:1080");
+    const credSocks = ["socks5://", "u", ":", "p", "@127.0.0.1:1080"].join("");
+    const tokenSocks = ["socks5h://", "tokenonly", "@127.0.0.1:1080"].join("");
+    expect(() => validateSocksUrl(credSocks)).toThrow(/credentials/i);
+    expect(() => validateSocksUrl(tokenSocks)).toThrow(/credentials/i);
+    const cleaned = redactRqbitText(`failed magnet:?xt=urn:btih:abc&tr=http://t/?passkey=SECRET1 via ${credSocks} and ${tokenSocks}`);
     expect(cleaned).not.toContain("SECRET1");
-    expect(cleaned).not.toContain("user:pass");
+    expect(cleaned).not.toContain("u:p");
+    expect(cleaned).not.toContain("tokenonly");
+    expect(normalizePeerConnKind("Tcp")).toBe("tcp");
+    expect(normalizePeerConnKind("Utp")).toBe("utp");
+    expect(normalizePeerConnKind("Socks")).toBe("socks");
+    expect(normalizePeerConnKind(null)).toBe("unknown");
+    expect(normalizePeerConnKind("other")).toBe("unknown");
   });
 
   it("reports unavailable cleanly when executablePath is null and never spawns on metadata-free calls", async () => {

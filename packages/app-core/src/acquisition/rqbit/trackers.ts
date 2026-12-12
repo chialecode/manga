@@ -112,7 +112,8 @@ export function redactTrackerUrl(raw: string): string {
     const rawPath = parsed.pathname && parsed.pathname !== "/" ? parsed.pathname : "";
     const safePath = rawPath
       .replace(/\/announce\/[^/]+/gi, "/announce/[redacted]")
-      .replace(/\/[0-9a-fA-F]{24,}(?=\/|$)/g, "/[redacted]");
+      .replace(/\/(?!(?:tracker|torrent|bittorrent|public|open|bt|udp|http|https|php)\/)[A-Za-z0-9_-]{8,}\/announce(?=\/|$)/gi, "/[redacted]/announce")
+      .replace(/\/[A-Za-z0-9_-]{24,}(?=\/|$)/g, "/[redacted]");
     return `${parsed.protocol}//${parsed.hostname}${portPart}${safePath}`;
   } catch {
     return trimmed.replace(/:\/\/[^/?#\s@]+@/g, "://[redacted]@").replace(/[?#].*$/, "");

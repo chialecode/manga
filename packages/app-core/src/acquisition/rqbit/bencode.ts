@@ -393,9 +393,9 @@ export function parseAndSanitizeMagnet(rawMagnet: string): ParsedMagnet {
   };
 }
 
-const CREDENTIALED_TRACKER_RE = /(?:[?&](?:passkey|auth|token|key|secret)=|^[a-z][a-z0-9+.-]*:\/\/[^/?#\s@]+@)/i;
+const CREDENTIALED_TRACKER_RE = /(?:[?&](?:passkey|auth|token|key|secret)=|^[a-z][a-z0-9+.-]*:\/\/[^/?#\s@]+@|\/announce\/[^/?#]+|\/(?!(?:tracker|torrent|bittorrent|public|open|bt|udp|http|https|php)\/)[A-Za-z0-9_-]{8,}\/announce(?:\/|$|[?#]))/i;
 
-/** Returns true when any tracker carries private credentials (passkey/auth/token/key/secret or URL userinfo). */
+/** Returns true when any tracker carries private credentials (query passkey/auth/token/key/secret, URL userinfo, or path passkey). */
 export function hasCredentialedTracker(trackers: readonly string[]): boolean {
   return trackers.some((tracker) => CREDENTIALED_TRACKER_RE.test(tracker.trim()));
 }

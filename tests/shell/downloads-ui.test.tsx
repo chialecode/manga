@@ -172,10 +172,32 @@ describe("the downloads page", () => {
     await emit(h.rig, "acq.progress", { jobId, state: "downloading", downloaded: 1500, uploaded: 0, downloadSpeed: 2048, uploadSpeed: 512, peers: 3 });
     await waitFor(() => expect(text(`download-${jobId}-speed`)).toContain("3 个连接"));
 
+    // Populate live peers to verify Peers table address, client, and normalized protocol badges AND bounded IPC calls (no render loop).
+    h.rig.fake!.diagnostics.set(jobId, {
+      peers: [
+        { address: "198.51.100.10:51413", state: "live", downloadedBytes: 1024, uploadedBytes: 256, client: "qBittorrent/5.0", connKind: "tcp", errors: 0, checkedPieces: 4 },
+        { address: "198.51.100.11:6881", state: "live", downloadedBytes: 512, uploadedBytes: 128, client: "Transmission/4.0", connKind: "utp", errors: 1, checkedPieces: 2 },
+        { address: "198.51.100.12:1080", state: "live", downloadedBytes: 256, uploadedBytes: 64, client: "rqbit/9.1", connKind: "socks", errors: 0, checkedPieces: 1 },
+      ],
+      peerCounts: { live: 3, seeders: 1, connecting: 0, queued: 0, dead: 0, seen: 3 },
+      trackers: ["udp://tracker.opentrackr.org:1337/announce"],
+      dht: { enabled: true, nodes: 42, port: 51413 },
+      version: "9.1.0",
+      pid: 4242,
+      fileProgress: { 0: 1000, 1: 500 },
+    });
+
+    const commandSpy = vi.spyOn(window.manga, "command");
     // Open Task Detail Drawer: inspect Files, edit selected files via acquisition.updateFiles, inspect Peers & Diagnostics.
     click(`download-${jobId}-detail`);
     await screen.findByTestId("download-detail-drawer");
     expect(screen.getByTestId("detail-pane-files")).toBeTruthy();
+
+    // Regression guard: opening TaskDetailDrawer must NOT enter an infinite inspect/get re-render loop.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const inspectCalls = commandSpy.mock.calls.filter(([req]) => (req as { commandId?: string } | undefined)?.commandId === "acquisition.inspect").length;
+    expect(inspectCalls).toBe(1);
+    commandSpy.mockRestore();
 
     click("detail-edit-files");
     fireEvent.click(screen.getByTestId(`detail-${jobId}-file-2`));
@@ -183,10 +205,17 @@ describe("the downloads page", () => {
     await waitFor(() => expect(h.notices.some((n) => n.includes("已更新下载文件选择"))).toBe(true));
 
     click("detail-tab-peers");
-    expect(screen.getByTestId("detail-pane-peers")).toBeTruthy();
+    const peersTable = await screen.findByTestId("detail-peers-table");
+    expect(peersTable.textContent).toContain("198.51.100.10:51413");
+    expect(peersTable.textContent).toContain("qBittorrent/5.0");
+    expect(peersTable.textContent).toContain("TCP");
+    expect(peersTable.textContent).toContain("uTP");
+    expect(peersTable.textContent).toContain("SOCKS");
     click("detail-tab-diagnostics");
     expect(screen.getByTestId("detail-pane-diagnostics")).toBeTruthy();
     expect(text("detail-diag-hash")).toContain(HASH(2));
+    expect(text("detail-diag-dht")).toBe("42");
+    expect(text("detail-diag-trackers")).toContain("udp://tracker.opentrackr.org:1337/announce");
     click("download-detail-drawer-close");
 
     // Re-select all 3 and complete transfer.

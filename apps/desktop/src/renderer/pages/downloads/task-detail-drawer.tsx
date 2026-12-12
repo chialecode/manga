@@ -3,7 +3,7 @@ import { Activity, AlertTriangle, Check, Edit3, Film, FolderTree, Network, Pause
 import type { MessageKey, Translator } from "@manga/i18n";
 import { attempt, type CommandError } from "../../lib/api.ts";
 import {
-  bytesLabel, canEditFiles, errorKey, etaLabel, progressOf, speedLabel,
+  bytesLabel, canEditFiles, errorKey, etaLabel, normalizePeerConnKind, progressOf, speedLabel,
   type DownloadInspectView, type DownloadJob,
 } from "../../lib/download-model.ts";
 import type { WorkMediaKind } from "../../lib/works.ts";
@@ -38,6 +38,8 @@ export function TaskDetailDrawer(props: {
   const [seedRatio, setSeedRatio] = useState(String(job.seeding.ratio || 1));
   const [seedUp, setSeedUp] = useState(String(job.seeding.upKbps || 0));
   const alive = useRef(true);
+  const onJobUpdatedRef = useRef(props.onJobUpdated);
+  onJobUpdatedRef.current = props.onJobUpdated;
   useEffect(() => () => { alive.current = false; }, []);
 
   const currentJob = job;
@@ -54,12 +56,12 @@ export function TaskDetailDrawer(props: {
     ]);
     if (!alive.current) return;
     if (diagRes.ok) setInspected(diagRes.value);
-    if (jobRes.ok && jobRes.value?.job) props.onJobUpdated(jobRes.value.job);
-  }, [job.id, props.onJobUpdated]);
+    if (jobRes.ok && jobRes.value?.job) onJobUpdatedRef.current(jobRes.value.job);
+  }, [job.id]);
 
   useEffect(() => {
     void refreshInspect();
-  }, [refreshInspect, job.state, job.updatedAt]);
+  }, [refreshInspect, job.state]);
 
   useEffect(() => {
     const active = currentJob.state === "metadata"
@@ -276,23 +278,26 @@ export function TaskDetailDrawer(props: {
                   </tr>
                 </thead>
                 <tbody>
-                  {diagnostics.peers.map((peer) => (
-                    <tr key={peer.addr}>
-                      <td className="dl-mono" title={peer.client ?? undefined}>
-                        <div>{peer.addr}</div>
-                        {peer.client ? <span className="detail-muted dl-peer-client">{peer.client}</span> : null}
-                      </td>
-                      <td>
-                        <span className={`dl-proto-badge dl-proto-${peer.connKind}`}>
-                          {t(`downloads.detail.proto.${peer.connKind}` as MessageKey)}
-                        </span>
-                      </td>
-                      <td className="dl-num">{bytesLabel(peer.downloadedBytes)}</td>
-                      <td className="dl-num">{bytesLabel(peer.uploadedBytes)}</td>
-                      <td className="dl-num">{peer.checkedPieces}</td>
-                      <td className="dl-num">{peer.errors}</td>
-                    </tr>
-                  ))}
+                  {diagnostics.peers.map((peer) => {
+                    const proto = normalizePeerConnKind(peer.connKind);
+                    return (
+                      <tr key={peer.address}>
+                        <td className="dl-mono" title={peer.client ?? undefined}>
+                          <div>{peer.address}</div>
+                          {peer.client ? <span className="detail-muted dl-peer-client">{peer.client}</span> : null}
+                        </td>
+                        <td>
+                          <span className={`dl-proto-badge dl-proto-${proto}`}>
+                            {t(`downloads.detail.proto.${proto}` as MessageKey)}
+                          </span>
+                        </td>
+                        <td className="dl-num">{bytesLabel(peer.downloadedBytes)}</td>
+                        <td className="dl-num">{bytesLabel(peer.uploadedBytes)}</td>
+                        <td className="dl-num">{peer.checkedPieces ?? 0}</td>
+                        <td className="dl-num">{peer.errors ?? 0}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

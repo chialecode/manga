@@ -42,6 +42,7 @@ describe("curated public trackers & privacy redaction", () => {
     const authUrl = ["https://", "demo", ":", "pw", "@tracker.example/announce"].join("");
     expect(redactTrackerUrl(authUrl)).toBe("https://tracker.example/announce");
     expect(redactTrackerUrl("https://tracker.example/announce/0123456789abcdef0123456789abcdef")).toBe("https://tracker.example/announce/[redacted]");
+    expect(redactTrackerUrl("https://pt.example/aB3dE6fG9hJ2kL5mN8pQ1rS4tU7vW0xY/announce")).toBe("https://pt.example/[redacted]/announce");
     expect(redactTrackerUrl("udp://tracker.opentrackr.org:1337/announce")).toBe("udp://tracker.opentrackr.org:1337/announce");
   });
 });
@@ -66,10 +67,17 @@ describe("acquisition settings persistence, validation, and engine lifecycle", (
     expect(isValidSocksProxyUrl("socks5://127.0.0.1:1080")).toBe(true);
     expect(isValidSocksProxyUrl("socks5h://127.0.0.1:1080")).toBe(true);
     expect(isValidSocksProxyUrl("http://127.0.0.1:1080")).toBe(false);
+    const embeddedSocks = ["socks5://", "demo", ":", "secret", "@127.0.0.1:1080"].join("");
+    const tokenSocks = ["socks5h://", "token", "@127.0.0.1:1080"].join("");
+    expect(isValidSocksProxyUrl(embeddedSocks)).toBe(false);
+    expect(isValidSocksProxyUrl(tokenSocks)).toBe(false);
+    // Tolerant reader strips stored credentialed proxy URLs to null.
+    expect(parseAcquisitionSettingsTolerant({ socksProxyUrl: embeddedSocks }).socksProxyUrl).toBeNull();
 
     const rig = await boot();
     rigs.push(rig);
     expect(fails(await run(rig, "acquisition.updateSettings", { socksProxyUrl: "http://127.0.0.1:8080" })).code).toBe("VALIDATION_ERROR");
+    expect(fails(await run(rig, "acquisition.updateSettings", { socksProxyUrl: embeddedSocks })).code).toBe("VALIDATION_ERROR");
     expect(fails(await run(rig, "acquisition.updateSettings", { customTrackers: ["wss://bad.example"] })).code).toBe("VALIDATION_ERROR");
     expect(fails(await run(rig, "acquisition.updateSettings", { maxActiveDownloads: 99 })).code).toBe("VALIDATION_ERROR");
     expect(fails(await run(rig, "acquisition.updateSettings", { listenPort: 80 })).code).toBe("VALIDATION_ERROR");
@@ -99,6 +107,17 @@ describe("acquisition settings persistence, validation, and engine lifecycle", (
     expect(liveCold.restarted).toBe(true);
     expect(liveCold.settings.socksProxyUrl).toBe("socks5h://127.0.0.1:1080");
     await until(() => jobOf(rig, active.jobId), (j) => j.state === "metadata" || j.state === "choosing", 5000, "job re-attached after restart");
+
+    // Setting and then clearing `listenPort` explicitly sends `torrentPort: undefined` so stale ports never stick.
+    const pubRig = await boot({ acquisition: { network: { dht: true, lsd: false, natUpnp: false } } });
+    rigs.push(pubRig);
+    ok(await run(pubRig, "acquisition.updateSettings", { listenPort: 51413 }));
+    const cfgSet = (await engineLog(pubRig)).filter((c) => c.method === "engine.configure").at(-1);
+    expect(cfgSet?.params.torrentPort).toBe(51413);
+    ok(await run(pubRig, "acquisition.updateSettings", { listenPort: null }));
+    const cfgCleared = (await engineLog(pubRig)).filter((c) => c.method === "engine.configure").at(-1);
+    expect("torrentPort" in (cfgCleared?.params ?? {})).toBe(true);
+    expect(cfgCleared?.params.torrentPort).toBeUndefined();
   });
 });
 
@@ -212,5 +231,25 @@ describe("concurrent queue, autoStartSingleFile, addBatch, updateFiles, inspect,
     expect(revealed.exists).toBe(true);
     expect(path.resolve(revealed.path).startsWith(path.resolve(dir))).toBe(true);
     expect(fs.existsSync(revealed.path)).toBe(true);
+
+    // Operation log records the new acquisition write/action commands.
+    const actions = (rig.app.store.sqlite.prepare("SELECT action FROM operation_log WHERE category = 'acquisition'").all() as Array<{ action: string }>).map((r) => r.action);
+    expect(actions).toEqual(expect.arrayContaining(["acquisition.add", "acquisition.updateFiles", "acquisition.updateSettings", "acquisition.revealEntry"]));
+
+    // Path-traversal entry in DB is strictly refused with PATH_ESCAPE.
+    rig.app.store.sqlite.prepare("UPDATE acquisition_entries SET target_rel = '../escape.txt' WHERE job_id = ? AND idx = 0").run(jobId);
+    expect(fails(await run(rig, "acquisition.revealEntry", { jobId, entryIndex: 0 })).details?.code).toBe("PATH_ESCAPE");
+
+    // Directory junction / symlink pointing outside the authorized library root is strictly refused via realpath check.
+    const outsideDir = fs.mkdtempSync(path.join(path.dirname(dir), "outside-reveal-"));
+    try {
+      fs.writeFileSync(path.join(outsideDir, "secret.txt"), "outside");
+      const junctionPath = path.join(dir, "linked-outside");
+      fs.symlinkSync(outsideDir, junctionPath, process.platform === "win32" ? "junction" : "dir");
+      rig.app.store.sqlite.prepare("UPDATE acquisition_entries SET target_rel = 'linked-outside/secret.txt' WHERE job_id = ? AND idx = 0").run(jobId);
+      expect(fails(await run(rig, "acquisition.revealEntry", { jobId, entryIndex: 0 })).details?.code).toBe("PATH_ESCAPE");
+    } finally {
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
   });
 });

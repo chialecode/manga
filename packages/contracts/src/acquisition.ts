@@ -60,9 +60,10 @@ export function isValidTrackerUrl(value: string): boolean {
 
 export function isValidSocksProxyUrl(value: string): boolean {
   const trimmed = value.trim();
-  if (!trimmed || trimmed.length > 512 || !SOCKS5_URL_RE.test(trimmed)) return false;
+  if (!trimmed || trimmed.length > 512 || trimmed.includes("@") || !SOCKS5_URL_RE.test(trimmed)) return false;
   try {
     const parsed = new URL(trimmed);
+    if (parsed.username || parsed.password) return false;
     return (parsed.protocol === "socks5:" || parsed.protocol === "socks5h:") && Boolean(parsed.hostname) && Boolean(parsed.port);
   } catch {
     return false;

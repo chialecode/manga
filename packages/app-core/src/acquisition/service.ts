@@ -327,7 +327,8 @@ export class AcquisitionService {
     const current = this.getSettings();
     const { next, startupChanged } = writeAcquisitionSettings(this.sqlite, current, patch);
     let restarted = false;
-    const runningNow = this.o.engine.state().state === "running";
+    const engineState = this.o.engine.state().state;
+    const runningNow = engineState === "running" || engineState === "starting";
 
     if (startupChanged && runningNow) {
       for (const row of this.sqlite.prepare("SELECT * FROM acquisition_jobs WHERE state IN ('metadata','choosing','downloading','verifying') OR (state = 'done' AND seeding = 1)").all() as JobRow[]) {
@@ -433,23 +434,50 @@ export class AcquisitionService {
     if (!root || !fs.existsSync(root)) {
       throw new MangaError("LOCATION_UNAVAILABLE", "the library path cannot be reached", { details: { reason: "path-unreachable" } });
     }
+    const realRoot = fs.realpathSync(root);
+    const resolveContained = (rel: string): { path: string; exists: boolean } => {
+      if (rel !== "" && unsafeEntryPath(rel)) {
+        throw new MangaError("VALIDATION_ERROR", "target path is not allowed inside the library", { details: { code: "PATH_ESCAPE" } });
+      }
+      const candidate = rel ? absUnder(root, rel) : root;
+      const lexicalRel = path.relative(path.resolve(root), path.resolve(candidate));
+      if (lexicalRel.startsWith("..") || path.isAbsolute(lexicalRel)) {
+        throw new MangaError("VALIDATION_ERROR", "target path escapes the authorized library path", { details: { code: "PATH_ESCAPE" } });
+      }
+      let lstat: fs.Stats | null = null;
+      try { lstat = fs.lstatSync(candidate); } catch { lstat = null; }
+      if (!lstat) return { path: candidate, exists: false };
+      let realCandidate: string;
+      try {
+        realCandidate = fs.realpathSync(candidate);
+      } catch {
+        throw new MangaError("VALIDATION_ERROR", "target path cannot be resolved safely inside the library", { details: { code: "PATH_ESCAPE" } });
+      }
+      const realRel = path.relative(realRoot, realCandidate);
+      if (realRel.startsWith("..") || path.isAbsolute(realRel)) {
+        throw new MangaError("VALIDATION_ERROR", "target path resolves outside the authorized library path", { details: { code: "PATH_ESCAPE" } });
+      }
+      return { path: realCandidate, exists: true };
+    };
+
     const entries = this.entries(jobId);
     if (entryIndex !== undefined) {
       const target = entries.find((entry) => entry.idx === entryIndex);
       if (!target || target.publish_state !== "published" || !target.target_rel) {
         throw new MangaError("NOT_FOUND", "that file has not been published into the library yet");
       }
-      const abs = absUnder(root, target.target_rel);
-      return { path: abs, exists: fs.existsSync(abs) };
+      return resolveContained(target.target_rel);
     }
     const firstPublished = entries.find((entry) => entry.publish_state === "published" && Boolean(entry.target_rel));
     if (firstPublished?.target_rel) {
-      const abs = absUnder(root, firstPublished.target_rel);
-      if (fs.existsSync(abs)) return { path: abs, exists: true };
+      const resolved = resolveContained(firstPublished.target_rel);
+      if (resolved.exists) return resolved;
     }
-    const folder = row.subdir ? absUnder(root, row.subdir) : root;
-    const target = fs.existsSync(folder) ? folder : root;
-    return { path: target, exists: fs.existsSync(target) };
+    if (row.subdir) {
+      const resolvedSubdir = resolveContained(row.subdir);
+      if (resolvedSubdir.exists) return resolvedSubdir;
+    }
+    return { path: realRoot, exists: true };
   }
 
   /** Resolves when the publishing and importing of a job (or of every job) has ended; for tests and for shutting down. */
@@ -595,9 +623,9 @@ export class AcquisitionService {
           useDefaultTrackers: loopback ? false : settings.useDefaultTrackers,
           customTrackers: loopback ? [] : settings.customTrackers,
           maxPeersPerTorrent: settings.maxPeersPerTorrent,
-          ...(network?.torrentPort !== undefined
-            ? { torrentPort: network.torrentPort }
-            : (!loopback && settings.listenPort !== null ? { torrentPort: settings.listenPort } : {})),
+          torrentPort: network?.torrentPort !== undefined
+            ? network.torrentPort
+            : (!loopback && settings.listenPort !== null ? settings.listenPort : undefined),
         });
         const info = await this.o.engine.info();
         await this.applyLimits();

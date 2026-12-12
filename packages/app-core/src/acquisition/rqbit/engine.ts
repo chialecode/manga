@@ -13,6 +13,7 @@ import {
   type AcquisitionEngineStateInfo,
   type AcquisitionEngineStatus,
   type AcquisitionJobDiagnostics,
+  type AcquisitionPeerConnKind,
   type AcquisitionPeerDetail,
   type AcquisitionRateLimits,
   type AcquisitionSeedRequest,
@@ -184,6 +185,12 @@ function isSafeParsedTorrent(parsed: ParsedTorrent): boolean {
   return parsed.files.every((file) => !unsafeEntryPath(file.path));
 }
 
+export function normalizePeerConnKind(raw: string | null | undefined): AcquisitionPeerConnKind {
+  const lower = (raw ?? "").trim().toLowerCase();
+  if (lower === "tcp" || lower === "utp" || lower === "socks") return lower;
+  return "unknown";
+}
+
 function outputFolderFor(dir: string, parsed: ParsedTorrent): string {
   return parsed.isMultiFile ? path.join(dir, parsed.name) : dir;
 }
@@ -295,6 +302,8 @@ export class RqbitTransferEngine implements AcquisitionEngine {
       prev.dht !== this.config.dht ||
       prev.lsd !== this.config.lsd ||
       prev.natUpnp !== this.config.natUpnp ||
+      prev.enableUtp !== this.config.enableUtp ||
+      prev.socksProxyUrl !== this.config.socksProxyUrl ||
       prev.torrentPort !== this.config.torrentPort ||
       prev.listenIp !== this.config.listenIp ||
       prev.disableTcpListen !== this.config.disableTcpListen ||
@@ -821,7 +830,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
       downloadedBytes: peer.counters?.fetched_bytes ?? 0,
       uploadedBytes: peer.counters?.uploaded_bytes ?? 0,
       client: peer.client_name ?? undefined,
-      connKind: peer.conn_kind ?? null,
+      connKind: normalizePeerConnKind(peer.conn_kind),
       errors: peer.counters?.errors ?? 0,
       checkedPieces: peer.counters?.downloaded_and_checked_pieces ?? 0,
     }));
