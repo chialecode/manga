@@ -129,7 +129,7 @@ node scripts/stage.mjs install-dev
 每周（或开始一批较大改动前）做一次，结果写在维护 PR 里：
 
 1. **Dependabot**：npm 的同主版本更新组在 CI 通过、本机快速门禁通过后按低风险合并；含主版本变化的，或 GitHub Actions 的更新（改的是 `.github/workflows/`），按[高风险](#high-risk)加 `risk:high` 等用户合并；不采用的写明原因关闭。**安全修复随时尽快处理**，不等每周，风险分级不变。
-2. **盘点**：`node scripts/deps.mjs` 列出全部直接依赖里满 7 天（`pnpm-workspace.yaml` 的 `minimumReleaseAge`）的新版本。同主版本默认升级；主版本单独升级并跑相关回归，失败回退，在 [ADR-0007](../decisions/0007-technology-stack.md) 写明尝试的版本、失败命令、上游限制与复查条件。最小发行龄不绕过。
+2. **盘点**：`node scripts/deps.mjs` 按 `pnpm-workspace.yaml` 的 `minimumReleaseAge`（当前为 `0`，无 7 天等待限制）列出全部直接依赖的较新稳定版本。同主版本默认升级；主版本单独升级并跑相关回归，失败回退，在 [ADR-0007](../decisions/0007-technology-stack.md) 写明尝试的版本、失败命令、上游限制与复查条件。
 3. **漏洞**：`node scripts/deps.mjs --audit`。有修复版本的先升级（传递依赖用 `pnpm-workspace.yaml` 的 `overrides`）；确实无法修复或不适用的，登记到 `scripts/deps-exceptions.json`，写明原因和复查日期 `reviewBy`。检查需要访问 npm 源，跑不起来时记 `not-run`。
 4. **无用文件**：按[文档治理](../governance/documentation-policy.md#stage-cleanup)按内容整理工作区与生成物；仍有效的结论先写进正本或 issue。Git 历史就是归档，需要回看时用固定提交链接。
 5. **每周构建检查**：`gh run list --workflow release.yml --limit 3` 看最近一次每周正式版构建检查（`Release Build Check`）；失败就建 `bug` issue 修复。

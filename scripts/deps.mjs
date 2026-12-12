@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
  * node scripts/deps.mjs --audit    known vulnerabilities only; the stage gate runs this and fails on it
  *
  * The inventory lists every direct dependency with a newer stable version that is at least minimumReleaseAge old
- * (pnpm-workspace.yaml, the same age Dependabot's cooldown uses), split into same-major updates and major updates.
+ * (pnpm-workspace.yaml; currently 0, so every newer stable version is due), split into same-major updates and major updates.
  * It only reports; what to upgrade is decided in the stage plan (development workflow, dependency inventory).
  *
  * The audit fails (exit 1) on any advisory that is not listed in scripts/deps-exceptions.json, and on an exception
@@ -21,9 +21,9 @@ const DAY = 24 * 60 * 60 * 1000;
 
 function minimumAgeDays() {
   const text = fs.readFileSync(path.join(root, "pnpm-workspace.yaml"), "utf8");
-  const minutes = Number(/^minimumReleaseAge:\s*(\d+)\s*$/m.exec(text)?.[1]);
-  if (!minutes) throw new Error("pnpm-workspace.yaml declares no minimumReleaseAge");
-  return minutes / (24 * 60);
+  const declared = /^minimumReleaseAge:\s*(\d+)\s*$/m.exec(text)?.[1];
+  if (declared === undefined) throw new Error("pnpm-workspace.yaml declares no minimumReleaseAge");
+  return Number(declared) / (24 * 60);
 }
 
 function pnpm(pnpmArgs) {
@@ -69,7 +69,7 @@ async function inventory() {
       .filter((item) => item.parts && !doc.versions?.[item.version]?.deprecated)
       .sort((a, b) => compare(b.parts, a.parts));
     const newest = mature[0];
-    const ripe = mature.filter((item) => item.days >= ageDays);
+    const ripe = ageDays > 0 ? mature.filter((item) => item.days >= ageDays) : mature;
     const sameMajor = current && ripe.find((item) => item.parts[0] === current[0] && compare(item.parts, current) > 0);
     const major = current && ripe.find((item) => item.parts[0] > current[0]);
     return {
@@ -89,7 +89,7 @@ async function inventory() {
     console.log(JSON.stringify({ check: "dependency-inventory", minimumAgeDays: ageDays, due, waiting }, null, 2));
     return 0;
   }
-  console.log(`[deps] newer stable versions at least ${ageDays} days old (direct dependencies):`);
+  console.log(ageDays > 0 ? `[deps] newer stable versions at least ${ageDays} days old (direct dependencies):` : "[deps] newer stable versions (direct dependencies):");
   for (const row of due) {
     console.log(`  ${row.name} ${row.current} -> ${row.sameMajor ?? "-"} (same major)${row.major ? `, ${row.major} (major)` : ""}  [${row.type}; ${row.usedBy.join(", ")}]`);
   }

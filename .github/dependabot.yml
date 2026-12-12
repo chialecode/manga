@@ -2,15 +2,14 @@ version: 2
 updates:
   - package-ecosystem: npm
     directory: /
+    # Daily with no cooldown, so a new upstream version is proposed on the next run (pnpm-workspace.yaml
+    # minimumReleaseAge is 0 to match).
     schedule:
-      interval: weekly
+      interval: daily
       time: "02:00"
       timezone: Asia/Shanghai
     open-pull-requests-limit: 3
     rebase-strategy: disabled
-    # Same age as minimumReleaseAge in pnpm-workspace.yaml. Security updates are not delayed by it.
-    cooldown:
-      default-days: 7
     groups:
       react:
         patterns:
@@ -31,13 +30,11 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: monthly
+      interval: daily
       time: "02:00"
       timezone: Asia/Shanghai
     open-pull-requests-limit: 1
     rebase-strategy: disabled
-    cooldown:
-      default-days: 7
     groups:
       actions:
         patterns:
