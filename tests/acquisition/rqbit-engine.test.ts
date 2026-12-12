@@ -15,7 +15,7 @@ import {
   validateSocksUrl,
 } from "../../packages/app-core/src/acquisition/rqbit/index.ts";
 import { locateRqbit } from "../../packages/app-core/src/acquisition/locate-rqbit.ts";
-import { appendMagnetTrackers } from "../../packages/app-core/src/acquisition/rqbit/bencode.ts";
+import { appendMagnetTrackers, base32ToHex, hasCredentialedTracker } from "../../packages/app-core/src/acquisition/rqbit/bencode.ts";
 import { DEFAULT_METADATA_TIMEOUT_MS, type RqbitLiveStats } from "../../packages/app-core/src/acquisition/rqbit/client.ts";
 import {
   DEFAULT_PUBLIC_TRACKERS,
@@ -117,6 +117,19 @@ describe("rqbit parser, redaction, and configuration helpers", () => {
     expect(publicArgs[bootIdx + 1]).toBe(DEFAULT_DHT_BOOTSTRAP_ADDRS.join(","));
     expect(publicArgs).not.toContain("--disable-dht");
 
+    // Explicit empty defaultTrackers disables public defaults even when dht is enabled.
+    expect(effectivePublicTrackers({ dht: true, defaultTrackers: [] })).toEqual([]);
+    // Credentialed private trackers suppress public fallback trackers during magnet resolution.
+    expect(hasCredentialedTracker(["https://private.example.invalid/announce?passkey=XYZ"])).toBe(true);
+    expect(hasCredentialedTracker(["https://private.example.invalid/announce?x=1&token=ABC"])).toBe(true);
+    const userinfoTracker = ["http://", "demo", ":", "pw", "@private.example.invalid/announce"].join("");
+    expect(hasCredentialedTracker([userinfoTracker])).toBe(true);
+    expect(hasCredentialedTracker(publicTrackers)).toBe(false);
+    // Strict 32-char Base32 guard rejects 33-char input instead of silently dropping trailing bits.
+    expect(base32ToHex("A".repeat(33))).toBeNull();
+    expect(base32ToHex("A".repeat(31))).toBeNull();
+    expect(base32ToHex("A".repeat(32))).toBe("0".repeat(40));
+
     // Offline loopback mode (`dht === false`) uses ZERO fallback trackers and disables DHT with no bootstrap addrs.
     expect(effectivePublicTrackers({ dht: false })).toEqual([]);
     const offlineArgs = buildRqbitArgs({ defaultOutputDir: "stage-out", dht: false }, 55555, false);
@@ -147,17 +160,47 @@ describe("rqbit parser, redaction, and configuration helpers", () => {
     expect(privateText).toContain("https://private.example.invalid/announce?passkey=XYZ");
     for (const pub of publicTrackers) expect(privateText).not.toContain(pub);
 
-    // Resolved bare `info` dict of a private magnet keeps ONLY `ownTrackers`, never `publicTrackers`.
-    const barePrivateInfo = Buffer.from(
-      bencode.encode({ name: Buffer.from("secret.bin"), length: 12, "piece length": 16384, pieces, private: 1 }),
+    // Resolved full `.torrent` wrapper matching `rqbit v9.1.0` `resolve_magnet` (which echoes `resolveUri` trackers in outer announce/announce-list):
+    // when `info.private === 1`, ALL echoed public fallback trackers MUST be stripped (both with and without ownTrackers).
+    const ownPrivateTracker = "https://private.example.invalid/announce";
+    const rqbitWrappedPrivate = Buffer.from(
+      bencode.encode({
+        announce: ownPrivateTracker,
+        "announce-list": [[ownPrivateTracker], ...publicTrackers.map((tr) => [tr])],
+        info: { name: Buffer.from("secret.bin"), length: 12, "piece length": 16384, pieces, private: 1 },
+      }),
     );
-    const parsedPrivateMagnet = parseTorrentBytes(barePrivateInfo, publicTrackers, {
-      ownTrackers: ["https://private.example.invalid/announce"],
+    const parsedWrappedWithOwn = parseTorrentBytes(rqbitWrappedPrivate, publicTrackers, {
+      ownTrackers: [ownPrivateTracker],
     });
-    expect(parsedPrivateMagnet.isPrivate).toBe(true);
-    const privateMagnetText = parsedPrivateMagnet.sanitizedBytes.toString("latin1");
-    expect(privateMagnetText).toContain("https://private.example.invalid/announce");
-    for (const pub of publicTrackers) expect(privateMagnetText).not.toContain(pub);
+    expect(parsedWrappedWithOwn.isPrivate).toBe(true);
+    const wrappedWithOwnText = parsedWrappedWithOwn.sanitizedBytes.toString("latin1");
+    expect(wrappedWithOwnText).toContain(ownPrivateTracker);
+    for (const pub of publicTrackers) expect(wrappedWithOwnText).not.toContain(pub);
+
+    const parsedWrappedBare = parseTorrentBytes(rqbitWrappedPrivate, publicTrackers, {
+      ownTrackers: [],
+    });
+    expect(parsedWrappedBare.isPrivate).toBe(true);
+    const wrappedBareText = parsedWrappedBare.sanitizedBytes.toString("latin1");
+    expect(wrappedBareText).not.toContain("announce");
+    for (const pub of publicTrackers) expect(wrappedBareText).not.toContain(pub);
+
+    // Non-private magnet resolution keeps ownTrackers AND merges public fallback trackers cleanly.
+    const rqbitWrappedPublic = Buffer.from(
+      bencode.encode({
+        announce: publicTrackers[0]!,
+        "announce-list": publicTrackers.map((tr) => [tr]),
+        info: { name: Buffer.from("public.bin"), length: 12, "piece length": 16384, pieces },
+      }),
+    );
+    const parsedWrappedPublic = parseTorrentBytes(rqbitWrappedPublic, publicTrackers, {
+      ownTrackers: ["http://origin.example.invalid/announce"],
+    });
+    expect(parsedWrappedPublic.isPrivate).toBe(false);
+    const wrappedPublicText = parsedWrappedPublic.sanitizedBytes.toString("latin1");
+    expect(wrappedPublicText).toContain("http://origin.example.invalid/announce");
+    expect(wrappedPublicText).toContain(publicTrackers[0]!);
 
     // Non-private torrent DOES merge fallback trackers without changing SHA-1 infoHash.
     const publicTorrent = Buffer.from(

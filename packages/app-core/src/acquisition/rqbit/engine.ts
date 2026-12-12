@@ -19,7 +19,7 @@ import {
 } from "../engine-port.ts";
 import { unsafeEntryPath } from "../files.ts";
 import { locateRqbit } from "../locate-rqbit.ts";
-import { appendMagnetTrackers, parseAndSanitizeMagnet, parseTorrentBytes, type ParsedTorrent } from "./bencode.ts";
+import { appendMagnetTrackers, hasCredentialedTracker, parseAndSanitizeMagnet, parseTorrentBytes, type ParsedTorrent } from "./bencode.ts";
 import { DEFAULT_METADATA_TIMEOUT_MS, RqbitHttpError, redactRqbitText, rqbitSpeedToBytesPerSec, type RqbitLiveStats } from "./client.ts";
 import { RqbitProcess, type RqbitProcessSettings, type RqbitRunning } from "./process.ts";
 
@@ -572,8 +572,10 @@ export class RqbitTransferEngine implements AcquisitionEngine {
     this.jobs.set(job.jobId, job);
     this.clearIdleTimer();
 
-    const resolveUri = appendMagnetTrackers(parsedMagnet.sanitizedMagnet, fallbackTrackers);
-    void this.resolveMagnetAsync(job, resolveUri, parsedMagnet.trackers, fallbackTrackers);
+    // Never announce a private magnet carrying credentialed trackers (e.g. ?passkey=) to public fallback trackers.
+    const resolveFallback = hasCredentialedTracker(parsedMagnet.trackers) ? [] : fallbackTrackers;
+    const resolveUri = appendMagnetTrackers(parsedMagnet.sanitizedMagnet, resolveFallback);
+    void this.resolveMagnetAsync(job, resolveUri, parsedMagnet.trackers, resolveFallback);
     return { infoHash: parsedMagnet.infoHash };
   }
 

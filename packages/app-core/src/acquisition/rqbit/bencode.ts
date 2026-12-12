@@ -237,20 +237,26 @@ export function parseTorrentBytes(
   }
 
   // Collect and sanitize trackers, dropping web seeds (`url-list`, `httpseeds`) and `ws://`/`wss://`.
+  // When `options.ownTrackers` is provided (magnet resolution via `rqbit`), ignore the outer `announce`/`announce-list`
+  // echoed by `rqbit`'s `resolve_magnet` wrapper (which includes temporary public fallback trackers) and build strictly
+  // from `options.ownTrackers` plus `extraTrackers` ONLY when BEP 27 `info.private !== 1`.
   const trackers: string[] = [];
-  const announce = strBuf(rootMap.get("announce"));
-  if (announce) trackers.push(announce);
-  const announceList = rootMap.get("announce-list");
-  if (Array.isArray(announceList)) {
-    for (const tier of announceList) {
-      if (!Array.isArray(tier)) continue;
-      for (const item of tier) {
-        const url = strBuf(item);
-        if (url) trackers.push(url);
+  if (options.ownTrackers !== undefined) {
+    trackers.push(...options.ownTrackers);
+  } else {
+    const announce = strBuf(rootMap.get("announce"));
+    if (announce) trackers.push(announce);
+    const announceList = rootMap.get("announce-list");
+    if (Array.isArray(announceList)) {
+      for (const tier of announceList) {
+        if (!Array.isArray(tier)) continue;
+        for (const item of tier) {
+          const url = strBuf(item);
+          if (url) trackers.push(url);
+        }
       }
     }
   }
-  if (options.ownTrackers?.length) trackers.push(...options.ownTrackers);
   if (!isPrivate && extraTrackers.length > 0) trackers.push(...extraTrackers);
   const cleanTrackers = sanitizeTrackers(trackers);
 
@@ -284,6 +290,7 @@ const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
 export function base32ToHex(input: string): string | null {
   const upper = input.toUpperCase();
+  if (upper.length !== 32) return null;
   let bits = 0;
   let value = 0;
   const bytes: number[] = [];
@@ -382,6 +389,13 @@ export function parseAndSanitizeMagnet(rawMagnet: string): ParsedMagnet {
     trackers,
     displayName,
   };
+}
+
+const CREDENTIALED_TRACKER_RE = /(?:[?&](?:passkey|auth|token|key|secret)=|^[a-z][a-z0-9+.-]*:\/\/[^/?#\s@]+@)/i;
+
+/** Returns true when any tracker carries private credentials (passkey/auth/token/key/secret or URL userinfo). */
+export function hasCredentialedTracker(trackers: readonly string[]): boolean {
+  return trackers.some((tracker) => CREDENTIALED_TRACKER_RE.test(tracker.trim()));
 }
 
 /** Appends sanitized, deduplicated fallback trackers to a normalized magnet URI without duplicating existing `tr=` entries. */
