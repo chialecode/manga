@@ -76,11 +76,24 @@ describe("the provider file and the package that carries it", () => {
   it("accepts the bundled DeepSeek file", () => {
     const parsed = parseProviderFile(new TextEncoder().encode(PROVIDER_JSON));
     expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.file.models.find((m) => m.id === "deepseek-flash")?.serverFeatures).toEqual([
+        "web_search",
+        "read_url",
+        "files",
+        "inline_title",
+        "latest_reminder",
+      ]);
+      expect(parsed.file.models.find((m) => m.id === "deepseek-v4-pro")?.serverFeatures).toEqual([]);
+    }
   });
 
   it("refuses a file that names an unknown adapter, an http address, an undeclared host or an oversize file", () => {
     const problem = (text: string) => { const parsed = parseProviderFile(new TextEncoder().encode(text)); return parsed.ok ? "accepted" : "refused"; };
     expect(problem(providerText((file) => { file.models[0].adapter = "anthropic-messages"; }))).toBe("refused");
+    expect(problem(providerText((file) => { file.models[0].serverFeatures = ["unknown_feature"]; }))).toBe("refused");
+    expect(problem(providerText((file) => { file.models[0].serverFeatures = ["web_search", "web_search"]; }))).toBe("refused");
+    expect(problem(providerText((file) => { delete file.models[0].serverFeatures; delete file.models[1].serverFeatures; }))).toBe("accepted");
     expect(problem(providerText((file) => { file.baseUrl = "http://api.deepseek.com"; }))).toBe("refused");
     expect(problem(providerText((file) => { file.baseUrl = "https://elsewhere.example"; }))).toBe("refused");
     expect(problem(providerText((file) => { file.models[0].maxOutput = file.models[0].contextWindow; }))).toBe("refused");

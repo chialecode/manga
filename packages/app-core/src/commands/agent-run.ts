@@ -62,6 +62,7 @@ import { toolDisabledError } from "../agent-tools.ts";
 import { requestLimits } from "../model-probe.ts";
 import { connectionAccess } from "../providers/access.ts";
 import { estimateChatCost, providerFileOf, recordServiceUse } from "../providers/usage.ts";
+import { narrowProfileByProvider, providerCatalogModel, resolveModelServerFeatures } from "../providers/registry.ts";
 import { beginLiveStep, endLiveExtras, liveRunExtras, startLiveExtras } from "../ops/live-extras.ts";
 import { withEmptyScopeNote } from "../agent-scope.ts";
 import { AGENT_PROJECT_COMMANDS, agentToolSchema, takesContext, takesProject } from "../creative/agent-access.ts";
@@ -485,14 +486,21 @@ async function agentLoop(
   const frozenRuntime = (runtime === "pi" ? "pi" : "native") as AiRuntimeId;
   // The model's profile is read as the loop starts, so a window or an answer length changed in the settings applies to a retry as well (A-82).
   // With the conversation's choice of thinking and window, as it was when the message was sent (A-137).
-  const profile = withChoice(budgetOfConnection(connection).profile, snapshot.choice);
+  const priceFile = providerFileOf(app, connection.id);
+  const modelKey = (connection as { provider_model?: string | null }).provider_model ?? connection.model_id;
+  const catalogModel = providerCatalogModel(priceFile, modelKey);
+  const profile = withChoice(narrowProfileByProvider(budgetOfConnection(connection).profile, catalogModel), snapshot.choice);
   const model = budgetOf(profile);
   const extras = requestLimits(profile, connection.base_url);
-  // Guard against sending native `deepseek_web_search` or `deepseek_read_url` / inline `title` to `deepseek-v4-pro` (even for older persisted profiles).
-  const modelKey = ((connection as { provider_model?: string | null }).provider_model ?? connection.model_id).toLowerCase();
-  const isV4Pro = extras.dialect === "deepseek" && modelKey === "deepseek-v4-pro";
-  const nativeSearch = !disabledTools.has("web.search") && grant.allowedCommands.includes("web.search") && extras.dialect === "deepseek" && !isV4Pro && profile.capabilities.includes("web_search");
-  const autoReadUrl = extras.dialect === "deepseek" && !isV4Pro && (nativeSearch || URL_IN_TEXT.test(text));
+  const serverFeatures = resolveModelServerFeatures({
+    dialect: extras.dialect,
+    profile,
+    providerFile: priceFile,
+    modelId: modelKey,
+    hasAccount: Boolean(connection.account_id),
+  });
+  const nativeSearch = !disabledTools.has("web.search") && grant.allowedCommands.includes("web.search") && serverFeatures.webSearch;
+  const autoReadUrl = serverFeatures.readUrl && (nativeSearch || URL_IN_TEXT.test(text));
   // Compute offered client tools BEFORE deciding `thinkingRaised`: only auto-raise thinking to `low` when `deepseek_web_search` is combined with client function tools.
   const ownTools = nativeSearch ? tools.filter((tool) => tool.name !== "web.search") : tools;
   const toolsFit = toolsTokens(ownTools) <= Math.floor(model.contextTokens * 0.5);
@@ -551,8 +559,7 @@ async function agentLoop(
     await attachImages(app, runId, connection, messages, images, resolved.parts, clipped, signal, delivery);
   }
 
-  const priceFile = providerFileOf(app, connection.id);
-  const supportsFilesApi = extras.dialect === "deepseek" && !isV4Pro && (!connection.account_id || Boolean(priceFile?.accountCapabilities?.includes("files")));
+  const supportsFilesApi = serverFeatures.files;
   const uploadedSources = new Map<string, UploadSource>();
   const ephemeralFileIds = new Set<string>();
   const uploadForRun = async (source: UploadSource): Promise<MessageFileRef> => {
@@ -626,7 +633,7 @@ async function agentLoop(
         messages[lastUser] = { ...messages[lastUser]!, fileRefs: [...(messages[lastUser]!.fileRefs ?? []), ...refs] };
       }
     } else {
-      // Non-DeepSeek or v4-pro: allow image attachments when vision is configured; refuse non-image binary files cleanly.
+      // Models without Files API support: allow image attachments when vision is configured; refuse non-image binary files cleanly.
       const imageAtts = snapshot.fileAttachments.filter((att) => att.kind === "image");
       const fileAtts = snapshot.fileAttachments.filter((att) => att.kind !== "image");
       if (fileAtts.length) {
@@ -766,8 +773,8 @@ async function agentLoop(
     }
     const isContinueStep = hasContinuePrefill && step === stepsUsed;
     const stepBaseText = isContinueStep ? initialBaseText : "";
-    const wantInlineTitle = Boolean(snapshot.wantInlineTitle && !generatedTitle && !isContinueStep && extras.dialect === "deepseek" && !isV4Pro);
-    const latestReminder = extras.dialect === "deepseek" && !isV4Pro ? formatLatestReminder(new Date()) : undefined;
+    const wantInlineTitle = Boolean(snapshot.wantInlineTitle && !generatedTitle && !isContinueStep && serverFeatures.inlineTitle);
+    const latestReminder = serverFeatures.latestReminder ? formatLatestReminder(new Date()) : undefined;
 
     let scale = 1;
     let attemptsLeft = 3;

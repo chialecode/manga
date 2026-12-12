@@ -1,5 +1,13 @@
 import net from "node:net";
-import { DEEPSEEK_HOST, MangaError, providerRef, type ProviderFile } from "@manga/contracts";
+import {
+  DEEPSEEK_HOST,
+  MangaError,
+  providerRef,
+  type ProviderDialect,
+  type ProviderFile,
+  type ProviderModel,
+  type ProviderModelServerFeature,
+} from "@manga/contracts";
 import type { ModelProfile } from "@manga/contracts/models";
 import { defaultLookup, isLocalHostname, isPrivateAddress, normalizeHostname } from "../net/address.ts";
 import type { PluginService } from "../plugins/service.ts";
@@ -121,4 +129,78 @@ export class ProviderRegistry {
 export function dialectOf(profile: Pick<ModelProfile, "dialect">, baseUrl: string): "deepseek" | undefined {
   if (profile.dialect) return profile.dialect;
   try { return new URL(baseUrl).hostname === DEEPSEEK_HOST ? "deepseek" : undefined; } catch { return undefined; }
+}
+
+export type ResolvedModelServerFeatures = {
+  webSearch: boolean;
+  readUrl: boolean;
+  files: boolean;
+  inlineTitle: boolean;
+  latestReminder: boolean;
+};
+
+/** Finds the catalogue entry for a connection's model in its provider file (case-insensitive id match). */
+export function providerCatalogModel(file: ProviderFile | undefined, modelId: string | null | undefined): ProviderModel | undefined {
+  if (!file || !modelId) return undefined;
+  const key = modelId.toLowerCase();
+  return file.models.find((model) => model.id.toLowerCase() === key);
+}
+
+/**
+ * Narrows a persisted `ModelProfile` against its provider manifest entry so stale stored capabilities
+ * (such as `web_search` on a model whose manifest does not declare server-side search) cannot leak through on read.
+ */
+export function narrowProfileByProvider(profile: ModelProfile, catalogModel: ProviderModel | undefined): ModelProfile {
+  if (!catalogModel) return profile;
+  const manifestAllowsWebSearch = catalogModel.serverFeatures !== undefined
+    ? catalogModel.serverFeatures.includes("web_search")
+    : catalogModel.capabilities.includes("web_search");
+  if (!manifestAllowsWebSearch && profile.capabilities.includes("web_search")) {
+    return {
+      ...profile,
+      capabilities: profile.capabilities.filter((cap) => cap !== "web_search"),
+    };
+  }
+  return profile;
+}
+
+/**
+ * Resolves model-level server-side features from the provider manifest (`ProviderModel.serverFeatures`).
+ * When a manifest declares `serverFeatures` (including `[]`), the manifest is authoritative; otherwise
+ * older manifests and manually configured connections fall back conservatively to narrowed `web_search`.
+ */
+export function resolveModelServerFeatures(options: {
+  dialect: ProviderDialect | undefined;
+  profile: ModelProfile;
+  providerFile?: ProviderFile;
+  modelId: string | null | undefined;
+  hasAccount?: boolean;
+}): ResolvedModelServerFeatures {
+  const { dialect, profile, providerFile, modelId, hasAccount } = options;
+  if (dialect !== "deepseek") {
+    return { webSearch: false, readUrl: false, files: false, inlineTitle: false, latestReminder: false };
+  }
+  const catalog = providerCatalogModel(providerFile, modelId);
+  const narrowed = narrowProfileByProvider(profile, catalog);
+  const accountAllowsFiles = !hasAccount || Boolean(providerFile?.accountCapabilities?.includes("files"));
+
+  if (catalog?.serverFeatures !== undefined) {
+    const features = new Set<ProviderModelServerFeature>(catalog.serverFeatures);
+    return {
+      webSearch: features.has("web_search") && narrowed.capabilities.includes("web_search"),
+      readUrl: features.has("read_url"),
+      files: features.has("files") && accountAllowsFiles,
+      inlineTitle: features.has("inline_title"),
+      latestReminder: features.has("latest_reminder"),
+    };
+  }
+
+  const hasNativeSearch = narrowed.capabilities.includes("web_search");
+  return {
+    webSearch: hasNativeSearch,
+    readUrl: hasNativeSearch,
+    files: hasNativeSearch && accountAllowsFiles,
+    inlineTitle: hasNativeSearch,
+    latestReminder: hasNativeSearch,
+  };
 }
