@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { strToU8, zipSync } from "fflate";
-import { MangaError, parseProviderFile, type ProviderFile, PLUGIN_PERMISSIONS, PluginManifestSchema, PluginSignatureSchema, type PluginFacet, type PluginManifest, type PluginPermission, type PluginSlot, type PluginTrust } from "@manga/contracts";
+import { MangaError, parseProviderFile, type NoticeEmitter, type ProviderFile, PLUGIN_PERMISSIONS, PluginManifestSchema, PluginSignatureSchema, type PluginFacet, type PluginManifest, type PluginPermission, type PluginSlot, type PluginTrust } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import { writeExportFile } from "../creative/export-file.ts";
 import { PLUGIN_LIMITS, compareVersions, fileHashes, fingerprintOf, rawPublicKey, readPluginPackage, refuse, safePayloadName, signatureHolds, type PluginParts } from "./package.ts";
@@ -68,7 +68,7 @@ export type PluginOptions = {
   appVersion: string;
   trust: TrustStore;
   runtime: PluginRuntime;
-  notify: (topic: string, payload: Record<string, unknown>) => void;
+  notify: NoticeEmitter<"plugin.changed">;
 };
 
 type Row = { id: string; version: string; previous_version: string | null; enabled: number; granted_json: string; last_error: string | null; installed_at: string; updated_at: string };

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   MangaError, createId,
-  type Actor, type CommandEnvelope, type CommandResult, type ErrorCode, type ProposalCard, type ProposalKind, type ProposalPreview,
+  type Actor, type CommandEnvelope, type CommandResult, type ErrorCode, type NoticeEmitter, type ProposalCard, type ProposalKind, type ProposalPreview,
   type ProposalStatus, type ProposalTarget, type ProposalTargetKind, type RoughcutActionInput, type RoughcutExportOptions, type RoughcutExportView, type ScopeGrant,
 } from "@manga/contracts";
 import type { DrizzleStore, Mutation } from "@manga/storage-drizzle";
@@ -55,7 +55,7 @@ export type ProposalDeps = {
   requireModule: (commandId: string, label: string) => void;
   holdsResource: (resourceId: string, projectId: string, grant: ScopeGrant) => boolean;
   callOwner: (actor: Actor, command: { commandId: string; idempotencyKey: string; input: Record<string, unknown> }, grantHandle: string) => Promise<CommandResult>;
-  notify?: (topic: string, payload: Record<string, unknown>) => void;
+  notify?: NoticeEmitter<"proposal.changed" | "roughcut.changed">;
 };
 
 export class ProposalService {

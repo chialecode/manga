@@ -393,8 +393,8 @@ describe.skipIf(mediaPrerequisitesAbsent)("exporting a rough cut without re-enco
     const ctx = await boot();
     const a = await importCopy(ctx, "a.mp4");
     const { cutId } = await sequence(ctx, [{ resourceId: a.resourceId, inMs: 0, outMs: 1000 }, { resourceId: a.resourceId, inMs: 3000, outMs: 4000 }]);
-    const notices: Array<{ topic: string; payload: Export }> = [];
-    ctx.app.onNotice((notice) => { if (notice.topic === "roughcut.export") notices.push(notice as unknown as { topic: string; payload: Export }); });
+    const notices: Array<{ topic: "roughcut.export"; payload: Export }> = [];
+    ctx.app.onNotice((notice) => { if (notice.topic === "roughcut.export") notices.push(notice); });
     const out = tmp();
     const done = await finish(ctx, cutId, ok<{ export: Export }>(await exportTo(ctx, cutId, out)).export.id);
     expect(notices.at(-1)!.payload.state).toBe("done");

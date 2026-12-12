@@ -292,13 +292,12 @@ export function App() {
       if (item.topic === "object.changed") {
         const kind = str(item.payload.kind);
         const id = str(item.payload.id);
-        const action = str(item.payload.action);
         if ((kind === "whiteboard" || kind === "mindmap" || kind === "draft" || kind === "roughcut") && id) {
-          if (action === "renamed") {
+          if (item.payload.action === "renamed") {
             const title = str(item.payload.title);
             if (title) controller.retitleMatching((tab) => tab.kind === kind && str(tab.target.objectId) === id, title);
             setListsVersion((value) => value + 1);
-          } else if (action === "deleted") {
+          } else if (item.payload.action === "deleted") {
             markObjectDeleted(kind, id);
             controller.closeMatching((tab) => tab.kind === kind && str(tab.target.objectId) === id);
             setListsVersion((value) => value + 1);

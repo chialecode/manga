@@ -73,7 +73,7 @@ export function useUpdate(options: {
     if (!enabled) return;
     const off = window.manga.onNotice?.((item) => {
       if (item.topic === "update.changed") {
-        const next = item.payload as unknown as UpdateStatus;
+        const next = item.payload;
         if (next && typeof next.version === "string") {
           setStatus(next);
         } else {

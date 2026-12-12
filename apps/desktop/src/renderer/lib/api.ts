@@ -1,6 +1,7 @@
 /** The renderer's one door to the main process: typed `window.manga`, and `call` for commands that throw on failure. */
 import type {
   AgentStreamEvent,
+  AppNotice,
   BuildInfo,
   Channel,
   SpeechEvent,
@@ -42,7 +43,7 @@ export type HostState = {
 export type PickRequest = { mode: "file" | "directory"; filter?: "book" | "comic" | "video" | "subtitle" | "image" | "audio" | "package" | "plugin" | "torrent" | "any"; defaultPath?: string };
 export type PickResult = { pathHandle: string; name: string; mode: "file" | "directory" };
 
-export type Notice = { topic: string; payload: Record<string, unknown> };
+export type Notice = AppNotice;
 
 /** What the floating recording box shows; the main window publishes it, the box only displays it. */
 export type OverlayState = {

@@ -632,16 +632,13 @@ export function useDictation(deps: DictationDeps): DictationHandle {
     setPill(null);
   }, []);
 
-  // Subscribe to main-process dictation state transitions (`dictation.changed`).
   useEffect(() => {
     const off = window.manga?.onNotice?.((notice) => {
       if (notice.topic !== "dictation.changed") return;
       const runtime = sessionRef.current;
       if (!runtime || !runtime.dictationId) return;
-      const snap = asSnapshot(notice.payload);
-      const id = snap.dictationId ?? snap.id;
-      if (!id || id !== runtime.dictationId) return;
-      applySnapshot(runtime, snap);
+      if (!("dictationId" in notice.payload) || notice.payload.dictationId !== runtime.dictationId) return;
+      applySnapshot(runtime, notice.payload);
     });
     return () => { off?.(); };
   }, [applySnapshot]);
