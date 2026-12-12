@@ -38,6 +38,8 @@ export { ComicService } from "./comic/service.ts";
 export { serveMedia, MEDIA_SCHEME } from "./media/index.ts";
 export type { PluginChannel, PluginSpawner } from "./plugins/runtime.ts";
 export { FIRST_PARTY_KEYS } from "./plugins/trust.ts";
+export { AcquisitionSourceRegistry, type AcquisitionSource, type AcquisitionSourceQuery } from "./acquisition/sources/registry.ts";
+export { buildWorkSearchCandidates, extractFacets, normalizeSearchText, toTraditionalVariant } from "./acquisition/sources/facets.ts";
 export { loadVecExtension } from "./semantic/service.ts";
 export { WorkFolders, safeName, type WorkFile, type WorkFolder, type WorkFileKind } from "./work-folders.ts";
 export { ScreenshotService, embedPngText, readPngText, pngSize, type ScreenshotView } from "./screenshots.ts";

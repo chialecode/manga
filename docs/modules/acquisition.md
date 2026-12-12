@@ -5,7 +5,7 @@
 | 模块 ID / 产品名称 / 负责人 | `manga.acquisition` / 下载 / 开发者 |
 | 文档状态 / 实现状态 | 已实现并自检（产品验收 not-run，见[实现现状](../delivery/status.md)）；公网与真实资源未测（只在本机回环地址上测过），手动检查见[`needs-user` issue](https://github.com/chialecode/manga/issues?q=is%3Aissue+is%3Aopen+label%3Aneeds-user) |
 | 需求 / 设计依据 | ACQ-01、ACQ-02、ACQ-03、AT-42、AT-43、AT-46、AT-47、AT-56；[外部扩展设计](../design/external-providers-and-acquisition.md)、[数据与安全](../dev-rules/data-and-security.md) |
-| 包与公开入口 | `packages/app-core/src/acquisition/`（`service.ts` 任务与流水线、`settings.ts` 宽容设置读写、`files.ts` 发布与目标名、`engine-port.ts` 传输引擎接口、`locate-rqbit.ts` 二进制定位、`rqbit/` 受管 `rqbit` 客户端、子进程与公共 Tracker 目录 `trackers.ts`）；契约 `packages/contracts/src/acquisition.ts`、`inputs-acquisition.ts`；随包锁定 `scripts/tools/rqbit.lock.json`（`resources/rqbit/`）；命令 `acquisition.list`、`get`、`add`、`addBatch`、`select`、`updateFiles`、`pause`、`resume`、`cancel`、`remove`、`retryPublish`、`retryImport`、`restart`、`setSeeding`、`inspect`、`getSettings`、`updateSettings`、`revealEntry`；界面 `apps/desktop/src/renderer/pages/downloads/` 与 `apps/desktop/src/renderer/pages/settings/downloads-page.tsx` |
+| 包与公开入口 | `packages/app-core/src/acquisition/`（`service.ts` 任务与流水线、`settings.ts` 宽容设置读写、`files.ts` 发布与目标名、`engine-port.ts` 传输引擎接口、`locate-rqbit.ts` 二进制定位、`rqbit/` 受管 `rqbit` 客户端、子进程与公共 Tracker 目录 `trackers.ts`、`sources/` 声明式下载来源注册表、HTML/RSS/JSON 适配器与中文番剧分面解析）；契约 `packages/contracts/src/acquisition.ts`、`inputs-acquisition.ts`、`acquisition-source.ts`；随包锁定 `scripts/tools/rqbit.lock.json`（`resources/rqbit/`）与随包可选来源插件 `plugins/source-dmhy/`；命令 `acquisition.list`、`get`、`add`、`addBatch`、`select`、`updateFiles`、`pause`、`resume`、`cancel`、`remove`、`retryPublish`、`retryImport`、`restart`、`setSeeding`、`inspect`、`getSettings`、`updateSettings`、`revealEntry`、`sources`、`search`、`setSourceConfig`；界面 `apps/desktop/src/renderer/pages/downloads/`（含 `search-view.tsx`）与 `apps/desktop/src/renderer/pages/settings/downloads-page.tsx` |
 
 ## 1. 责任与依赖
 
@@ -27,6 +27,7 @@ Feature `acquisition`（默认启用，可在“设置 › 模块”启停）；
 - 统一设置、速度限制与 Tracker 加速（`acquisition.getSettings` / `acquisition.updateSettings`）：在“设置 › 下载”统一管理全局上下行限速（即时热生效，并与单任务更严预算取最小值）、默认资源库路径、并发队列上限、单文件自动开始、默认做种与分享率上限、内置 50+ 公共与动漫 Tracker 加速列表（默认开）及自定义附加 Tracker、SOCKS5 代理（`socks5://`/`socks5h://`）、UPnP 端口映射（默认开）、uTP 实验监听（默认关）、固定监听端口与单任务最大连接数；修改启动期参数时自动优雅重启 `rqbit` 并重新接管活跃任务。所有内置/自定义公共 Tracker 均按任务逐条合并（绝不通过全局 `--trackers-filename` 泄漏给 BEP 27 `private: 1` 私有种子或带凭据磁力），且在离线回环测试（`dht === false`）下完全禁用。
 - 诊断（`acquisition.inspect`）：按任务实时返回脱敏后的 Tracker 列表（剥离 userinfo、查询参数与路径口令）、DHT 节点数、连接分布（`live`/`seeders`/`connecting`/`dead`）、活跃节点明细（含 TCP/uTP/SOCKS 协议标识、客户端名、收发字节与校验块数）、单文件进度以及停滞提示（`queued`/`paused`/`dht-bootstrapping`/`no-peers`）。
 - 做种（`acquisition.setSeeding`）：默认关闭（可在“设置 › 下载”改为完成后默认开启）；只有完成后，且每个选中的文件都在种子期望的位置与名字上（发布时没有改名、没有加子目录之外的偏移）才可能做种，否则以 `seed-impossible` 拒绝；可设分享率与上行速度，到达分享率后自动停止并通知。
+- 下载来源搜索（`acquisition.sources`、`acquisition.search`、`acquisition.setSourceConfig`，A-161）：经声明式 `acquisition.source` 插件槽按需接入（不自动安装），统一实现宿主 `AcquisitionSource` 接口（保留未来可执行适配器扩展口）。宿主经 `createNetFetch`（遵循 Windows 系统代理与 TUN Fake-IP 放行）、逐跳重定向检查、4 MiB / 15 s 上限、有界短缓存与礼貌限流执行抓取，并基于内置 `linkedom`、`anitomy`、`opencc-js` 提取纯文本结果与本地智能筛选分面（字幕组、分辨率、简/繁/双语/内封/内嵌/生肉、MKV/MP4、合集/单集与集号）；遇人机验证（Cloudflare/Turnstile）绝不绕过，返回 `site-challenge` 与浏览器打开链接；支持为允许自定义镜像的来源持久化 `https://` 镜像地址（容错读取 `schema_meta`）；一键下单自动携带关联作品 `workId` 与来源字段（`sourceId`、`externalRef`、`externalUrl`）写入 Schema v22 任务记录。
 
 ## 3. 联网与权限边界（ACQ-03）
 
@@ -38,13 +39,14 @@ Feature `acquisition`（默认启用，可在“设置 › 模块”启停）；
 
 ## 4. 界面
 
-默认启用时图标栏直接显示“下载”页（无需安装插件），下载页全宽展示且默认隐藏右侧停靠栏（`dockScopeOfTab` 返回 `null`）。左侧栏作为下载导航与筛选面板：顶部保留“全部任务”入口，下方提供 7 项带实时计数的任务状态筛选（全部 / 进行中 / 排队中 / 已暂停 / 做种中 / 已完成 / 出错与已取消）、关联作品筛选分区（存在关联作品任务时显示）以及底部全局限速状态胶囊与“下载设置…”直达按钮。主区按任务生命周期分层呈现：
+默认启用时图标栏直接显示“下载”页（无需安装插件），下载页全宽展示且默认隐藏右侧停靠栏（`dockScopeOfTab` 返回 `null`）。左侧栏作为下载导航与筛选面板：顶部提供“全部任务”与“搜索资源”入口，下方提供 7 项带实时计数的任务状态筛选（全部 / 进行中 / 排队中 / 已暂停 / 做种中 / 已完成 / 出错与已取消）、关联作品筛选分区（存在关联作品任务时显示）以及底部全局限速状态胶囊与“下载设置…”直达按钮。主区支持「下载任务 / 搜索资源」视图切换并按任务生命周期分层呈现：
 
-- 顶部工具栏：引擎状态指示、全局限速胶囊（点击直达“设置 › 下载”）与“+ 添加任务”按钮；支持全页拖放 `.torrent` 文件直接打开添加弹窗；弹窗支持单条与多行批量磁力链接粘贴、剪贴板磁力提示、`.torrent` 文件选择、目标库路径（预选默认路径或一键创建默认下载目录）、子目录与可选关联作品。
+- 顶部工具栏：视图切换（下载任务 / 搜索资源）、引擎状态指示、全局限速胶囊（点击直达“设置 › 下载”）与“+ 添加任务”按钮；支持全页拖放 `.torrent` 文件直接打开添加弹窗；弹窗支持单条与多行批量磁力链接粘贴、剪贴板磁力提示、`.torrent` 文件选择、目标库路径（预选默认路径或一键创建默认下载目录）、子目录与可选关联作品。
 - `choosing`（待选择文件）：内嵌文件夹树形选文件器，提供智能预设（仅视频与字幕 / 排除特典与字体 / 全选 / 全不选）、文件名筛选框、已选文件数与总大小统计以及“开始下载”主按钮。
 - `downloading` / `queued` / `paused` / `verifying` / `publishing` / `importing`：紧凑下载管理行，采用主题语义色进度条（无原生绿条）、百分比、已下载/总量、上下行速率、预计剩余时间（ETA）、连接数、排队位次与紧凑操作（暂停/继续、详情、取消），不再在下载中混入选文件按钮。
 - `done`（已完成）：清晰呈现入库统计、总大小、关联作品标签（可点击跳转）与一键“观看 / 打开”“在文件夹中显示”“做种”“详情”“移除记录”。
 - 任务详情抽屉（点击任务或“详情”打开）：三标签页——**文件**（树形结构 + 单文件进度条 + 显式“修改选中文件”模式调用 `acquisition.updateFiles` + 已完成单文件直开/定位）、**连接**（实时节点表与 TCP/uTP/SOCKS 协议标识）与**Tracker 与诊断**（InfoHash、DHT 节点数、连接分布、脱敏 Tracker 列表、停滞诊断提示、分阶段重试与做种设置）。
+- 搜索视图（`search-view.tsx`，A-161）：接入已启用的下载来源插件（未安装时引导前往「设置 › 插件」），提供服务端筛选（分类、`季度全集` 快捷切换、排序、动态点击字幕组、翻页与镜像设置）、客户端即时智能筛选（字幕组、分辨率、字幕、封装、合集/单集、仅看有种、简繁无关二次过滤与本地排序）、一键关联作品下单（自动沿用默认下载库路径并写入 `workId` / `sourceId` / `externalRef` / `externalUrl`）与挑战页浏览器打开兜底；作品主页动作条提供「搜索资源」按钮携中文名/繁体变体/日文原名/别名候选与已有分集序号一键跳转。
 - 独立“设置 › 下载”页：集中管理默认下载位置、最大同时下载数、单文件自动开始、全局上下行限速、默认做种与分享率、内置与自定义 Tracker 加速、SOCKS5 代理、UPnP/uTP、监听端口与单任务连接数上限。
 
 内置引擎二进制缺失时明确提示重新安装应用并禁用提交；各种拒绝（含纯 BitTorrent v2 磁力/种子）都被翻成人话。键盘可完成全部操作。
@@ -55,6 +57,6 @@ Feature `acquisition`（默认启用，可在“设置 › 模块”启停）；
 
 ## 6. 验证与未决
 
-自动：`tests/acquisition/rqbit-engine.test.ts` 与 `tests/acquisition/engine.test.ts`（内置 `rqbit` 引擎在回环蜂群上：懒启动、元数据、选文件、校验、限速、做种、释放句柄）、`bt-e2e.test.ts`（内置引擎完整下载、单文件自动开始、模块启停与防越界）、`host.test.ts`（内置模块门控、纯 BT v2 拒绝、旧插件数据无损迁移、选文件与预算与空间、发布中途崩溃、真实跨卷发布、暂停与引擎异常、做种）、`deep-downloads.test.ts`（50+ 公共 Tracker 与脱敏、宽容设置读写与热/冷生效、并发队列递补、`addBatch`/`updateFiles`/`inspect`/`revealEntry` 与侧栏摘要）、`tests/library/schema-v22-migration.test.ts`、`tests/shell/downloads-ui.test.tsx`（分层下载界面、树形选文件与智能预设、三标签详情抽屉、批量粘贴、拖放种子与“设置 › 下载”页）；回环蜂群由 `tests/helpers/bt-swarm.ts` 在独立进程里起，磁力里带 `?passkey=` 用来验证它不泄漏。窗口：`plugins`（见[插件模块](plugins.md)）里的下载部分：在打包应用里验证无插件即见“下载”页、经页面从回环蜂群下载、选文件、发布、入库为作品、暂存清空、磁力密钥未出现，以及关闭模块后隐藏入口并停止引擎进程。基准：`btLoopback`（内置 `rqbit` 本机回环 200 MB 下载，读回成品核对所有分片哈希，未校验分片数必须为 0；记录吞吐），见[实现现状](../delivery/status.md)。
+自动：`tests/acquisition/rqbit-engine.test.ts` 与 `tests/acquisition/engine.test.ts`（内置 `rqbit` 引擎在回环蜂群上：懒启动、元数据、选文件、校验、限速、做种、释放句柄）、`bt-e2e.test.ts`（内置引擎完整下载、单文件自动开始、模块启停与防越界）、`host.test.ts`（内置模块门控、纯 BT v2 拒绝、旧插件数据无损迁移、选文件与预算与空间、发布中途崩溃、真实跨卷发布、暂停与引擎异常、做种）、`deep-downloads.test.ts`（50+ 公共 Tracker 与脱敏、宽容设置读写与热/冷生效、并发队列递补、`addBatch`/`updateFiles`/`inspect`/`revealEntry` 与侧栏摘要）、`tests/acquisition/dmhy-source.test.ts`（DMHY HTML/RSS 解析、翻页、动态 `team_id`、人机验证分类、重定向与私网/TUN Fake-IP 边界与中文分面）、`tests/plugins/source-plugin.test.ts`、`tests/library/schema-v22-migration.test.ts`、`tests/shell/downloads-ui.test.tsx`（分层下载界面、树形选文件与智能预设、三标签详情抽屉、批量粘贴、拖放种子与“设置 › 下载”页）、`tests/shell/download-search-ui.test.tsx`；回环蜂群由 `tests/helpers/bt-swarm.ts` 在独立进程里起，磁力里带 `?passkey=` 用来验证它不泄漏。窗口：`plugins`（见[插件模块](plugins.md)）里的下载部分：在打包应用里验证无插件即见“下载”页、经页面从回环蜂群下载、选文件、发布、入库为作品、暂存清空、磁力密钥未出现，以及关闭模块后隐藏入口并停止引擎进程。基准：`btLoopback`（内置 `rqbit` 本机回环 200 MB 下载，读回成品核对所有分片哈希，未校验分片数必须为 0；记录吞吐），见[实现现状](../delivery/status.md)。
 
-限制：没有在公共 DHT 与真实 tracker 上测过；`rqbit v9.1.0` 暂不支持纯 BitTorrent v2（BEP 52 `urn:btmh:`），只支持 v1 与混合种子；速度限制是引擎客户端范围内取最严格的一个，不是按任务分别限制；只支持磁力与种子文件，不支持 HTTP 直链与其他来源；Agent 目前不能添加或管理下载；没有计划任务与带宽时间表；做种要求文件保持下载时的位置与名字，用户改名或移动后需要重新下载校验才能做种；真实资源的版权与来源合法性由用户负责，应用不提供任何来源。
+限制：没有在公共 DHT 与真实 tracker 及公网 DMHY 站点上跑自动化验证；`rqbit v9.1.0` 暂不支持纯 BitTorrent v2（BEP 52 `urn:btmh:`），只支持 v1 与混合种子；速度限制是引擎客户端范围内取最严格的一个，不是按任务分别限制；只支持磁力与种子文件，不支持 HTTP 直链与其他传输协议；Agent 目前不能添加、搜索或管理下载；没有计划任务与带宽时间表；做种要求文件保持下载时的位置与名字，用户改名或移动后需要重新下载校验才能做种；真实资源的版权与来源合法性由用户负责，下载来源插件默认不自动安装。

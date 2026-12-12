@@ -8,6 +8,7 @@ export * from "./domain.ts";
 export * from "./search.ts";
 export * from "./metadata.ts";
 export * from "./acquisition.ts";
+export * from "./acquisition-source.ts";
 export * from "./capture.ts";
 export * from "./inputs.ts";
 export * from "./inputs-media.ts";

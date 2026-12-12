@@ -68,6 +68,7 @@ import { NetworkBroker, type BrokerOptions } from "./net/broker.ts";
 import { ScanService } from "./library-scan/service.ts";
 import { checkOpenable, inLibrarySql, resourcesListed } from "./library-locations.ts";
 import { AcquisitionService, type AcquisitionOptions } from "./acquisition/service.ts";
+import { AcquisitionSourceRegistry, type AcquisitionSource } from "./acquisition/sources/registry.ts";
 import type { AcquisitionEngine } from "./acquisition/engine-port.ts";
 import { createBuiltinAcquisitionEngine } from "./acquisition/builtin-engine.ts";
 import { locateRqbit } from "./acquisition/locate-rqbit.ts";
@@ -148,6 +149,8 @@ export type ProductAppOptions = LaunchRequest & {
   plugins?: { spawn?: PluginSpawner; bundledDir?: string; firstPartyKeys?: ReadonlyArray<{ publicKey: string; label: string }>; limits?: Partial<RuntimeLimits> };
   /** Provider plugins (计划 4.1): for tests and the packaged walkthroughs only, the origin of the fake service every provider is served from. */
   providers?: { testOrigin?: string; lookup?: (host: string) => Promise<string[]> };
+  /** Declarative acquisition source plugins (ACQ-04, A-161): test loopback origin, custom DNS lookup, throttle/timeout overrides, or extra host adapters. */
+  acquisitionSources?: { testOrigin?: string; lookup?: (host: string) => Promise<string[]>; minIntervalMs?: number; timeoutMs?: number; extraSources?: readonly AcquisitionSource[] };
   /**
    * Danmaku (DanDanPlay open API): the application credentials built into the release (injected into the main process at build time; they never reach the
    * renderer), the API origin, and for tests the transport switches. Without credentials of its own or built-in ones, danmaku says so and sends nothing.
@@ -217,6 +220,8 @@ export class MangaProductApp {
   readonly speech: SpeechService;
   readonly pluginRuntime: PluginRuntime;
   readonly acquisition: AcquisitionService;
+  /** Enabled declarative (and optional host-registered) download search sources (ACQ-04, A-161). */
+  readonly acquisitionSources: AcquisitionSourceRegistry;
   /** The BitTorrent engine built into the application (A-160): a managed `rqbit` process started on demand. */
   readonly acquisitionEngine: AcquisitionEngine;
   private readonly vadEngine: VadEngine;
@@ -353,15 +358,24 @@ export class MangaProductApp {
       bundledDir: options.plugins?.bundledDir, appVersion: this.appVersion, trust: new TrustStore(this.store, options.plugins?.firstPartyKeys), runtime: this.pluginRuntime,
       notify: (topic, payload) => {
         this.notify(topic, payload);
-        // A provider plugin turned off, removed or no longer trusted: what is under way on its behalf stops, and the model settings show it at once (计划 4.1).
+        // A provider or acquisition source plugin turned off, removed or no longer trusted: cancel inflight requests immediately (计划 4.1, A-161).
         if (topic === "plugin.changed") {
           this.providers.cancelUnavailable();
+          this.acquisitionSources.cancelUnavailable();
           clearStaleProviderFailures(this);
           this.notify("settings.changed", {});
         }
       },
     });
     this.providers = new ProviderRegistry({ plugins: this.plugins, ...(options.providers?.testOrigin ? { testOrigin: options.providers.testOrigin } : {}), ...(options.providers?.lookup ? { lookup: options.providers.lookup } : {}) });
+    this.acquisitionSources = new AcquisitionSourceRegistry({
+      store: this.store,
+      plugins: this.plugins,
+      pluginsEnabled: () => this.featureEnabled("plugins"),
+      netFetch: options.netFetch,
+      userAgent: bangumiUserAgent(this.appVersion),
+      ...(options.acquisitionSources ?? {}),
+    });
     // The application itself is the credential host, so a changed key is read afresh.
     this.speech = new SpeechService(this, () => { const settings = readRecordingSettings(this.store); return { connectionId: settings.speechConnectionId, voice: settings.speechVoice }; });
     this.scan = new ScanService({ store: this.store, host: scanHost(this) });
@@ -547,6 +561,7 @@ export class MangaProductApp {
     await this.runtime.applyProfile(profile);
     if (this.featureEnabled("plugins")) {
       this.plugins.providerFilesEnabled();
+      this.plugins.acquisitionSourceFilesEnabled();
       clearStaleProviderFailures(this);
     }
     if (this.featureEnabled("semantic")) this.semantic.recover();
@@ -761,6 +776,7 @@ export class MangaProductApp {
     this.noteFiles.dispose();
     for (const timer of this.mediaSweepTimers.splice(0)) clearTimeout(timer);
     this.scan.dispose();
+    this.acquisitionSources.cancelAll();
     this.acquisition.dispose();
     void this.acquisitionEngine.shutdown().catch(() => undefined);
     void this.roughcuts.dispose();
@@ -915,6 +931,10 @@ export class MangaProductApp {
     const next = { ...current, revision: current.revision + 1, enabledFeatures: [...on], disabledFeatures: [...off] };
     await this.runtime.applyProfile(next);
     this.store.setMeta("lastValidProfile", JSON.stringify(this.runtime.snapshot().lastValidProfile ?? next));
+    if (featureId === "plugins") {
+      if (!enabled) this.acquisitionSources.cancelUnavailable();
+      this.notify("acquisition.sourcesChanged", {});
+    }
     this.notify("settings.changed", { featureId, enabled });
     return this.listModules();
   }

@@ -1,0 +1,17 @@
+{
+  "manifest": {
+    "format": "manga-plugin-v1",
+    "id": "manga.source-dmhy",
+    "name": "动漫花园（DMHY）",
+    "version": "1.0.0",
+    "publisher": { "id": "manga", "name": "MANGA" },
+    "description": "把动漫花园（share.dmhy.org）的资源搜索与筛选加入「下载」页。声明式插件，不运行代码：请求由 MANGA 经系统代理发往声明域名，也支持配置自定义镜像地址。",
+    "host": { "min": "0.1.0" },
+    "permissions": ["network"],
+    "entry": null,
+    "provides": [{ "slot": "acquisition.source", "id": "dmhy" }],
+    "facets": [],
+    "source": "source.json"
+  },
+  "files": ["source.json"]
+}

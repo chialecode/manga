@@ -23,11 +23,15 @@ beforeAll(async () => {
 afterAll(() => { fs.rmSync(resources, { recursive: true, force: true }); });
 
 describe("the plugins a package carries", () => {
-  it("stages the declarative DeepSeek provider package, retires the old BitTorrent plugin, and keeps existing notices", () => {
-    const entry = manifest.assets.find((asset) => asset.id === "plugin:manga.provider-deepseek");
-    expect(entry?.path).toBe("plugins/manga.provider-deepseek-1.0.0.manga-plugin");
-    expect(entry?.sha256).toMatch(/^[0-9a-f]{64}$/);
-    expect(fs.statSync(path.join(resources, entry!.path)).size).toBe(entry!.bytes);
+  it("stages the declarative DeepSeek provider and DMHY source packages, retires the old BitTorrent plugin, and keeps existing notices", () => {
+    const deepseek = manifest.assets.find((asset) => asset.id === "plugin:manga.provider-deepseek");
+    expect(deepseek?.path).toBe("plugins/manga.provider-deepseek-1.0.0.manga-plugin");
+    expect(deepseek?.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(fs.statSync(path.join(resources, deepseek!.path)).size).toBe(deepseek!.bytes);
+    const dmhy = manifest.assets.find((asset) => asset.id === "plugin:manga.source-dmhy");
+    expect(dmhy?.path).toBe("plugins/manga.source-dmhy-1.0.0.manga-plugin");
+    expect(dmhy?.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(fs.statSync(path.join(resources, dmhy!.path)).size).toBe(dmhy!.bytes);
     // BitTorrent downloading is a built-in module (A-160), so no BT plugin package is bundled.
     expect(manifest.assets.some((asset) => asset.id === "plugin:manga.acquisition-bt")).toBe(false);
     // Notices already in the manifest stay.
@@ -54,10 +58,12 @@ describe("the plugins a package carries", () => {
       const listed = await ctx.app.call(ctx.actor, { commandId: "plugin.bundled", idempotencyKey: "bundled-1", input: {} }, ctx.grant.handle);
       expect(listed.status).toBe("ok");
       const items = (listed.value as { bundled: Array<{ id: string; installed: boolean; trust: string }> }).bundled;
-      expect(items).toEqual([
-        // The DeepSeek provider (PLUG-07): declarative, offered as first-party, installed only when the person installs it.
+      expect(items).toEqual(expect.arrayContaining([
+        // The DeepSeek provider (PLUG-07) and DMHY acquisition source (ACQ-04, A-161): declarative, first-party, opt-in.
         expect.objectContaining({ id: "manga.provider-deepseek", installed: false, trust: "first-party" }),
-      ]);
+        expect.objectContaining({ id: "manga.source-dmhy", installed: false, trust: "first-party" }),
+      ]));
+      expect(items).toHaveLength(2);
     } finally {
       ctx.app.close();
     }

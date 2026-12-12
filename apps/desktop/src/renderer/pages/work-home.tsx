@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowLeft, FolderPlus, MoreHorizontal, Pencil, Play } from "lucide-react";
+import { ArrowLeft, FolderPlus, MoreHorizontal, Pencil, Play, Search } from "lucide-react";
 import type { Translator } from "@manga/i18n";
 import { AddToProject } from "../components/add-to-project.tsx";
 import { Menu, type MenuItem } from "../components/menu.tsx";
@@ -10,6 +10,7 @@ import { autoAddMaterial } from "../lib/materials.ts";
 import { addLibraryFolder } from "../lib/relink.ts";
 import { useWorkDetail, type CoverSummary } from "../lib/use-work-detail.ts";
 import { SHELF_ORDER, formatContextPosition, percentOf, type Facets, type ProjectedField, type ShelfState, type WorkDetail, type WorkMediaKind } from "../lib/works.ts";
+import type { DownloadsLaunchOptions } from "../workspace/services.tsx";
 import { DeleteEntryDialog } from "./delete-entry-dialog.tsx";
 import { MoveDialog } from "./move-resource-dialog.tsx";
 import { ResourceContent } from "./resource-content.tsx";
@@ -60,6 +61,8 @@ export function WorkHome(props: {
   onOpenRecording?: (sessionId: string) => void;
   /** A conversation made about one of the work's resources, opened where conversations are read. */
   onOpenConversation?: (sessionId: string) => void;
+  /** Jumps to the downloads search view prefilled with this work's candidate titles and media kind. */
+  onSearchDownload?: (options: DownloadsLaunchOptions) => void;
   /** Library paths are where resources come from; a resource imported on its own points the person there. */
   onAddPath?: () => void;
   /** The work's name and author once they are known, for the conversation beside the page (quick tasks fill them in). */
@@ -402,6 +405,47 @@ export function WorkHome(props: {
                     : <button type="button" className="secondary-button" data-testid="detail-match" onClick={() => setMatch("link")}>{t("detail.matchAction")}</button>
                 ) : null}
                 <button type="button" className="secondary-button" data-testid="detail-edit" aria-pressed={editMode} onClick={toggleEditMode}><Pencil size={14} />{editMode ? t("work.editDone") : t("work.edit")}</button>
+                {props.facets.has("acquisition") && props.onSearchDownload ? (
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    data-testid="work-search-download"
+                    onClick={() => {
+                      const rawCandidates = [
+                        ...(detail.searchCandidates ?? []),
+                        detail.title,
+                        titleOriginal,
+                        detail.suggestedQuery ?? "",
+                        ...(detail.linkedSource?.aliases ?? []),
+                      ];
+                      const candidates: string[] = [];
+                      const seen = new Set<string>();
+                      for (const item of rawCandidates) {
+                        const clean = item.replace(/\s+/g, " ").trim();
+                        if (!clean) continue;
+                        const key = clean.normalize("NFKC").toLowerCase();
+                        if (seen.has(key)) continue;
+                        seen.add(key);
+                        candidates.push(clean);
+                        if (candidates.length >= 6) break;
+                      }
+                      const ownedOrdinals = detail.resources
+                        .filter((r) => r.available !== false && typeof r.ordinalNumber === "number")
+                        .map((r) => r.ordinalNumber as number);
+                      props.onSearchDownload?.({
+                        view: "search",
+                        query: candidates[0] ?? detail.title,
+                        candidates,
+                        workId: detail.id,
+                        workTitle: detail.title,
+                        mediaKind: kind,
+                        ownedOrdinals,
+                      });
+                    }}
+                  >
+                    <Search size={14} aria-hidden="true" />{t("work.searchDownload")}
+                  </button>
+                ) : null}
                 {props.facets.has("projects") ? <AddToProject t={t} kind="work" targetId={props.workId} label={detail.title} onError={props.onError} onNotice={props.onNotice} /> : null}
                 <Menu label={t("work.more")} testId="work-more" align="end" trigger={<MoreHorizontal size={16} />} items={moreMenu} />
               </div>
