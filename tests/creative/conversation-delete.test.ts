@@ -41,7 +41,7 @@ const say = async (ctx: App, sessionId: string, text: string) => {
 const count = (ctx: App, sql: string, ...params: unknown[]) => (ctx.app.store.sqlite.prepare(sql).get(...params) as { n: number }).n;
 type Record_ = { sessionId: string; title: string; kind: string; contextId: string | null; contextName: string; ownerTitle: string | null; runCount: number; lastAt: string; current: boolean; running: boolean; excerpt: string };
 const list = async (ctx: App, filter: Record<string, unknown> = {}) => ok<{ items: Record_[]; total: number }>(await run(ctx, "conversation.list", filter));
-type Removal = { removed: string[]; skipped: Array<{ sessionId: string; reason: string }>; counts: Record<string, number>; replaced: { recent?: { sessionId: string; runCount: number } } };
+type Removal = { removed: string[]; skipped: Array<{ sessionId: string; reason: string }>; counts: Record<string, number> };
 
 /** The rows that belong to a run, in every table that keeps any; a synthetic row stands where a plain mock run leaves none. */
 function leftFor(ctx: App, runId: string) {
@@ -87,7 +87,6 @@ describe("deleting a conversation takes the whole of it and only it (AT-103)", (
     expect(removal.removed).toEqual([doomed]);
     expect(removal.skipped).toEqual([]);
     expect(removal.counts).toMatchObject({ sessions: 1, runs: 2 });
-    expect(removal.replaced).toEqual({});
 
     expect(count(ctx, "SELECT COUNT(*) AS n FROM agent_sessions WHERE id = ?", doomed)).toBe(0);
     for (const runId of [runA, runB]) expect(leftFor(ctx, runId)).toEqual({ run: 0, messages: 0, toolEvents: 0, trace: 0, grants: 0, receipts: 0, snapshot: 0 });
@@ -113,13 +112,13 @@ describe("deleting a conversation takes the whole of it and only it (AT-103)", (
 
     // Deleting the current conversation when another remains in 最近 falls back to the newest remaining one (no empty replacement).
     const firstRemoval = ok<Removal>(await run(ctx, "conversation.delete", { sessionIds: [fun] }));
-    expect(firstRemoval.replaced).toEqual({});
+    expect(firstRemoval.removed).toEqual([fun]);
     expect(ok<{ conversation: { sessionId: string } }>(await run(ctx, "conversation.current", { contextId: null })).conversation.sessionId).toBe(older);
     expect((await list(ctx, { contextId: null })).items.map((item) => item.sessionId)).toEqual([older]);
 
     // Deleting the last remaining conversation in 最近 leaves 0 conversations in conversation.list and SidebarService.
     const secondRemoval = ok<Removal>(await run(ctx, "conversation.delete", { sessionIds: [older] }));
-    expect(secondRemoval.replaced).toEqual({});
+    expect(secondRemoval.removed).toEqual([older]);
     expect(ok<{ conversation: unknown }>(await run(ctx, "conversation.current", { contextId: null })).conversation).toBeNull();
     expect((await list(ctx, { contextId: null })).total).toBe(0);
     const sidebar = ok<{ conversations: { items: unknown[]; total: number } | null }>(await run(ctx, "workspace.sidebar", { view: "conversation", conversationFilter: "free" }));
@@ -136,7 +135,7 @@ describe("deleting a conversation takes the whole of it and only it (AT-103)", (
 
     // A project that loses its current conversation is not given a new one either: it has none until one is begun.
     const removed = ok<Removal>(await run(ctx, "conversation.delete", { sessionIds: [work] }));
-    expect(removed.replaced).toEqual({});
+    expect(removed.removed).toEqual([work]);
     expect(ok<{ conversation: unknown }>(await run(ctx, "conversation.current", { contextId: project.id })).conversation).toBeNull();
   }, 60_000);
 
@@ -257,7 +256,6 @@ describe("the list of conversations (AT-103)", () => {
     const everything = ok<Removal>(await run(ctx, "conversation.deleteAll", {}));
     expect(everything.removed.sort()).toEqual([s.global, s.projectCurrent, s.projectSession, s.work].sort());
     // Neither 最近 nor the project spawns a replacement empty conversation after deleteAll.
-    expect(everything.replaced).toEqual({});
     const left = await list(ctx);
     expect(left.total).toBe(0);
     expect(left.items).toEqual([]);
@@ -285,8 +283,7 @@ describe("the list of conversations (AT-103)", () => {
     const session = ok<{ sessionId: string }>(await run(ctx, "conversation.new", { contextId: null })).sessionId;
     ok(await run(ctx, "conversation.delete", { sessionIds: [session] }));
     expect(notices).toHaveLength(1);
-    expect(notices[0]!.payload.sessionIds).toEqual([session]);
-    expect(notices[0]!.payload.replaced).toEqual({});
+    expect(notices[0]!.payload).toEqual({ sessionIds: [session] });
     expect((await list(ctx)).total).toBe(0);
     const logged = ctx.app.store.sqlite.prepare("SELECT action, category FROM operation_log WHERE action = 'conversation.delete'").all();
     expect(logged).toEqual([{ action: "conversation.delete", category: "agent" }]);

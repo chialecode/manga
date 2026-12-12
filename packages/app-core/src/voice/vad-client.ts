@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { MangaError } from "@manga/contracts";
-import { errorMessage, findWorkspaceRoot } from "../shared/utils.ts";
+import { electronResourcesPath, errorMessage, findWorkspaceRoot } from "../shared/utils.ts";
 
 /** What the capture pipeline needs from a voice-activity engine; the real one runs in a worker, tests may inject a stand-in. */
 export interface VadStream {
@@ -43,7 +43,7 @@ export function locateVadAssets(options: { env?: NodeJS.ProcessEnv; resourcesPat
     const found = assetsAt(env.MANGA_VAD_DIR, path.join(env.MANGA_VAD_DIR, "ort"));
     if (found) return found;
   }
-  const resources = options.resourcesPath ?? (process as unknown as { resourcesPath?: string }).resourcesPath;
+  const resources = options.resourcesPath ?? electronResourcesPath();
   if (resources) {
     for (const base of [path.join(resources, "vad"), path.join(resources, "app.asar.unpacked", "vad")]) {
       const found = assetsAt(base, path.join(base, "ort"));
@@ -60,7 +60,7 @@ export function locateVadAssets(options: { env?: NodeJS.ProcessEnv; resourcesPat
 
 function workerCandidates(explicit?: string): string[] {
   const here = typeof __dirname === "string" ? __dirname : path.dirname(fileURLToPath(import.meta.url));
-  const resources = (process as unknown as { resourcesPath?: string }).resourcesPath ?? "";
+  const resources = electronResourcesPath() ?? "";
   const argvDir = path.dirname(process.argv[1] ?? here);
   const names = [
     explicit,

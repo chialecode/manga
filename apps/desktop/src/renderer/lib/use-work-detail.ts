@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { asArray, attempt, messageOf } from "./api.ts";
 import type { RelatedWorks, WorkDetail } from "./works.ts";
 
@@ -22,85 +22,81 @@ export type DetailState = {
   reload: () => Promise<WorkDetail | null>;
 };
 
+type Loaded = Omit<DetailState, "reload">;
+
+const UNLOADED: Loaded = { detail: null, status: "loading", covers: null, related: null, relatedStatus: "idle", notes: [], captures: [] };
+
 /**
  * Everything the work detail shows, loaded in the background after the core record: related works,
  * notes and recordings are separate commands, so a slow or disabled one never holds the rest back.
+ * What was loaded is kept with the work and modules it was loaded for, so another work never shows it, not even for one render.
  */
 export function useWorkDetail(workId: string, options: { metadata: boolean; voice: boolean }): DetailState {
-  const [detail, setDetail] = useState<WorkDetail | null>(null);
-  const [status, setStatus] = useState<DetailState["status"]>("loading");
-  const [error, setError] = useState<string>();
-  const [covers, setCovers] = useState<CoverList | null>(null);
-  const [related, setRelated] = useState<RelatedWorks | null>(null);
-  const [relatedStatus, setRelatedStatus] = useState<DetailState["relatedStatus"]>("idle");
-  const [notes, setNotes] = useState<NoteRow[]>([]);
-  const [captures, setCaptures] = useState<CaptureRow[]>([]);
+  const key = `${workId}\n${options.metadata}\n${options.voice}`;
+  const [loaded, setLoaded] = useState<{ key: string; data: Loaded }>(() => ({ key, data: UNLOADED }));
   const token = useRef(0);
+  const latest = useRef<{ workId: string; key: string; reload: () => Promise<WorkDetail | null> } | null>(null);
 
   const reload = useCallback(async (): Promise<WorkDetail | null> => {
+    // A reload kept from an earlier render (a page action that finished after the work or its modules changed) must not take
+    // the current load's turn: for the same work it hands over to the current reload, for another work it does nothing.
+    const current = latest.current;
+    if (current && current.key !== key) return current.workId === workId ? current.reload() : null;
     const mine = ++token.current;
-    const core = await attempt<WorkDetail>("works.get", { workId });
-    if (mine !== token.current) return null;
-    if (!core.ok) { setStatus("error"); setError(core.error.message); return null; }
-    setDetail(core.value);
-    setStatus("ready");
-    setError(undefined);
-    const resources = core.value.resources ?? [];
+    const patch = (next: Partial<Loaded>) => {
+      if (mine === token.current) setLoaded((prev) => ({ key, data: { ...(prev.key === key ? prev.data : UNLOADED), ...next } }));
+    };
+    try {
+      const core = await attempt<WorkDetail>("works.get", { workId });
+      if (mine !== token.current) return null;
+      if (!core.ok) { patch({ status: "error", error: core.error.message }); return null; }
+      patch({ detail: core.value, status: "ready", error: undefined });
+      const resources = core.value.resources ?? [];
 
-    void attempt<CoverList>("covers.list", { workId }).then((result) => { if (mine === token.current && result.ok) setCovers(result.value); });
+      void attempt<CoverList>("covers.list", { workId }).then((result) => { if (result.ok) patch({ covers: result.value }); });
 
-    if (options.metadata) {
-      setRelatedStatus("loading");
-      void attempt<Partial<RelatedWorks>>("metadata.related", { workId }).then((result) => {
-        if (mine !== token.current) return;
-        if (result.ok) {
+      if (options.metadata) {
+        patch({ relatedStatus: "loading" });
+        void attempt<Partial<RelatedWorks>>("metadata.related", { workId }).then((result) => {
+          if (!result.ok) { patch({ relatedStatus: result.error.code === "CAPABILITY_UNAVAILABLE" ? "off" : "error" }); return; }
           const raw = result.value ?? {};
-          setRelated({
-            workId: typeof raw.workId === "string" ? raw.workId : workId,
-            source: raw.source ?? null,
-            relations: asArray(raw.relations),
-            similar: asArray(raw.similar),
+          patch({
+            related: { workId: typeof raw.workId === "string" ? raw.workId : workId, source: raw.source ?? null, relations: asArray(raw.relations), similar: asArray(raw.similar) },
+            relatedStatus: "ready",
           });
-          setRelatedStatus("ready");
-          return;
-        }
-        setRelatedStatus(result.error.code === "CAPABILITY_UNAVAILABLE" ? "off" : "error");
-      });
-    } else setRelatedStatus("off");
+        });
+      } else patch({ relatedStatus: "off" });
 
-    void Promise.all(resources.slice(0, 8).map((resource) => attempt("notes.list", { resourceId: resource.id, limit: 20 }))).then((rows) => {
-      if (mine !== token.current) return;
-      const seen = new Set<string>();
-      const merged: NoteRow[] = [];
-      for (const row of rows) {
-        if (!row.ok) continue;
-        for (const note of asArray<NoteRow>(row.value)) {
-          if (seen.has(note.objectId)) continue;
-          seen.add(note.objectId);
-          merged.push(note);
+      void Promise.all(resources.slice(0, 8).map((resource) => attempt("notes.list", { resourceId: resource.id, limit: 20 }))).then((rows) => {
+        const seen = new Set<string>();
+        const merged: NoteRow[] = [];
+        for (const row of rows) {
+          if (!row.ok) continue;
+          for (const note of asArray<NoteRow>(row.value)) {
+            if (seen.has(note.objectId)) continue;
+            seen.add(note.objectId);
+            merged.push(note);
+          }
         }
+        patch({ notes: merged });
+      });
+
+      if (options.voice) {
+        void attempt("capture.list", { workId, limit: 20 }).then((result) => {
+          patch({ captures: result.ok ? (result.value as { sessions?: CaptureRow[] }).sessions ?? asArray<CaptureRow>(result.value) : [] });
+        });
       }
-      setNotes(merged);
-    });
-
-    if (options.voice) {
-      void attempt("capture.list", { workId, limit: 20 }).then((result) => {
-        if (mine !== token.current) return;
-        const value = result.ok ? (result.value as { sessions?: CaptureRow[] }).sessions ?? asArray<CaptureRow>(result.value) : [];
-        setCaptures(value);
-      });
+      return core.value;
+    } catch (failure) {
+      patch({ status: "error", error: messageOf(failure) });
+      return null;
     }
-    return core.value;
-  }, [workId, options.metadata, options.voice]);
+  }, [key, workId, options.metadata, options.voice]);
+
+  useLayoutEffect(() => { latest.current = { workId, key, reload }; }, [workId, key, reload]);
 
   useEffect(() => {
-    setDetail(null);
-    setStatus("loading");
-    setCovers(null);
-    setRelated(null);
-    setNotes([]);
-    setCaptures([]);
-    void reload().catch((failure) => { setStatus("error"); setError(messageOf(failure)); });
+    void reload();
     return () => { token.current += 1; };
   }, [reload]);
 
@@ -118,5 +114,5 @@ export function useWorkDetail(workId: string, options: { metadata: boolean; voic
     return () => off?.();
   }, [workId, reload]);
 
-  return { detail, status, error, covers, related, relatedStatus, notes, captures, reload };
+  return { ...(loaded.key === key ? loaded.data : UNLOADED), reload };
 }

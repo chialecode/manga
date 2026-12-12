@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { findWorkspaceRoot } from "@manga/app-core";
 import {
   DEFAULT_ASR_CRASH_THRESHOLD,
   DEFAULT_ASR_CRASH_WINDOW_MS,
@@ -87,17 +88,6 @@ export type AsrChannel = {
 
 export type AsrSpawner = (spec: AsrSpawnSpec) => AsrChannel;
 
-function workspaceRoot(from: string): string | null {
-  let dir = path.resolve(from);
-  for (let depth = 0; depth < 12; depth += 1) {
-    if (fs.existsSync(path.join(dir, "pnpm-workspace.yaml"))) return dir;
-    const parent = path.dirname(dir);
-    if (parent === dir) return null;
-    dir = parent;
-  }
-  return null;
-}
-
 const currentModuleDir = (): string =>
   typeof __dirname === "string" ? __dirname : path.dirname(fileURLToPath(import.meta.url));
 
@@ -116,9 +106,9 @@ export function locateGtcrnModel(options: { env?: NodeJS.ProcessEnv; resourcesPa
   const env = options.env ?? process.env;
   const dirs: string[] = [];
   if (env.MANGA_GTCRN_DIR) dirs.push(env.MANGA_GTCRN_DIR);
-  const resources = options.resourcesPath ?? (process as unknown as { resourcesPath?: string }).resourcesPath;
+  const resources = options.resourcesPath;
   if (resources) dirs.push(path.join(resources, "gtcrn"));
-  const root = workspaceRoot(options.cwd ?? process.cwd()) ?? workspaceRoot(currentModuleDir());
+  const root = findWorkspaceRoot(options.cwd ?? process.cwd()) ?? findWorkspaceRoot(currentModuleDir());
   if (root) dirs.push(path.join(root, "dist", "tools", "gtcrn"));
   for (const dir of dirs) {
     const file = path.join(dir, GTCRN_MODEL_FILE);
@@ -132,7 +122,7 @@ export function locateGtcrnModel(options: { env?: NodeJS.ProcessEnv; resourcesPa
  * unpacked `sherpa-onnx-node` + `sherpa-onnx-win-x64` beside it.
  */
 export function locateAsrHostEntry(options: { resourcesPath?: string; baseDir?: string; cwd?: string } = {}): string | null {
-  const resources = options.resourcesPath ?? (process as unknown as { resourcesPath?: string }).resourcesPath;
+  const resources = options.resourcesPath;
   const baseDir = options.baseDir ?? currentModuleDir();
   const candidates: string[] = [];
   if (resources) {
@@ -141,7 +131,7 @@ export function locateAsrHostEntry(options: { resourcesPath?: string; baseDir?: 
   }
   candidates.push(path.join(baseDir, "asr-host.cjs").replace(`${path.sep}app.asar${path.sep}`, `${path.sep}app.asar.unpacked${path.sep}`));
   candidates.push(path.join(baseDir, "asr-host.cjs"));
-  const root = workspaceRoot(options.cwd ?? process.cwd()) ?? workspaceRoot(baseDir);
+  const root = findWorkspaceRoot(options.cwd ?? process.cwd()) ?? findWorkspaceRoot(baseDir);
   if (root) candidates.push(path.join(root, "apps", "desktop", ".vite", "build", "asr-host.cjs"));
   for (const candidate of candidates) {
     if (fs.existsSync(candidate) && !candidate.includes(`${path.sep}app.asar${path.sep}`)) return candidate;

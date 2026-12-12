@@ -3,7 +3,7 @@ import type { ContextId, ConversationScope, ObjectListKind, SidebarOpen } from "
 import type { ShellPreference } from "@manga/contracts/reading";
 import type { SegmentAnchor } from "@manga/contracts/media";
 import type { Translator } from "@manga/i18n";
-import type { ProjectTab } from "../pages/projects/project-page.tsx";
+import type { ProjectFocus, ProjectTab } from "../pages/projects/project-page.tsx";
 import type { SemanticHitView } from "../lib/semantic-model.ts";
 import type { SettingsPageId } from "../lib/shell-model.ts";
 import type { HostState } from "../lib/api.ts";
@@ -36,7 +36,7 @@ export type Openers = {
   screenshot(screenshotId: string): Promise<void>;
   semanticHit(hit: SemanticHitView): void;
   /** A project: its context becomes the one on screen and its home opens there. `null` is the overview of the projects. */
-  project(projectId: string | null, tab?: ProjectTab, focus?: { kind: string; id: string } | null): Promise<void>;
+  project(projectId: string | null, tab?: ProjectTab, focus?: ProjectFocus | null): Promise<void>;
   projectMaterial(material: { kind: string; targetId: string; label?: string; opens?: { resourceId: string; mediaKind: string; workId: string | null; position?: { kind: "temporal"; startMs: number } | { kind: "image"; pageId: string } } }): void;
   embed(item: { targetKind: string; targetId: string; locator: { blockId?: string; nodeId?: string } }): Promise<void>;
   /** A conversation as a tab; one of another context makes that context the one on screen first. */

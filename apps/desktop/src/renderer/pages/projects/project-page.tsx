@@ -22,6 +22,9 @@ export const PROJECT_TABS = [
 export type ProjectTab = (typeof PROJECT_TABS)[number]["id"];
 export type CreativeObjectKind = "whiteboard" | "mindmap" | "draft" | "roughcut";
 
+/** A passage of the project's research that a material or a search asked to show; boards, maps, drafts and cuts open in tabs of their own (A-158). */
+export type ProjectFocus = { kind: "excerpt"; id: string };
+
 /** What a tab provided by another module gets to draw with: the project, the shared version counter and the ways back into the app. */
 export type ProjectTabContext = {
   t: T;
@@ -31,9 +34,8 @@ export type ProjectTabContext = {
   reload: () => void;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
-  /** An object of this project that another tab was asked to show (a material that is a board, a map or a draft). */
-  focus: { kind: string; id: string } | null;
-  onFocus: (focus: { kind: string; id: string } | null) => void;
+  focus: ProjectFocus | null;
+  onFocus: (focus: ProjectFocus | null) => void;
   /** The tab of this module for another module to switch to. */
   onTab: (tab: ProjectTab) => void;
   onOpenMaterial: (material: Pick<Material, "kind" | "targetId" | "label" | "opens">) => void;
@@ -78,8 +80,8 @@ export function ProjectPage(props: {
   connections: Array<{ id: string; label: string; purpose: string; modelId?: string; account?: { available?: boolean } | null }>;
   /** Changes when something outside the page may have changed the project (a material added from another page). */
   version: number;
-  focus: { kind: string; id: string } | null;
-  onFocus: (focus: { kind: string; id: string } | null) => void;
+  focus: ProjectFocus | null;
+  onFocus: (focus: ProjectFocus | null) => void;
   onTab: (tab: ProjectTab) => void;
   /** Back to the list of projects; a project that is a tab of its own has no list to go back to and asks for none. */
   onBack?: () => void;

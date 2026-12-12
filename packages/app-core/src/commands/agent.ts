@@ -214,7 +214,7 @@ export function agentModule(app: AgentHost): MangaModule {
       // Deleting conversations (A-89): the list for the records tab ("对话管理") and the two ways to delete. Owner only, and not among the commands a task is given.
       const taskInProgress = (runId: string) => app.runAbort.has(runId);
       const afterDelete = (result: ReturnType<ConversationService["remove"]>) => {
-        if (result.removed.length) app.notify("conversation.deleted", { sessionIds: result.removed, replaced: result.replaced });
+        if (result.removed.length) app.notify("conversation.deleted", { sessionIds: result.removed });
         return result;
       };
       app.runtime.registerCommand("manga.agent", "conversation.list", (envelope) => {

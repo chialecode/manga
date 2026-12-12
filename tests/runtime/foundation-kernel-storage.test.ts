@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MangaRuntime, ResourceScope, SequencedBus } from "../../packages/kernel/src/index.ts";
 import type { MangaModule } from "../../packages/plugin-sdk/src/index.ts";
 import { DrizzleStore, acquireHostLock, matchQuery, releaseHostLock } from "@manga/storage-drizzle";
@@ -102,6 +102,46 @@ describe("kernel: planner, runtime, scope, bus", () => {
     expect(disposed).toBe(1);
     expect(scope.size).toBe(0);
     expect(scope.activeCounts).toEqual({ timer: 0 });
+  });
+
+  it("disables a module as soon as its last running command returns, and gives up after 5 s when one never does", async () => {
+    const finish: Array<() => void> = [];
+    const slowMod: MangaModule = {
+      manifest: { moduleId: "manga.slow", version: "1.0.0", displayName: "Slow", featureId: "slow", contributes: [{ capabilityId: "slow.api", version: "1.0.0" }], needs: [] },
+      activate: () => { runtime.registerCommand("manga.slow", "slow.run", () => new Promise<string>((resolve) => { finish.push(() => resolve("done")); })); },
+      deactivate: () => {},
+    };
+    const runtime = new MangaRuntime([slowMod]);
+    const on = { profileId: "p", revision: 1, enabledFeatures: ["slow"], disabledFeatures: [], preferredProviders: {} };
+    await runtime.applyProfile(on);
+    const run = () => runtime.gateway.execute(runtime.gateway.sealFromTrusted({ untrusted: { commandId: "slow.run", idempotencyKey: `k-${finish.length}`, input: {} }, actor: { kind: "user", id: "owner" }, scopeHandle: "library" }));
+
+    const first = run();
+    await vi.waitFor(() => expect(finish).toHaveLength(1));
+    let stopped = false;
+    const stopping = runtime.deactivate("manga.slow").then(() => { stopped = true; });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(stopped).toBe(false);
+    expect(runtime.snapshot().modules["manga.slow"]?.state).toBe("draining");
+    finish[0]!();
+    await stopping;
+    await first;
+    expect(runtime.snapshot().modules["manga.slow"]?.state).toBe("disabled");
+    expect(runtime.resourceTotals().leases).toBe(0);
+
+    await runtime.applyProfile({ ...on, revision: 2 });
+    vi.useFakeTimers();
+    try {
+      const stuck = run();
+      await vi.waitFor(() => expect(finish).toHaveLength(2));
+      const refused = runtime.deactivate("manga.slow").then(() => null, (error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await refused).toMatchObject({ code: "RESTART_REQUIRED" });
+      finish[1]!();
+      await stuck;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("caps SequencedBus event history while preserving monotonic sequence numbers (F-33)", () => {

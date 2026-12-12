@@ -5,6 +5,7 @@ export { AGENT_COMMANDS, AGENT_OPT_IN_COMMANDS, NOTE_CONTENT_COMMANDS, OWNER_COM
 export { resolveLaunchLayout, persistPointer, defaultPointerPath, channelFolderName, type LaunchRequest } from "./locations.ts";
 export { TestVault, UnavailableVault, ElectronSafeStorageVault, type CredentialVault } from "./credentials.ts";
 export { GrantRegistry } from "./grants.ts";
+export { findWorkspaceRoot } from "./shared/utils.ts";
 export { exportLibraryPackage, exportLibraryPackageCancellable, importLibraryPackage, recoverOrRollback, previewLibraryPackage, importLibraryPackageResolved } from "./domain/library-package.ts";
 export { parseDocument, parseDocumentBytes, parseEpubBytes, parseMobiBytes, parsePdfBytes, parseTextBytes, buildEpubFixture, buildMobiFixture, buildPdfFixture, buildPdfObjectStreamFixture, buildZip, readZip, palmdocDecompress, htmlToText, htmlImageSources, htmlSvgImageHrefs, sniffFormat } from "./domain/formats.ts";
 export { decodeTextBuffer, TEXT_ENCODINGS, type TextEncoding, type ResolvedTextEncoding } from "./domain/text.ts";

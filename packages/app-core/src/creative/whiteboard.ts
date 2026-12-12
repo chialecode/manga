@@ -194,10 +194,8 @@ export class WhiteboardService {
       for (const action of input.actions) this.apply(draft, action, created);
       if (draft.nodes.size > MAX_NODES) throw bad("the whiteboard has too many cards", "limit");
       if (draft.edges.size > MAX_EDGES) throw bad("the whiteboard has too many links", "limit");
-      const nodeMaps = this.rowMaps(before.nodes, draft.nodes);
-      const edgeMaps = this.rowMaps(before.edges, draft.edges);
-      const a = diffRows("whiteboard_nodes", nodeMaps.before, nodeMaps.after);
-      const b = diffRows("whiteboard_edges", edgeMaps.before, edgeMaps.after);
+      const a = diffRows("whiteboard_nodes", before.nodes, draft.nodes);
+      const b = diffRows("whiteboard_edges", before.edges, draft.edges);
       // Edges go before the nodes they hang on when something is removed, and after them when something is added: both orders are stored, so redo and undo agree.
       const forward = [...b.forward.filter((op) => op.row === null), ...a.forward, ...b.forward.filter((op) => op.row !== null)];
       const inverse = [...b.inverse.filter((op) => op.row === null), ...a.inverse, ...b.inverse.filter((op) => op.row !== null)];
@@ -228,15 +226,6 @@ export class WhiteboardService {
       this.store.sqlite.prepare("UPDATE whiteboards SET updated_at = ? WHERE id = ?").run(new Date().toISOString(), boardId);
       return { ...this.delta(applied, boardId), label };
     })();
-  }
-
-  private rowMaps<T extends { id: string }>(before: T[], after: Map<string, T>) {
-    const b = new Map<string, Record<string, unknown> | null>();
-    const a = new Map<string, Record<string, unknown> | null>();
-    for (const row of before) b.set(row.id, row as unknown as Record<string, unknown>);
-    for (const [id, row] of after) a.set(id, row as unknown as Record<string, unknown>);
-    for (const row of before) if (!after.has(row.id)) a.set(row.id, null);
-    return { before: b, after: a };
   }
 
   /** The nodes and edges a list of ops touched, as they are now, so a client can patch what it shows without loading the board again. */

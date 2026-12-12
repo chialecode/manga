@@ -196,8 +196,7 @@ export class ZipPool {
     const existing = this.opening.get(file);
     if (existing) return this.waitWithSignal<Open>(existing, signal);
     const controller = new AbortController();
-    const entry: Opening = { promise: Promise.resolve() as unknown as Promise<Open>, controller, waiters: 0 };
-    entry.promise = (async () => {
+    const promise: Promise<Open> = (async () => {
       const zip = await openZip(file);
       try {
         if (this.closed) throw new MangaError("CANCELLED", "archive pool is closed");
@@ -212,8 +211,9 @@ export class ZipPool {
         try { zip.close(); } catch { /* already closed */ }
         throw error;
       }
-    })().finally(() => { if (this.opening.get(file) === entry) this.opening.delete(file); });
-    entry.promise.catch(() => undefined);
+    })().finally(() => { if (this.opening.get(file)?.promise === promise) this.opening.delete(file); });
+    promise.catch(() => undefined);
+    const entry: Opening = { promise, controller, waiters: 0 };
     this.opening.set(file, entry);
     return this.waitWithSignal<Open>(entry, signal);
   }
@@ -256,7 +256,8 @@ export class ZipPool {
     });
     if (signal) {
       if (signal.aborted) {
-        stream.destroy(new MangaError("CANCELLED", "archive read was cancelled"));
+        // Nobody else holds this stream, so it is closed without an error: an error event with no listener is an uncaught exception.
+        stream.destroy();
         throw new MangaError("CANCELLED", "archive read was cancelled");
       }
       const onAbort = () => stream.destroy(new MangaError("CANCELLED", "archive read was cancelled"));

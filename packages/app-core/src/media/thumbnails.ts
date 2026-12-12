@@ -136,12 +136,7 @@ export class ThumbnailCache {
     let entry = this.inFlight.get(key);
     if (!entry) {
       const controller = new AbortController();
-      const created: { promise: Promise<EnsureResult>; controller: AbortController; waiters: number } = {
-        promise: Promise.resolve() as unknown as Promise<EnsureResult>,
-        controller,
-        waiters: 0,
-      };
-      created.promise = this.lane.run(async () => {
+      const promise: Promise<EnsureResult> = this.lane.run(async () => {
         const again = this.find(key);
         if (again) return again;
         const result = await make();
@@ -154,11 +149,11 @@ export class ThumbnailCache {
         }
         return { path: file, mediaType: result.mediaType, width: result.width, height: result.height };
       }, controller.signal).finally(() => {
-        if (this.inFlight.get(key) === created) this.inFlight.delete(key);
+        if (this.inFlight.get(key)?.promise === promise) this.inFlight.delete(key);
       });
-      created.promise.catch(() => undefined);
-      this.inFlight.set(key, created);
-      entry = created;
+      promise.catch(() => undefined);
+      entry = { promise, controller, waiters: 0 };
+      this.inFlight.set(key, entry);
     }
     entry.waiters += 1;
     let settled = false;

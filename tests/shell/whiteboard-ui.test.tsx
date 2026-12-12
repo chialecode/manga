@@ -532,15 +532,6 @@ describe("the ProjectHome whiteboard list tab (A-158)", () => {
     expect(host.of("whiteboard.delete")[0]!.input).toEqual({ boardId: "wbd_1" });
   });
 
-  it("defensively redirects legacy project focus to open the standalone whiteboard tab", async () => {
-    installHost({ "whiteboard.list": () => ({ boards: [board] }) });
-    const onFocus = vi.fn();
-    const onOpenObject = vi.fn();
-    render(<WhiteboardTab ctx={context({ focus: { kind: "whiteboard", id: "wbd_2" }, onFocus, onOpenObject })} />);
-    await waitFor(() => expect(onOpenObject).toHaveBeenCalledWith("whiteboard", "wbd_2"));
-    expect(onFocus).toHaveBeenCalledWith(null);
-  });
-
   it("refreshes the whiteboard list on matching whiteboard.changed notices and ignores other projects", async () => {
     let boards = [board];
     const host = installHost({ "whiteboard.list": () => ({ boards }) });
