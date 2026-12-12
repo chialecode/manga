@@ -3,8 +3,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const repo = path.resolve(here, "../..");
-const stubs = path.join(repo, "plugins/acquisition-bt/stubs/register-stub.mjs");
+const stubs = path.join(here, "bt-swarm-stubs/register-stub.mjs");
 
 export type SeedSpec = {
   id: string;

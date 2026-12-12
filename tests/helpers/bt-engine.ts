@@ -1,36 +1,41 @@
-import fs from "node:fs";
-import path from "node:path";
-import { PluginRuntime } from "../../packages/app-core/src/plugins/runtime.ts";
-import { nodeSpawner } from "../../packages/app-core/src/plugins/spawn-node.ts";
-import { bundlePlugin } from "../../scripts/desktop-plugins.ts";
+import type { AcquisitionEngine, AcquisitionEngineEvent } from "../../packages/app-core/src/acquisition/engine-port.ts";
+import { createBuiltinAcquisitionEngine } from "../../packages/app-core/src/acquisition/builtin-engine.ts";
+import { locateRqbit } from "../../packages/app-core/src/acquisition/locate-rqbit.ts";
+import { LOOPBACK } from "./acquisition-rig.ts";
 import { tmpDir } from "./plugin-fixtures.ts";
-
-let bundled: Promise<string> | null = null;
-/** The BitTorrent plugin's entry, bundled once per test process into a folder of its own. */
-export function btEntry(): Promise<string> {
-  bundled ??= (async () => {
-    const { code, out } = await bundlePlugin(path.resolve(import.meta.dirname, "../../plugins/acquisition-bt"));
-    const dir = tmpDir();
-    fs.writeFileSync(path.join(dir, out), code);
-    return path.join(dir, out);
-  })();
-  return bundled;
-}
 
 export type Event = { name: string; payload: Record<string, any> };
 
-/** The engine on its own: a real plugin process, the calls the host makes, and every event it sent. */
-export async function startEngine(limits: ConstructorParameters<typeof PluginRuntime>[0]["limits"] = {}) {
-  const entry = await btEntry();
-  const runtime = new PluginRuntime({ spawn: nodeSpawner, limits: { readyMs: 15_000, ...limits } });
+/** The bundled `rqbit` the tests run (fetched by `node scripts/tools/fetch-rqbit.mjs` into the development tool cache). */
+export function rqbitPath(): string {
+  const found = locateRqbit();
+  if (!found) throw new Error("the bundled rqbit is missing; run: node scripts/tools/fetch-rqbit.mjs");
+  return found;
+}
+
+/**
+ * The built-in engine on its own (A-160): the managed `rqbit` process kept to the loopback address, the calls the host makes, and every event it sent.
+ * `call` takes the names the host's calls had on the wire before the engine was built in, so the engine's own tests read the same.
+ */
+export async function startEngine() {
+  const engine: AcquisitionEngine = createBuiltinAcquisitionEngine({ executablePath: rqbitPath(), stagingRoot: tmpDir(), network: LOOPBACK });
   const events: Event[] = [];
-  runtime.onEvent((_id, name, payload) => events.push({ name, payload: payload as Record<string, any> }));
-  const data = tmpDir();
-  await runtime.start({ pluginId: "manga.acquisition-bt", entry, cwd: path.dirname(entry), dataDir: data, granted: ["network", "files"] });
-  const call = <T = any>(method: string, params: Record<string, unknown> = {}) => runtime.call("manga.acquisition-bt", method, params, { timeoutMs: 30_000 }) as Promise<T>;
-  await call("engine.configure", { dht: false, lsd: false, natUpnp: false, natPmp: false });
+  engine.onEvent((event: AcquisitionEngineEvent) => events.push({ name: event.name, payload: event.payload as Record<string, any> }));
+  await engine.configure(LOOPBACK);
+  const call = async <T = any>(method: string, params: Record<string, any> = {}): Promise<T> => {
+    switch (method) {
+      case "engine.add": return await engine.add(params as never) as T;
+      case "engine.select": await engine.select(params as never); return { ok: true } as T;
+      case "engine.remove": await engine.remove({ jobId: params.jobId, deleteFiles: params.deleteFiles }); return { ok: true } as T;
+      case "engine.seed": await engine.seed(params as never); return { ok: true } as T;
+      case "engine.limits": await engine.setLimits({ downKbps: params.downKbps ?? 0, upKbps: params.upKbps ?? 0 }); return { ok: true } as T;
+      case "engine.status": return await engine.status() as T;
+      case "engine.info": return await engine.info() as T;
+      default: throw new Error(`no such method: ${method}`);
+    }
+  };
   return {
-    runtime, events, call,
+    engine, events, call,
     of: (jobId: string) => events.filter((event) => event.payload.jobId === jobId),
     async wait(jobId: string, name: string, ms = 20_000) {
       const started = Date.now();
@@ -43,7 +48,7 @@ export async function startEngine(limits: ConstructorParameters<typeof PluginRun
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
     },
-    close: () => runtime.shutdown(),
+    close: () => engine.shutdown(),
   };
 }
 export type Engine = Awaited<ReturnType<typeof startEngine>>;

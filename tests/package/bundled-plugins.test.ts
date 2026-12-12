@@ -23,34 +23,24 @@ beforeAll(async () => {
 afterAll(() => { fs.rmSync(resources, { recursive: true, force: true }); });
 
 describe("the plugins a package carries", () => {
-  it("stages the BitTorrent package with its notices, and lists both in the manifest with sizes and hashes", () => {
-    const entry = manifest.assets.find((asset) => asset.id === "plugin:manga.acquisition-bt");
-    expect(entry?.path).toBe("plugins/manga.acquisition-bt-1.0.0.manga-plugin");
+  it("stages the declarative DeepSeek provider package, retires the old BitTorrent plugin, and keeps existing notices", () => {
+    const entry = manifest.assets.find((asset) => asset.id === "plugin:manga.provider-deepseek");
+    expect(entry?.path).toBe("plugins/manga.provider-deepseek-1.0.0.manga-plugin");
     expect(entry?.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(fs.statSync(path.join(resources, entry!.path)).size).toBe(entry!.bytes);
-    const notice = manifest.notices.find((item) => item.name.endsWith("(bundled libraries)"));
-    expect(notice?.files).toEqual(["plugins/manga.acquisition-bt.NOTICES.txt"]);
+    // BitTorrent downloading is a built-in module (A-160), so no BT plugin package is bundled.
+    expect(manifest.assets.some((asset) => asset.id === "plugin:manga.acquisition-bt")).toBe(false);
     // Notices already in the manifest stay.
     expect(manifest.notices.some((item) => item.name === "FFmpeg")).toBe(true);
-    const text = fs.readFileSync(path.join(resources, notice!.files[0]!), "utf8");
-    expect(text).toContain("webtorrent");
-    expect(text).toMatch(/MIT/);
   });
 
-  it("names every library the bundle took in with a permissive licence: nothing copyleft rides along", () => {
-    const notice = manifest.notices.find((item) => item.name.endsWith("(bundled libraries)"))!;
-    const licences = notice.license.split(", ");
-    expect(licences.length).toBeGreaterThan(0);
-    for (const licence of licences) expect(licence, licence).toMatch(/^(MIT|ISC|Apache-2\.0|BSD(-[23]-Clause)?|BlueOak-1\.0\.0|0BSD|CC0-1\.0|Unlicense)$/);
-  });
-
-  it("checks out against the manifest, deeply, and the packaged application requires the plugin", async () => {
-    // The manifest has no media assets here, so only the plugin is required.
+  it("checks out against the manifest, deeply, and detects tampering with the bundled plugin package", async () => {
+    // The manifest has no media assets here, so only the bundled plugin assets are checked.
     expect(verifyBundledAssets(resources, { deep: true, required: PACKAGED_PLUGIN_ASSETS })).toEqual({ ok: true, problems: [] });
     expect(verifyBundledAssets(resources, { required: [...REQUIRED_ASSETS, ...PACKAGED_PLUGIN_ASSETS] }).problems).toContain("the package does not list ffmpeg");
-    const file = path.join(resources, "plugins", "manga.acquisition-bt-1.0.0.manga-plugin");
+    const file = path.join(resources, "plugins", "manga.provider-deepseek-1.0.0.manga-plugin");
     fs.appendFileSync(file, "x");
-    expect(verifyBundledAssets(resources, { required: PACKAGED_PLUGIN_ASSETS }).problems).toEqual(["plugins/manga.acquisition-bt-1.0.0.manga-plugin has the wrong size"]);
+    expect(verifyBundledAssets(resources, { required: PACKAGED_PLUGIN_ASSETS }).problems).toEqual(["plugins/manga.provider-deepseek-1.0.0.manga-plugin has the wrong size"]);
     manifest = await stage.stageBundledPlugins(resources, { privateKeyPem: key.privateKeyPem });
     expect(verifyBundledAssets(resources, { deep: true, required: PACKAGED_PLUGIN_ASSETS }).ok).toBe(true);
   });
@@ -65,8 +55,7 @@ describe("the plugins a package carries", () => {
       expect(listed.status).toBe("ok");
       const items = (listed.value as { bundled: Array<{ id: string; installed: boolean; trust: string }> }).bundled;
       expect(items).toEqual([
-        expect.objectContaining({ id: "manga.acquisition-bt", installed: false, trust: "first-party" }),
-        // The DeepSeek provider (PLUG-07): declarative, offered the same way, installed only when the person installs it.
+        // The DeepSeek provider (PLUG-07): declarative, offered as first-party, installed only when the person installs it.
         expect.objectContaining({ id: "manga.provider-deepseek", installed: false, trust: "first-party" }),
       ]);
     } finally {

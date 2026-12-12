@@ -312,16 +312,22 @@ describe("what a plugin turns on", () => {
   it("offers the interface part a plugin declares only while it is enabled and trusted", async () => {
     const ctx = await boot();
     const facets = async () => ok<{ uiFacets: string[] }>(await run(ctx, "workspace.get", {})).uiFacets;
-    expect(await facets()).not.toContain("acquisition");
-    ok(await install(ctx, { key: first, facets: ["acquisition"], provides: [{ slot: "acquisition.engine", id: "demo-engine" }] }));
+    // Downloads are a built-in module (A-160), so the workspace already offers `acquisition` with no plugin installed.
     expect(await facets()).toContain("acquisition");
+    expect([...ctx.app.plugins.facets()]).toEqual([]);
+    ok(await install(ctx, { key: first, facets: ["acquisition"], provides: [{ slot: "acquisition.engine", id: "demo-engine" }] }));
+    expect([...ctx.app.plugins.facets()]).toEqual(["acquisition"]);
+    expect((await facets()).filter((item) => item === "acquisition")).toHaveLength(1);
     expect(ctx.app.plugins.providers("acquisition.engine")).toEqual([{ pluginId: "demo.tool", id: "demo-engine", running: true, enabled: true }]);
     ok(await run(ctx, "plugin.disable", { pluginId: "demo.tool" }));
-    expect(await facets()).not.toContain("acquisition");
+    expect([...ctx.app.plugins.facets()]).toEqual([]);
     expect(ctx.app.plugins.providers("acquisition.engine")).toEqual([]);
     ok(await run(ctx, "plugin.enable", { pluginId: "demo.tool" }));
+    expect([...ctx.app.plugins.facets()]).toEqual(["acquisition"]);
+    // Disabling the plugins feature stops plugin processes while the built-in downloads module stays available.
     ok(await run(ctx, "settings.setModule", { featureId: "plugins", enabled: false }));
-    expect(await facets()).not.toContain("acquisition");
+    expect(await facets()).toContain("acquisition");
+    await until(() => !ctx.app.pluginRuntime.isRunning("demo.tool"), Boolean);
   });
 
   it("notifies the interface when what is installed changes", async () => {

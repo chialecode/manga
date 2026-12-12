@@ -1,5 +1,5 @@
 /**
- * Acquisition (ACQ-01—03): a plan to fetch something from a source, through an engine a plugin provides, into a folder the person already
+ * Acquisition (ACQ-01—03): a plan to fetch something from a source, through the built-in BitTorrent engine, into a folder the person already
  * authorized as a library path; and what the job goes through on the way. The states are the ones the person sees.
  */
 
@@ -10,7 +10,7 @@ export type AcquisitionState = (typeof ACQUISITION_STATES)[number];
 /** The states a job ends in; nothing happens to a job in one of them until the person acts. */
 export const ACQUISITION_TERMINAL: readonly AcquisitionState[] = ["done", "failed", "cancelled"];
 
-/** Why a paused job is paused: the person paused it, or the engine went away (the plugin was turned off, removed or ended). */
+/** Why a paused job is paused: the person paused it, or the engine went away (the download module was turned off or the engine ended). */
 export const ACQUISITION_PAUSE_REASONS = ["user", "engine"] as const;
 export type AcquisitionPauseReason = (typeof ACQUISITION_PAUSE_REASONS)[number];
 

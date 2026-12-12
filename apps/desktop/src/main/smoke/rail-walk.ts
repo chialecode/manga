@@ -293,13 +293,11 @@ async function walkViews(env: RailEnv, kit: Kit, seeded: Seeded): Promise<void> 
   await foldGroup(projectId);
 
   // Each of the other views: its own kind of thing, grouped, with its entries; its manage entry opens the list of that kind in a tab.
-  // The downloads' icon is there once the download plugin is installed (交互设计 2.10); this walk's window has none, and the plugin walk looks at the view.
+  // The downloads' icon comes with the built-in download module (A-160), which is on by default.
   const present = await orderOf(view);
   for (const name of VIEWS.slice(1)) {
     if (!present.includes(name)) {
-      if (name !== "downloads") problems.push(`${name}: the rail has no icon`);
-      else if (await kit.drawn("nav-downloads")) problems.push("downloads: the icon is drawn although it is not in the rail");
-      else views.downloads = "no icon without the plugin";
+      problems.push(`${name}: the rail has no icon`);
       continue;
     }
     const tabsBefore = await kit.allTabs();
@@ -431,8 +429,8 @@ async function walkHideMore(env: RailEnv, kit: Kit): Promise<void> {
   await kit.showView("home");
   const initial = await orderOf(view);
   detail.initial = initial;
-  // Every view but the downloads, whose icon comes with its plugin (this window has none).
-  const present = VIEWS.filter((name) => name !== "downloads");
+  // Every view, the downloads included: its icon comes with the built-in download module, which is on by default (A-160).
+  const present = [...VIEWS];
   if (JSON.stringify(initial) !== JSON.stringify(present)) problems.push(`the rail starts with ${JSON.stringify(initial)}`);
   if (await kit.drawn("rail-more")) problems.push('the rail has "…" in a window that has room for every icon');
   if ((await hiddenOf(call)).length > 0) problems.push("an icon was already taken out when the walk began");

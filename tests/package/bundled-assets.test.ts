@@ -274,7 +274,6 @@ describe("license and third-party notices compliance", () => {
       "packages/model-protocol/package.json",
       "packages/plugin-sdk/package.json",
       "packages/storage-drizzle/package.json",
-      "plugins/acquisition-bt/package.json",
     ];
     for (const rel of manifests) {
       const pkg = JSON.parse(fs.readFileSync(path.join(repo, rel), "utf8")) as { license?: string };

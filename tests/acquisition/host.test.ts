@@ -4,8 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { AcquisitionCrash, type AcquisitionFault } from "../../packages/app-core/src/acquisition/service.ts";
-import { FAKE_ENGINE_ID } from "../helpers/fake-engine.ts";
-import { HASH, MAGNET, addLibrary, boot, emit, engineLog, fails, installFake, jobOf, ok, run, stage, until, waitState, type Rig } from "../helpers/acquisition-app.ts";
+import { HASH, MAGNET, addLibrary, boot, emit, engineLog, fails, jobOf, ok, run, stage, until, waitState, type Rig } from "../helpers/acquisition-app.ts";
 import { DRIVE } from "../helpers/hostile-input.ts";
 
 const rigs: Rig[] = [];
@@ -37,27 +36,43 @@ const resourceCount = (rig: Rig) => (rig.app.store.sqlite.prepare("SELECT COUNT(
 const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(path.join(dir, entry.name)).map((rel) => `${entry.name}/${rel}`) : [entry.name]));
 
 describe("what a download needs from the engine, and what it refuses", () => {
-  it("has no page and takes no job until an engine is installed", async () => {
+  it("says why it takes no job when the built-in engine's files are missing, and keeps the page", async () => {
     const ctx = await start();
+    ctx.fake!.available = false;
     const { pathId } = await addLibrary(ctx);
-    expect(ok<{ engine: { available: boolean; reason: string } }>(await run(ctx, "acquisition.list", {})).engine).toMatchObject({ available: false, reason: "no-plugin" });
-    expect(fails(await run(ctx, "acquisition.add", { magnet: MAGNET(HASH(1)), pathId })).details?.reason).toBe("no-plugin");
-    expect((ctx.app.workspace() as { uiFacets: string[] }).uiFacets).not.toContain("acquisition");
+    expect(ok<{ engine: { available: boolean; running: boolean; reason: string } }>(await run(ctx, "acquisition.list", {})).engine).toMatchObject({ available: false, running: false, reason: "no-engine" });
+    expect(fails(await run(ctx, "acquisition.add", { magnet: MAGNET(HASH(1)), pathId })).details?.reason).toBe("no-engine");
+    expect(ok<{ jobs: unknown[] }>(await run(ctx, "acquisition.list", {})).jobs).toHaveLength(0);
+    expect((ctx.app.workspace() as { uiFacets: string[] }).uiFacets).toContain("acquisition");
   });
 
-  it("offers the downloads page once an engine is installed, and not while the feature is off", async () => {
+  it("offers the downloads page out of the box with no plugin installed, and not while the feature is off (A-160)", async () => {
     const ctx = await start();
-    await installFake(ctx);
+    expect(ok<{ plugins: unknown[] }>(await run(ctx, "plugin.list", {})).plugins).toEqual([]);
     expect((ctx.app.workspace() as { uiFacets: string[] }).uiFacets).toContain("acquisition");
+    // The engine is there but not started: nothing runs until a download needs it.
+    expect(ok<{ engine: Record<string, unknown> }>(await run(ctx, "acquisition.list", {})).engine).toMatchObject({ available: true, running: true, reason: null, state: "stopped" });
+    expect(ctx.fake!.state().state).toBe("stopped");
     ok(await run(ctx, "settings.setModule", { featureId: "acquisition", enabled: false }));
     expect((ctx.app.workspace() as { uiFacets: string[] }).uiFacets).not.toContain("acquisition");
     ok(await run(ctx, "settings.setModule", { featureId: "acquisition", enabled: true }));
     expect((ctx.app.workspace() as { uiFacets: string[] }).uiFacets).toContain("acquisition");
   });
 
+  it("refuses a BitTorrent v2-only magnet link with its own reason, and takes a hybrid one by its v1 hash", async () => {
+    const ctx = await start();
+    const { pathId } = await addLibrary(ctx);
+    const v2 = `magnet:?xt=urn:btmh:1220${"c".repeat(64)}&dn=v2`;
+    const refused = fails(await run(ctx, "acquisition.add", { magnet: v2, pathId }));
+    expect(refused).toMatchObject({ code: "UNSUPPORTED_FORMAT", details: { reason: "bt-v2" } });
+    expect(ok<{ jobs: unknown[] }>(await run(ctx, "acquisition.list", {})).jobs).toHaveLength(0);
+    const hybrid = `magnet:?xt=urn:btih:${HASH(2)}&xt=urn:btmh:1220${"c".repeat(64)}&dn=hybrid`;
+    const added = ok<{ job: { infoHash: string } }>(await run(ctx, "acquisition.add", { magnet: hybrid, pathId }));
+    expect(added.job.infoHash).toBe(HASH(2));
+  });
+
   it("refuses a source that is not a torrent, an unknown library path, a folder that leaves the library, and the same torrent twice", async () => {
     const ctx = await start();
-    await installFake(ctx);
     const { pathId } = await addLibrary(ctx);
     expect(fails(await run(ctx, "acquisition.add", { magnet: "https://example.invalid/file.zip", pathId })).details?.reason).toBe("source");
     expect(fails(await run(ctx, "acquisition.add", { magnet: "magnet:?dn=nothing", pathId })).details?.reason).toBe("source");
@@ -75,7 +90,6 @@ describe("what a download needs from the engine, and what it refuses", () => {
 
   it("does not trust the engine's file names: a path that leaves the download folder fails the job and writes nothing", async () => {
     const ctx = await start();
-    await installFake(ctx);
     const { dir, pathId } = await addLibrary(ctx);
     const added = ok<{ jobId: string }>(await run(ctx, "acquisition.add", { magnet: MAGNET(HASH(2)), pathId }));
     await emit(ctx, "acq.metadata", { jobId: added.jobId, infoHash: HASH(2), name: "x", totalLength: 3, pieceLength: 16384, files: [{ index: 0, path: "../evil.txt", length: 3 }] });
@@ -88,7 +102,6 @@ describe("what a download needs from the engine, and what it refuses", () => {
 
   it("keeps the source out of what the person sees, the notices and the operation log", async () => {
     const ctx = await start();
-    await installFake(ctx);
     const { pathId } = await addLibrary(ctx);
     const notices: string[] = [];
     ctx.app.onNotice((notice) => notices.push(JSON.stringify(notice)));
@@ -107,7 +120,6 @@ describe("choosing files, the limit set for a download, and the room it needs", 
   it("checks the chosen files against the limit and the free space before anything is downloaded", async () => {
     let room: number | null = null;
     const ctx = await start({ acquisition: { freeBytes: () => room } });
-    await installFake(ctx);
     const { pathId } = await addLibrary(ctx);
     const jobId = await begin(ctx, pathId, 4, FILES, { budget: { maxBytes: 300 } });
     expect(fails(await run(ctx, "acquisition.select", { jobId, indexes: [0, 1] })).code).toBe("QUOTA_EXCEEDED");
@@ -126,7 +138,6 @@ describe("choosing files, the limit set for a download, and the room it needs", 
 
   it("applies the strictest speed limit of the jobs that are running to the engine", async () => {
     const ctx = await start();
-    await installFake(ctx);
     const { pathId } = await addLibrary(ctx);
     const a = await begin(ctx, pathId, 6, FILES, { budget: { downKbps: 500, upKbps: 100 } });
     const b = await begin(ctx, pathId, 7, FILES, { budget: { downKbps: 200 } });
@@ -142,7 +153,6 @@ describe("choosing files, the limit set for a download, and the room it needs", 
 describe.each([["with a hard link (one volume)", false], ["with a copy (as across volumes)", true]])("publishing into the library, %s", (_label, forceCopy) => {
   it("moves the chosen files in under the folder asked for, imports what the library can read, and leaves nothing behind", async () => {
     const ctx = await start({ acquisition: { forceCopy } });
-    await installFake(ctx);
     const { dir, pathId } = await addLibrary(ctx);
     const jobId = await begin(ctx, pathId, 10);
     await choose(ctx, jobId, [0, 1, 2]);
@@ -163,7 +173,6 @@ describe.each([["with a hard link (one volume)", false], ["with a copy (as acros
 
   it("downloads only the files chosen", async () => {
     const ctx = await start({ acquisition: { forceCopy } });
-    await installFake(ctx);
     const { dir, pathId } = await addLibrary(ctx);
     const jobId = await begin(ctx, pathId, 11);
     await choose(ctx, jobId, [1]);
@@ -176,7 +185,6 @@ describe.each([["with a hard link (one volume)", false], ["with a copy (as acros
 
   it("never replaces a file that is there: a different one makes a numbered name, the same one is adopted, and both are told apart by content", async () => {
     const ctx = await start({ acquisition: { forceCopy } });
-    await installFake(ctx);
     const { dir, pathId } = await addLibrary(ctx);
     fs.mkdirSync(lib(dir, "下载/季卷"), { recursive: true });
     fs.writeFileSync(lib(dir, "下载/季卷/第1话.txt"), "someone else's file with the same name");
@@ -200,7 +208,6 @@ describe.each([["with a hard link (one volume)", false], ["with a copy (as acros
       let crashAt: AcquisitionFault | null = point;
       const first = await boot({ acquisition: { forceCopy, fault: (at) => { if (at === crashAt) { crashAt = null; throw new AcquisitionCrash(); } } } });
       rigs.push(first);
-      await installFake(first);
       const { dir, pathId } = await addLibrary(first);
       const jobId = await begin(first, pathId, 20);
       await choose(first, jobId, [0, 1]);
@@ -223,7 +230,6 @@ describe.each([["with a hard link (one volume)", false], ["with a copy (as acros
     let room: number | null = null;
     let breakScan = true;
     const ctx = await start({ acquisition: { forceCopy: true, freeBytes: () => room, fault: (at) => { if (at === "after-scan" && breakScan) throw new Error("the scan could not be completed"); } } });
-    await installFake(ctx);
     const { dir, pathId } = await addLibrary(ctx);
     const jobId = await begin(ctx, pathId, 30);
     await choose(ctx, jobId, [0, 1]);
@@ -247,7 +253,6 @@ describe.each([["with a hard link (one volume)", false], ["with a copy (as acros
 
   it("reports files the library could not read, and asks again only when the person does", async () => {
     const ctx = await start({ acquisition: { forceCopy } });
-    await installFake(ctx);
     const { dir, pathId } = await addLibrary(ctx);
     const files: File[] = [{ path: "坏书.epub", text: `PK${"x".repeat(100)}` }, { path: "好书.txt", text: chapter("好书") }];
     const jobId = await begin(ctx, pathId, 31, files);
@@ -300,7 +305,6 @@ describe("a process that dies in the middle of publishing", () => {
 describe("publishing across two real volumes", () => {
   it.skipIf(!otherVolume)("copies the file to the other volume, checks the copy, and leaves no temporary file (not run on a machine with one volume)", async () => {
     const ctx = await start();
-    await installFake(ctx);
     const target = fs.mkdtempSync(path.join(otherVolume!, "acq-volume-"));
     try {
       const { pathId } = await addLibrary(ctx, "novel", target);
@@ -322,7 +326,6 @@ describe("publishing across two real volumes", () => {
     const profile = fs.mkdtempSync(path.join(otherVolume!, "acq-profile-"));
     try {
       const ctx = await start({ profileRoot: profile });
-      await installFake(ctx);
       const { dir, pathId } = await addLibrary(ctx);
       const jobId = await begin(ctx, pathId, 16);
       await choose(ctx, jobId, [0, 1]);
@@ -340,7 +343,6 @@ describe("publishing across two real volumes", () => {
 describe("pausing, stopping and the engine going away", () => {
   it("pauses and continues a transfer, and a stop deletes what was staged but keeps what was already published", async () => {
     const ctx = await start();
-    await installFake(ctx);
     const { dir, pathId } = await addLibrary(ctx);
     const done = await begin(ctx, pathId, 40);
     await choose(ctx, done, [0]);
@@ -363,24 +365,23 @@ describe("pausing, stopping and the engine going away", () => {
     expect(ok<{ jobs: Array<{ id: string }> }>(await run(ctx, "acquisition.list", {})).jobs.map((job) => job.id)).toEqual([done]);
   });
 
-  it("holds the jobs when the engine is turned off and carries on by itself when it is on again", async () => {
+  it("holds the jobs when the engine ends unexpectedly, and carries on by itself when it runs again", async () => {
     const ctx = await start();
-    await installFake(ctx);
     const { pathId } = await addLibrary(ctx);
     const jobId = await begin(ctx, pathId, 50);
     await choose(ctx, jobId, [0]);
-    ok(await run(ctx, "plugin.disable", { pluginId: FAKE_ENGINE_ID }));
+    ctx.fake!.crash();
     expect(await waitState(ctx, jobId, ["paused"])).toMatchObject({ pausedReason: "engine" });
-    expect(ok<{ engine: { running: boolean; reason: string } }>(await run(ctx, "acquisition.list", {})).engine).toMatchObject({ running: false });
-    expect(fails(await run(ctx, "acquisition.resume", { jobId })).code).toBe("PROVIDER_UNAVAILABLE");
-    ok(await run(ctx, "plugin.enable", { pluginId: FAKE_ENGINE_ID }));
+    // The engine is started again on demand: the page keeps offering to continue.
+    expect(ok<{ engine: { running: boolean; state: string } }>(await run(ctx, "acquisition.list", {})).engine).toMatchObject({ running: true, state: "failed" });
+    ctx.fake!.revive();
     expect(await waitState(ctx, jobId, ["downloading"])).toMatchObject({ pausedReason: null });
     expect((await engineLog(ctx)).filter((call) => call.method === "engine.add").at(-1)!.params).toMatchObject({ jobId, selected: [0] });
+    expect(ctx.fake!.holds(jobId)).toBe(true);
   });
 
-  it("keeps what was imported when the engine is removed, and carries on when an engine is installed again (AT-42)", async () => {
+  it("keeps what was imported when the feature is switched off, stops the engine, and carries on when it is on again (AT-42)", async () => {
     const ctx = await start();
-    await installFake(ctx);
     const { dir, pathId } = await addLibrary(ctx);
     const done = await begin(ctx, pathId, 60);
     await choose(ctx, done, [0, 1]);
@@ -388,38 +389,66 @@ describe("pausing, stopping and the engine going away", () => {
     const finished = await finish(ctx, done);
     const waiting = await begin(ctx, pathId, 61);
     await choose(ctx, waiting, [0]);
-    ok(await run(ctx, "plugin.uninstall", { pluginId: FAKE_ENGINE_ID, deleteData: true }));
-    expect(await waitState(ctx, waiting, ["paused"])).toMatchObject({ pausedReason: "engine" });
+    ok(await run(ctx, "settings.setModule", { featureId: "acquisition", enabled: false }));
+    await until(() => ctx.app.store.sqlite.prepare("SELECT state, paused_reason AS reason FROM acquisition_jobs WHERE id = ?").get(waiting) as { state: string; reason: string }, (row) => row.state === "paused" && row.reason === "engine", 10_000, "the job to be held");
+    await until(() => ctx.fake!.log.some((call) => call.method === "engine.shutdown"), Boolean, 10_000, "the engine to stop");
+    expect(ctx.fake!.state().state).toBe("stopped");
     // What the download made stays: the files, the resources, and the job's record of them.
     expect(walk(dir).sort()).toEqual(["下载/季卷/第1话.txt", "下载/季卷/第2话.txt"]);
     for (const entry of finished.entries!.filter((item) => item.resourceId)) expect(ctx.app.store.sqlite.prepare("SELECT id FROM resources WHERE id = ?").get(entry.resourceId)).toBeTruthy();
-    expect((await jobOf(ctx, done)).state).toBe("done");
-    expect(ok<{ engine: { available: boolean } }>(await run(ctx, "acquisition.list", {})).engine.available).toBe(false);
-    await installFake(ctx);
-    expect(await waitState(ctx, waiting, ["downloading"])).toMatchObject({ pausedReason: null });
+    expect((ctx.app.store.sqlite.prepare("SELECT state FROM acquisition_jobs WHERE id = ?").get(done) as { state: string }).state).toBe("done");
+    ok(await run(ctx, "settings.setModule", { featureId: "acquisition", enabled: true }));
+    expect(await waitState(ctx, waiting, ["downloading"], 20_000)).toMatchObject({ pausedReason: null });
   });
 
-  it("refuses to continue what an engine with another resume format left, and starts the job over on request", async () => {
-    const ctx = await start();
-    await installFake(ctx, "1.0.0");
-    const { dir, pathId } = await addLibrary(ctx);
-    const jobId = await begin(ctx, pathId, 70);
-    await choose(ctx, jobId, [0]);
-    stage(ctx, jobId, "半成品.bin", "partial");
-    await installFake(ctx, "2.0.0");
-    const job = await waitState(ctx, jobId, ["failed"]);
-    expect(job).toMatchObject({ stage: "transfer", error: { code: "RESUME_INCOMPATIBLE" } });
-    ok(await run(ctx, "acquisition.restart", { jobId }));
-    expect(await waitState(ctx, jobId, ["metadata"])).toMatchObject({ error: null });
-    expect(fs.existsSync(path.join(ctx.app.acquisition.stagingOf(jobId), "data", "半成品.bin"))).toBe(false);
-    expect(walk(dir)).toEqual([]);
-    await emit(ctx, "acq.metadata", { jobId, infoHash: HASH(70), name: "季卷", totalLength: 10, pieceLength: 16384, files: entryOf(FILES) });
-    expect((await waitState(ctx, jobId, ["choosing"])).counts.selected).toBe(0);
+  it("moves the jobs of the earlier BitTorrent plugin to the built-in engine: finished ones stay, a half-done one offers to start over, and the plugin is retired (A-160)", async () => {
+    const first = await start();
+    const { dir, pathId } = await addLibrary(first);
+    const done = await begin(first, pathId, 70);
+    await choose(first, done, [0]);
+    await finishTransfer(first, done, FILES, [0]);
+    const finished = await finish(first, done);
+    expect(finished.state).toBe("done");
+    const half = await begin(first, pathId, 71);
+    await choose(first, half, [0]);
+    stage(first, half, "半成品.bin", "partial");
+    first.app.close();
+    // What an earlier version left: the rows say the plugin's engine and its resume format, and the plugin is installed.
+    const Database = (await import("better-sqlite3")).default;
+    const db = new Database(path.join(first.app.layout.partitions.data, "manga.sqlite"));
+    db.prepare("UPDATE acquisition_jobs SET engine = 'manga.acquisition-bt', resume_format = 'bt-v1'").run();
+    db.prepare("UPDATE acquisition_jobs SET state = 'downloading', paused_from = NULL, paused_reason = NULL WHERE id = ?").run(half);
+    const now = new Date().toISOString();
+    db.prepare("INSERT INTO plugins(id, version, enabled, granted_json, installed_at, updated_at) VALUES ('manga.acquisition-bt', '1.0.0', 1, '[\"network\",\"files\"]', ?, ?)").run(now, now);
+    db.prepare("INSERT INTO plugin_versions(plugin_id, version, key_id, manifest_json, files_json, signed_at, installed_at) VALUES ('manga.acquisition-bt', '1.0.0', 'legacy', '{}', '{}', ?, ?)").run(now, now);
+    db.close();
+    const legacyCode = path.join(first.app.layout.partitions.data, "plugins", "manga.acquisition-bt", "1.0.0");
+    fs.mkdirSync(legacyCode, { recursive: true });
+    fs.writeFileSync(path.join(legacyCode, "main.mjs"), "// earlier engine");
+
+    const second = await start({ profileRoot: first.profileRoot });
+    const kept = await jobOf(second, done);
+    expect(kept).toMatchObject({ state: "done", counts: { published: 1, imported: 1 } });
+    expect(second.app.store.sqlite.prepare("SELECT engine, resume_format AS format FROM acquisition_jobs WHERE id = ?").get(done)).toEqual({ engine: second.fake!.id, format: second.fake!.resumeFormat });
+    expect(second.app.store.sqlite.prepare("SELECT id FROM resources WHERE id = ?").get(kept.entries![0]!.resourceId)).toBeTruthy();
+    const stopped = await jobOf(second, half);
+    expect(stopped).toMatchObject({ state: "failed", stage: "transfer", error: { code: "RESUME_INCOMPATIBLE" } });
+    expect(walk(dir)).toEqual(["下载/季卷/第1话.txt"]);
+    await until(() => second.app.store.sqlite.prepare("SELECT COUNT(*) AS n FROM plugins WHERE id = 'manga.acquisition-bt'").get() as { n: number }, (row) => row.n === 0, 10_000, "the earlier plugin to be retired");
+    expect((second.app.store.sqlite.prepare("SELECT COUNT(*) AS n FROM plugin_versions WHERE plugin_id = 'manga.acquisition-bt'").get() as { n: number }).n).toBe(0);
+    expect(fs.existsSync(path.dirname(legacyCode))).toBe(false);
+    // Started over on request, from its source, through the built-in engine; what is in the library is untouched.
+    ok(await run(second, "acquisition.restart", { jobId: half }));
+    expect(await waitState(second, half, ["metadata"])).toMatchObject({ error: null });
+    expect(second.app.store.sqlite.prepare("SELECT resume_format AS format FROM acquisition_jobs WHERE id = ?").get(half)).toEqual({ format: second.fake!.resumeFormat });
+    expect(fs.existsSync(path.join(second.app.acquisition.stagingOf(half), "data", "半成品.bin"))).toBe(false);
+    await emit(second, "acq.metadata", { jobId: half, infoHash: HASH(71), name: "季卷", totalLength: 10, pieceLength: 16384, files: entryOf(FILES) });
+    expect((await waitState(second, half, ["choosing"])).counts.selected).toBe(0);
+    expect(walk(dir)).toEqual(["下载/季卷/第1话.txt"]);
   });
 
   it("puts a transfer that was running when the application ended on hold, and continues it at the next start", async () => {
     const first = await start();
-    await installFake(first);
     const { pathId } = await addLibrary(first);
     const jobId = await begin(first, pathId, 80);
     await choose(first, jobId, [0, 1]);
@@ -432,7 +461,6 @@ describe("pausing, stopping and the engine going away", () => {
 
   it("puts everything on hold when the feature is switched off, and continues when it is switched on", async () => {
     const ctx = await start();
-    await installFake(ctx);
     const { pathId } = await addLibrary(ctx);
     const jobId = await begin(ctx, pathId, 90);
     await choose(ctx, jobId, [0]);
@@ -446,7 +474,6 @@ describe("pausing, stopping and the engine going away", () => {
 describe("sharing a finished download", () => {
   it("is off when a download finishes, can be turned on for a download whose files are where the torrent expects them, and stops when told to", async () => {
     const ctx = await start();
-    await installFake(ctx);
     const { dir, pathId } = await addLibrary(ctx);
     const jobId = await begin(ctx, pathId, 100);
     await choose(ctx, jobId, [0, 1]);
@@ -473,7 +500,6 @@ describe("sharing a finished download", () => {
 
   it("is refused when a file was published under another name or the torrent file is gone", async () => {
     const ctx = await start();
-    await installFake(ctx);
     const { dir, pathId } = await addLibrary(ctx);
     fs.mkdirSync(lib(dir, "下载/季卷"), { recursive: true });
     fs.writeFileSync(lib(dir, "下载/季卷/第1话.txt"), "taken");

@@ -5,15 +5,15 @@
 | 模块 ID / 产品名称 / 负责人 | `manga.acquisition` / 下载 / 开发者 |
 | 文档状态 / 实现状态 | 已实现并自检（产品验收 not-run，见[实现现状](../delivery/status.md)）；公网与真实资源未测（只在本机回环地址上测过），手动检查见[`needs-user` issue](https://github.com/chialecode/manga/issues?q=is%3Aissue+is%3Aopen+label%3Aneeds-user) |
 | 需求 / 设计依据 | ACQ-01、ACQ-02、ACQ-03、AT-42、AT-43、AT-46、AT-47、AT-56；[外部扩展设计](../design/external-providers-and-acquisition.md)、[数据与安全](../dev-rules/data-and-security.md) |
-| 包与公开入口 | `packages/app-core/src/acquisition/`（`service.ts` 任务与流水线、`files.ts` 发布与目标名）；契约 `packages/contracts/src/acquisition.ts`；随应用的第一方引擎 `plugins/acquisition-bt/`（`src/main.mjs`、`engine.mjs`、`link.mjs`、`stubs/`）；命令 `acquisition.list`、`get`、`add`、`select`、`pause`、`resume`、`cancel`、`remove`、`retryPublish`、`retryImport`、`restart`、`setSeeding`；界面 `apps/desktop/src/renderer/pages/downloads/` |
+| 包与公开入口 | `packages/app-core/src/acquisition/`（`service.ts` 任务与流水线、`files.ts` 发布与目标名、`engine-port.ts` 传输引擎接口、`locate-rqbit.ts` 二进制定位、`rqbit/` 受管 `rqbit` 客户端与子进程）；契约 `packages/contracts/src/acquisition.ts`；随包锁定 `scripts/tools/rqbit.lock.json`（`resources/rqbit/`）；命令 `acquisition.list`、`get`、`add`、`select`、`pause`、`resume`、`cancel`、`remove`、`retryPublish`、`retryImport`、`restart`、`setSeeding`；界面 `apps/desktop/src/renderer/pages/downloads/` |
 
 ## 1. 责任与依赖
 
-拥有“获取”：从一个来源（磁力链接或种子文件）经某个引擎取得文件，放进用户已经授权的资源库路径，并让库把它们读成资源。引擎只负责搬运字节并如实报告发生了什么；放在哪里、够不够地方、失败意味着什么、重启怎么办，全由本模块决定。已入库的资源不依赖下载插件：引擎被停用、卸载，已经入库的文件与作品照常可读（AT-42），也没有任何从阅读到下载的反向依赖。
+拥有“获取”：从一个来源（磁力链接或种子文件）经内置 BitTorrent 引擎（`rqbit`，A-160）取得文件，放进用户已经授权的资源库路径，并让库把它们读成资源。引擎只负责搬运字节并如实报告发生了什么；放在哪里、够不够地方、失败意味着什么、重启怎么办，全由本模块决定。已入库的资源不依赖下载模块：停用下载模块，已经入库的文件与作品照常可读（AT-42），也没有任何从阅读到下载的反向依赖。
 
-Feature `acquisition`；没有自己的界面部分（页面由引擎插件的 `acquisition` 界面部分提供，只在这个功能开着并且有启用的引擎时才出现，没有引擎就没有“下载”页）；模块声明没有硬依赖，运行时需要插件功能里有一个启用的、提供位置 `acquisition.engine` 的引擎，入库用资源库的扫描。关闭本功能把所有运行中的下载暂停，不丢任务。
+Feature `acquisition`（默认启用，可在“设置 › 模块”启停）；自带 `acquisition` 界面部分（开箱即在图标栏显示“下载”，停用模块时图标隐藏）；模块声明无硬依赖，入库用资源库的扫描。关闭本功能把所有运行中的下载暂停并关闭受管引擎进程，不丢任务与已入库文件。
 
-**引擎协议。** 本模块通过插件运行时调用引擎的方法：`engine.info`、`configure`、`limits`、`add`、`select`、`seed`、`remove`、`status`；引擎以 `acq.*` 事件报告元数据、进度、校验与结束。引擎在应用给它的目录之外不保存任何东西，所以应用能在停止或崩溃之后把同一个任务再次加入。引擎的断点格式（`resumeFormat`）记在任务上：换了引擎、格式对不上时不拼接别人留下的东西，任务以 `RESUME_INCOMPATIBLE` 停下，由用户选择从头重新开始（`acquisition.restart`，已在库里的文件不受影响）。
+**引擎端口与懒启动。** 本模块经 `AcquisitionEngine` 端口驱动内置 `rqbit` 受管子进程（`builtin:rqbit` / `resume_format = "rqbit-v1"`）：进程按需懒启动（无待继续或做种任务时应用启动不派生子进程），无活动与做种任务时自动空闲卸载，应用关闭或停用模块时优雅结束进程并释放句柄；通过仅绑定 `127.0.0.1` 随机端口的 HTTP API 通信，认证凭据仅经环境变量传入。任务状态与 `.torrent` 文件保存在应用自己的暂存目录，所以应用能在停止或崩溃之后把同一个任务再次加入。启动时将旧版随包插件（`manga.acquisition-bt`）留下的数据库记录无损归属至 `builtin:rqbit`：已完成任务、发布记录与入库资源保持原样，未完成的旧格式（`bt-v1`）任务以 `RESUME_INCOMPATIBLE` 停下并由用户选择重新开始（`acquisition.restart`，已在库里的文件不受影响）。纯 BitTorrent v2（`urn:btmh:` 且无 `urn:btih:`）链接与种子会被明确拒绝并提示暂不支持（混合链接按 v1 哈希接受）。
 
 ## 2. 数据与公开能力
 
@@ -29,22 +29,22 @@ Feature `acquisition`；没有自己的界面部分（页面由引擎插件的 `
 
 ## 3. 联网与权限边界（ACQ-03）
 
-下载是用户发起的动作，本模块不提供给 Agent：这些命令是所有者命令，不在 Agent 的工具清单里，资料查询的权限也不会扩大成下载（AT-47）。目标目录只能是用户已经授权的库路径下的相对位置，路径越界、保留名一律拒绝。引擎进程自己连网、读写文件，不经宿主的门；因此引擎只能是受信任发布者签名的插件（见[插件模块](plugins.md)）。第一方 BitTorrent 引擎在应用里的默认行为：
+下载是用户发起的动作，本模块不提供给 Agent：这些命令是所有者命令，不在 Agent 的工具清单里，资料查询的权限也不会扩大成下载（AT-47）。目标目录只能是用户已经授权的库路径下的相对位置，路径越界、保留名一律拒绝。内置 BitTorrent 引擎（`rqbit`）以独立受管子进程运行：
 
-- 联网：加入 DHT；本地节点发现、UPnP 与 NAT-PMP 默认关闭；只用普通套接字能到达的 tracker（http 与 udp）；**关闭** WebRTC、web seed 与 uTP；每个种子最多约 55 个连接。测试与窗口检查里网络只放在回环地址上，不接触公共 DHT 与 tracker。
-- 随包与依赖：引擎源码在 `plugins/acquisition-bt/`，构建时打成一个文件并由第一方私钥签名后放进安装包（`resources/plugins/`，安装包里只“提供”，用户在设置里自己装上）；主要依赖 webtorrent 3.0.21（MIT）与 bittorrent-tracker 11.2.3（MIT），加上它们的传递依赖共 122 个包，许可证只有 MIT、Apache-2.0、ISC、BSD 与 BlueOak；WebRTC 的原生库 `node-datachannel`（MPL-2.0）与 uTP 的原生库被构建时替换为空桩，不进入安装包。
-- 日志与脱敏：日志只含任务名与状态，不含磁力链接、passkey、tracker 地址与文件所在位置；窗口检查专门断言页面、任务视图与日志里都找不到磁力里的密钥（`magnet-secret-never-shown-or-logged`）。
+- 联网：加入 DHT 与 PEX；本地节点发现与端口映射默认按配置关闭；仅接受常规 BT 协议 tracker，不跟随不可信 web seed；测试与窗口检查里网络仅绑定 `127.0.0.1` 回环地址，关闭公共 DHT、LSD 与 UPnP，不触碰外网。
+- 随包与依赖：内置引擎为锁定版本的 `ikatson/rqbit` `v9.1.0`（Apache-2.0，单文件原生 Rust Windows x64 二进制与 `LICENSE`，SHA-256 锁定在 `scripts/tools/rqbit.lock.json`，打包时放进 `resources/rqbit/` 并登记到 `assets.manifest.json` 与 `THIRD-PARTY-NOTICES.txt`）；原第一方插件 `plugins/acquisition-bt/` 已退役（`webtorrent` 与 `bittorrent-tracker` 仅留作仓库开发依赖供回环蜂群测试 `tests/helpers/bt-swarm.mjs` 使用，不进入安装包）。
+- 日志与脱敏：日志只含任务名与状态，不含磁力链接、passkey、tracker 地址、HTTP 认证凭据与文件所在位置；窗口检查专门断言页面、任务视图与日志里都找不到磁力里的密钥（`magnet-secret-never-shown-or-logged`）。
 
 ## 4. 界面
 
-设置里装上并启用引擎之后，主导航出现“下载”页：添加区（粘贴磁力链接或选种子文件、选库路径与子目录、可选预算）、任务列表（名称、状态、进度、速度、已选文件）、选文件的清单（逐个勾选、显示总大小，超出预算与空间不足的提示）、每个文件发布与入库的结果、失败停在哪一阶段与对应的重试按钮、暂停/恢复/取消/移除（取消与移除先问，说明会保留什么）、做种开关与设置。引擎被停用时页面说明任务因此等待，并让手动恢复保持不可用，直到引擎回来；各种拒绝都被翻成人话。键盘可完成全部操作。
+默认启用时图标栏直接显示“下载”页（无需安装插件）：添加区（粘贴磁力链接或选种子文件、选库路径与子目录、可选预算）、任务列表（名称、状态、进度、速度、已选文件）、选文件的清单（逐个勾选、显示总大小，超出预算与空间不足的提示）、每个文件发布与入库的结果、失败停在哪一阶段与对应的重试按钮、暂停/恢复/取消/移除（取消与移除先问，说明会保留什么）、做种开关与设置。内置引擎二进制缺失时明确提示重新安装应用并禁用提交；各种拒绝（含纯 BitTorrent v2 磁力/种子）都被翻成人话。键盘可完成全部操作。
 
 ## 5. 生命周期与兼容
 
-停用本功能或引擎：运行中的任务暂停（原因 `engine`），记录与暂存保留；引擎重新运行后这些任务自动继续，用户自己暂停的任务不被自动恢复。卸载引擎：任务保持暂停，已入库的内容不受影响；换成另一个引擎时断点不兼容，提示重新开始。任务记录在应用数据库里，暂存与种子文件不进资料包。迁移前自动备份，失败回滚。
+停用本功能（设置 › 模块）：运行中的任务暂停（原因 `engine`）、受管 `rqbit` 进程结束、图标栏隐藏“下载”，记录、暂存与已入库内容完整保留；重新启用后自动继续因引擎停下而暂停的任务，用户自己暂停的任务不被自动恢复。从早先使用 `manga.acquisition-bt` 插件的版本升级时，既有数据库任务无损迁移至 `builtin:rqbit`，旧插件登记静默退役，未完成的 `bt-v1` 任务提示重新开始。任务记录在应用数据库里，暂存与种子文件不进资料包。迁移前自动备份，失败回滚。
 
 ## 6. 验证与未决
 
-自动：`tests/acquisition/engine.test.ts`（引擎本身在回环蜂群上：元数据、选文件、校验、限速、做种）、`bt-e2e.test.ts`（经插件进程的完整下载）、`host.test.ts`（引擎要什么与宿主拒绝什么、选文件与预算与空间、发布中途崩溃、真实跨卷发布、暂停与引擎消失、做种）、`tests/shell/downloads-ui.test.tsx`；回环蜂群由 `tests/helpers/bt-swarm.ts` 在独立进程里起，磁力里带 `?passkey=` 用来验证它不泄漏。窗口：`plugins`（见[插件模块](plugins.md)）里的下载部分：在打包应用里经页面从回环蜂群下载、选文件、发布、入库为作品、暂存清空、磁力密钥未出现。基准：`btLoopback`（本机回环 200 MB 下载，读回成品核对所有分片哈希，未校验分片数必须为 0；记录吞吐），见[实现现状](../delivery/status.md)。
+自动：`tests/acquisition/rqbit-engine.test.ts` 与 `tests/acquisition/engine.test.ts`（内置 `rqbit` 引擎在回环蜂群上：懒启动、元数据、选文件、校验、限速、做种、释放句柄）、`bt-e2e.test.ts`（内置引擎完整下载、模块启停与防越界）、`host.test.ts`（内置模块门控、纯 BT v2 拒绝、旧插件数据无损迁移、选文件与预算与空间、发布中途崩溃、真实跨卷发布、暂停与引擎异常、做种）、`tests/shell/downloads-ui.test.tsx`；回环蜂群由 `tests/helpers/bt-swarm.ts` 在独立进程里起，磁力里带 `?passkey=` 用来验证它不泄漏。窗口：`plugins`（见[插件模块](plugins.md)）里的下载部分：在打包应用里验证无插件即见“下载”页、经页面从回环蜂群下载、选文件、发布、入库为作品、暂存清空、磁力密钥未出现，以及关闭模块后隐藏入口并停止引擎进程。基准：`btLoopback`（内置 `rqbit` 本机回环 200 MB 下载，读回成品核对所有分片哈希，未校验分片数必须为 0；记录吞吐），见[实现现状](../delivery/status.md)。
 
-限制：没有在公共 DHT 与真实 tracker 上测过；WebRTC、web seed 与 uTP 关闭，所以某些只能经 WebRTC 或 web seed 到达的来源取不到；速度限制是引擎客户端范围内取最严格的一个，不是按任务分别限制；只支持磁力与种子文件，不支持 HTTP 直链与其他来源；Agent 目前不能添加或管理下载；没有计划任务与带宽时间表；做种要求文件保持下载时的位置与名字，用户改名或移动后需要重新下载校验才能做种；真实资源的版权与来源合法性由用户负责，应用不提供任何来源。
+限制：没有在公共 DHT 与真实 tracker 上测过；`rqbit v9.1.0` 暂不支持纯 BitTorrent v2（BEP 52 `urn:btmh:`），只支持 v1 与混合种子；速度限制是引擎客户端范围内取最严格的一个，不是按任务分别限制；只支持磁力与种子文件，不支持 HTTP 直链与其他来源；Agent 目前不能添加或管理下载；没有计划任务与带宽时间表；做种要求文件保持下载时的位置与名字，用户改名或移动后需要重新下载校验才能做种；真实资源的版权与来源合法性由用户负责，应用不提供任何来源。

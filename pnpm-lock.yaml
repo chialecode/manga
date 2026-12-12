@@ -58,6 +58,9 @@ importers:
       better-sqlite3:
         specifier: 13.2.0
         version: 13.2.0
+      bittorrent-tracker:
+        specifier: 11.2.3
+        version: 11.2.3(supports-color@10.2.2)
       electron-builder:
         specifier: 26.18.0
         version: 26.18.0(electron-builder-squirrel-windows@26.18.0)(supports-color@10.2.2)
@@ -88,6 +91,9 @@ importers:
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@types/node@26.6.11)(jsdom@30.1.3(@noble/hashes@1.8.0))(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      webtorrent:
+        specifier: 3.0.21
+        version: 3.0.21(bare-url@2.5.4)(supports-color@10.2.2)
 
   apps/desktop:
     dependencies:
@@ -358,16 +364,6 @@ importers:
       '@types/better-sqlite3':
         specifier: 9.6.0
         version: 9.6.0
-
-  plugins/acquisition-bt:
-    dependencies:
-      webtorrent:
-        specifier: 3.0.21
-        version: 3.0.21(bare-url@2.5.4)(supports-color@10.2.2)
-    devDependencies:
-      bittorrent-tracker:
-        specifier: 11.2.3
-        version: 11.2.3(supports-color@10.2.2)
 
 packages:
 
