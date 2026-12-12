@@ -14,7 +14,13 @@ import { readAgentSettings, readConversationChoice } from "../agent-settings.ts"
 import { failureOf } from "../model-probe.ts";
 import type { MangaProductApp } from "../product-app.ts";
 import { readCredential, saveCredential } from "../credentials.ts";
-import { dialectOf, type ProviderEntry } from "../providers/registry.ts";
+import {
+  dialectOf,
+  narrowProfileByProvider,
+  providerCatalogModel,
+  resolveModelServerFeatures,
+  type ProviderEntry,
+} from "../providers/registry.ts";
 import { readRecordingSettings } from "../voice/settings.ts";
 import { checkedProfile, type ConnectionsHost } from "./connections.ts";
 import { currentRuntime } from "./settings.ts";
@@ -139,7 +145,12 @@ const EFFORTS = new Set(["minimal", "low", "medium", "high", "max"]);
 function profileFor(entry: ProviderEntry, model: DiscoveredModel | undefined, catalog: ProviderModel | undefined): ModelProfile {
   const levels = (model?.reasoningLevels ?? catalog?.reasoning?.levels ?? []).filter((level) => EFFORTS.has(level)) as ReasoningEffort[];
   const defaultLevel = (model?.defaultLevel ?? catalog?.reasoning?.default ?? null) as ReasoningEffort | null;
-  const capabilities = [...new Set([...(catalog?.capabilities ?? ["tools"]), ...(levels.length ? ["reasoning" as const] : [])])];
+  const catalogCapabilities = catalog
+    ? (catalog.serverFeatures !== undefined && !catalog.serverFeatures.includes("web_search")
+      ? catalog.capabilities.filter((cap) => cap !== "web_search")
+      : catalog.capabilities)
+    : ["tools" as const];
+  const capabilities = [...new Set([...catalogCapabilities, ...(levels.length ? ["reasoning" as const] : [])])];
   return applyProfile(DEFAULT_MODEL_PROFILE, {
     contextWindow: model?.contextWindow ?? catalog?.contextWindow,
     maxOutput: model?.maxOutput ?? catalog?.maxOutput,
@@ -319,16 +330,23 @@ export function providerCapabilities(
 
   if (activeText) {
     const verified = (() => { try { return JSON.parse(String(activeText.verified_capabilities_json || "[]")) as string[]; } catch { return []; } })();
-    const profile = effectiveProfile(activeText.profile_json, verified);
-    const dialect = dialectOf(profile, activeText.base_url) ?? null;
     const providerEntry = entryOf(activeText);
-    const modelKey = (activeText.provider_model ?? activeText.model_id).toLowerCase();
-    const isV4Pro = dialect === "deepseek" && modelKey === "deepseek-v4-pro";
+    const modelKey = activeText.provider_model ?? activeText.model_id;
+    const catalog = providerCatalogModel(providerEntry?.file, modelKey);
+    const profile = narrowProfileByProvider(effectiveProfile(activeText.profile_json, verified), catalog);
+    const dialect = dialectOf(profile, activeText.base_url) ?? null;
+    const serverFeatures = resolveModelServerFeatures({
+      dialect: dialect ?? undefined,
+      profile,
+      providerFile: providerEntry?.file,
+      modelId: modelKey,
+      hasAccount: Boolean(activeText.account_id),
+    });
     activeTextModelId = activeText.model_id;
     activeTextDialect = dialect;
-    nativeWebSearchAvailable = Boolean(dialect === "deepseek" && !isV4Pro && profile.capabilities.includes("web_search"));
-    readUrlAvailable = Boolean(dialect === "deepseek" && !isV4Pro);
-    filesAvailable = Boolean(dialect === "deepseek" && !isV4Pro && (!activeText.account_id || providerEntry?.file.accountCapabilities?.includes("files")));
+    nativeWebSearchAvailable = serverFeatures.webSearch;
+    readUrlAvailable = serverFeatures.readUrl;
+    filesAvailable = serverFeatures.files;
   }
 
   const standaloneWebSearchAvailable = availableRows.some((row) => row.purpose === "search");
