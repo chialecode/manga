@@ -256,7 +256,8 @@ export class ZipPool {
     });
     if (signal) {
       if (signal.aborted) {
-        stream.destroy(new MangaError("CANCELLED", "archive read was cancelled"));
+        // Nobody else holds this stream, so it is closed without an error: an error event with no listener is an uncaught exception.
+        stream.destroy();
         throw new MangaError("CANCELLED", "archive read was cancelled");
       }
       const onAbort = () => stream.destroy(new MangaError("CANCELLED", "archive read was cancelled"));
