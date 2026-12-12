@@ -20,7 +20,6 @@ allowBuilds:
   utf-8-validate: false
   ip-set: false
   node-datachannel: false
-  electron-winstaller: false
 overrides:
   "@electron/rebuild": "4.2.0"
   # Security fixes for transitive dependencies (dependency audit 2026-11-14).
@@ -34,6 +33,12 @@ overrides:
   "minimatch@10": "11.0.10"
   "minimatch@11": "11.0.10"
   "glob@13": "14.0.6"
+  # GHSA-c6wh-w8c3-cv3g (glob <= 14.0.5): glob@7 only came through @electron/asar@3 (app-builder-lib, @electron/universal)
+  # and the Squirrel peer below. asar 4 keeps the createPackageFromStreams/statFile API app-builder-lib imports and uses glob 14.
+  "@electron/asar@3": "4.3.1"
+  # MANGA builds only the NSIS target (--prepackaged), never Squirrel.Windows: drop the Squirrel peer (electron-winstaller, temp and
+  # rimraf@2 with glob@7, GHSA-c6wh-w8c3-cv3g).
+  "app-builder-lib@26>electron-builder-squirrel-windows": "-"
   # GHSA-238p-pmpm-9mq7 (katex < 0.18.2) via micromark-extension-llm-math; deduplicates transitive katex to 0.19.1.
   "katex": "0.19.1"
   # Security fixes for transitive dependencies (dependency audit 2026-12-06; all >= 7 days old).
