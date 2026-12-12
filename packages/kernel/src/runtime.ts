@@ -50,6 +50,8 @@ export class MangaRuntime {
   private readonly slots = new Map<string, ModuleSlot>();
   private readonly commandOwner = new Map<string, string>();
   private readonly leases = new Map<string, string>();
+  /** Called once a module has no lease left: the deactivations waiting for its invocations to stop. */
+  private readonly drained = new Map<string, Set<() => void>>();
   private lastValidProfile: ProfileConfig | undefined;
   private profile: ProfileConfig | undefined;
   private applying: Promise<void> = Promise.resolve();
@@ -333,18 +335,34 @@ export class MangaRuntime {
     this.leases.set(id, owner!);
     return {
       release: () => {
-        this.leases.delete(id);
+        if (!this.leases.delete(id) || this.hasLeases(owner!)) return;
+        for (const done of [...this.drained.get(owner!) ?? []]) done();
       },
     };
+  }
+
+  private hasLeases(moduleId: string): boolean {
+    for (const owner of this.leases.values()) if (owner === moduleId) return true;
+    return false;
   }
 
   private async drainLeases(moduleId: string): Promise<void> {
     const gate = this.pauseGates.get(`drain:${moduleId}`);
     if (gate) await gate;
-    const started = Date.now();
-    while ([...this.leases.values()].includes(moduleId)) {
-      if (Date.now() - started >= 5_000) throw new MangaError("RESTART_REQUIRED", "active invocation did not stop; module is not disabled");
-      await new Promise((resolve) => setTimeout(resolve, 5));
+    if (!this.hasLeases(moduleId)) return;
+    const waiting = this.drained.get(moduleId) ?? new Set<() => void>();
+    this.drained.set(moduleId, waiting);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          waiting.delete(done);
+          reject(new MangaError("RESTART_REQUIRED", "active invocation did not stop; module is not disabled"));
+        }, 5_000);
+        const done = () => { clearTimeout(timer); waiting.delete(done); resolve(); };
+        waiting.add(done);
+      });
+    } finally {
+      if (!waiting.size) this.drained.delete(moduleId);
     }
   }
 

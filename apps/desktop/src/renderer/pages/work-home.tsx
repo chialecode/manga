@@ -78,8 +78,7 @@ export function WorkHome(props: {
   const metadataOn = props.facets.has("metadata");
   const voiceOn = props.facets.has("voice");
   const state = useWorkDetail(props.workId, { metadata: metadataOn, voice: voiceOn });
-  // Guard against stale detail from the previous workId during the render before useWorkDetail's reset effect commits.
-  const detail = state.detail && state.detail.id === props.workId ? state.detail : null;
+  const detail = state.detail;
   const tabsId = useId();
   const [tab, setTab] = useState<WorkTab>("overview");
   const [editMode, setEditMode] = useState(false);

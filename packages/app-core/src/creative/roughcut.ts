@@ -254,10 +254,7 @@ export class RoughcutService {
       const created: string[] = [];
       for (const action of input.actions) this.apply(draft, action, created);
       if (draft.clips.size > MAX_CLIPS) throw bad("the sequence has too many clips", "limit");
-      const b = new Map<string, Record<string, unknown> | null>(before.map((clip) => [clip.id, clip as unknown as Record<string, unknown>]));
-      const a = new Map<string, Record<string, unknown> | null>([...draft.clips].map(([id, clip]) => [id, clip as unknown as Record<string, unknown>]));
-      for (const clip of before) if (!draft.clips.has(clip.id)) a.set(clip.id, null);
-      const { forward, inverse } = diffRows("rough_cut_clips", b, a);
+      const { forward, inverse } = diffRows("rough_cut_clips", before, draft.clips);
       if (!forward.length) return { doc: this.get(row.id), created };
       applyOps(this.o.store, forward, TABLES);
       this.sqlite.prepare("UPDATE rough_cuts SET updated_at = ? WHERE id = ?").run(draft.now, row.id);

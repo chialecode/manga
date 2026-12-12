@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { findWorkspaceRoot } from "../shared/utils.ts";
+import { electronResourcesPath, findWorkspaceRoot } from "../shared/utils.ts";
 
 /** The font that draws Chinese and Japanese subtitles whose own fonts are neither in the file nor on the machine. */
 export type SubtitleFont = {
@@ -22,7 +22,7 @@ export function locateSubtitleFont(options: { env?: NodeJS.ProcessEnv; resources
   const env = options.env ?? process.env;
   const dirs: string[] = [];
   if (env.MANGA_SUBTITLE_FONT_DIR) dirs.push(env.MANGA_SUBTITLE_FONT_DIR);
-  const resources = options.resourcesPath ?? (process as unknown as { resourcesPath?: string }).resourcesPath;
+  const resources = options.resourcesPath ?? electronResourcesPath();
   if (resources) dirs.push(path.join(resources, "subtitle-font"));
   const root = findWorkspaceRoot(options.cwd ?? process.cwd()) ?? findWorkspaceRoot(import.meta.dirname ?? ".");
   if (root) dirs.push(path.join(root, "dist", "tools", "subtitle-font"));

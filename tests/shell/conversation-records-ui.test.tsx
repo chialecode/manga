@@ -128,7 +128,7 @@ describe("the conversations category in the records page", () => {
     let items = [row("a"), row("b")];
     const host = installHost({
       "conversation.list": () => ({ items, total: items.length }),
-      "conversation.delete": (input) => { items = items.filter((item) => !(input.sessionIds as string[]).includes(item.sessionId)); return { removed: input.sessionIds, skipped: [], counts: {}, replaced: {} }; },
+      "conversation.delete": (input) => { items = items.filter((item) => !(input.sessionIds as string[]).includes(item.sessionId)); return { removed: input.sessionIds, skipped: [], counts: {} }; },
     });
     const handlers = page();
     await openConversations();
@@ -158,7 +158,7 @@ describe("the conversations category in the records page", () => {
     let items = [row("a"), row("b"), row("c")];
     const host = installHost({
       "conversation.list": () => ({ items, total: items.length }),
-      "conversation.delete": (input) => { items = items.filter((item) => !(input.sessionIds as string[]).includes(item.sessionId)); return { removed: input.sessionIds, skipped: [], counts: {}, replaced: {} }; },
+      "conversation.delete": (input) => { items = items.filter((item) => !(input.sessionIds as string[]).includes(item.sessionId)); return { removed: input.sessionIds, skipped: [], counts: {} }; },
     });
     page();
     await openConversations();
@@ -182,7 +182,7 @@ describe("the conversations category in the records page", () => {
   it("deletes everything the filter shows with the same filter, and says so on the button and in the question", async () => {
     const host = installHost({
       "conversation.list": () => ({ items: [row("a", { kind: "resource", ownerTitle: "某资源" })], total: 7 }),
-      "conversation.deleteAll": () => ({ removed: ["a", "b", "c", "d", "e", "f", "g"], skipped: [], counts: {}, replaced: {} }),
+      "conversation.deleteAll": () => ({ removed: ["a", "b", "c", "d", "e", "f", "g"], skipped: [], counts: {} }),
     });
     const handlers = page();
     await openConversations();

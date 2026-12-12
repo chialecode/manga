@@ -66,23 +66,28 @@ export class OpLog {
 }
 
 /**
- * Turns "this was the state, this is the state" into the two op lists. `before` and `after` map an id to its row (null when absent); an id that
- * only appears on one side is an add or a delete, one on both sides becomes a patch of the columns that differ.
+ * Turns "this was the state, this is the state" into the two op lists: `before` is the rows as they were read, `after` the edited rows by id.
+ * A row only in `after` is an add, one only in `before` a delete, one in both becomes a patch of the columns that differ.
  */
-export function diffRows(table: string, before: Map<string, Record<string, unknown> | null>, after: Map<string, Record<string, unknown> | null>): { forward: RowOp[]; inverse: RowOp[] } {
+export function diffRows<T extends { id: string }>(table: string, before: readonly T[], after: ReadonlyMap<string, T>): { forward: RowOp[]; inverse: RowOp[] } {
   const forward: RowOp[] = [];
   const inverse: RowOp[] = [];
-  for (const [id, next] of after) {
-    const prev = before.get(id) ?? null;
-    if (!prev && !next) continue;
-    if (!prev && next) { forward.push({ t: table, id, row: next }); inverse.unshift({ t: table, id, row: null }); continue; }
-    if (prev && !next) { forward.push({ t: table, id, row: null }); inverse.unshift({ t: table, id, row: prev }); continue; }
+  const previous = new Map<string, Record<string, unknown>>(before.map((row) => [row.id, row]));
+  for (const [id, row] of after) {
+    const next: Record<string, unknown> = row;
+    const prev = previous.get(id);
+    if (!prev) { forward.push({ t: table, id, row: next }); inverse.unshift({ t: table, id, row: null }); continue; }
     const set: Record<string, unknown> = {};
     const back: Record<string, unknown> = {};
-    for (const key of Object.keys(next!)) {
-      if (JSON.stringify(prev![key]) !== JSON.stringify(next![key])) { set[key] = next![key]; back[key] = prev![key]; }
+    for (const key of Object.keys(next)) {
+      if (JSON.stringify(prev[key]) !== JSON.stringify(next[key])) { set[key] = next[key]; back[key] = prev[key]; }
     }
     if (Object.keys(set).length) { forward.push({ t: table, id, set }); inverse.unshift({ t: table, id, set: back }); }
+  }
+  for (const [id, prev] of previous) {
+    if (after.has(id)) continue;
+    forward.push({ t: table, id, row: null });
+    inverse.unshift({ t: table, id, row: prev });
   }
   return { forward, inverse };
 }

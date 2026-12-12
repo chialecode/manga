@@ -332,14 +332,10 @@ export async function waitDrawn(view: BrowserWindow, testId: string, timeoutMs =
   return waitUntil(view, `${DRAWN}(${PICK}(${JSON.stringify(testId)}))`, timeoutMs);
 }
 
-/**
- * Switches to one peer tab of the right dock (A-159): `all` / `note` / `screenshot` / `clip` / `voice` / `chat`
- * are flat top-level peer tabs (`conversation` maps to `chat` for legacy smoke callers).
- */
-export async function openDockKind(view: BrowserWindow, kind: "all" | "conversation" | "note" | "voice" | "screenshot" | "clip" | "chat", timeoutMs = 4000): Promise<boolean> {
-  const target = kind === "conversation" ? "chat" : kind;
-  if (!(await clickTestId(view, `dock-tab-${target}`, timeoutMs))) return false;
-  return waitDrawn(view, `dock-tabpanel-${target}`, timeoutMs);
+/** Switches to one of the right dock's flat peer tabs (A-159). */
+export async function openDockKind(view: BrowserWindow, kind: "all" | "note" | "voice" | "screenshot" | "clip" | "chat", timeoutMs = 4000): Promise<boolean> {
+  if (!(await clickTestId(view, `dock-tab-${kind}`, timeoutMs))) return false;
+  return waitDrawn(view, `dock-tabpanel-${kind}`, timeoutMs);
 }
 
 /**

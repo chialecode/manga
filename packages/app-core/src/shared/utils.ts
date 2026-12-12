@@ -57,6 +57,11 @@ export function sha512File(filePath: string, encoding: "hex" | "base64" = "hex")
   return hashFileChunked(filePath, "sha512", encoding);
 }
 
+/** The packaged application's `resources` folder (Electron's `process.resourcesPath`); undefined under plain Node, as in tests and scripts. */
+export function electronResourcesPath(): string | undefined {
+  return (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+}
+
 /**
  * Walks up from a directory, file path, or `file://` URL to locate the workspace root containing `pnpm-workspace.yaml`.
  */
