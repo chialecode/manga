@@ -15,6 +15,13 @@ import {
   validateSocksUrl,
 } from "../../packages/app-core/src/acquisition/rqbit/index.ts";
 import { locateRqbit } from "../../packages/app-core/src/acquisition/locate-rqbit.ts";
+import {
+  createPoisonSwarmState,
+  evaluatePoisonSwarmTick,
+  parseScopedPieceVerifyLog,
+} from "../../packages/app-core/src/acquisition/rqbit/engine.ts";
+import { RqbitProcess } from "../../packages/app-core/src/acquisition/rqbit/process.ts";
+import type { RqbitLiveStats } from "../../packages/app-core/src/acquisition/rqbit/client.ts";
 import { LOOPBACK } from "../helpers/acquisition-rig.ts";
 import { startSwarm, type Swarm } from "../helpers/bt-swarm.ts";
 import { tmpDir } from "../helpers/plugin-fixtures.ts";
@@ -114,6 +121,123 @@ describe("rqbit parser, redaction, and configuration helpers", () => {
     expect(await engine.status()).toEqual({ jobs: [], pid: null });
     await expect(engine.getDhtStats?.()).resolves.toMatchObject({ enabled: false, nodes: 0 });
   });
+
+  it("never false-positives PIECE_VERIFY on normal multi-piece in-flight buffers or >2.5s gaps", () => {
+    const state = createPoisonSwarmState(1_000);
+    const live = (fetched: number, checked: number, peers = { live: 3, connecting: 0, queued: 0, dead: 0, seen: 3, not_needed: 0 }): RqbitLiveStats => ({
+      snapshot: {
+        downloaded_and_checked_bytes: checked,
+        fetched_bytes: fetched,
+        uploaded_bytes: 0,
+        downloaded_and_checked_pieces: Math.floor(checked / 262_144),
+        total_piece_download_ms: 50,
+        peer_stats: peers,
+      },
+      download_speed: { mbps: 1.5, human_readable: "1.50 MiB/s" },
+      upload_speed: { mbps: 0, human_readable: "0.00 MiB/s" },
+    });
+
+    // Tick 1: first live tick initializes baseline with 1 MiB of concurrent in-flight chunks ahead of checked bytes.
+    expect(evaluatePoisonSwarmTick(state, { statsState: "live", live: live(1_048_576, 0), totalBytes: 10_000_000, now: 1_000, stallMs: 2_500 })).toEqual({
+      shouldFail: false,
+      shouldCheckPeerErrors: false,
+    });
+    expect(state.badPieceEvents).toBe(0);
+
+    // Tick 2: 4 seconds later, still downloading multiple pieces in flight (fetched - checked = 2 MiB > pieceLength), zero bad-piece errors.
+    expect(evaluatePoisonSwarmTick(state, { statsState: "live", live: live(2_097_152, 0), totalBytes: 10_000_000, now: 5_000, stallMs: 2_500 })).toEqual({
+      shouldFail: false,
+      shouldCheckPeerErrors: false,
+    });
+    expect(state.badPieceEvents).toBe(0);
+
+    // Even after 20 seconds with zero verified progress while live peers exist, healthy in-flight downloads never trigger PIECE_VERIFY.
+    expect(evaluatePoisonSwarmTick(state, { statsState: "live", live: live(3_145_728, 0), totalBytes: 10_000_000, now: 21_000, stallMs: 15_000 })).toEqual({
+      shouldFail: false,
+      shouldCheckPeerErrors: false,
+    });
+    expect(state.badPieceEvents).toBe(0);
+  });
+
+  it("handles resumed initializing -> live transition cleanly, resets badPieceEvents on verified progress, and scopes checksum logs", () => {
+    const state = createPoisonSwarmState(1_000);
+    // While resuming (`initializing`, `live: null`), poison-swarm detection must skip completely and not freeze `lastCheckedBytes` at cumulative progress.
+    expect(evaluatePoisonSwarmTick(state, { statsState: "initializing", live: null, totalBytes: 1_000_000, now: 1_500, stallMs: 2_500 })).toEqual({
+      shouldFail: false,
+      shouldCheckPeerErrors: false,
+    });
+    expect(state.liveInitialized).toBe(false);
+    expect(state.lastCheckedBytes).toBe(0);
+
+    const makeLive = (fetched: number, checked: number, dead: number, livePeers: number): RqbitLiveStats => ({
+      snapshot: {
+        downloaded_and_checked_bytes: checked,
+        fetched_bytes: fetched,
+        uploaded_bytes: 0,
+        downloaded_and_checked_pieces: Math.floor(checked / 32_768),
+        total_piece_download_ms: 10,
+        peer_stats: { live: livePeers, connecting: 0, queued: 0, dead, seen: dead + livePeers, not_needed: 0 },
+      },
+      download_speed: { mbps: 0.5, human_readable: "0.50 MiB/s" },
+      upload_speed: { mbps: 0, human_readable: "0.00 MiB/s" },
+    });
+
+    // First live tick starts session-only `downloaded_and_checked_bytes` at 0 (not cumulative 512 KiB).
+    expect(evaluatePoisonSwarmTick(state, { statsState: "live", live: makeLive(32_768, 0, 0, 2), totalBytes: 1_000_000, now: 5_000, stallMs: 2_500 })).toEqual({
+      shouldFail: false,
+      shouldCheckPeerErrors: false,
+    });
+    expect(state.liveInitialized).toBe(true);
+    expect(state.lastCheckedBytes).toBe(0);
+    expect(state.lastProgressAt).toBe(5_000);
+
+    // One bad peer fails a piece checksum while a healthy peer stays connected -> does not fail, and verified progress resets badPieceEvents to 0.
+    state.badPieceEvents = 1;
+    expect(evaluatePoisonSwarmTick(state, { statsState: "live", live: makeLive(65_536, 32_768, 1, 1), totalBytes: 1_000_000, now: 6_000, stallMs: 2_500 })).toEqual({
+      shouldFail: false,
+      shouldCheckPeerErrors: false,
+    });
+    expect(state.lastCheckedBytes).toBe(32_768);
+    expect(state.lastProgressAt).toBe(6_000);
+    expect(state.badPieceEvents).toBe(0);
+
+    // If all remaining peers turn dead after a confirmed checksum failure, it fails cleanly with PIECE_VERIFY.
+    state.badPieceEvents = 1;
+    expect(evaluatePoisonSwarmTick(state, { statsState: "live", live: makeLive(98_304, 32_768, 2, 0), totalBytes: 1_000_000, now: 6_500, stallMs: 2_500 })).toEqual({
+      shouldFail: true,
+      shouldCheckPeerErrors: false,
+    });
+
+    // Scoped log parser matches `librqbit::torrent_state::live` lines with id/info_hash and rejects unscoped `file_ops` lines.
+    const unscoped = "2026-12-12T13:29:24Z WARN librqbit::file_ops: the piece=3 hash does not match piece_length=32768";
+    expect(parseScopedPieceVerifyLog(unscoped)).toBeNull();
+    const scoped = "2026-12-12T13:29:24Z WARN librqbit::torrent_state::live: checksum for piece=3 did not validate. disconnecting peer. id=4 info_hash=94329CF2DF2F222D3E1A250165B3F0A94A9E898F addr=127.0.0.1:58614";
+    expect(parseScopedPieceVerifyLog(scoped)).toEqual({
+      rqbitId: 4,
+      infoHash: "94329cf2df2f222d3e1a250165b3f0a94a9e898f",
+    });
+  });
+
+  it("aborts RqbitProcess.start() cleanly when stop() is called mid-launch during port reservation", async () => {
+    const proc = new RqbitProcess();
+    const outDir = tmpDir();
+    // Pass `process.execPath` as a stand-in file so `locateRqbit` succeeds even when `rqbit.exe` is absent on Linux CI;
+    // `stop()` runs immediately while `start()` is awaiting `reserveFreePort()`, so no child should ever be spawned.
+    const startPromise = proc.start({
+      binaryPath: process.execPath,
+      defaultOutputDir: outDir,
+      dht: false,
+      lsd: false,
+      upnp: false,
+      listenIp: "127.0.0.1",
+      listenPort: 0,
+    });
+    const stopPromise = proc.stop();
+    await expect(startPromise).rejects.toMatchObject({ code: "ENGINE_STOPPED" });
+    await stopPromise;
+    expect(proc.isRunning).toBe(false);
+    expect(proc.current).toBeNull();
+  });
 });
 
 describe.skipIf(mediaPrerequisitesAbsent)("RqbitTransferEngine with real bundled rqbit.exe on loopback", () => {
@@ -212,4 +336,35 @@ describe.skipIf(mediaPrerequisitesAbsent)("RqbitTransferEngine with real bundled
     expect(engine.state()).toMatchObject({ state: "stopped", available: true, pid: null });
     expect(() => process.kill(pid, 0)).toThrow();
   }, 90_000);
+
+  it("cancels an in-flight real rqbit.exe startup when stop() is called right after spawn and leaves no orphan process", async () => {
+    const binary = locateRqbit();
+    expect(binary, "dist/tools/rqbit/rqbit.exe must exist on Windows").toBeTruthy();
+
+    const proc = new RqbitProcess();
+    const startPromise = proc.start({
+      binaryPath: binary!,
+      defaultOutputDir: tmpDir(),
+      dht: false,
+      lsd: false,
+      upnp: false,
+      ipv4Only: true,
+      listenIp: "127.0.0.1",
+      listenPort: 0,
+    });
+    // Wait briefly so `reserveFreePort` completes and `spawn` is underway, then race `stop()`.
+    await new Promise((r) => setTimeout(r, 30));
+    await proc.stop();
+    const outcome = await startPromise.then(
+      (running) => ({ status: "resolved" as const, pid: running.pid }),
+      (err: { code?: string }) => ({ status: "rejected" as const, code: err?.code }),
+    );
+    if (outcome.status === "rejected") {
+      expect(outcome.code).toBe("ENGINE_STOPPED");
+    } else if (outcome.pid) {
+      expect(() => process.kill(outcome.pid!, 0)).toThrow();
+    }
+    expect(proc.isRunning).toBe(false);
+    expect(proc.current).toBeNull();
+  }, 30_000);
 });

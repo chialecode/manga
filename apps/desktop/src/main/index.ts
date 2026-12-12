@@ -11,7 +11,7 @@ import { isAppPage, permissionAllowed } from "./permissions.ts";
 import { RecordingOverlay } from "./overlay.ts";
 import { PopoutWindows } from "./popouts.ts";
 import { POPOUTS_INACTIVE_ARG, popoutsStayInactive } from "./popout-model.ts";
-import { PACKAGED_PLUGIN_ASSETS, REQUIRED_ASSETS, locateRqbitBinary, verifyBundledAssets } from "./bundled-assets.ts";
+import { PACKAGED_PLUGIN_ASSETS, REQUIRED_ASSETS, verifyBundledAssets } from "./bundled-assets.ts";
 import { createNetFetch } from "./net-fetch.ts";
 import { builtInDanmakuCredentials, SMOKE_DANMAKU_CREDENTIALS } from "./danmaku-credentials.ts";
 import { attachNsisUpdater } from "./updater.ts";
@@ -258,12 +258,15 @@ async function runDetachedWindowsInstaller(input: { installerPath: string; mode:
       });
     }
     setTimeout(() => {
-      destroyWindowTray();
-      instanceControl.cleanupInstanceFiles();
-      asrService.dispose();
-      appService?.close();
-      appService = undefined;
-      app.exit(0);
+      void (async () => {
+        destroyWindowTray();
+        instanceControl.cleanupInstanceFiles();
+        asrService.dispose();
+        await appService?.acquisitionEngine.shutdown().catch(() => undefined);
+        appService?.close();
+        appService = undefined;
+        app.exit(0);
+      })();
     }, 60).unref?.();
   } else if (layout.writable) {
     clearUpdateRestartMarker(layout.partitions.runtime);
@@ -313,10 +316,7 @@ async function bootService(): Promise<void> {
     ...(smoke && process.env.MANGA_SMOKE_BANGUMI_ORIGIN ? { bangumi: { apiOrigin: process.env.MANGA_SMOKE_BANGUMI_ORIGIN, allowedHosts: [new URL(process.env.MANGA_SMOKE_BANGUMI_ORIGIN).host], allowHttp: true, allowPrivate: true, maxRetries: 0, timeoutMs: 4000 } } : {}),
     ...(smoke && process.env.MANGA_SMOKE_PROVIDER_ORIGIN ? { providers: { testOrigin: process.env.MANGA_SMOKE_PROVIDER_ORIGIN } } : {}),
     danmaku: smoke ? { credentials: SMOKE_DANMAKU_CREDENTIALS, origin: process.env.MANGA_SMOKE_DANDAN_ORIGIN || "http://127.0.0.1:9", client: { allowHttp: true } } : { credentials: builtInDanmakuCredentials() },
-    acquisition: {
-      rqbitPath: locateRqbitBinary({ resourcesPath: process.resourcesPath }),
-      ...(smoke && process.env.MANGA_SMOKE_BT_LOOPBACK === "1" ? { network: { dht: false, lsd: false, natUpnp: false, natPmp: false } } : {}),
-    },
+    ...(smoke && process.env.MANGA_SMOKE_BT_LOOPBACK === "1" ? { acquisition: { network: { dht: false, lsd: false, natUpnp: false, natPmp: false } } } : {}),
     ...(cliHoldWriteMs > 0 ? { holdWriteMs: cliHoldWriteMs } : {}),
     update: {
       installDirectory: app.isPackaged ? path.dirname(process.execPath) : undefined,

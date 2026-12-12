@@ -172,6 +172,7 @@ export function createQuitForUpdateController(input: {
         input.destroyWindowTray();
         cleanupInstanceFiles();
         input.disposeAsr();
+        await input.getAppService()?.acquisitionEngine.shutdown().catch(() => undefined);
         input.getAppService()?.close();
         input.clearAppService();
         app.exit(0);

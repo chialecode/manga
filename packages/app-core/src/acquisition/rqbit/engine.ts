@@ -18,9 +18,10 @@ import {
   type RqbitEngineOptions,
 } from "../engine-port.ts";
 import { unsafeEntryPath } from "../files.ts";
+import { locateRqbit } from "../locate-rqbit.ts";
 import { parseAndSanitizeMagnet, parseTorrentBytes, type ParsedTorrent } from "./bencode.ts";
-import { RqbitHttpError, redactRqbitText, rqbitSpeedToBytesPerSec } from "./client.ts";
-import { RqbitProcess, locateRqbitBinary, type RqbitProcessSettings, type RqbitRunning } from "./process.ts";
+import { RqbitHttpError, redactRqbitText, rqbitSpeedToBytesPerSec, type RqbitLiveStats } from "./client.ts";
+import { RqbitProcess, type RqbitProcessSettings, type RqbitRunning } from "./process.ts";
 
 /**
  * Built-in BitTorrent transfer engine backed by `rqbit v9.1.0` (Apache-2.0).
@@ -37,6 +38,95 @@ import { RqbitProcess, locateRqbitBinary, type RqbitProcessSettings, type RqbitR
 
 type JobPhase = "metadata" | "choosing" | "downloading" | "verifying" | "paused" | "seeding";
 
+export type PoisonSwarmState = {
+  /** Becomes true on the first `stats.state === "live" && stats.live` tick for this session. */
+  liveInitialized: boolean;
+  /** Session-only `downloaded_and_checked_bytes` high-water mark (never mixed with cumulative `stats.progress_bytes`). */
+  lastCheckedBytes: number;
+  lastProgressAt: number;
+  /** Count of confirmed piece-checksum failures since the last verified piece progress. */
+  badPieceEvents: number;
+  /** Highest aggregate `peer_stats.peers[*].counters.errors` already accounted for. */
+  observedPeerErrors: number;
+};
+
+export function createPoisonSwarmState(now = Date.now()): PoisonSwarmState {
+  return {
+    liveInitialized: false,
+    lastCheckedBytes: 0,
+    lastProgressAt: now,
+    badPieceEvents: 0,
+    observedPeerErrors: 0,
+  };
+}
+
+/**
+ * Matches torrent-scoped checksum failure logs emitted by `librqbit::torrent_state::live`:
+ * `WARN librqbit::torrent_state::live: checksum for piece=3 did not validate. disconnecting peer. id=0 info_hash=<40hex> ...`
+ * Returns `null` when a log line carries neither `info_hash` nor `id` so unrelated concurrent jobs are never blamed.
+ */
+export function parseScopedPieceVerifyLog(line: string): { rqbitId?: number; infoHash?: string } | null {
+  if (!SCOPED_PIECE_VERIFY_LOG_RE.test(line)) return null;
+  const hashMatch = /\binfo_hash=([0-9a-f]{40})\b/i.exec(line);
+  const idMatch = /\bid=(\d+)\b/.exec(line);
+  const infoHash = hashMatch ? hashMatch[1]!.toLowerCase() : undefined;
+  const rqbitId = idMatch ? Number.parseInt(idMatch[1]!, 10) : undefined;
+  if (infoHash === undefined && (rqbitId === undefined || !Number.isInteger(rqbitId))) return null;
+  return {
+    ...(rqbitId !== undefined && Number.isInteger(rqbitId) ? { rqbitId } : {}),
+    ...(infoHash !== undefined ? { infoHash } : {}),
+  };
+}
+
+/**
+ * Pure per-tick poison-swarm evaluator.
+ * - Ignores non-live states (e.g. `initializing` during resume hash-check) so cumulative `progress_bytes`
+ *   never poisons session-only `downloaded_and_checked_bytes`.
+ * - Never treats raw in-flight bytes (`fetched_bytes - downloaded_and_checked_bytes`) as a bad piece.
+ * - Resets `badPieceEvents` whenever new verified bytes arrive.
+ * - Triggers `shouldFail` only on confirmed verification failure evidence (`badPieceEvents`) combined with stall / dead peers,
+ *   or requests a `peer_stats` error-counter lookup when all peers are dead and stalled with unverified fetched bytes.
+ */
+export function evaluatePoisonSwarmTick(
+  state: PoisonSwarmState,
+  input: { statsState: string; live: RqbitLiveStats | null; totalBytes: number; now: number; stallMs: number },
+): { shouldFail: boolean; shouldCheckPeerErrors: boolean } {
+  if (input.statsState !== "live" || !input.live) {
+    return { shouldFail: false, shouldCheckPeerErrors: false };
+  }
+  const checkedBytes = input.live.snapshot.downloaded_and_checked_bytes;
+  if (!state.liveInitialized) {
+    state.liveInitialized = true;
+    state.lastCheckedBytes = checkedBytes;
+    state.lastProgressAt = input.now;
+    return { shouldFail: false, shouldCheckPeerErrors: false };
+  }
+  if (checkedBytes > state.lastCheckedBytes) {
+    state.lastCheckedBytes = checkedBytes;
+    state.lastProgressAt = input.now;
+    state.badPieceEvents = 0;
+    return { shouldFail: false, shouldCheckPeerErrors: false };
+  }
+
+  const peerStats = input.live.snapshot.peer_stats;
+  const noLivePeers = peerStats.live === 0 && peerStats.dead > 0;
+  const noActivePeers = noLivePeers && peerStats.connecting === 0 && peerStats.queued === 0;
+  const stalledMs = input.now - state.lastProgressAt;
+
+  if (state.badPieceEvents >= 1 && (noActivePeers || (noLivePeers && stalledMs >= input.stallMs))) {
+    return { shouldFail: true, shouldCheckPeerErrors: false };
+  }
+  if (state.badPieceEvents >= 3 && stalledMs >= input.stallMs) {
+    return { shouldFail: true, shouldCheckPeerErrors: false };
+  }
+
+  const unverifiedFetched = input.live.snapshot.fetched_bytes > checkedBytes;
+  if (noLivePeers && stalledMs >= input.stallMs && checkedBytes < input.totalBytes && unverifiedFetched) {
+    return { shouldFail: false, shouldCheckPeerErrors: true };
+  }
+  return { shouldFail: false, shouldCheckPeerErrors: false };
+}
+
 type TrackedJob = {
   jobId: string;
   infoHash: string;
@@ -52,16 +142,15 @@ type TrackedJob = {
   /** For `seed()`: total selected bytes used to evaluate upload ratio. */
   seedTargetBytes?: number;
   seedRatio?: number;
-  /** Poison-swarm detection counters. */
-  lastCheckedBytes: number;
-  lastProgressAt: number;
-  badPieceEvents: number;
-  wastedBytesHighWater: number;
+  /** Poison-swarm detection state. */
+  poison: PoisonSwarmState;
 };
 
 const DEFAULT_IDLE_UNLOAD_MS = 60_000;
 const DEFAULT_POLL_MS = 250;
-const PIECE_HASH_LOG_RE = /(?:hash\s*(?:mismatch|does not match|check\s*failed)|invalid\s+piece|corrupt\s+piece|piece\s+\d+.*(?:hash|corrupt|mismatch))/i;
+const LOOPBACK_POISON_STALL_MS = 2_500;
+const PUBLIC_POISON_STALL_MS = 15_000;
+const SCOPED_PIECE_VERIFY_LOG_RE = /checksum\s+for\s+piece=\d+\s+did\s+not\s+validate\b/i;
 
 function isSafeParsedTorrent(parsed: ParsedTorrent): boolean {
   if (parsed.files.length === 0) return false;
@@ -115,7 +204,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
         return null;
       }
     }
-    return locateRqbitBinary();
+    return locateRqbit();
   }
 
   isAvailable(): boolean {
@@ -244,6 +333,11 @@ export class RqbitTransferEngine implements AcquisitionEngine {
       this.setState("running", null);
       return running;
     } catch (error) {
+      const code = (error as { code?: string } | null)?.code;
+      if (this.disposed || code === "ENGINE_STOPPED") {
+        this.setState("stopped", null);
+        throw error;
+      }
       const message = redactRqbitText(error instanceof Error ? error.message : String(error));
       this.setState("failed", message);
       throw error;
@@ -284,11 +378,16 @@ export class RqbitTransferEngine implements AcquisitionEngine {
   }
 
   private handleProcessLog(line: string): void {
-    if (!PIECE_HASH_LOG_RE.test(line)) return;
+    const match = parseScopedPieceVerifyLog(line);
+    if (!match) return;
     for (const job of this.jobs.values()) {
-      if (job.phase !== "downloading" || job.rqbitId === undefined) continue;
-      job.badPieceEvents += 1;
-      this.emitEvent({ name: "acq.pieceFailed", payload: { jobId: job.jobId, count: job.badPieceEvents } });
+      if (job.phase !== "downloading") continue;
+      const hashMatches = match.infoHash !== undefined && job.infoHash.toLowerCase() === match.infoHash;
+      const idMatches = match.infoHash === undefined && match.rqbitId !== undefined && job.rqbitId === match.rqbitId;
+      if (!hashMatches && !idMatches) continue;
+      job.poison.badPieceEvents += 1;
+      this.emitEvent({ name: "acq.pieceFailed", payload: { jobId: job.jobId, count: job.poison.badPieceEvents } });
+      return;
     }
   }
 
@@ -359,10 +458,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
           parsed,
           selected: preSelected,
           doneFiles: new Set(),
-          lastCheckedBytes: 0,
-          lastProgressAt: Date.now(),
-          badPieceEvents: 0,
-          wastedBytesHighWater: 0,
+          poison: createPoisonSwarmState(),
         };
         this.jobs.set(job.jobId, job);
         queueMicrotask(() => {
@@ -387,10 +483,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
         outputFolder,
         selected: preSelected,
         doneFiles: new Set(),
-        lastCheckedBytes: 0,
-        lastProgressAt: Date.now(),
-        badPieceEvents: 0,
-        wastedBytesHighWater: 0,
+        poison: createPoisonSwarmState(),
       };
       this.jobs.set(job.jobId, job);
       this.clearIdleTimer();
@@ -436,10 +529,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
       abort: new AbortController(),
       selected: preSelected,
       doneFiles: new Set(),
-      lastCheckedBytes: 0,
-      lastProgressAt: Date.now(),
-      badPieceEvents: 0,
-      wastedBytesHighWater: 0,
+      poison: createPoisonSwarmState(),
     };
     this.jobs.set(job.jobId, job);
     this.clearIdleTimer();
@@ -503,6 +593,11 @@ export class RqbitTransferEngine implements AcquisitionEngine {
     if (job.abort.signal.aborted || this.jobs.get(job.jobId) !== job) return;
 
     fs.mkdirSync(job.outputFolder, { recursive: true });
+    // Enter downloading phase & reset poison-swarm state BEFORE `addTorrent` so fast loopback checksum
+    // logs emitted before the HTTP response returns are attributed to this job and never wiped.
+    job.selected = chosen;
+    job.phase = "downloading";
+    job.poison = createPoisonSwarmState();
     const added = await running.client.addTorrent(
       job.parsed.sanitizedBytes,
       {
@@ -516,12 +611,6 @@ export class RqbitTransferEngine implements AcquisitionEngine {
       throw new Error("rqbit did not return a torrent id");
     }
     job.rqbitId = added.id;
-    job.selected = chosen;
-    job.phase = "downloading";
-    job.lastCheckedBytes = 0;
-    job.lastProgressAt = Date.now();
-    job.badPieceEvents = 0;
-    job.wastedBytesHighWater = 0;
     this.ensurePolling();
   }
 
@@ -544,8 +633,9 @@ export class RqbitTransferEngine implements AcquisitionEngine {
       await running.client.updateOnlyFiles(job.rqbitId, chosen);
       job.selected = chosen;
       if (job.phase === "paused") {
-        await running.client.start(job.rqbitId);
         job.phase = "downloading";
+        job.poison = createPoisonSwarmState();
+        await running.client.start(job.rqbitId);
       }
       this.ensurePolling();
     }
@@ -566,9 +656,9 @@ export class RqbitTransferEngine implements AcquisitionEngine {
     if (!job || job.rqbitId === undefined) return;
     const running = this.proc.current;
     if (!running) return;
-    await running.client.start(job.rqbitId);
     job.phase = "downloading";
-    job.lastProgressAt = Date.now();
+    job.poison = createPoisonSwarmState();
+    await running.client.start(job.rqbitId);
     this.ensurePolling();
   }
 
@@ -616,10 +706,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
       doneFiles: new Set(presentIndexes),
       seedTargetBytes: targetBytes,
       seedRatio: request.ratio,
-      lastCheckedBytes: targetBytes,
-      lastProgressAt: Date.now(),
-      badPieceEvents: 0,
-      wastedBytesHighWater: 0,
+      poison: createPoisonSwarmState(),
     };
     this.jobs.set(job.jobId, job);
     this.clearIdleTimer();
@@ -837,36 +924,30 @@ export class RqbitTransferEngine implements AcquisitionEngine {
     }
 
     // Poison-swarm / bad-piece detection:
-    // Track checked-bytes progress vs fetched bytes and peer errors so a single corrupt seed fails cleanly with PIECE_VERIFY.
-    const checkedBytes = stats.live?.snapshot.downloaded_and_checked_bytes ?? stats.progress_bytes;
-    const fetchedBytes = stats.live?.snapshot.fetched_bytes ?? 0;
-    const pieceLen = job.parsed?.pieceLength ?? 32_768;
-    if (checkedBytes > job.lastCheckedBytes) {
-      job.lastCheckedBytes = checkedBytes;
-      job.lastProgressAt = Date.now();
-    }
-    const wasted = Math.max(0, fetchedBytes - checkedBytes);
-    if (wasted >= job.wastedBytesHighWater + pieceLen) {
-      job.wastedBytesHighWater = wasted;
-      job.badPieceEvents += 1;
-      this.emitEvent({ name: "acq.pieceFailed", payload: { jobId: job.jobId, count: job.badPieceEvents } });
-    }
-
-    const peerStats = stats.live?.snapshot.peer_stats;
-    const noActivePeers = peerStats !== undefined && peerStats.live === 0 && peerStats.connecting === 0 && peerStats.queued === 0 && peerStats.dead > 0;
-    const stalledMs = Date.now() - job.lastProgressAt;
-    if (job.badPieceEvents >= 2 && (noActivePeers || stalledMs >= 2_500)) {
+    // Only evaluate when rqbit is live (never during `initializing` resume check), never treat raw in-flight
+    // chunks as bad pieces, reset on good verified progress, and require real verification failure evidence.
+    const stallMs = this.config.dht === false ? LOOPBACK_POISON_STALL_MS : PUBLIC_POISON_STALL_MS;
+    const evaluation = evaluatePoisonSwarmTick(job.poison, {
+      statsState: stats.state,
+      live: stats.live,
+      totalBytes: stats.total_bytes,
+      now: Date.now(),
+      stallMs,
+    });
+    if (evaluation.shouldFail) {
       await this.failJob(running, job, "PIECE_VERIFY", "piece hash verification failed against the torrent metadata");
       return;
     }
-    if (noActivePeers && stalledMs >= 2_500 && checkedBytes < stats.total_bytes) {
-      // Double-check peer error counters in case rqbit rejected a bad piece without logging a matching line.
+    if (evaluation.shouldCheckPeerErrors) {
+      // Fallback in case rqbit rejected a corrupt piece without emitting a matching scoped log line.
       try {
         const peerSnap = await running.client.getPeerStats(job.rqbitId!, "all");
+        if (this.jobs.get(job.jobId) !== job || job.abort.signal.aborted) return;
         const peerErrors = Object.values(peerSnap.peers ?? {}).reduce((sum, p) => sum + (p.counters?.errors ?? 0), 0);
-        if (peerErrors > 0 && (wasted > 0 || job.badPieceEvents > 0)) {
-          if (job.badPieceEvents === 0) {
-            job.badPieceEvents = 1;
+        if (peerErrors > job.poison.observedPeerErrors && peerErrors > 0) {
+          job.poison.observedPeerErrors = peerErrors;
+          if (job.poison.badPieceEvents === 0) {
+            job.poison.badPieceEvents = 1;
             this.emitEvent({ name: "acq.pieceFailed", payload: { jobId: job.jobId, count: 1 } });
           }
           await this.failJob(running, job, "PIECE_VERIFY", "piece hash verification failed against the torrent metadata");

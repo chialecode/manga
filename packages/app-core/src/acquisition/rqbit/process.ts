@@ -2,13 +2,8 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
-import path from "node:path";
-import { findWorkspaceRoot } from "../../shared/utils.ts";
+import { locateRqbit } from "../locate-rqbit.ts";
 import { RqbitClient, redactRqbitText } from "./client.ts";
-
-function electronResourcesPath(): string | undefined {
-  return (process as unknown as { resourcesPath?: string }).resourcesPath;
-}
 
 /**
  * Lazy-spawned lifecycle manager for the bundled `rqbit` binary (`v9.1.0`, Apache-2.0).
@@ -23,7 +18,6 @@ function electronResourcesPath(): string | undefined {
  *   so tests, smoke runs, and benchmarks trigger zero external traffic and zero OS firewall popups.
  */
 
-const RQBIT_EXE = process.platform === "win32" ? "rqbit.exe" : "rqbit";
 const PASS_THROUGH_ENV = ["SystemRoot", "windir", "TEMP", "TMP", "TMPDIR", "LOCALAPPDATA", "APPDATA", "USERPROFILE", "LANG"] as const;
 const HTTP_LISTEN_RE = /started HTTP API at http:\/\/(127\.0\.0\.1|\[::1\]):(\d+)/i;
 const VALID_SOCKS_RE = /^socks5h?:\/\/[^\s"'<>]+$/i;
@@ -74,33 +68,6 @@ export type RqbitProcessSettings = {
   readyTimeoutMs?: number;
 };
 
-/**
- * Locates the pinned `rqbit` executable: explicit `binaryPath`, `MANGA_RQBIT_BIN`, `MANGA_RQBIT_DIR`,
- * packaged `resources/rqbit/rqbit.exe`, or dev tool cache `dist/tools/rqbit/rqbit.exe`. Never searches PATH.
- */
-export function locateRqbitBinary(options: { binaryPath?: string; env?: NodeJS.ProcessEnv; resourcesPath?: string; cwd?: string } = {}): string | null {
-  const isFile = (file: string | undefined): string | null => {
-    if (!file?.trim()) return null;
-    try { return fs.statSync(file.trim()).isFile() ? file.trim() : null; } catch { return null; }
-  };
-  const direct = isFile(options.binaryPath);
-  if (direct) return direct;
-  const env = options.env ?? process.env;
-  const fromEnv = isFile(env.MANGA_RQBIT_BIN)
-    ?? isFile(env.MANGA_RQBIT_PATH)
-    ?? (env.MANGA_RQBIT_DIR?.trim() ? isFile(path.join(env.MANGA_RQBIT_DIR.trim(), RQBIT_EXE)) : null);
-  if (fromEnv) return fromEnv;
-  const resources = options.resourcesPath ?? electronResourcesPath();
-  if (resources) {
-    const packaged = isFile(path.join(resources, "rqbit", RQBIT_EXE)) ?? isFile(path.join(resources, RQBIT_EXE));
-    if (packaged) return packaged;
-  }
-  const dirHint = typeof import.meta?.dirname === "string" ? import.meta.dirname : undefined;
-  const root = findWorkspaceRoot(options.cwd ?? process.cwd()) ?? (dirHint ? findWorkspaceRoot(dirHint) : null);
-  if (root) return isFile(path.join(root, "dist", "tools", "rqbit", RQBIT_EXE));
-  return null;
-}
-
 /** Validates a user-supplied SOCKS5 proxy URL (`socks5://` or `socks5h://`). Returns normalized string or throws. */
 export function validateSocksUrl(raw: string | null | undefined): string | null {
   const trimmed = (raw ?? "").trim();
@@ -150,6 +117,7 @@ export class RqbitProcess {
   private child: ChildProcess | null = null;
   private running: RqbitRunning | null = null;
   private starting: Promise<RqbitRunning> | null = null;
+  private launchGen = 0;
   private stopping = false;
   private outputTail = "";
   private readonly exitListeners = new Set<(info: { code: number | null; signal: string | null; planned: boolean; tail: string }) => void>();
@@ -169,15 +137,24 @@ export class RqbitProcess {
   get isRunning(): boolean { return this.running !== null; }
   get stderrTail(): string { return this.outputTail; }
 
+  private isCancelled(gen: number): boolean {
+    return this.stopping || this.launchGen !== gen;
+  }
+
   async start(settings: RqbitProcessSettings): Promise<RqbitRunning> {
     if (this.running) return this.running;
     if (this.starting) return this.starting;
-    this.starting = this.launch(settings).finally(() => { this.starting = null; });
-    return this.starting;
+    const gen = ++this.launchGen;
+    this.stopping = false;
+    const pending = this.launch(settings, gen).finally(() => {
+      if (this.starting === pending) this.starting = null;
+    });
+    this.starting = pending;
+    return pending;
   }
 
-  private async launch(settings: RqbitProcessSettings): Promise<RqbitRunning> {
-    const binary = locateRqbitBinary({ binaryPath: settings.binaryPath, resourcesPath: settings.resourcesPath });
+  private async launch(settings: RqbitProcessSettings, gen: number): Promise<RqbitRunning> {
+    const binary = locateRqbit({ binaryPath: settings.binaryPath, resourcesPath: settings.resourcesPath });
     if (!binary) {
       throw Object.assign(new Error("rqbit binary not found (expected resources/rqbit/rqbit.exe or dist/tools/rqbit/rqbit.exe)"), { code: "ENGINE_UNAVAILABLE" });
     }
@@ -190,6 +167,9 @@ export class RqbitProcess {
     if (!disableTcpListen) {
       if (settings.listenPort === 0) {
         listenPort = await reserveFreePort(settings.listenIp === "::" ? "127.0.0.1" : (settings.listenIp ?? "127.0.0.1"));
+        if (this.isCancelled(gen)) {
+          throw Object.assign(new Error("rqbit start aborted by stop()"), { code: "ENGINE_STOPPED" });
+        }
       } else if (typeof settings.listenPort === "number" && settings.listenPort > 0 && settings.listenPort <= 65535) {
         listenPort = Math.floor(settings.listenPort);
       }
@@ -229,7 +209,9 @@ export class RqbitProcess {
     if (socksUrl) env.RQBIT_SOCKS_PROXY_URL = socksUrl;
     env.NO_COLOR = "1";
 
-    this.stopping = false;
+    if (this.isCancelled(gen)) {
+      throw Object.assign(new Error("rqbit start aborted by stop()"), { code: "ENGINE_STOPPED" });
+    }
     this.outputTail = "";
     const child = spawn(binary, args, {
       cwd: settings.defaultOutputDir,
@@ -279,6 +261,10 @@ export class RqbitProcess {
       child.stderr?.on("data", onData);
       child.once("error", (error) => finish(error));
       child.once("exit", (code, signal) => {
+        if (this.isCancelled(gen)) {
+          finish(Object.assign(new Error("rqbit start aborted by stop()"), { code: "ENGINE_STOPPED" }));
+          return;
+        }
         finish(new Error(`rqbit exited before ready (${signal ?? `code ${code}`}): ${this.outputTail.slice(-300)}`));
       });
     }).catch(async (error) => {
@@ -286,6 +272,12 @@ export class RqbitProcess {
       if (this.child === child) this.child = null;
       throw error;
     });
+
+    if (this.isCancelled(gen)) {
+      await this.terminateChild(child);
+      if (this.child === child) this.child = null;
+      throw Object.assign(new Error("rqbit start aborted by stop()"), { code: "ENGINE_STOPPED" });
+    }
 
     const client = new RqbitClient({ port, user, password });
     let version = "9.1.0";
@@ -295,14 +287,23 @@ export class RqbitProcess {
     } catch (error) {
       await this.terminateChild(child);
       if (this.child === child) this.child = null;
+      if (this.isCancelled(gen)) {
+        throw Object.assign(new Error("rqbit start aborted by stop()"), { code: "ENGINE_STOPPED" });
+      }
       throw error;
+    }
+
+    if (this.isCancelled(gen) || child.exitCode !== null || child.signalCode !== null) {
+      await this.terminateChild(child);
+      if (this.child === child) this.child = null;
+      throw Object.assign(new Error("rqbit start aborted by stop()"), { code: "ENGINE_STOPPED" });
     }
 
     const info: RqbitRunning = { pid: child.pid ?? null, port, listenPort, version, client };
     this.running = info;
 
     child.once("exit", (code, signal) => {
-      const planned = this.stopping;
+      const planned = this.stopping || this.launchGen !== gen;
       if (this.child === child) {
         this.child = null;
         this.running = null;
@@ -337,16 +338,28 @@ export class RqbitProcess {
 
   async stop(): Promise<void> {
     this.stopping = true;
-    const child = this.child;
+    this.launchGen += 1;
     this.running = null;
-    if (!child) return;
-    await this.terminateChild(child);
-    if (this.child === child) this.child = null;
+    const childAtStop = this.child;
+    if (childAtStop) {
+      await this.terminateChild(childAtStop);
+      if (this.child === childAtStop) this.child = null;
+    }
+    const pending = this.starting;
+    if (pending) {
+      await pending.catch(() => undefined);
+    }
+    const remaining = this.child;
+    if (remaining) {
+      await this.terminateChild(remaining);
+      if (this.child === remaining) this.child = null;
+    }
   }
 
   /** Immediate synchronous termination for process exit hooks where async waits cannot run. */
   killSync(): void {
     this.stopping = true;
+    this.launchGen += 1;
     this.running = null;
     const child = this.child;
     this.child = null;
