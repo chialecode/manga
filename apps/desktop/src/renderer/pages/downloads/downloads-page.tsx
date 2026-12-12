@@ -17,7 +17,7 @@ type T = Translator["t"];
  */
 export function DownloadsPage(props: {
   t: T;
-  onOpenSettings: (page: "plugins" | "library") => void;
+  onOpenSettings: (page: "library") => void;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
   /** Called when something was added to the library, so shelves show it. */
@@ -131,9 +131,8 @@ export function DownloadsPage(props: {
       <header className="downloads-head">
         <h2 id="downloads-title">{t("downloads.title")}</h2>
         <span className={`chip${engine?.running ? "" : " chip-warn"}`} data-testid="downloads-engine" data-running={engine?.running ? "yes" : "no"}>
-          {t(engine?.running ? "downloads.engine.running" : engine?.reason === "not-running" ? "downloads.engine.notRunning" : "downloads.engine.none")}
+          {t(engine?.running ? "downloads.engine.running" : "downloads.engine.none")}
         </span>
-        {engine && !engine.running ? <button type="button" className="secondary-button" data-testid="downloads-open-plugins" onClick={() => props.onOpenSettings("plugins")}>{t("downloads.openPlugins")}</button> : null}
       </header>
       <p className="detail-muted">{t("downloads.hint")}</p>
       <p className="detail-muted" data-testid="downloads-legal">{t("downloads.legal")}</p>
@@ -171,7 +170,7 @@ export function DownloadsPage(props: {
   );
 }
 
-function AddDownload(props: { t: T; paths: LibraryPathOption[]; enabled: boolean; onEnsureDefault: (mediaKind: string) => Promise<string | null>; failure: (error: CommandError) => string; onOpenSettings: (page: "plugins" | "library") => void; onError: (message: string) => void; onAdded: (job: DownloadJob) => void }) {
+function AddDownload(props: { t: T; paths: LibraryPathOption[]; enabled: boolean; onEnsureDefault: (mediaKind: string) => Promise<string | null>; failure: (error: CommandError) => string; onOpenSettings: (page: "library") => void; onError: (message: string) => void; onAdded: (job: DownloadJob) => void }) {
   const { t } = props;
   const [magnet, setMagnet] = useState("");
   const [file, setFile] = useState<{ pathHandle: string; name: string } | null>(null);

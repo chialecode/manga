@@ -35,7 +35,7 @@ test("isDocsOnlyPath allows docs, root markdown, and PR/issue templates only", (
     "packages/app-core/README.md",
     "apps/desktop/src/main/index.ts",
     "tests/fixtures/sample.md",
-    "plugins/acquisition-bt/README.md",
+    "plugins/provider-deepseek/README.md",
     "../outside.md",
   ]) {
     assert.equal(isDocsOnlyPath(codeOrConfig), false, `expected full check: ${codeOrConfig}`);

@@ -27,7 +27,7 @@ const write = (file: string, content: string | Buffer) => { fs.mkdirSync(path.di
 function fakeRoot(): string {
   const root = path.join(tmp, "root");
   fs.mkdirSync(path.join(root, "scripts", "tools"), { recursive: true });
-  for (const name of ["ffmpeg.lock.json", "silero-vad.lock.json", "gtcrn.lock.json", "speech-asr.lock.json", "subtitle-font.lock.json"]) {
+  for (const name of ["ffmpeg.lock.json", "silero-vad.lock.json", "gtcrn.lock.json", "rqbit.lock.json", "speech-asr.lock.json", "subtitle-font.lock.json"]) {
     fs.copyFileSync(path.join(repo, "scripts", "tools", name), path.join(root, "scripts", "tools", name));
   }
   for (const name of ["LICENSE", "THIRD-PARTY-NOTICES.txt"]) {
@@ -47,6 +47,9 @@ function fakeRoot(): string {
     if (!fs.existsSync(path.join(gtcrn, name))) throw new Error("the GTCRN denoiser model is not in the tool cache; run: node scripts/tools/fetch-gtcrn.mjs");
     write(path.join(root, "dist", "tools", "gtcrn", name), fs.readFileSync(path.join(gtcrn, name)));
   }
+  // Stand-in rqbit binary & Apache-2.0 licence text so staging does not copy 12 MiB on every unit test run.
+  write(path.join(root, "dist", "tools", "rqbit", "rqbit.exe"), "stand-in rqbit");
+  write(path.join(root, "dist", "tools", "rqbit", "LICENSE"), "Apache License Version 2.0\n");
   // Stand-in ASR smoke model in the local tool cache: packaging must NEVER stage ASR models into resources/.
   write(path.join(root, "dist", "tools", "asr", "sense-voice-funasr-nano-int8", "model.int8.onnx"), "stand-in-asr-model-never-bundled");
   write(path.join(root, "dist", "tools", "asr", "sense-voice-funasr-nano-int8", "tokens.txt"), "<blk> 0\n");
@@ -116,7 +119,7 @@ describe.skipIf(mediaPrerequisitesAbsent)("what a package carries", () => {
   });
 
   it("lists third-party notices whose files are in the package", () => {
-    expect(manifest.notices.map((notice) => notice.name)).toEqual(["FFmpeg", "Silero VAD", "GTCRN", "ONNX Runtime Web", "Noto Sans SC", "PDF.js", "Bundled Open-Source Dependencies"]);
+    expect(manifest.notices.map((notice) => notice.name)).toEqual(["FFmpeg", "Silero VAD", "GTCRN", "rqbit", "ONNX Runtime Web", "Noto Sans SC", "PDF.js", "Bundled Open-Source Dependencies"]);
     for (const notice of manifest.notices) {
       expect(notice.license.length, notice.name).toBeGreaterThan(0);
       expect(notice.source, notice.name).toMatch(/^https:\/\//);
@@ -232,7 +235,7 @@ describe.skipIf(mediaPrerequisitesAbsent)("packaging stops when a tool is not in
   it("names the command that fetches FFmpeg, the voice filter model, and the GTCRN denoiser model", () => {
     const empty = path.join(tmp, "empty-root");
     fs.mkdirSync(path.join(empty, "scripts", "tools"), { recursive: true });
-    for (const name of ["ffmpeg.lock.json", "silero-vad.lock.json", "gtcrn.lock.json", "subtitle-font.lock.json"]) {
+    for (const name of ["ffmpeg.lock.json", "silero-vad.lock.json", "gtcrn.lock.json", "rqbit.lock.json", "subtitle-font.lock.json"]) {
       fs.copyFileSync(path.join(repo, "scripts", "tools", name), path.join(empty, "scripts", "tools", name));
     }
     expect(() => stageBundledAssets(path.join(tmp, "out1"), { repoRoot: empty, rendererDir: renderer, buildDir: build })).toThrow(/fetch-ffmpeg\.mjs/);
@@ -248,6 +251,11 @@ describe.skipIf(mediaPrerequisitesAbsent)("packaging stops when a tool is not in
     fs.cpSync(path.join(root, "node_modules", "onnxruntime-web"), path.join(empty, "node_modules", "onnxruntime-web"), { recursive: true });
     fs.cpSync(path.join(root, "node_modules", "onnxruntime-common"), path.join(empty, "node_modules", "onnxruntime-common"), { recursive: true });
     expect(() => stageBundledAssets(path.join(tmp, "out2-gtcrn"), { repoRoot: empty, rendererDir: renderer, buildDir: build })).toThrow(/fetch-gtcrn\.mjs/);
+    // GTCRN present, rqbit absent.
+    for (const name of ["gtcrn_simple.onnx", "LICENSE"]) {
+      write(path.join(empty, "dist", "tools", "gtcrn", name), fs.readFileSync(path.join(repo, "dist", "tools", "gtcrn", name)));
+    }
+    expect(() => stageBundledAssets(path.join(tmp, "out2-rqbit"), { repoRoot: empty, rendererDir: renderer, buildDir: build })).toThrow(/fetch-rqbit\.mjs/);
   });
 
   it("stops when a worker bundle or the app window build is missing", () => {
@@ -274,7 +282,6 @@ describe("license and third-party notices compliance", () => {
       "packages/model-protocol/package.json",
       "packages/plugin-sdk/package.json",
       "packages/storage-drizzle/package.json",
-      "plugins/acquisition-bt/package.json",
     ];
     for (const rel of manifests) {
       const pkg = JSON.parse(fs.readFileSync(path.join(repo, rel), "utf8")) as { license?: string };

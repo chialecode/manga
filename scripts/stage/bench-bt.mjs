@@ -4,12 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import bencode from "bencode";
-import { addLibrary, boot, installBt, jobOf, ok, run, until, waitState } from "../../tests/helpers/acquisition-rig.ts";
+import { addLibrary, boot, jobOf, ok, run, until, waitState } from "../../tests/helpers/acquisition-rig.ts";
 import { startSwarm } from "../../tests/helpers/bt-swarm.ts";
 import { tmpDir } from "../../tests/helpers/plugin-fixtures.ts";
 
-// A download of `bytes` bytes through the BitTorrent plugin from a seed on the loopback address: the tracker and the seed run in a process of
-// their own, and nothing reaches a public tracker, the DHT or the LAN. The result is checked without trusting the engine: every piece of the
+// A download of `bytes` bytes through the built-in BitTorrent engine (rqbit) from a seed on the loopback address: the tracker and the seed run in a
+// process of their own, and nothing reaches a public tracker, the DHT or the LAN. The result is checked without trusting the engine: every piece of the
 // finished file is hashed here and compared with the torrent's own list of piece hashes.
 
 const PIECE_BYTES = 256 * 1024;
@@ -42,9 +42,8 @@ const helperTemp = () => new Set(fs.readdirSync(os.tmpdir()).filter((name) => HE
 export async function runBtBench({ bytes }) {
   const before = helperTemp();
   const swarm = await startSwarm();
-  const rig = await boot();
+  const rig = await boot({ engine: "builtin" });
   try {
-    await installBt(rig);
     const { dir, pathId } = await addLibrary(rig);
     const seeded = await swarm.seed({ id: "bench-bt", root: tmpDir(), name: "大包.bin", files: [{ path: "大包.bin", bytes }], pieceLength: PIECE_BYTES });
     const added = ok(await run(rig, "acquisition.add", { magnet: seeded.magnet, pathId, subdir: "下载" })).jobId;
@@ -65,9 +64,10 @@ export async function runBtBench({ bytes }) {
     return {
       bytes: size, pieces: checked.pieces, verifiedPieces: checked.verified, unverifiedPieces: checked.pieces - checked.verified, pieceLength: checked.pieceLength,
       sha256Matches: sha.digest("hex") === wanted, stagingLeft: left, durationMs: Math.round(durationMs), mibPerS: Math.round((bytes / 1024 / 1024 / (durationMs / 1000)) * 10) / 10,
-      counts: job.counts, engine: "webtorrent loopback",
+      counts: job.counts, engine: "rqbit loopback",
     };
   } finally {
+    await rig.app.acquisitionEngine.shutdown().catch(() => undefined);
     rig.app.close();
     await swarm.close();
     for (const name of helperTemp()) if (!before.has(name)) fs.rmSync(path.join(os.tmpdir(), name), { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });

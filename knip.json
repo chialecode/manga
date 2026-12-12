@@ -3,9 +3,9 @@
   "ignoreExportsUsedInFile": true,
   "workspaces": {
     ".": {
-      "entry": ["scripts/**/*.{mjs,ts}", "tests/helpers/acquisition-crash-child.ts", "tests/helpers/proposal-crash-child.ts", "tests/helpers/bt-swarm.mjs"],
+      "entry": ["scripts/**/*.{mjs,ts}", "tests/helpers/acquisition-crash-child.ts", "tests/helpers/proposal-crash-child.ts", "tests/helpers/bt-swarm.mjs", "tests/helpers/bt-swarm-stubs/*.mjs"],
       "project": ["scripts/**/*.{mjs,ts}", "tests/**/*.{ts,tsx,mjs}"],
-      "ignoreDependencies": ["sharp", "fflate", "@napi-rs/canvas", "@tiptap/core", "bencode", "create-torrent", "bittorrent-tracker", "webtorrent", "@electron-forge/cli", "@electron/asar", "electron", "electron-updater", "resedit", "semver"]
+      "ignoreDependencies": ["sharp", "fflate", "@napi-rs/canvas", "@tiptap/core", "bencode", "create-torrent", "@electron-forge/cli", "@electron/asar", "electron", "electron-updater", "resedit", "semver"]
     },
     "apps/desktop": {
       "entry": ["src/main/parse-worker.ts", "src/main/asr-host.ts", "vite.*.config.ts", "danmaku-define.ts"],
@@ -21,11 +21,6 @@
       "project": ["src/**/*.ts"],
       "ignore": ["src/metadata/bangumi-openapi.ts"],
       "ignoreDependencies": ["onnxruntime-web", "pdfjs-dist"]
-    },
-    "plugins/*": {
-      "entry": ["src/main.mjs", "stubs/*.mjs"],
-      "project": ["src/**/*.mjs", "stubs/*.mjs"],
-      "ignoreDependencies": ["parse-torrent", "bittorrent-tracker"]
     }
   },
   "ignoreBinaries": ["electron-forge"]

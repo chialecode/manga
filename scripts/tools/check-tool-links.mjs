@@ -18,6 +18,7 @@ export const LOCK_FILES = [
   "subtitle-font.lock.json",
   "gtcrn.lock.json",
   "speech-asr.lock.json",
+  "rqbit.lock.json",
 ];
 
 function readLock(root, name) {

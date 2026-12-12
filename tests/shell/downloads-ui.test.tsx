@@ -5,8 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createTranslator } from "@manga/i18n";
 import { DownloadsPage } from "../../apps/desktop/src/renderer/pages/downloads/downloads-page.tsx";
-import { HASH, MAGNET, addLibrary, boot, emit, engineLog, installFake, jobOf, run, stage, until, type Rig } from "../helpers/acquisition-app.ts";
-import { FAKE_ENGINE_ID } from "../helpers/fake-engine.ts";
+import { HASH, MAGNET, addLibrary, boot, emit, engineLog, jobOf, stage, until, type Rig } from "../helpers/acquisition-app.ts";
 import { bridgeToApp } from "../helpers/ui-host.ts";
 
 const i18n = createTranslator("zh-CN");
@@ -20,7 +19,7 @@ const FILES = [{ path: "季卷/第1话.txt", text: chapter("第一话") }, { pat
 async function mount(options: { engine?: boolean; library?: boolean; acquisition?: Parameters<typeof boot>[0] extends infer O ? (O extends { acquisition?: infer A } ? A : never) : never } = {}) {
   const rig = await boot({ acquisition: options.acquisition });
   rigs.push(rig);
-  if (options.engine !== false) await installFake(rig);
+  if (options.engine === false) rig.fake!.available = false;
   const library = options.library === false ? null : await addLibrary(rig);
   const queue: string[] = [];
   const pick = vi.fn(async () => { const next = queue.shift(); return next ? { pathHandle: rig.app.registerPath("file", next), name: path.basename(next), mode: "file" as const } : null; });
@@ -53,21 +52,22 @@ async function metadata(h: Mounted, jobId: string, n: number) {
 }
 
 describe("the downloads page", () => {
-  it("says there is no engine and offers nothing to start until one is installed and a library path exists", async () => {
+  it("says when the built-in engine is missing and offers nothing to start until a library path exists", async () => {
     const h = await mount({ engine: false, library: false });
-    expect(text("downloads-engine")).toContain("还没有下载引擎");
+    expect(text("downloads-engine")).toContain("文件不完整");
     expect((screen.getByTestId("downloads-add-submit") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByTestId("downloads-open-plugins")).toBeNull();
     expect(text("downloads-add-no-path")).toContain("添加一个路径");
     expect(text("downloads-empty")).toContain("还没有下载");
     expect(text("downloads-legal")).toContain("有权获取");
-    click("downloads-open-plugins");
-    expect(h.openSettings).toHaveBeenCalledWith("plugins");
+    click("downloads-open-library");
+    expect(h.openSettings).toHaveBeenCalledWith("library");
     expect(h.errors).toEqual([]);
   });
 
   it("adds a download from a magnet link, lists the torrent's files for choosing, and downloads only those chosen", async () => {
     const h = await mount();
-    expect(text("downloads-engine")).toContain("下载引擎在运行");
+    expect(text("downloads-engine")).toContain("下载引擎可用");
     const jobId = await addByMagnet(h, 1);
     expect(text(`download-${jobId}-state`)).toBe("获取文件列表");
     expect(text(`download-${jobId}-name`)).toContain("正在获取文件列表");
@@ -153,25 +153,22 @@ describe("the downloads page", () => {
     expect(fs.existsSync(h.rig.app.acquisition.stagingOf(jobId))).toBe(false);
   });
 
-  it("says why a download waits while the engine is off, and keeps resume off until it is back", async () => {
+  it("says why a download waits when the engine ends unexpectedly, and continues when it runs again", async () => {
     const h = await mount();
     const jobId = await addByMagnet(h, 5);
     await metadata(h, jobId, 5);
     click(`download-${jobId}-start`);
     await waitFor(() => expect(text(`download-${jobId}-state`)).toBe("下载中"));
-    await run(h.rig, "plugin.disable", { pluginId: FAKE_ENGINE_ID });
+    h.rig.fake!.crash();
     await waitFor(() => expect(text(`download-${jobId}-state`)).toBe("已暂停"));
-    expect(text(`download-${jobId}-paused`)).toContain("下载引擎暂时不可用");
-    await waitFor(() => expect(text("downloads-engine")).toContain("没有在运行"));
-    expect((screen.getByTestId(`download-${jobId}-resume`) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByTestId("downloads-add-submit") as HTMLButtonElement).disabled).toBe(true);
-    await run(h.rig, "plugin.enable", { pluginId: FAKE_ENGINE_ID });
+    expect(text(`download-${jobId}-paused`)).toContain("下载引擎暂时停了");
+    h.rig.fake!.revive();
     await waitFor(() => expect(text(`download-${jobId}-state`)).toBe("下载中"), { timeout: 15_000 });
     expect((await jobOf(h.rig, jobId)).pausedReason).toBeNull();
-    await until(() => text("downloads-engine"), (value) => value.includes("在运行"), 10_000, "the engine chip");
+    expect(text("downloads-engine")).toContain("下载引擎可用");
   });
 
-  it("turns the refusals of the host into sentences, and takes a torrent file in place of a link", async () => {
+  it("turns the refusals of the host into sentences (including pure BT v2), and takes a torrent file in place of a link", async () => {
     const h = await mount();
     fireEvent.change(screen.getByTestId("downloads-add-magnet"), { target: { value: "https://example.invalid/not-a-torrent" } });
     fireEvent.change(screen.getByTestId("downloads-add-subdir"), { target: { value: "../outside" } });
@@ -180,6 +177,9 @@ describe("the downloads page", () => {
     fireEvent.change(screen.getByTestId("downloads-add-subdir"), { target: { value: "" } });
     click("downloads-add-submit");
     await waitFor(() => expect(h.errors.at(-1)).toBe("这不是可用的磁力链接或种子文件。"));
+    fireEvent.change(screen.getByTestId("downloads-add-magnet"), { target: { value: `magnet:?xt=urn:btmh:1220${"d".repeat(64)}&dn=v2` } });
+    click("downloads-add-submit");
+    await waitFor(() => expect(h.errors.at(-1)).toContain("BitTorrent v2"));
     const torrent = path.join(h.library!.dir, "..", `fake-${Date.now()}.torrent`);
     fs.writeFileSync(torrent, "d4:infod4:name1:xee");
     h.offerFile(torrent);

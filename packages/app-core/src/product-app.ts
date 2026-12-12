@@ -68,6 +68,9 @@ import { NetworkBroker, type BrokerOptions } from "./net/broker.ts";
 import { ScanService } from "./library-scan/service.ts";
 import { checkOpenable, inLibrarySql, resourcesListed } from "./library-locations.ts";
 import { AcquisitionService, type AcquisitionOptions } from "./acquisition/service.ts";
+import type { AcquisitionEngine } from "./acquisition/engine-port.ts";
+import { createBuiltinAcquisitionEngine } from "./acquisition/builtin-engine.ts";
+import { locateRqbit } from "./acquisition/locate-rqbit.ts";
 import { DandanClient, type DandanClientOptions } from "./danmaku/client.ts";
 import type { DandanCredentials } from "./danmaku/sign.ts";
 import { DanmakuService } from "./danmaku/service.ts";
@@ -150,8 +153,12 @@ export type ProductAppOptions = LaunchRequest & {
    * renderer), the API origin, and for tests the transport switches. Without credentials of its own or built-in ones, danmaku says so and sends nothing.
    */
   danmaku?: { credentials?: DandanCredentials | null; origin?: string; client?: Partial<Pick<DandanClientOptions, "allowHttp" | "extraRedirectHosts" | "timeoutMs" | "now">>; now?: () => number };
-  /** Acquisition (ACQ-01—03): the network an engine may use (tests keep it to the loopback), the free-space probe, and a hook that stops a publish where a crash would. */
-  acquisition?: Pick<AcquisitionOptions, "network" | "freeBytes" | "forceCopy" | "fault" | "progressPersistMs" | "progressNoticeMs">;
+  /**
+   * Acquisition (ACQ-01—03, A-160): the network the built-in engine may use (tests keep it to the loopback), where its executable is (found next to the
+   * application or in the development tool cache otherwise), the free-space probe, a hook that stops a publish where a crash would, and for tests an engine
+   * that stands in for the built-in one.
+   */
+  acquisition?: Pick<AcquisitionOptions, "network" | "freeBytes" | "forceCopy" | "fault" | "progressPersistMs" | "progressNoticeMs"> & { engine?: AcquisitionEngine; rqbitPath?: string | null };
   /** Release update service configuration (计划 4.3, 4.4). */
   update?: Partial<Omit<UpdateServiceOptions, "store" | "layout" | "buildInfo" | "log" | "notify">>;
   /** Hold a non-cancellable write barrier for the given duration in ms (for testing AT-158 `--quit-for-update` timeout). */
@@ -210,6 +217,8 @@ export class MangaProductApp {
   readonly speech: SpeechService;
   readonly pluginRuntime: PluginRuntime;
   readonly acquisition: AcquisitionService;
+  /** The BitTorrent engine built into the application (A-160): a managed `rqbit` process started on demand. */
+  readonly acquisitionEngine: AcquisitionEngine;
   private readonly vadEngine: VadEngine;
   readonly onlineProviders: OnlineProvider[];
   private readonly noticeListeners = new Set<(notice: AppNotice) => void>();
@@ -356,9 +365,16 @@ export class MangaProductApp {
     // The application itself is the credential host, so a changed key is read afresh.
     this.speech = new SpeechService(this, () => { const settings = readRecordingSettings(this.store); return { connectionId: settings.speechConnectionId, voice: settings.speechVoice }; });
     this.scan = new ScanService({ store: this.store, host: scanHost(this) });
+    const { engine: injectedEngine, rqbitPath, ...acquisitionOptions } = options.acquisition ?? {};
+    const acquisitionStaging = path.join(this.layout.partitions.cache, "acquisition");
+    this.acquisitionEngine = injectedEngine ?? createBuiltinAcquisitionEngine({
+      executablePath: rqbitPath !== undefined ? rqbitPath : locateRqbit({ resourcesPath: options.resourcesPath }),
+      stagingRoot: acquisitionStaging,
+      ...(acquisitionOptions.network ? { network: acquisitionOptions.network } : {}),
+    });
     this.acquisition = new AcquisitionService({
-      store: this.store, plugins: this.plugins, runtime: this.pluginRuntime, scan: this.scan, stagingRoot: path.join(this.layout.partitions.cache, "acquisition"), legacyStagingRoot: path.join(this.layout.partitions.downloads, "acquisition"),
-      notify: (topic, payload) => this.notify(topic, payload), ...options.acquisition,
+      store: this.store, engine: this.acquisitionEngine, scan: this.scan, stagingRoot: acquisitionStaging, legacyStagingRoot: path.join(this.layout.partitions.downloads, "acquisition"),
+      notify: (topic, payload) => this.notify(topic, payload), ...acquisitionOptions,
     });
     if (this.store.migration) {
       this.log.record({ actorKind: "system", category: "backup", action: "migration", summaryKey: "log.migration", summaryParams: { from: this.store.migration.from, to: this.store.migration.to, covers: this.store.migration.coversImported }, outcome: "ok" });
@@ -746,6 +762,7 @@ export class MangaProductApp {
     for (const timer of this.mediaSweepTimers.splice(0)) clearTimeout(timer);
     this.scan.dispose();
     this.acquisition.dispose();
+    void this.acquisitionEngine.shutdown().catch(() => undefined);
     void this.roughcuts.dispose();
     this.drafts.close();
     this.semantic.close();
@@ -1260,8 +1277,8 @@ export class MangaProductApp {
       },
       sessions,
       runs,
-      // What an enabled plugin turns on is offered only while the plugin feature itself is on.
-      uiFacets: [...this.uiFacets, ...(this.uiFacets.has("plugins") ? [...this.plugins.facets()].filter((facet) => facet !== "acquisition" || this.featureEnabled("acquisition")) : [])],
+      // What an enabled plugin turns on is offered only while the plugin feature itself is on. The downloads page belongs to the built-in download module (A-160).
+      uiFacets: [...this.uiFacets, ...(this.uiFacets.has("plugins") ? [...this.plugins.facets()].filter((facet) => facet !== "acquisition") : [])],
       layout: this.publicLayout(),
       aiSkipped: this.store.getMeta("aiSkipped") === "1",
       restartRequired: this.sealed,

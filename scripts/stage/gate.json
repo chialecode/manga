@@ -77,8 +77,10 @@
       "scripts/desktop-assets.ts",
       "scripts/desktop-plugins.ts",
       "scripts/tools/fetch-gtcrn.mjs",
+      "scripts/tools/fetch-rqbit.mjs",
       "scripts/tools/fetch-speech-asr.mjs",
       "scripts/tools/gtcrn.lock.json",
+      "scripts/tools/rqbit.lock.json",
       "scripts/tools/speech-asr.lock.json",
       "scripts/pack-plugin.mjs",
       "scripts/verify-electron-sqlite.mjs",
@@ -844,8 +846,9 @@
     "pluginSteps": [
       "offered-not-installed",
       "nothing-installed-by-itself",
+      "downloads-built-in-without-plugin",
       "install-dialog",
-      "installed-and-running",
+      "installed-and-enabled",
       "library-path",
       "downloads-page-engine-running",
       "job-added-from-magnet",
@@ -856,12 +859,16 @@
       "no-staging-left",
       "magnet-secret-never-shown-or-logged",
       "disabled-from-the-page",
-      "enabled-again"
+      "enabled-again",
+      "module-off-stops-engine",
+      "module-on-again"
     ],
     "assets": [
       "gtcrn-model",
       "gtcrn-license",
-      "asr-host"
+      "asr-host",
+      "rqbit",
+      "rqbit-license"
     ]
   },
   "optionalSamplePhases": {
@@ -2089,11 +2096,11 @@
       "id": "AT-42-install-later-download",
       "kind": "automated",
       "tests": [
-        "^downloads through the BitTorrent plugin, on a swarm that lives on the loopback address holds a transfer while the plugin is off or gone",
+        "^downloads through the built-in BitTorrent engine, on a swarm that lives on the loopback address holds a transfer while the download module is off",
         "^what a plugin turns on ",
         "^the downloads page ",
         "^uninstalling keeps what the plugin kept, until the person says otherwise ",
-        "^downloads through the BitTorrent plugin, on a swarm that lives on the loopback address fetches the file list from a magnet link"
+        "^downloads through the built-in BitTorrent engine, on a swarm that lives on the loopback address fetches the file list from a magnet link"
       ]
     },
     {
@@ -2121,8 +2128,8 @@
       "kind": "automated",
       "tests": [
         "^pausing, stopping and the engine going away ",
-        "^downloads through the BitTorrent plugin, on a swarm that lives on the loopback address continues a transfer that was cut off by the application ending",
-        "^downloads through the BitTorrent plugin, on a swarm that lives on the loopback address holds a transfer while the plugin is off or gone",
+        "^downloads through the built-in BitTorrent engine, on a swarm that lives on the loopback address continues a transfer that was cut off by the application ending",
+        "^downloads through the built-in BitTorrent engine, on a swarm that lives on the loopback address holds a transfer while the download module is off",
         "^the BitTorrent engine on a loopback swarm continues from the data on disk"
       ]
     },
@@ -2134,7 +2141,7 @@
         "^the network broker ",
         "^private addresses ",
         "^what a download needs from the engine, and what it refuses ",
-        "^downloads through the BitTorrent plugin, on a swarm that lives on the loopback address cannot be made to write outside its folder by a torrent that names a file there"
+        "^downloads through the built-in BitTorrent engine, on a swarm that lives on the loopback address cannot be made to write outside its folder by a torrent that names a file there"
       ]
     },
     {
@@ -2151,7 +2158,7 @@
       "id": "AT-56-bt-swarm",
       "kind": "automated",
       "tests": [
-        "^downloads through the BitTorrent plugin, on a swarm that lives on the loopback address ",
+        "^downloads through the built-in BitTorrent engine, on a swarm that lives on the loopback address ",
         "^the BitTorrent engine on a loopback swarm ",
         "^sharing a finished download "
       ]

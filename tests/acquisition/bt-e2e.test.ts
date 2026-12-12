@@ -4,15 +4,15 @@ import path from "node:path";
 import bencode from "bencode";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AcquisitionJobView } from "../../packages/app-core/src/acquisition/service.ts";
-import { addLibrary, boot, fails, installBt, jobOf, ok, run, until, waitState, type Rig } from "../helpers/acquisition-app.ts";
+import { addLibrary, boot, fails, jobOf, ok, run, until, waitState, type Rig } from "../helpers/acquisition-app.ts";
 import { startSwarm, type Seeded, type Swarm } from "../helpers/bt-swarm.ts";
 import { tmpDir } from "../helpers/plugin-fixtures.ts";
+import { mediaPrerequisitesAbsent } from "../helpers/prerequisites.ts";
 
-const BT_ID = "manga.acquisition-bt";
 const closers: Array<() => unknown> = [];
 afterEach(async () => { while (closers.length) { try { await closers.pop()!(); } catch { /* closed already */ } } });
 const swarm = async (): Promise<Swarm> => { const s = await startSwarm(); closers.push(() => s.close()); return s; };
-const start = async (options: Parameters<typeof boot>[0] & { reopen?: boolean } = {}) => { const rig = await boot(options); closers.push(() => rig.app.close()); if (!options.reopen) await installBt(rig); return rig; };
+const start = async (options: Parameters<typeof boot>[0] & { reopen?: boolean } = {}) => { const rig = await boot({ ...options, engine: "builtin" }); closers.push(() => rig.app.close()); return rig; };
 
 const chapter = (title: string) => `${title}\n\n${"这是用于 BitTorrent 下载测试的一段合成文字。".repeat(300)}\n`;
 const BOOKS = [{ path: "第1话.txt", text: chapter("第一话") }, { path: "第2话.txt", text: chapter("第二话") }, { path: "第3话.txt", text: chapter("第三话") }];
@@ -23,7 +23,7 @@ const select = async (ctx: Rig, jobId: string, indexes: number[]) => ok<{ job: A
 const sha = (file: string) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 const downloaded = (job: AcquisitionJobView) => job.state === "downloading" && job.downloadedBytes > 0;
 
-describe("downloads through the BitTorrent plugin, on a swarm that lives on the loopback address", () => {
+describe.skipIf(mediaPrerequisitesAbsent)("downloads through the built-in BitTorrent engine, on a swarm that lives on the loopback address", () => {
   it("fetches the file list from a magnet link, downloads only the files chosen, and puts them into the library as resources", async () => {
     const s = await swarm();
     const ctx = await start();
@@ -41,8 +41,8 @@ describe("downloads through the BitTorrent plugin, on a swarm that lives on the 
     for (const [at, entry] of [[0, "第1话.txt"], [2, "第3话.txt"]] as const) expect(sha(path.join(dir, "下载", "季卷", entry))).toBe(seeded.files[at]!.sha256);
     expect(fs.existsSync(path.join(ctx.app.acquisition.stagingOf(jobId), "data"))).toBe(false);
     expect((ctx.app.store.sqlite.prepare("SELECT COUNT(*) AS n FROM resources").get() as { n: number }).n).toBe(2);
-    // The job's engine is idle again, and the engine process is the one the plugin runtime started.
-    expect(((await ctx.app.pluginRuntime.call(BT_ID, "engine.status", {}, { timeoutMs: 5000 })) as { jobs: unknown[] }).jobs).toEqual([]);
+    // The built-in engine is idle again: no active job remains.
+    expect((await ctx.app.acquisitionEngine.status()).jobs).toEqual([]);
   }, 90_000);
 
   it("takes a torrent file the person chose, as well as a magnet link", async () => {
@@ -78,7 +78,7 @@ describe("downloads through the BitTorrent plugin, on a swarm that lives on the 
     expect(sha(path.join(dir, "下载", "大卷.bin"))).toBe(seeded.files[0]!.sha256);
   }, 120_000);
 
-  it("holds a transfer while the plugin is off or gone, and carries on when it is back; what was imported stays (AT-42)", async () => {
+  it("holds a transfer while the download module is off, stops the engine, and carries on when it is back; what was imported stays (AT-42)", async () => {
     const s = await swarm();
     const ctx = await start();
     const { dir, pathId } = await addLibrary(ctx);
@@ -93,18 +93,18 @@ describe("downloads through the BitTorrent plugin, on a swarm that lives on the 
     await waitState(ctx, two, ["choosing"]);
     await select(ctx, two, [0]);
     await until(() => jobOf(ctx, two), downloaded, 40_000, "the transfer to start");
-    // Turned off: the job waits and says why.
-    ok(await run(ctx, "plugin.disable", { pluginId: BT_ID }));
-    expect(await waitState(ctx, two, ["paused"])).toMatchObject({ pausedReason: "engine" });
+    // Module switched off: the job waits, the engine process stops, and what was imported stays untouched.
+    ok(await run(ctx, "settings.setModule", { featureId: "acquisition", enabled: false }));
+    await until(() => ctx.app.store.sqlite.prepare("SELECT state, paused_reason AS reason FROM acquisition_jobs WHERE id = ?").get(two) as { state: string; reason: string }, (row) => row.state === "paused" && row.reason === "engine", 15_000, "the job to pause when module turns off");
+    await until(() => ctx.app.acquisitionEngine.state().state, (state) => state !== "running", 15_000, "the built-in engine to stop");
+    expect(walk(dir).sort()).toEqual(["下载/季卷/第1话.txt"]);
+    const importedRow = ctx.app.store.sqlite.prepare("SELECT resource_id FROM acquisition_entries WHERE job_id = ? AND idx = 0").get(one) as { resource_id: string | null };
+    expect(importedRow.resource_id).toBeTruthy();
+    expect(ctx.app.store.sqlite.prepare("SELECT id FROM resources WHERE id = ?").get(importedRow.resource_id)).toBeTruthy();
     await s.throttle(0);
-    ok(await run(ctx, "plugin.enable", { pluginId: BT_ID }));
+    ok(await run(ctx, "settings.setModule", { featureId: "acquisition", enabled: true }));
     expect(await waitState(ctx, two, ["done", "failed"], 60_000)).toMatchObject({ state: "done" });
-    // Removed altogether: what was published and imported is untouched.
-    ok(await run(ctx, "plugin.uninstall", { pluginId: BT_ID, deleteData: true }));
     expect(walk(dir).sort()).toEqual(["下载/大卷.bin", "下载/季卷/第1话.txt"]);
-    expect((await jobOf(ctx, one)).entries![0]!.resourceId).toBeTruthy();
-    expect(ctx.app.store.sqlite.prepare("SELECT id FROM resources WHERE id = ?").get((await jobOf(ctx, one)).entries![0]!.resourceId)).toBeTruthy();
-    expect(ok<{ engine: { available: boolean } }>(await run(ctx, "acquisition.list", {})).engine.available).toBe(false);
   }, 150_000);
 
   it("fails a job whose source serves a piece that does not match the torrent's hash, and publishes nothing", async () => {

@@ -258,12 +258,15 @@ async function runDetachedWindowsInstaller(input: { installerPath: string; mode:
       });
     }
     setTimeout(() => {
-      destroyWindowTray();
-      instanceControl.cleanupInstanceFiles();
-      asrService.dispose();
-      appService?.close();
-      appService = undefined;
-      app.exit(0);
+      void (async () => {
+        destroyWindowTray();
+        instanceControl.cleanupInstanceFiles();
+        asrService.dispose();
+        await appService?.acquisitionEngine.shutdown().catch(() => undefined);
+        appService?.close();
+        appService = undefined;
+        app.exit(0);
+      })();
     }, 60).unref?.();
   } else if (layout.writable) {
     clearUpdateRestartMarker(layout.partitions.runtime);
@@ -628,6 +631,7 @@ if (!quitForUpdateFlag) void app.whenReady().then(async () => {
       console.error(error);
       destroyWindowTray();
       asrService.dispose();
+      await appService?.acquisitionEngine.shutdown().catch(() => undefined);
       appService?.close();
       app.exit(1);
     }
@@ -648,6 +652,7 @@ app.on("window-all-closed", () => {
   void (async () => {
     try {
       asrService.dispose();
+      await appService?.acquisitionEngine.shutdown().catch(() => undefined);
       appService?.close();
     } finally {
       instanceControl.cleanupInstanceFiles();

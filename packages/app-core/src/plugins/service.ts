@@ -5,6 +5,7 @@ import { strToU8, zipSync } from "fflate";
 import { MangaError, parseProviderFile, type ProviderFile, PLUGIN_PERMISSIONS, PluginManifestSchema, PluginSignatureSchema, type PluginFacet, type PluginManifest, type PluginPermission, type PluginSlot, type PluginTrust } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import { writeExportFile } from "../creative/export-file.ts";
+import { LEGACY_BT_PLUGIN_ID } from "../acquisition/engine-port.ts";
 import { PLUGIN_LIMITS, compareVersions, fileHashes, fingerprintOf, rawPublicKey, readPluginPackage, refuse, safePayloadName, signatureHolds, type PluginParts } from "./package.ts";
 import type { PluginRunInfo, PluginRuntime } from "./runtime.ts";
 import { TrustStore } from "./trust.ts";
@@ -528,9 +529,27 @@ export class PluginService {
 
   // ----------------------------------------------------------------------------------------------------- application use
 
+  /**
+   * Retires the legacy first-party BitTorrent plugin (`manga.acquisition-bt`) now that BitTorrent downloading is a
+   * built-in module (A-160). Only removes plugin registry rows and unpacked plugin code; download jobs, staging data,
+   * and library files are untouched.
+   */
+  private retireLegacyPlugins(): void {
+    const legacyId = LEGACY_BT_PLUGIN_ID;
+    const row = this.sqlite.prepare("SELECT id FROM plugins WHERE id = ?").get(legacyId) as { id: string } | undefined;
+    const versions = this.sqlite.prepare("SELECT COUNT(*) AS n FROM plugin_versions WHERE plugin_id = ?").get(legacyId) as { n: number };
+    if (!row && versions.n === 0) return;
+    this.sqlite.transaction(() => {
+      this.sqlite.prepare("DELETE FROM plugins WHERE id = ?").run(legacyId);
+      this.sqlite.prepare("DELETE FROM plugin_versions WHERE plugin_id = ?").run(legacyId);
+    })();
+    fs.rmSync(path.join(this.o.pluginsDir, legacyId), { recursive: true, force: true });
+  }
+
   /** Starts what the person had enabled, when the application starts. A plugin that cannot start stays recorded with the reason and does not stop the rest. */
   restore(): Promise<void> {
     return this.serialize(async () => {
+      this.retireLegacyPlugins();
       // Declarative provider files are warmed first so model providers are ready without waiting on executable worker startup.
       this.providerFilesEnabled();
       for (const row of this.sqlite.prepare("SELECT * FROM plugins WHERE enabled = 1").all() as Row[]) {

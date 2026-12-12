@@ -1,10 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { HASH, MAGNET, addLibrary, boot, emit, installFake, jobOf, ok, run, stage, waitState, type Rig } from "../helpers/acquisition-app.ts";
+import { HASH, MAGNET, addLibrary, boot, emit, jobOf, ok, run, stage, waitState, type Rig } from "../helpers/acquisition-app.ts";
 import { startEngine, type Engine } from "../helpers/bt-engine.ts";
 import { startSwarm, type Swarm } from "../helpers/bt-swarm.ts";
 import { tmpDir } from "../helpers/plugin-fixtures.ts";
+import { mediaPrerequisitesAbsent } from "../helpers/prerequisites.ts";
 
 const rigs: Rig[] = [];
 const closers: Array<() => Promise<unknown>> = [];
@@ -19,7 +20,6 @@ describe("Acquisition & BtEngine regressions (A-03, A-23)", () => {
   it("A-03: publish conflict exhaustion preserves staged file, throws PUBLISH_CONFLICT, and evicts settled chains", async () => {
     const ctx = await boot();
     rigs.push(ctx);
-    await installFake(ctx);
     const { pathId, dir } = await addLibrary(ctx);
     const added = ok<{ jobId: string }>(await run(ctx, "acquisition.add", { magnet: MAGNET(HASH(91)), pathId, subdir: "冲突目录" }));
     const fileText = "测试正文内容用于冲突保护验证。".repeat(20);
@@ -52,7 +52,7 @@ describe("Acquisition & BtEngine regressions (A-03, A-23)", () => {
     expect(((ctx.app.acquisition as unknown as { chains: Map<string, Promise<unknown>> }).chains).has(added.jobId)).toBe(false);
   });
 
-  it("A-23: BtEngine defers acq.verifying on already-downloaded select and refuses select after verification starts", async () => {
+  it.skipIf(mediaPrerequisitesAbsent)("A-23: BtEngine defers acq.verifying on already-downloaded select and refuses select after verification starts", async () => {
     const s: Swarm = await startSwarm();
     closers.push(() => s.close());
     const e: Engine = await startEngine();

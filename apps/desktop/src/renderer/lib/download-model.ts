@@ -45,12 +45,12 @@ export type DownloadJob = {
   entries?: DownloadEntry[];
 };
 
-export type DownloadEngine = { available: boolean; running: boolean; pluginId: string | null; reason: "no-plugin" | "not-running" | null };
+export type DownloadEngine = { available: boolean; running: boolean; engineId: string; state: string; reason: "no-engine" | null };
 export type DownloadList = { engine: DownloadEngine; jobs: DownloadJob[] };
 export type LibraryPathOption = { id: string; path: string; mediaKind: string; reachable: boolean };
 
-const ERROR_CODES = ["PATH_ESCAPE", "INVALID_SOURCE", "PIECE_VERIFY", "QUOTA_EXCEEDED", "DISK_FULL", "WRITE_DENIED", "LOCATION_UNAVAILABLE", "RESUME_INCOMPATIBLE", "STAGED_MISSING", "STAGED_CHANGED", "PUBLISH_CONFLICT", "COPY_MISMATCH", "PUBLISH_FAILED", "SCAN_FAILED", "IMPORT_FAILED", "ENGINE", "ENGINE_UNAVAILABLE"];
-const REASONS = ["source", "duplicate", "subdir", "state", "index", "seed-impossible", "no-plugin", "not-running", "path-unreachable"];
+const ERROR_CODES = ["PATH_ESCAPE", "INVALID_SOURCE", "METADATA_TIMEOUT", "PIECE_VERIFY", "QUOTA_EXCEEDED", "DISK_FULL", "WRITE_DENIED", "LOCATION_UNAVAILABLE", "RESUME_INCOMPATIBLE", "STAGED_MISSING", "STAGED_CHANGED", "PUBLISH_CONFLICT", "COPY_MISMATCH", "PUBLISH_FAILED", "SCAN_FAILED", "IMPORT_FAILED", "ENGINE", "ENGINE_UNAVAILABLE"];
+const REASONS = ["source", "duplicate", "subdir", "state", "index", "seed-impossible", "no-engine", "not-running", "path-unreachable", "bt-v2"];
 
 /** The sentence for why a job stopped; the engine's own message is shown only where the sentence has a place for it. */
 export function errorKey(code: string): MessageKey {
