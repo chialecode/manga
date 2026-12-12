@@ -132,7 +132,7 @@ describe("where a new installation keeps things (AT-148)", () => {
     expect(() => resolveLaunchLayout({ channel: "test", documentsDir: machine.documents })).toThrow(/isolated profile root/);
   });
 
-  it("isolates test installation identities under manga-test and manga-dev-test while keeping their release/development channel (计划 4.8)", async () => {
+  it("isolates test installation identities under manga-test and manga-dev-test while keeping their release/development channel", async () => {
     // Even if a real legacy profile exists in Documents\manga\release, a test identity never touches or migrates it.
     const realOld = await oldProfile("release");
     for (const [channel, folder] of [["release", "manga-test"], ["development", "manga-dev-test"]] as const) {

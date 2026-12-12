@@ -17,6 +17,7 @@ import type { VideoService } from "./video/service.ts";
  * Whole PDFs and video clips for a model that takes them. Decided once, when the task is sent: a PDF the person put into the task goes
  * as the file, and the stretch of video asked about as a clip, only when all four conditions hold (the model's profile, the protocol and runtime, the
  * material and the spoiler range, the size and length); otherwise the text and frame pictures go as before, and the call record says why.
+ * Audio input and PDF page-range slicing are tracked in #72.
  */
 
 /** Why a richer form was not sent, or why a picture was taken again. Codes, so the record carries no words from the material. */

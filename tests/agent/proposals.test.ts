@@ -518,7 +518,7 @@ describe("AT-155 per-task opt-in tools: semantic.search & webpage.fetch", () => 
   });
 });
 
-describe("AT-171 LOOP-33 startup recovery when a proposal's module is disabled", () => {
+describe("AT-171 startup recovery when a proposal's module is disabled", () => {
   requireSamples(["video-roughcut"]);
 
   it.skipIf(mediaPrerequisitesAbsent)("marks applying proposals for disabled modules as failed ('模块已关闭') on startup and never executes them if the module is re-enabled", async () => {

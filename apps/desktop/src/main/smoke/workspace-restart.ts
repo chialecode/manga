@@ -8,13 +8,13 @@ import { hideRailIcon, railHidden, railOrder } from "./rail-walk.ts";
 import type { Observation } from "./window-walk.ts";
 
 /**
- * What a restart and an upgrade leave of the workspace, in the packaged window (AT-110, plan 4.8, 7).
+ * What a restart and an upgrade leave of the workspace, in the packaged window (AT-110).
  *
  * `prepareRestart` ends the window walk: it puts two contexts into a known shape by the same menus and clicks a person uses, waits for the saves to reach the
  * library and writes down what the window showed. `runRestartSmoke` is the next start of the same Profile and compares: the context the window was left in,
  * the tabs of each context in order with the one in front, the columns, and a reader that really opens from its restored tab. `runMigratedSmoke` starts on
  * a synthetic v11 library of the two-mode shell (tests/helpers/legacy-v11.ts), made before the application had ever seen it, and checks that the
- * conversations and the open resources are where plan 4.8 puts them.
+ * conversations and the open resources are migrated into the single workspace.
  */
 
 
@@ -256,7 +256,7 @@ export async function runRestartSmoke(input: { view: BrowserWindow; call: Call; 
 type Closing = { key: string; from: string; to: string; storedBeforeClose: string; answeredMs: number | null; closedMs: number | null; problems: string[] };
 
 /**
- * The real close of the window (AT-128, plan 4.8): it ends the restart phase, after its report is written. The layout of the context in front is changed and
+ * The real close of the window (AT-128): it ends the restart phase, after its report is written. The layout of the context in front is changed and
  * the window is closed 60 ms later, inside the page's own pause before it saves, through the window's own `close` (`apps/desktop/src/main/index.ts`): the
  * save that reaches the library is the one the close asked for. The quit that follows the last window is held so the record is written; the caller exits.
  * `runClosedSmoke` is the next start of the Profile and finds the new layout.

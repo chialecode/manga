@@ -32,7 +32,7 @@ afterEach(() => {
   while (tempDirs.length) fs.rmSync(tempDirs.pop()!, { recursive: true, force: true });
 });
 
-describe("versioning rules and build.json metadata (AT-157, 计划 4.1)", () => {
+describe("versioning rules and build.json metadata (AT-157)", () => {
   it("computes 0.1.1 when no v0.1.* tag exists and highest + 1 when tags exist, even when non-contiguous", () => {
     expect(computeNextReleaseVersion([])).toBe("0.1.1");
     expect(computeNextReleaseVersion(["", "   "])).toBe("0.1.1");

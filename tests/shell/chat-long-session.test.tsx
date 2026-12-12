@@ -167,7 +167,7 @@ describe("a long conversation's list (AT-143)", () => {
   });
 });
 
-describe("the stream of a session keeps the pages already loaded (LOOP-07)", () => {
+describe("the stream of a session keeps the pages already loaded", () => {
   /** A host holding `total` messages, the ones in `deleted` removed; it answers `session.stream` as the application does. */
   function host(total: number) {
     const deleted = new Set<string>();

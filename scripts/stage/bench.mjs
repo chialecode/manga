@@ -314,7 +314,7 @@ endSection("chat");
 // A 60 s clip cut without re-encoding, a 4 MB picture frozen for a run; the v13 move and the copy of a 500 MB profile are recorded.
 const agentMedia = await runAgentMediaBench({ clipRuns: config.bench.creative.clip60?.minSamples ?? 8, freezeRuns: config.bench.creative.freeze4mb?.minSamples ?? 20 });
 endSection("agentMedia");
-// Light open (第 7 节): cold opens of a 1080p video and of a CBZ, opens into a running light open, its memory and the full application beside it.
+// Light open: cold opens of a 1080p video and of a CBZ, opens into a running light open, its memory and the full application beside it.
 const light = packagedApp()
   ? await benchLightOpen({ appPath: path.dirname(packagedApp()), samplesRoot: path.join(root, "dist/samples/media"), runs: config.bench.light?.runs ?? 5 })
   : { ok: false, failures: ["light open is measured in the packaged application; run stage package first"], videoFirstFrameMs: [], comicFirstPageMs: [], secondOpenMs: [] };

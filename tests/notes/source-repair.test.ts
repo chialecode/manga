@@ -334,7 +334,7 @@ describe("source repair and reader state", () => {
     expect(listed.filter((row) => row.kind === "note")).toHaveLength(1);
     const projectList = (await app.call(actor, { commandId: "workspace.sessions", idempotencyKey: "iso-list-project", input: { contextId: projectId } }, grant.handle)).value as unknown as Array<{ sessionId: string }>;
     expect(projectList.map((row) => row.sessionId)).toEqual([String(inProject.value?.id)]);
-    // A project session is bound to a project that exists (C1): the identity is one project, one session, which is the project's current conversation.
+    // A project session is bound to a project that exists: the identity is one project, one session, which is the project's current conversation.
     const ghost = await app.call(actor, { commandId: "session.open", idempotencyKey: "iso-project-ghost", input: { kind: "project", targetId: "proj-alpha", contextId: "proj-alpha" } }, grant.handle);
     expect(ghost.status).toBe("error");
     expect(ghost.error?.code).toBe("NOT_FOUND");

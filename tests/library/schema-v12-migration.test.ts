@@ -12,7 +12,7 @@ import { makeLegacyProfile } from "../helpers/legacy-db.ts";
 import { seedV11 } from "../helpers/legacy-v11.ts";
 
 /**
- * Schema v12 (A-94, A-96, plan 4.8): a library of the two-mode shell becomes one workspace. Every profile here is synthetic and built from the DDL of
+ * Schema v12 (A-94, A-96): a library of the two-mode shell becomes one workspace. Every profile here is synthetic and built from the DDL of
  * the stages before; none is a real profile.
  */
 const names = (db: Database.Database, table: string) => (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((column) => column.name);

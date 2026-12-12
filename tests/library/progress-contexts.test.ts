@@ -4,7 +4,7 @@ import { startApp } from "../helpers/app.ts";
 import { seedComic, seedVideo } from "../helpers/media-seed.ts";
 
 /**
- * Progress is kept per context (A-96, Q-33 items 3 and 4, plan 4.7): the position a person left in a project is not the position in 最近, and every
+ * Progress is kept per context (A-96, Q-33 items 3 and 4): the position a person left in a project is not the position in 最近, and every
  * place that reads progress is one of three kinds: the current context's own, the latest in any context, or the furthest in any context.
  */
 type App = Awaited<ReturnType<typeof startApp>>;
@@ -118,7 +118,7 @@ describe("a position is the position in one context (A-96)", () => {
   });
 });
 
-describe("the three readings of progress (plan 4.7)", () => {
+describe("the three readings of progress", () => {
   it("shows the furthest position across contexts on the work card (A-129), while progress_latest still tracks the newest action", async () => {
     const ctx = await boot();
     const comic = seedComic(ctx.app, { title: "卡片上的漫画", pageCount: 10 });

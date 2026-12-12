@@ -136,7 +136,7 @@ async function seedWorkspaceTemplates(baseDir, readers) {
 }
 
 /**
- * The workspace in the real window (plan 7; see apps/desktop/src/main/smoke/bench-workspace.ts):
+ * The workspace in the real window (see apps/desktop/src/main/smoke/bench-workspace.ts):
  *
  * - `window`: switching tabs, switching contexts (loaded, and made anew after a restart), the readers kept loaded after ten were opened, and the frames
  *   given to the page while a video plays in four columns.

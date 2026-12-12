@@ -442,7 +442,7 @@
           "segments": 10000
         },
         "engine": "vec0",
-        "requirement": "4.7 / 8 语义检索 1 万个分段：查询（受控提供者）p95 ≤ 300 ms，向量扩展引擎"
+        "requirement": "语义检索 1 万个分段：查询（受控提供者）p95 ≤ 300 ms，向量扩展引擎"
       },
       "semanticFallback": {
         "metric": "semanticFallbackP95Ms",
@@ -452,7 +452,7 @@
           "segments": 10000
         },
         "engine": "blob",
-        "requirement": "4.7 向量扩展不可用时的内置引擎，同一数据量同一门槛"
+        "requirement": "向量扩展不可用时的内置引擎，同一数据量同一门槛"
       },
       "roughcut": {
         "metric": "roughcutOverheadMs",
@@ -1700,7 +1700,7 @@
       ]
     },
     {
-      "id": "LOOP-04-combining-marks",
+      "id": "pdf-combining-marks",
       "kind": "automated",
       "tests": [
         "^combining marks in a PDF drawn with a real embedded font ",
@@ -1964,7 +1964,7 @@
         "^JobQueue lets the event loop turn between jobs that never wait",
         "^JobQueue still starts a job that was cancelled before its turn, ",
         "^schema v8 migration \\(A-50, A-51, A-52\\) indexes the lookups a large scan repeats ",
-        "^paints a page once at its opening width and again only after the width has held still \\(LOOP-06\\)$"
+        "^paints a page once at its opening width and again only after the width has held still$"
       ]
     },
     {
@@ -2718,7 +2718,7 @@
       "kind": "automated",
       "tests": [
         "^a position is the position in one context \\(A-96\\) ",
-        "^the three readings of progress \\(plan 4.7\\) ",
+        "^the three readings of progress ",
         "^the line over a reader that another context has already started ",
         "^AT-87 AT-112 two contexts are two workspaces the same resource open in a project and in 最近 is two players, "
       ]
@@ -3166,12 +3166,12 @@
       "id": "AT-174-dictation-surfaces-and-keys",
       "kind": "automated",
       "tests": [
-        "^Dictation controller, capsule, and inline revert/suggestion pill \\(U1\\) streams hold-to-talk audio on solo RightAlt, inserts raw then polished text, expands replacements, and reverts to raw$",
-        "^Dictation controller, capsule, and inline revert/suggestion pill \\(U1\\) supports final_only mode, <350ms double-tap hands-free lock with 结束 button, Esc cancel, and combo key abort$",
-        "^Dictation controller, capsule, and inline revert/suggestion pill \\(U1\\) shows copy notice when target unmounts mid-recognition and surfaces inline learned suggestion after user edit$",
-        "^Dictation controller, capsule, and inline revert/suggestion pill \\(U1\\) switches DictationCapsule to 2-state sound/silent indicator under prefers-reduced-motion$",
-        "^Dictation controller, capsule, and inline revert/suggestion pill \\(U1\\) keeps Chat Composer mic strictly as dictation into draft without sending \\(recording lives in DockVoiceTab / MicButton\\)$",
-        "^EditableTargetAdapter across all 6 surfaces \\(U1\\) ",
+        "^Dictation controller, capsule, and inline revert/suggestion pill streams hold-to-talk audio on solo RightAlt, inserts raw then polished text, expands replacements, and reverts to raw$",
+        "^Dictation controller, capsule, and inline revert/suggestion pill supports final_only mode, <350ms double-tap hands-free lock with 结束 button, Esc cancel, and combo key abort$",
+        "^Dictation controller, capsule, and inline revert/suggestion pill shows copy notice when target unmounts mid-recognition and surfaces inline learned suggestion after user edit$",
+        "^Dictation controller, capsule, and inline revert/suggestion pill switches DictationCapsule to 2-state sound/silent indicator under prefers-reduced-motion$",
+        "^Dictation controller, capsule, and inline revert/suggestion pill keeps Chat Composer mic strictly as dictation into draft without sending \\(recording lives in DockVoiceTab / MicButton\\)$",
+        "^EditableTargetAdapter across all 6 surfaces ",
         "^dictation shortcut and recording key conflict rules ",
         "^voice dictation end-to-end integration AT-174 / AT-182: "
       ]
@@ -3180,7 +3180,7 @@
       "id": "AT-175-audio-capture-and-gtcrn",
       "kind": "automated",
       "tests": [
-        "^Audio capture constraints, system loopback AEC fallback, and DebugPanel diagnostics \\(A1\\) ",
+        "^Audio capture constraints, system loopback AEC fallback, and DebugPanel diagnostics ",
         "^asr-protocol pure helpers \\(GTCRN mix, hotwords CSV, model language mapping\\) mixes 75% GTCRN denoised",
         "^asr-host\\.cjs real sherpa-onnx-node 2\\.0\\.1 \\+ GTCRN \\+ SenseVoice integration loads sherpa-onnx-node 2\\.0\\.1 in a separate process, runs GTCRN denoise"
       ]
@@ -3225,8 +3225,8 @@
       "id": "AT-180-dictionary-bangumi-and-migration",
       "kind": "automated",
       "tests": [
-        "^Bangumi infobox parsing, detail enrichment, batch import and hotword ranking \\(X1\\) ",
-        "^schema v16 migration & dictation backup/export isolation \\(X1 \\+ H1, AT-180, AT-182\\) ",
+        "^Bangumi infobox parsing, detail enrichment, batch import and hotword ranking ",
+        "^schema v16 migration & dictation backup/export isolation \\(AT-180, AT-182\\) ",
         "^voice dictation end-to-end integration AT-180 / AT-181: "
       ]
     },
@@ -3234,15 +3234,15 @@
       "id": "AT-181-phonetic-corrector-and-polish-guards",
       "kind": "automated",
       "tests": [
-        "^voice phonetic recall & deterministic replacement \\(R1\\) ",
-        "^voice dictation LLM polish, 4 guardrails & OpenCC \\(P1\\) "
+        "^voice phonetic recall & deterministic replacement ",
+        "^voice dictation LLM polish, 4 guardrails & OpenCC "
       ]
     },
     {
       "id": "AT-182-dictation-revert-history-and-isolation",
       "kind": "automated",
       "tests": [
-        "^Dictation session state machine, 30d history / 24h audio, and learn-from-edits \\(H1 \\+ U1\\) ",
+        "^Dictation session state machine, 30d history / 24h audio, and learn-from-edits ",
         "^voice dictation end-to-end integration Agent Isolation: "
       ]
     },
