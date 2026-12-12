@@ -1,5 +1,5 @@
 /**
- * Messages for in-app voice dictation (U1), microphone frontend diagnostics (A1), local ASR model management,
+ * Messages for in-app voice dictation, microphone frontend diagnostics, local ASR model management,
  * expanded dictionary & learned suggestions, and dictation history.
  */
 export const zhCNDictation = {

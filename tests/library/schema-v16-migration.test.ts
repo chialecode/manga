@@ -49,7 +49,7 @@ afterEach(() => {
   }
 });
 
-describe("schema v16 migration & dictation backup/export isolation (X1 + H1, AT-180, AT-182)", () => {
+describe("schema v16 migration & dictation backup/export isolation (AT-180, AT-182)", () => {
   it("synchronizes PRODUCT_SCHEMA_VERSION and BUILD_SCHEMA_VERSION at 16", () => {
     expect(PRODUCT_SCHEMA_VERSION).toBe(21);
     expect(BUILD_SCHEMA_VERSION).toBe(21);

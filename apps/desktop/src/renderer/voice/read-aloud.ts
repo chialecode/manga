@@ -62,7 +62,7 @@ export type ReadAloudOptions = {
   onEnd?: (reason: "done" | "stopped" | "error", segment: number) => void;
 };
 
-/** How the reading went, for the benchmarks (计划 T1): from the request to the first sound, and the silences between paragraphs. */
+/** How the reading went, for the benchmarks: from the request to the first sound, and the silences between paragraphs. */
 export type ReadAloudStats = { firstAudioMs: number | null; gapsMs: number[] };
 
 /** Strips Markdown syntax, code fences, inline citations, and raw URLs before splitting into speech segments. */
@@ -120,7 +120,7 @@ export function useReadAloudVoice(): SpeechVoice {
   );
 }
 
-/** The timings of a reading, told to the page as a window event, for the walkthroughs and the benchmarks to read (计划 T1); nothing else listens. */
+/** The timings of a reading, told to the page as a window event, for the walkthroughs and the benchmarks to read; nothing else listens. */
 function announce(detail: { kind: "first-audio" | "gap" | "end"; ms: number; owner: string; reason?: string; segment?: number; played?: number; pushed?: number }): void {
   if (typeof window !== "undefined" && typeof CustomEvent === "function") window.dispatchEvent(new CustomEvent("manga-read-aloud", { detail: { ...detail, at: Math.round(performance.now()) } }));
 }

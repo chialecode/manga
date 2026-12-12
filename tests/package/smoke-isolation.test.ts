@@ -48,7 +48,7 @@ describe("test hooks stay out of a normal start", () => {
     }
   });
 
-  it("conditional wait helper times out and returns false when a selector does not match (LOOP-29)", async () => {
+  it("conditional wait helper times out and returns false when a selector does not match", async () => {
     const { waitDrawn, waitUntil } = await import("../../apps/desktop/src/main/smoke/driver.ts");
     const fakeView = {
       webContents: {

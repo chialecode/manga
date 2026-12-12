@@ -111,7 +111,7 @@ describe("Development installer recovery review (AT-158)", () => {
     }
   });
 
-  it("asks light open to leave first and installs nothing, asking nothing of the full app, when it does not (4.6)", async () => {
+  it("asks light open to leave first and installs nothing, asking nothing of the full app, when it does not", async () => {
     const fixture = devFixture();
     const asked: string[] = [];
     let quitRequests = 0;

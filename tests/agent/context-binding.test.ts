@@ -4,7 +4,7 @@ import { startApp, waitForRun } from "../helpers/app.ts";
 import { seedComic } from "../helpers/media-seed.ts";
 
 /**
- * A conversation works in one context (A-96, plan 4.7): the task is told which one when it starts, a command that takes a context gets the conversation's
+ * A conversation works in one context (A-96): the task is told which one when it starts, a command that takes a context gets the conversation's
  * own whatever the model wrote, and the model is never asked for it.
  */
 type App = Awaited<ReturnType<typeof startApp>>;

@@ -58,7 +58,7 @@ const EMPTY_STATE: LightState = {
   },
 };
 
-describe("LightApp window shell, unsupported drop, and menu (AT-167, 4.4, 6)", () => {
+describe("LightApp window shell, unsupported drop, and menu (AT-167)", () => {
   it("shows the empty drag-and-drop prompt with supported types, explains an unsupported dropped file in-window, and opens About (AT-167)", async () => {
     installLightHost(EMPTY_STATE);
     render(<LightApp />);

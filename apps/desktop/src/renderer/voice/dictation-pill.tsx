@@ -17,7 +17,7 @@ export type PillState = {
 };
 
 /**
- * Post-insert inline pill shown near the insertion target for 10 seconds after dictation completes (U1, H1):
+ * Post-insert inline pill shown near the insertion target for 10 seconds after dictation completes:
  * offers one-click revert to raw ASR text, expandable dictionary replacement attributions, and inline confirmation
  * for terms learned from user edits. Suppresses mousedown focus steal so active editors never blur.
  */

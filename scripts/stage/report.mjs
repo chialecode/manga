@@ -155,7 +155,7 @@ export function evaluateStageEvidence(dir, fingerprints, config) {
       }
       if (entry.p95 !== p95(entry.raw)) errors.push(`bench.json: measurement ${item.id} p95 does not match its raw samples`);
     }
-    // Light open (第 7 节, AT-170): 5 cold video opens, 5 cold CBZ opens, 5 warm second opens, working-set memory and full-app comparison.
+    // Light open (AT-170): 5 cold video opens, 5 cold CBZ opens, 5 warm second opens, working-set memory and full-app comparison.
     const light = bench.light;
     const lightRuns = config.bench.light?.runs ?? 5;
     if (light?.kind !== "electron-light-open" || light.ok !== true || (Array.isArray(light.failures) && light.failures.length > 0)) {
@@ -280,7 +280,7 @@ export function evaluateStageEvidence(dir, fingerprints, config) {
     }
     // The PDF page is painted once at its opening width and not again after the width has held still, with the selection kept.
     const loop = pack.loop06;
-    if (loop?.settled?.stable !== true || loop?.tagged !== true || loop?.repainted !== false || loop?.atEnd?.nodeConnected !== true) errors.push("package.json: the PDF selection was not kept through the settled page (LOOP-06)");
+    if (loop?.settled?.stable !== true || loop?.tagged !== true || loop?.repainted !== false || loop?.atEnd?.nodeConnected !== true) errors.push("package.json: the PDF selection was not kept through the settled page");
     if (pack.agent?.runningShown !== true || pack.agent?.stoppedShown !== true || pack.agent?.conversationShown !== true) errors.push("package.json: agent smoke did not show the stop control, the send control after it, and the conversation after a restart");
     if (pack.windowWalk?.ok !== true || !(pack.windowWalk?.observations >= (config.scenarios ?? []).length)) errors.push("package.json: the window walk did not run to its end");
     if (!Number.isFinite(pack.windowWalk?.seconds) || pack.windowWalk.seconds <= 0 || pack.windowWalk.seconds > config.package.windowWalkMaxSeconds

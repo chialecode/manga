@@ -53,7 +53,7 @@ function makeCandidate(term: string, readingOrOriginal = "しんしろ"): Recall
   };
 }
 
-describe("voice dictation LLM polish, 4 guardrails & OpenCC (P1)", () => {
+describe("voice dictation LLM polish, 4 guardrails & OpenCC", () => {
   it("Guardrail 1: skips LLM in raw mode, when unconfigured, or in clean light mode without candidates or disfluencies", async () => {
     const { client, calls } = makeStubLlm(() => "不应被调用");
     const polisher = new DictationPolisher({ llm: client });

@@ -199,7 +199,7 @@ describe("the per-user installer's configuration (AT-150, AT-162)", () => {
     expect(checkInstallerConfig("release", { ...config, extraMetadata: { ...config.extraMetadata, author: { name: "" } } }, installerInclude("release"))).toEqual(["missing author"]);
   });
 
-  it("registers \"Open with\" by its own ProgIDs, never by file associations or an extension's default value (AT-166, 4.5)", () => {
+  it("registers \"Open with\" by its own ProgIDs, never by file associations or an extension's default value (AT-166)", () => {
     expect(OPEN_WITH_TYPES.video).toEqual([...LIGHT_VIDEO_EXTENSIONS].sort());
     expect(OPEN_WITH_TYPES.comic).toEqual(LIGHT_COMIC_EXTENSIONS);
     expect([...OPEN_WITH_TYPES.image].sort()).toEqual([...LIGHT_IMAGE_EXTENSIONS].sort());
@@ -291,7 +291,7 @@ describe("the per-user installer's configuration (AT-150, AT-162)", () => {
     expect([...averageDown(master, 4, 1)]).toEqual([255, 255, 255, 128]);
   });
 
-  it("requires publisherName in app-update.yml so electron-updater calls verifyUpdateCodeSignature, and fails when publisherName is removed (AT-160, 计划 3.1)", async () => {
+  it("requires publisherName in app-update.yml so electron-updater calls verifyUpdateCodeSignature, and fails when publisherName is removed (AT-160)", async () => {
     const validYaml = appUpdateYaml();
     expect(checkAppUpdateConfig(validYaml)).toEqual([]);
     expect(checkInstallerConfig("release", make("release"), installerInclude("release"), { appUpdateText: validYaml })).toEqual([]);
@@ -346,7 +346,7 @@ describe("the per-user installer's configuration (AT-150, AT-162)", () => {
     expect(calls).toEqual([{ publishers: ["chialecode"], file: fakeInstallerFile }]);
   });
 
-  it("defines distinct test installation identities for both channels and detects any modification to real installations (计划 4.8)", () => {
+  it("defines distinct test installation identities for both channels and detects any modification to real installations", () => {
     for (const channel of ["release", "development"] as const) {
       const real = installMeta(channel, { testIdentity: false });
       const test = installMeta(channel, { testIdentity: true });

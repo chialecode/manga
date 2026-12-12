@@ -8,7 +8,7 @@ const inside = (child: string, parent: string) => {
   return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
 };
 
-describe("Test runs keep away from the person's own application places (LOOP-25)", () => {
+describe("Test runs keep away from the person's own application places", () => {
   it("moves LOCALAPPDATA, APPDATA, Documents and Downloads under the run's temporary root", () => {
     for (const key of Object.keys(USER_PLACES)) expect(inside(process.env[key]!, testTempRoot()), key).toBe(true);
   });

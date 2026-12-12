@@ -15,7 +15,7 @@ import { startFakeBangumi, type FakeBangumi } from "../helpers/fake-bangumi.ts";
 import { seedComic } from "../helpers/media-seed.ts";
 import { EnergyVad, FakeAsr, FakeLlm } from "../helpers/voice.ts";
 
-describe("Bangumi infobox parsing, detail enrichment, batch import and hotword ranking (X1)", () => {
+describe("Bangumi infobox parsing, detail enrichment, batch import and hotword ranking", () => {
   type App = Awaited<ReturnType<typeof startApp>>;
   let fake: FakeBangumi;
   const apps: App[] = [];

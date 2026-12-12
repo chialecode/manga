@@ -58,7 +58,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("EditableTargetAdapter across all 6 surfaces (U1)", () => {
+describe("EditableTargetAdapter across all 6 surfaces", () => {
   it("inserts, replaces, and reverts in React 19 controlled <textarea> (Chat Composer / Capsule)", () => {
     const snapshots: string[] = [];
     function ControlledComposer() {
