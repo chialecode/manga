@@ -112,6 +112,6 @@ describe.skipIf(!enabled)("ASR contract (live, synthetic speech only)", () => {
     write(poor.length ? "failed" : "passed", { note: "similarity is edit distance against the known text of each synthetic clip" });
     expect(poor, JSON.stringify(poor)).toEqual([]);
     // A service that answers with timestamps gives them in the same shape the product maps positions from; one that does not is
-    // recorded rather than failed, because the product falls back to chunk-level positions (plan R4).
+    // recorded rather than failed, because the product falls back to chunk-level positions.
   }, 240_000);
 });
