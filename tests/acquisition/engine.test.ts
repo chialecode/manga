@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { startEngine, type Engine } from "../helpers/bt-engine.ts";
 import { startSwarm, type Swarm } from "../helpers/bt-swarm.ts";
 import { tmpDir } from "../helpers/plugin-fixtures.ts";
+import { mediaPrerequisitesAbsent } from "../helpers/prerequisites.ts";
 
 const closers: Array<() => Promise<unknown>> = [];
 afterEach(async () => { while (closers.length) await closers.pop()!().catch(() => undefined); });
@@ -18,7 +19,7 @@ function jobDirs() {
   return { stateDir, dir: path.join(stateDir, "data") };
 }
 
-describe("the BitTorrent engine on a loopback swarm", () => {
+describe.skipIf(mediaPrerequisitesAbsent)("the BitTorrent engine on a loopback swarm", () => {
   it("fetches a magnet link's file list first, downloads only the files chosen, and checks them against the torrent's hashes", async () => {
     const s = await swarm();
     const e = await engine();

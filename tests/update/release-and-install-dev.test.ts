@@ -709,7 +709,7 @@ describe("W9: GitHub Actions weekly release workflow, `decideWeeklyRelease`, and
 
       // Online: one address answers 404, the result names it.
       const links = lockLinks(root);
-      expect(links.length).toBe(8);
+      expect(links.length).toBe(10);
       const gone = links[0].url;
       const results = await checkLinksOnline(root, { fetchImpl: async (url) => ({ status: url === gone ? 404 : 200 }) as Response });
       expect(results.filter((entry) => !entry.ok).map((entry) => entry.tool)).toEqual(["ffmpeg.lock.json"]);

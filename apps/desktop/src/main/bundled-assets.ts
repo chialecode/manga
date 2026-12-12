@@ -32,6 +32,7 @@ export const REQUIRED_ASSETS = [
   "ffmpeg", "ffprobe", "ffmpeg-license",
   "vad-model", "vad-worker", "ort-runtime", "ort-common", "ort-wasm", "ort-wasm-loader",
   "gtcrn-model", "gtcrn-license", "asr-host",
+  "rqbit", "rqbit-license",
   "parse-worker", "pdfjs-main", "pdfjs-worker",
   "jassub-wasm", "jassub-wasm-modern", "jassub-worker", "subtitle-font", "subtitle-font-license",
   "app-icon-ico", "app-icon-png",
@@ -39,7 +40,45 @@ export const REQUIRED_ASSETS = [
 ] as const;
 
 /** The plugin packages a packaged application carries; a development build offers the ones built into `dist/plugins`. */
-export const PACKAGED_PLUGIN_ASSETS = ["plugin:manga.acquisition-bt", "plugin:manga.provider-deepseek"] as const;
+export const PACKAGED_PLUGIN_ASSETS = ["plugin:manga.provider-deepseek"] as const;
+
+const RQBIT_EXE = process.platform === "win32" ? "rqbit.exe" : "rqbit";
+
+function findWorkspaceRoot(from: string): string | null {
+  let dir = path.resolve(from);
+  for (let depth = 0; depth < 12; depth += 1) {
+    if (fs.existsSync(path.join(dir, "pnpm-workspace.yaml"))) return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+  return null;
+}
+
+/**
+ * Resolves the bundled `rqbit` executable outside `app.asar`: explicit env override (`MANGA_RQBIT_BIN` or `MANGA_RQBIT_DIR`),
+ * packaged `resources/rqbit/rqbit.exe`, or development tool cache `dist/tools/rqbit/rqbit.exe`. Never searches PATH.
+ */
+export function locateRqbitBinary(options: { env?: NodeJS.ProcessEnv; resourcesPath?: string; cwd?: string } = {}): string | null {
+  const isFile = (file: string | undefined): string | null => {
+    if (!file?.trim()) return null;
+    try { return fs.statSync(file.trim()).isFile() ? file.trim() : null; } catch { return null; }
+  };
+  const env = options.env ?? process.env;
+  const fromEnv = isFile(env.MANGA_RQBIT_BIN)
+    ?? isFile(env.MANGA_RQBIT_PATH)
+    ?? (env.MANGA_RQBIT_DIR?.trim() ? isFile(path.join(env.MANGA_RQBIT_DIR.trim(), RQBIT_EXE)) : null);
+  if (fromEnv) return fromEnv;
+  const resources = options.resourcesPath ?? (process as unknown as { resourcesPath?: string }).resourcesPath;
+  if (resources) {
+    const packaged = isFile(path.join(resources, "rqbit", RQBIT_EXE)) ?? isFile(path.join(resources, RQBIT_EXE));
+    if (packaged) return packaged;
+  }
+  const dirHint = typeof import.meta?.dirname === "string" ? import.meta.dirname : undefined;
+  const root = findWorkspaceRoot(options.cwd ?? process.cwd()) ?? (dirHint ? findWorkspaceRoot(dirHint) : null);
+  if (root) return isFile(path.join(root, "dist", "tools", "rqbit", RQBIT_EXE));
+  return null;
+}
 
 export function sha256File(file: string): string {
   const hash = createHash("sha256");

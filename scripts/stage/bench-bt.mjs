@@ -67,6 +67,7 @@ export async function runBtBench({ bytes }) {
       counts: job.counts, engine: "rqbit loopback",
     };
   } finally {
+    await rig.app.acquisitionEngine.shutdown().catch(() => undefined);
     rig.app.close();
     await swarm.close();
     for (const name of helperTemp()) if (!before.has(name)) fs.rmSync(path.join(os.tmpdir(), name), { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });

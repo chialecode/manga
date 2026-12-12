@@ -79,14 +79,6 @@ Apache-2.0 / MIT:
   License: Apache-2.0
   Scope: Bundled into the desktop renderer.
 
-- First-party BitTorrent plugin bundled dependencies (plugins/acquisition-bt)
-  Upstream: https://github.com/webtorrent/webtorrent
-  License: Permissive licenses including MIT, ISC, BSD, BlueOak-1.0.0, and
-  Apache-2.0 (b4a, bare-addon-resolve, bare-module-resolve, bare-semver,
-  events-universal, fs-native-extensions, human-signals).
-  Full per-package license texts are written to NOTICES.txt inside the plugin
-  archive and to resources/plugins/manga.acquisition-bt.NOTICES.txt.
-
 ==============================================================================
 2. UPSTREAM NOTICE FILES FROM RUNTIME DEPENDENCIES
 ==============================================================================
@@ -206,6 +198,12 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
   Upstream: https://github.com/Xiaobin-Rong/gtcrn
   License: MIT
   Packaged location: resources/gtcrn/LICENSE
+
+- rqbit 9.1.0 (BitTorrent transfer engine, invoked as child process)
+  Upstream: https://github.com/ikatson/rqbit
+  License: Apache-2.0 (full license text in Section 5 below)
+  Copyright 2021 Igor Katson
+  Packaged location: resources/rqbit/LICENSE
 
 - Noto Sans CJK (Simplified Chinese subset fallback subtitle font)
   Upstream: https://github.com/notofonts/noto-cjk

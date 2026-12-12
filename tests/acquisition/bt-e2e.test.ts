@@ -7,6 +7,7 @@ import type { AcquisitionJobView } from "../../packages/app-core/src/acquisition
 import { addLibrary, boot, fails, jobOf, ok, run, until, waitState, type Rig } from "../helpers/acquisition-app.ts";
 import { startSwarm, type Seeded, type Swarm } from "../helpers/bt-swarm.ts";
 import { tmpDir } from "../helpers/plugin-fixtures.ts";
+import { mediaPrerequisitesAbsent } from "../helpers/prerequisites.ts";
 
 const closers: Array<() => unknown> = [];
 afterEach(async () => { while (closers.length) { try { await closers.pop()!(); } catch { /* closed already */ } } });
@@ -22,7 +23,7 @@ const select = async (ctx: Rig, jobId: string, indexes: number[]) => ok<{ job: A
 const sha = (file: string) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 const downloaded = (job: AcquisitionJobView) => job.state === "downloading" && job.downloadedBytes > 0;
 
-describe("downloads through the built-in BitTorrent engine, on a swarm that lives on the loopback address", () => {
+describe.skipIf(mediaPrerequisitesAbsent)("downloads through the built-in BitTorrent engine, on a swarm that lives on the loopback address", () => {
   it("fetches the file list from a magnet link, downloads only the files chosen, and puts them into the library as resources", async () => {
     const s = await swarm();
     const ctx = await start();

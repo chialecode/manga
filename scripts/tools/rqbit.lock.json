@@ -1,0 +1,23 @@
+{
+  "name": "rqbit",
+  "version": "9.1.0",
+  "tag": "v9.1.0",
+  "commit": "4309d38769ef93f6ee4f01a1ab147009a197fa8f",
+  "license": "Apache-2.0",
+  "repository": "https://github.com/ikatson/rqbit",
+  "files": {
+    "rqbit.exe": {
+      "repository": "https://github.com/ikatson/rqbit",
+      "tag": "v9.1.0",
+      "asset": "rqbit.exe",
+      "url": "https://github.com/ikatson/rqbit/releases/download/v9.1.0/rqbit.exe",
+      "sha256": "9fb0c0dbe63ea7ca04611039e0244e570d115e79d3a0d4ac2bba22b9d80f3cbc",
+      "bytes": 12760064
+    },
+    "LICENSE": {
+      "url": "https://raw.githubusercontent.com/ikatson/rqbit/4309d38769ef93f6ee4f01a1ab147009a197fa8f/LICENSE",
+      "sha256": "6e6c6641a80b24c933a77886da6091f617131f925a24e593fcc1ccc47fb0a8a5",
+      "bytes": 551
+    }
+  }
+}

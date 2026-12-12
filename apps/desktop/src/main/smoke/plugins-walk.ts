@@ -100,7 +100,7 @@ export async function runPluginsSmoke(input: { appService: MangaProductApp; gran
   })`) : null;
   record("job-added-from-magnet", Boolean(cardId), { cardId });
   const choosing = cardId ? await waitUntil(view, `document.querySelector('[data-testid="download-${cardId}"]')?.getAttribute("data-state") === "choosing"`, 60_000) : false;
-  record("files-offered-to-choose", choosing);
+  record("files-offered-to-choose", choosing, choosing ? undefined : { engine: appService.acquisitionEngine.state() });
   const pickedAll = choosing && await clickTestId(view, `download-${cardId}-all`, 4000);
   const started = pickedAll && await clickTestId(view, `download-${cardId}-start`, 4000);
   const done = started && await waitUntil(view, `document.querySelector('[data-testid="download-${cardId}"]')?.getAttribute("data-state") === "done"`, 120_000);

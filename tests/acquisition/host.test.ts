@@ -271,10 +271,14 @@ describe.each([["with a hard link (one volume)", false], ["with a copy (as acros
 });
 
 
-/** A second volume to publish onto: a folder under the repository when it is on another drive than the system's temporary folder (the profile and the staged files are under that). */
+/** A second volume to publish onto: `MANGA_TEST_OTHER_VOLUME` when set (e.g. a worktree on the temp drive), else `dist/` under the repository when it is on another drive than the system's temporary folder. */
 const otherVolume = (() => {
-  const here = path.resolve(import.meta.dirname, "../../dist");
-  try { fs.mkdirSync(here, { recursive: true }); return fs.statSync(here).dev !== fs.statSync(os.tmpdir()).dev ? here : null; } catch { return null; }
+  const tmpDev = fs.statSync(os.tmpdir()).dev;
+  for (const candidate of [process.env.MANGA_TEST_OTHER_VOLUME, path.resolve(import.meta.dirname, "../../dist")]) {
+    if (!candidate) continue;
+    try { fs.mkdirSync(candidate, { recursive: true }); if (fs.statSync(candidate).dev !== tmpDev) return candidate; } catch { /* try next */ }
+  }
+  return null;
 })();
 
 describe("a process that dies in the middle of publishing", () => {
