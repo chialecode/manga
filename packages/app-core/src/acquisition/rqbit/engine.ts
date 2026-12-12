@@ -12,6 +12,8 @@ import {
   type AcquisitionEngineInfo,
   type AcquisitionEngineStateInfo,
   type AcquisitionEngineStatus,
+  type AcquisitionJobDiagnostics,
+  type AcquisitionPeerConnKind,
   type AcquisitionPeerDetail,
   type AcquisitionRateLimits,
   type AcquisitionSeedRequest,
@@ -22,6 +24,9 @@ import { locateRqbit } from "../locate-rqbit.ts";
 import { appendMagnetTrackers, hasCredentialedTracker, parseAndSanitizeMagnet, parseTorrentBytes, type ParsedTorrent } from "./bencode.ts";
 import { DEFAULT_METADATA_TIMEOUT_MS, RqbitHttpError, redactRqbitText, rqbitSpeedToBytesPerSec, type RqbitLiveStats } from "./client.ts";
 import { RqbitProcess, type RqbitProcessSettings, type RqbitRunning } from "./process.ts";
+import { DEFAULT_PUBLIC_TRACKERS, mergeEffectiveTrackers, redactTrackerUrl } from "./trackers.ts";
+
+export { DEFAULT_PUBLIC_TRACKERS };
 
 /**
  * Built-in BitTorrent transfer engine backed by `rqbit v9.1.0` (Apache-2.0).
@@ -142,6 +147,10 @@ type TrackedJob = {
   /** For `seed()`: total selected bytes used to evaluate upload ratio. */
   seedTargetBytes?: number;
   seedRatio?: number;
+  /** Per-file downloaded bytes snapshot from the latest poll tick. */
+  fileProgress: Record<number, number>;
+  /** Redacted tracker list for diagnostics (`acquisition.inspect`). */
+  redactedTrackers: string[];
   /** Poison-swarm detection state. */
   poison: PoisonSwarmState;
 };
@@ -152,27 +161,9 @@ const LOOPBACK_POISON_STALL_MS = 2_500;
 const PUBLIC_POISON_STALL_MS = 15_000;
 const SCOPED_PIECE_VERIFY_LOG_RE = /checksum\s+for\s+piece=\d+\s+did\s+not\s+validate\b/i;
 
-/**
- * Curated fallback trackers (public UDP + ACG HTTP/HTTPS) appended ONLY when public networking is enabled (`dht !== false`)
- * and ONLY for non-private torrents (`info.private !== 1`), so bare magnets without `&tr=` still resolve promptly even on
- * networks where DHT bootstrap routers are blocked or slow. Offline loopback mode (`dht === false`) uses zero fallback trackers.
- */
-export const DEFAULT_PUBLIC_TRACKERS: readonly string[] = [
-  "udp://tracker.opentrackr.org:1337/announce",
-  "udp://open.stealth.si:80/announce",
-  "udp://tracker.torrent.eu.org:451/announce",
-  "udp://exodus.desync.com:6969/announce",
-  "udp://open.demonii.com:1337/announce",
-  "http://t.acg.rip:6699/announce",
-  "https://tr.bangumi.moe:9696/announce",
-  "http://tr.bangumi.moe:6969/announce",
-  "http://open.acgnxtracker.com:80/announce",
-];
-
-/** Returns fallback trackers to apply for `config`: empty when `dht === false` (offline loopback), otherwise explicit `defaultTrackers` or `DEFAULT_PUBLIC_TRACKERS`. */
+/** Returns fallback trackers to apply for `config`: empty when `dht === false` (offline loopback), otherwise merged default + custom trackers. */
 export function effectivePublicTrackers(config: AcquisitionEngineConfig): string[] {
-  if (config.dht === false) return [];
-  return config.defaultTrackers !== undefined ? [...config.defaultTrackers] : [...DEFAULT_PUBLIC_TRACKERS];
+  return mergeEffectiveTrackers(config);
 }
 
 /** Maps a metadata resolution failure into a host error code (`METADATA_TIMEOUT`, `INVALID_SOURCE`, or `ENGINE`). */
@@ -192,6 +183,12 @@ function isSafeParsedTorrent(parsed: ParsedTorrent): boolean {
   if (parsed.files.length === 0) return false;
   if (unsafeEntryPath(parsed.name)) return false;
   return parsed.files.every((file) => !unsafeEntryPath(file.path));
+}
+
+export function normalizePeerConnKind(raw: string | null | undefined): AcquisitionPeerConnKind {
+  const lower = (raw ?? "").trim().toLowerCase();
+  if (lower === "tcp" || lower === "utp" || lower === "socks") return lower;
+  return "unknown";
 }
 
 function outputFolderFor(dir: string, parsed: ParsedTorrent): string {
@@ -305,6 +302,8 @@ export class RqbitTransferEngine implements AcquisitionEngine {
       prev.dht !== this.config.dht ||
       prev.lsd !== this.config.lsd ||
       prev.natUpnp !== this.config.natUpnp ||
+      prev.enableUtp !== this.config.enableUtp ||
+      prev.socksProxyUrl !== this.config.socksProxyUrl ||
       prev.torrentPort !== this.config.torrentPort ||
       prev.listenIp !== this.config.listenIp ||
       prev.disableTcpListen !== this.config.disableTcpListen ||
@@ -340,6 +339,8 @@ export class RqbitTransferEngine implements AcquisitionEngine {
       dht: this.config.dht ?? true,
       lsd: loopback ? false : Boolean(this.config.lsd),
       upnp: loopback ? false : Boolean(this.config.natUpnp),
+      utp: loopback ? false : Boolean(this.config.enableUtp),
+      socksUrl: loopback ? null : (this.config.socksProxyUrl ?? null),
       ipv4Only: loopback,
       disableTcpListen: this.config.disableTcpListen ?? false,
       // Loopback mode binds exclusively to 127.0.0.1:<freePort> so seeding works with zero Windows Firewall prompt.
@@ -496,6 +497,8 @@ export class RqbitTransferEngine implements AcquisitionEngine {
           parsed,
           selected: preSelected,
           doneFiles: new Set(),
+          fileProgress: {},
+          redactedTrackers: [],
           poison: createPoisonSwarmState(),
         };
         this.jobs.set(job.jobId, job);
@@ -521,6 +524,8 @@ export class RqbitTransferEngine implements AcquisitionEngine {
         outputFolder,
         selected: preSelected,
         doneFiles: new Set(),
+        fileProgress: {},
+        redactedTrackers: [...new Set(parsed.trackers.map(redactTrackerUrl).filter(Boolean))],
         poison: createPoisonSwarmState(),
       };
       this.jobs.set(job.jobId, job);
@@ -557,6 +562,8 @@ export class RqbitTransferEngine implements AcquisitionEngine {
     // Magnet URI path: validate synchronously, resolve metadata asynchronously without blocking `add()`.
     const parsedMagnet = parseAndSanitizeMagnet(request.magnet!);
     this.validateNoDuplicates(request.jobId, parsedMagnet.infoHash);
+    // Never announce a private magnet carrying credentialed trackers (e.g. ?passkey=) to public fallback trackers.
+    const resolveFallback = hasCredentialedTracker(parsedMagnet.trackers) ? [] : fallbackTrackers;
 
     const job: TrackedJob = {
       jobId: request.jobId,
@@ -567,13 +574,13 @@ export class RqbitTransferEngine implements AcquisitionEngine {
       abort: new AbortController(),
       selected: preSelected,
       doneFiles: new Set(),
+      fileProgress: {},
+      redactedTrackers: [...new Set([...parsedMagnet.trackers, ...resolveFallback].map(redactTrackerUrl).filter(Boolean))],
       poison: createPoisonSwarmState(),
     };
     this.jobs.set(job.jobId, job);
     this.clearIdleTimer();
 
-    // Never announce a private magnet carrying credentialed trackers (e.g. ?passkey=) to public fallback trackers.
-    const resolveFallback = hasCredentialedTracker(parsedMagnet.trackers) ? [] : fallbackTrackers;
     const resolveUri = appendMagnetTrackers(parsedMagnet.sanitizedMagnet, resolveFallback);
     void this.resolveMagnetAsync(job, resolveUri, parsedMagnet.trackers, resolveFallback);
     return { infoHash: parsedMagnet.infoHash };
@@ -605,6 +612,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
 
       this.saveTorrentFile(job.stateDir, parsed.sanitizedBytes);
       job.parsed = parsed;
+      job.redactedTrackers = [...new Set(parsed.trackers.map(redactTrackerUrl).filter(Boolean))];
       job.outputFolder = outputFolderFor(job.dir, parsed);
 
       if (job.selected.length > 0) {
@@ -754,6 +762,8 @@ export class RqbitTransferEngine implements AcquisitionEngine {
       doneFiles: new Set(presentIndexes),
       seedTargetBytes: targetBytes,
       seedRatio: request.ratio,
+      fileProgress: {},
+      redactedTrackers: [...new Set(parsed.trackers.map(redactTrackerUrl).filter(Boolean))],
       poison: createPoisonSwarmState(),
     };
     this.jobs.set(job.jobId, job);
@@ -820,7 +830,67 @@ export class RqbitTransferEngine implements AcquisitionEngine {
       downloadedBytes: peer.counters?.fetched_bytes ?? 0,
       uploadedBytes: peer.counters?.uploaded_bytes ?? 0,
       client: peer.client_name ?? undefined,
+      connKind: normalizePeerConnKind(peer.conn_kind),
+      errors: peer.counters?.errors ?? 0,
+      checkedPieces: peer.counters?.downloaded_and_checked_pieces ?? 0,
     }));
+  }
+
+  async getJobDiagnostics(jobId: string): Promise<AcquisitionJobDiagnostics> {
+    const job = this.jobs.get(jobId);
+    const running = this.proc.current;
+    const dht = await this.getDhtStats().catch(() => ({ enabled: this.config.dht !== false, nodes: 0, port: null }));
+    const emptyCounts = { live: 0, seeders: 0, connecting: 0, queued: 0, dead: 0, seen: 0 };
+    if (!job) {
+      return {
+        peers: [],
+        peerCounts: emptyCounts,
+        trackers: [],
+        dht,
+        version: running?.version ?? this.version,
+        pid: running?.pid ?? null,
+        fileProgress: {},
+      };
+    }
+    let peers: AcquisitionPeerDetail[] = [];
+    let peerCounts = { ...emptyCounts };
+    let fileProgress = { ...job.fileProgress };
+    if (running && job.rqbitId !== undefined && job.phase !== "paused") {
+      try {
+        const [peerRes, statsRes] = await Promise.all([
+          this.getPeerDetails(jobId).catch(() => []),
+          running.client.getStats(job.rqbitId).catch(() => null),
+        ]);
+        peers = peerRes;
+        const ps = statsRes?.live?.snapshot.peer_stats;
+        if (ps) {
+          peerCounts = {
+            live: ps.live ?? 0,
+            seeders: ps.live_seeders ?? 0,
+            connecting: ps.connecting ?? 0,
+            queued: ps.queued ?? 0,
+            dead: ps.dead ?? 0,
+            seen: ps.seen ?? 0,
+          };
+        }
+        if (Array.isArray(statsRes?.file_progress)) {
+          const fp: Record<number, number> = {};
+          for (let i = 0; i < statsRes.file_progress.length; i += 1) {
+            fp[i] = Number(statsRes.file_progress[i]) || 0;
+          }
+          fileProgress = fp;
+        }
+      } catch { /* best-effort diagnostics */ }
+    }
+    return {
+      peers,
+      peerCounts,
+      trackers: [...job.redactedTrackers],
+      dht,
+      version: running?.version ?? this.version,
+      pid: running?.pid ?? null,
+      fileProgress,
+    };
   }
 
   async getDhtStats(): Promise<AcquisitionDhtStats> {
@@ -902,6 +972,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
           }
         }
       }
+      job.fileProgress = fileProgress;
     }
 
     const downSpeed = rqbitSpeedToBytesPerSec(stats.live?.download_speed);

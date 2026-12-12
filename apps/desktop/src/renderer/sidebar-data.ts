@@ -76,6 +76,31 @@ export function useSidebarData(view: RailView, filters?: SidebarFilters): Sideba
   const latest = useRef(0);
   const loadingSections = useRef(new Set<string>());
   const [again, setAgain] = useState(0);
+  useEffect(() => {
+    if (view !== "downloads") return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (timer !== undefined) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        setAgain((value) => value + 1);
+      }, 160);
+    };
+    const off = window.manga?.onNotice?.((notice) => {
+      if (
+        notice.topic === "acquisition.changed"
+        || notice.topic === "acquisition.done"
+        || notice.topic === "acquisition.seedStopped"
+        || notice.topic === "acquisition.settingsChanged"
+      ) {
+        schedule();
+      }
+    });
+    return () => {
+      if (timer !== undefined) clearTimeout(timer);
+      off?.();
+    };
+  }, [view]);
   const open = useMemo(() => openKeysOf(rail, view, s.currentContext), [rail, view, s.currentContext]);
   const openRef = useRef(open);
   openRef.current = open;

@@ -8,5 +8,6 @@ export { backfillV18VirtualColumns, type VirtualEntryBackfill, type VirtualEntry
 export { type OwnershipMigration } from "./migrate-v19.ts";
 export { type MediaTagsMigration } from "./migrate-v20.ts";
 export { ensureV21VideoClips, type VideoClipsMigration } from "./migrate-v21.ts";
+export { ensureV22AcquisitionColumns, type AcquisitionV22Migration } from "./migrate-v22.ts";
 export * as schemaSql from "./sql.ts";
 export * as drizzleSchema from "./schema.ts";

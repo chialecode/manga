@@ -76,10 +76,10 @@ const near = (a: number, b: number, tolerance = 2) => Math.abs(a - b) <= toleran
 
 type RowFacts = { id: string; title: string; type: string | null; pill: boolean };
 type GroupFacts = { key: string; current: boolean; opened: boolean; rows: RowFacts[]; more: string[] };
-type SidebarFacts = { view: string | null; title: string; entries: string[]; groups: GroupFacts[]; flat: RowFacts[]; hasProjects: boolean; hasRecent: boolean };
+type SidebarFacts = { view: string | null; title: string; entries: string[]; groups: GroupFacts[]; flat: RowFacts[]; downloadsAllCount: number | null; hasProjects: boolean; hasRecent: boolean };
 type ApiItem = { title: string; type: string };
 type ApiSection = { type: string; total: number; loaded: boolean; items: ApiItem[] };
-type ApiView = { groups: Array<{ contextId: string | null; kind: string; groupId?: string; name: string; sections: ApiSection[] }>; conversations?: ApiSection | null; downloads: ApiSection | null };
+type ApiView = { groups: Array<{ contextId: string | null; kind: string; groupId?: string; name: string; sections: ApiSection[] }>; conversations?: ApiSection | null; downloads: ApiSection | null; downloadSummary?: { counts: Record<string, number> } | null };
 
 function makeKit(view: BrowserWindow, call: Call) {
   const at = (id: string) => `${PICK}(${JSON.stringify(id)})`;
@@ -133,7 +133,11 @@ function makeKit(view: BrowserWindow, call: Call) {
         title: root.querySelector('[data-testid="sidebar-title"]')?.textContent ?? "",
         entries: [...root.querySelectorAll('[data-testid="sidebar-entries"] > button')].map((b) => b.getAttribute("data-testid") ?? ""),
         groups,
-        flat: [...root.querySelectorAll('[data-testid="sidebar-downloads"] .sidebar-row, [data-testid="sidebar-conversations"] .sidebar-row')].map(row),
+        flat: [...root.querySelectorAll('[data-testid="sidebar-conversations"] .sidebar-row')].map(row),
+        downloadsAllCount: (() => {
+          const badge = root.querySelector('[data-testid="sidebar-downloads-count-all"]');
+          return badge ? Number(badge.textContent ?? "0") : null;
+        })(),
         hasProjects: Boolean(root.querySelector('[data-testid="sidebar-projects"]')),
         hasRecent: Boolean(root.querySelector('[data-testid="sidebar-recent"]')),
       };
@@ -183,8 +187,8 @@ function compare(name: RailName, facts: SidebarFacts, api: ApiView): string[] {
     if (own) for (const row of group.rows) if (row.type !== own) problems.push(`a row of type ${row.type} in the list of ${own}`);
   }
   if (name === "downloads") {
-    const want = (api.downloads?.items ?? []).map((item) => item.title);
-    if (JSON.stringify(want) !== JSON.stringify(facts.flat.map((row) => row.title))) problems.push(`the downloads draw ${JSON.stringify(facts.flat.map((row) => row.title))}, the answer is ${JSON.stringify(want)}`);
+    const wantCount = api.downloadSummary?.counts?.all ?? (api.downloads?.total ?? 0);
+    if (facts.downloadsAllCount !== wantCount) problems.push(`the downloads sidebar draws count ${String(facts.downloadsAllCount)}, the answer is ${wantCount}`);
   }
   return problems;
 }

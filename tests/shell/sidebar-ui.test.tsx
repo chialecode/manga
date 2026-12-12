@@ -262,14 +262,17 @@ describe("AT-111 AT-114 AT-119 a view of one kind", () => {
     expect(libraryTabs()[0]!.getAttribute("data-focused")).toBe("true");
   });
 
-  it("shows the downloads as one list that is not kept in a project", async () => {
+  it("shows the downloads navigation sidebar with status filters, speed pill, and settings shortcut without projects", async () => {
     start({ facets: [...FACETS, "acquisition"] });
     fireEvent.click(await screen.findByTestId("nav-downloads"));
     await waitFor(() => expect(screen.getByTestId("sidebar").getAttribute("data-view")).toBe("downloads"));
     expect(await screen.findByTestId("sidebar-downloads")).toBeTruthy();
-    expect(screen.getByTestId("sidebar-empty-downloads").textContent).toContain("没有下载任务");
+    expect(screen.getByTestId("sidebar-downloads-filters")).toBeTruthy();
+    expect(screen.getByTestId("sidebar-downloads-count-all").textContent).toBe("0");
+    expect(screen.getByTestId("sidebar-downloads-speed").textContent).toContain("不限速");
+    expect(screen.getByTestId("sidebar-downloads-settings").textContent).toContain("下载设置");
     expect(screen.queryByTestId("sidebar-projects")).toBeNull();
-    expect(screen.getByTestId("sidebar-manage").textContent).toContain("下载管理");
+    expect(screen.getByTestId("sidebar-manage").textContent).toContain("全部任务");
   });
 
   it("reads its list again, once for a burst, when a change is made outside it, and not for a position saved inside a project", async () => {

@@ -1,4 +1,4 @@
-export const PRODUCT_SCHEMA_VERSION = 21;
+export const PRODUCT_SCHEMA_VERSION = 22;
 export const LEGACY_SCHEMA_VERSION = 1;
 
 export const BASE_SCHEMA_SQL = `

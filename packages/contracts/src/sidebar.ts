@@ -169,6 +169,32 @@ export const SidebarGroupSchema = z.object({
 }).strict();
 export type SidebarGroup = z.infer<typeof SidebarGroupSchema>;
 
+export const DownloadSidebarWorkSchema = z.object({
+  workId: z.string().min(1).max(256),
+  title: z.string(),
+  mediaKind: z.string().min(1).max(32).nullable(),
+  count: z.number().int().nonnegative(),
+}).strict();
+export type DownloadSidebarWork = z.infer<typeof DownloadSidebarWorkSchema>;
+
+export const DownloadSidebarSummarySchema = z.object({
+  counts: z.object({
+    all: z.number().int().nonnegative(),
+    active: z.number().int().nonnegative(),
+    queued: z.number().int().nonnegative(),
+    paused: z.number().int().nonnegative(),
+    seeding: z.number().int().nonnegative(),
+    done: z.number().int().nonnegative(),
+    problem: z.number().int().nonnegative(),
+  }).strict(),
+  works: z.array(DownloadSidebarWorkSchema),
+  speedLimits: z.object({
+    downKbps: z.number().int().nonnegative(),
+    upKbps: z.number().int().nonnegative(),
+  }).strict(),
+}).strict();
+export type DownloadSidebarSummary = z.infer<typeof DownloadSidebarSummarySchema>;
+
 /** The answer for one view: project/recent groups, work/scratchpad note groups, flat conversation timeline, or downloads (A-157). */
 export const SidebarViewSchema = z.object({
   view: RailViewSchema,
@@ -178,6 +204,8 @@ export const SidebarViewSchema = z.object({
   /** Active projects supplied to flat Conversation view so right-click "移到" still offers project targets (A-157). */
   projects: z.array(z.object({ id: z.string().min(1).max(256), name: z.string() }).strict()).optional(),
   downloads: SidebarSectionSchema.nullable(),
+  /** Download navigation counts, linked works, and active global speed limits for the Downloads sidebar. */
+  downloadSummary: DownloadSidebarSummarySchema.nullable().optional(),
 }).strict();
 export type SidebarView = z.infer<typeof SidebarViewSchema>;
 
