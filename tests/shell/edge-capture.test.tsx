@@ -8,6 +8,7 @@ import { EdgeHandle, EDGE_DWELL_MS, EDGE_GRACE_MS } from "../../apps/desktop/src
 import { QuickNoteModal } from "../../apps/desktop/src/renderer/components/capture/quick-note-modal.tsx";
 import { MicButton } from "../../apps/desktop/src/renderer/components/chat/composer.tsx";
 import { captureBridge, quickNoteSession } from "../../apps/desktop/src/renderer/lib/capture-bridge.ts";
+import { setPopoutOpener } from "../../apps/desktop/src/renderer/lib/popout.tsx";
 import { resetCovers } from "../../apps/desktop/src/renderer/lib/covers.ts";
 import { quoteTags } from "../../apps/desktop/src/renderer/lib/quote-tags.ts";
 import { readerContext } from "../../apps/desktop/src/renderer/lib/reader-context.ts";
@@ -143,6 +144,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  setPopoutOpener(null);
+  for (const frame of Array.from(document.querySelectorAll("iframe[data-test-popout]"))) frame.remove();
   capture.restore();
   media.restore();
   vi.restoreAllMocks();
@@ -529,6 +532,53 @@ describe("Dual fullscreen consistency (W & F) and 对话 in a window of its own"
     fireEvent.keyDown(window, { key: "b", ctrlKey: true, altKey: true });
     await waitFor(() => expect(screen.queryByTestId("chat-popout")).toBeNull());
     expect(screen.getByTestId("shell-dock").getAttribute("data-shell-state")).toBe(dockState);
+  });
+
+  it("focuses the cross-window chat popout composer on open, repeat request, and reopen without polling timers", async () => {
+    const opened: Array<{ frame: HTMLIFrameElement; win: Window }> = [];
+    setPopoutOpener(() => {
+      const frame = document.createElement("iframe");
+      frame.setAttribute("data-test-popout", "1");
+      document.body.appendChild(frame);
+      const win = frame.contentWindow!;
+      let closed = false;
+      Object.defineProperty(win, "closed", { configurable: true, get: () => closed });
+      win.close = () => { closed = true; };
+      win.focus = vi.fn();
+      opened.push({ frame, win });
+      return win;
+    });
+
+    await openVideo();
+    fireEvent.keyDown(window, { key: "w" });
+
+    const timeoutSpy = vi.spyOn(window, "setTimeout");
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true, altKey: true });
+
+    await waitFor(() => expect(opened).toHaveLength(1));
+    const firstDoc = opened[0]!.win.document;
+    const firstComposer = await waitFor(() => within(firstDoc.body).getByTestId("agent-composer"));
+    expect(firstComposer instanceof HTMLElement).toBe(false);
+    await waitFor(() => expect(firstDoc.activeElement).toBe(firstComposer));
+    expect(timeoutSpy.mock.calls.some(([, delay]) => delay === 25)).toBe(false);
+
+    // Move focus elsewhere in the popout, then trigger openChatOut again via EdgeHandle while still open.
+    const closeBtn = within(firstDoc.body).getByTestId("chat-popout-close") as HTMLElement;
+    closeBtn.focus();
+    expect(firstDoc.activeElement).toBe(closeBtn);
+    fireEvent.click(screen.getByTestId("edge-handle-hotzone"));
+    fireEvent.click(await screen.findByTestId("edge-chat"));
+    await waitFor(() => expect(firstDoc.activeElement).toBe(firstComposer));
+
+    // Close and reopen: the fresh popout window also focuses its composer immediately.
+    fireEvent.click(closeBtn);
+    await waitFor(() => expect(opened[0]!.win.closed).toBe(true));
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true, altKey: true });
+    await waitFor(() => expect(opened).toHaveLength(2));
+    const secondDoc = opened[1]!.win.document;
+    const secondComposer = await waitFor(() => within(secondDoc.body).getByTestId("agent-composer"));
+    await waitFor(() => expect(secondDoc.activeElement).toBe(secondComposer));
+    expect(timeoutSpy.mock.calls.some(([, delay]) => delay === 25)).toBe(false);
   });
 });
 

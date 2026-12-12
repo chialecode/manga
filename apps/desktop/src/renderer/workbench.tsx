@@ -18,7 +18,7 @@ import { asArray, attempt, isContextDebugEnabled } from "./lib/api.ts";
 import { CaptureActionsProvider, captureBridge, quickNoteSession, useFocusedScreenshot, type CaptureActions, type OpenQuickNoteRequest } from "./lib/capture-bridge.ts";
 import { anchorFromContext } from "./lib/chat-model.ts";
 import { FullscreenPortal } from "./lib/fullscreen-portal.tsx";
-import { PopoutWindow } from "./lib/popout.tsx";
+import { isElementLike, PopoutWindow } from "./lib/popout.tsx";
 import { isTypingTarget } from "./lib/ime.ts";
 import { createPatchQueue, type PatchQueue } from "./lib/patch-queue.ts";
 import { useKeyTable } from "./lib/key-table.tsx";
@@ -55,6 +55,45 @@ type Side = "sidebar" | "dock";
 type ShellPatch = { kind: "side"; side: Side; patch: { visible?: boolean; width?: number; tab?: DockTab; roughcutTab?: RoughcutDockTab } };
 
 const COLUMN_ACTIONS = ["global.column1", "global.column2", "global.column3", "global.column4"] as const;
+
+function focusableComposer(container: Element): (Element & { focus(): void }) | null {
+  const target = container.querySelector('[data-testid="agent-composer"]');
+  if (!isElementLike(target) || !("focus" in target) || typeof target.focus !== "function") return null;
+  return target as Element & { focus(): void };
+}
+
+/**
+ * Mounts inside `PopoutWindow` once its portal host exists, focusing `agent-composer` for each monotonic
+ * focus request without polling timers. If the composer mounts later, a scoped observer focuses it on arrival
+ * and disconnects on completion or unmount.
+ */
+function ChatPopoutBody(props: { focusRequest: number; children: ReactNode }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const handledRef = useRef(0);
+
+  useEffect(() => {
+    const request = props.focusRequest;
+    if (request <= 0 || handledRef.current === request) return;
+    const container = containerRef.current;
+    if (!container) return;
+    const tryFocus = () => {
+      const input = focusableComposer(container);
+      if (!input) return false;
+      handledRef.current = request;
+      input.focus();
+      return true;
+    };
+    if (tryFocus()) return;
+    if (typeof MutationObserver !== "function") return;
+    const observer = new MutationObserver(() => {
+      if (tryFocus()) observer.disconnect();
+    });
+    observer.observe(container, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [props.focusRequest]);
+
+  return <div ref={containerRef} className="chat-popout">{props.children}</div>;
+}
 
 /**
  * What is on screen (A-94, A-136): the frame, the icon rail, the sidebar, the tabbed main area with the docks of the contexts kept alive, and the dock
@@ -261,20 +300,13 @@ export function Workbench(props: {
   // again over the picture and take the keys from the player.
   const chatGone = !dockScope || dockScope.chatHidden;
   useEffect(() => { if (chatGone) setChatOut(false); }, [chatGone]);
-  const chatOutRef = useRef<HTMLDivElement>(null);
-  const focusChatOut = useCallback(() => {
-    let tries = 0;
-    const place = () => {
-      const input = chatOutRef.current?.querySelector<HTMLTextAreaElement>('[data-testid="agent-composer"]');
-      if (input) input.focus();
-      else if (tries++ < 20) window.setTimeout(place, 25);
-    };
-    place();
-  }, []);
+  const chatOutFocusNext = useRef(0);
+  const [chatOutFocusRequest, setChatOutFocusRequest] = useState(0);
   const openChatOut = useCallback(() => {
+    chatOutFocusNext.current += 1;
     setChatOut(true);
-    focusChatOut();
-  }, [focusChatOut]);
+    setChatOutFocusRequest(chatOutFocusNext.current);
+  }, []);
 
   // ---- Centered Quick-Note Modal & Plan D capture triggers (decoupled from useAgent so they work from ANY dock tab) ----
   const quickNoteTargetKey = dockScope?.resourceId ?? dockScope?.workId ?? dockScope?.draftKey ?? shown.draftKey;
@@ -705,7 +737,7 @@ export function Workbench(props: {
       escape="keep"
       role="region"
     >
-      <div ref={chatOutRef} className="chat-popout">{agent.pane}</div>
+      <ChatPopoutBody focusRequest={chatOutFocusRequest}>{agent.pane}</ChatPopoutBody>
     </PopoutWindow>
   ) : null;
 
