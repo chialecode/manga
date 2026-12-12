@@ -158,7 +158,7 @@ describe("what the user made outlives the file (AT-77)", () => {
       const resourcesBefore = (ctx.app.store.sqlite.prepare("SELECT COUNT(*) AS n FROM resources").get() as { n: number }).n;
       write(lib.dir, "整理过/第一话（重命名）.txt", body.toString("utf8"));
       const finished: Array<{ pathId: string; moved: number; status: string }> = [];
-      ctx.app.onNotice((notice) => { if (notice.topic === "scan.finished") finished.push((notice.payload as { job: { pathId: string; moved: number; status: string } }).job); });
+      ctx.app.onNotice((notice) => { if (notice.topic === "scan.finished") finished.push(notice.payload.job); });
       const again = ok<{ path: { id: string } }>(await run(ctx, "library.paths.add", { pathHandle: ctx.app.registerPath("directory", lib.dir), mediaKind: "novel", autoScan: false }));
       await ctx.app.scan.whenIdle();
       // Two resources come back: the renamed one, and the one whose file never left (while no library path held it, its location was outside; A-80).

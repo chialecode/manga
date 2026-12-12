@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { AgentStreamEvent, SpeechStreamPushRequest, SpeechStreamStartRequest } from "@manga/contracts";
+import type { AgentStreamEvent, AppNotice, SpeechStreamPushRequest, SpeechStreamStartRequest } from "@manga/contracts";
 
 ipcRenderer.setMaxListeners(50);
 
@@ -40,8 +40,8 @@ contextBridge.exposeInMainWorld("manga", {
   // Stashes a drag-dropped or pasted attachment in cache staging and returns a registered path handle.
   stashAttachment: (input: { name: string; mimeType?: string; bytes: Uint8Array }) => ipcRenderer.invoke("manga:stash-attachment", input),
   // Main-process notices (import progress, background job changes). Returns an unsubscribe function.
-  onNotice: (listener: (notice: { topic: string; payload: Record<string, unknown> }) => void) => {
-    const handler = (_event: unknown, notice: { topic: string; payload: Record<string, unknown> }) => listener(notice);
+  onNotice: (listener: (notice: AppNotice) => void) => {
+    const handler = (_event: unknown, notice: AppNotice) => listener(notice);
     ipcRenderer.on("manga:notice", handler);
     return () => { ipcRenderer.removeListener("manga:notice", handler); };
   },

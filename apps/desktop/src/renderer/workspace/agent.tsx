@@ -215,7 +215,7 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     const offStream = window.manga?.onAgentStream?.(handleEvent);
     const offNotice = window.manga?.onNotice?.((notice) => {
       if (notice.topic !== AGENT_STREAM_NOTICE_TOPIC) return;
-      const payload = notice.payload as unknown as AgentStreamEvent;
+      const payload = notice.payload;
       if (payload && typeof payload.kind === "string" && typeof payload.sessionId === "string" && typeof payload.runId === "string") {
         handleEvent(payload);
       }

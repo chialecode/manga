@@ -239,8 +239,8 @@ describe("taking a library path away withdraws what was issued for its files", (
     const theirs = ok<{ handle: string }>(await run(ctx, "video.handle", { resourceId: other.resourceId, revisionId: other.revisionId, source: "original" }));
     const session = ok<{ id: string }>(await run(ctx, "session.open", { kind: "resource", targetId: v.resourceId, contextId: null }));
 
-    const notices: Array<{ topic: string; payload: Record<string, any> }> = [];
-    ctx.app.onNotice((notice) => { if (notice.topic === "library.pathRemoved") notices.push(notice as unknown as { topic: string; payload: Record<string, any> }); });
+    const notices: Array<{ topic: "library.pathRemoved"; payload: { pathId: string; resourceIds: string[] } }> = [];
+    ctx.app.onNotice((notice) => { if (notice.topic === "library.pathRemoved") notices.push(notice); });
     const rows = (sql: string) => ctx.app.store.sqlite.prepare(sql).all();
     ok(await run(ctx, "library.paths.remove", { pathId }));
 

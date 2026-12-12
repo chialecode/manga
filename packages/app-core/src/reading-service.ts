@@ -1009,7 +1009,7 @@ export function noteHistory(store: DrizzleStore, objectId: string, limit = 50): 
   });
 }
 
-export function setNoteTags(store: DrizzleStore, input: { objectId: string; expectedRevision: number; tags: string[]; idempotencyKey: string; commandId: string }): Record<string, unknown> {
+export function setNoteTags(store: DrizzleStore, input: { objectId: string; expectedRevision: number; tags: string[]; idempotencyKey: string; commandId: string }): { objectId: string; revision: number; tags: string[]; document: NoteDocument } {
   const row = loadNote(store, input.objectId);
   if (row.revision !== input.expectedRevision) throw new MangaError("REVISION_CONFLICT", "note revision changed", { details: { expected: input.expectedRevision, actual: row.revision } });
   const existing = store.sqlite.prepare("SELECT tags_json FROM content_objects WHERE id = ?").get(input.objectId) as { tags_json?: string } | undefined;

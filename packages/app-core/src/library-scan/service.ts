@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { MangaError, createId } from "@manga/contracts";
+import { MangaError, createId, type LibraryPath, type NoticeEmitter, type ScanJob, type ScanSchedule, type ScanStage, type ScanStatus, type ScanTrigger } from "@manga/contracts";
 import type { DrizzleStore, Mutation } from "@manga/storage-drizzle";
 import { planScan, SCAN_LIMITS, type ScanGroup, type ScanKind, type ScanUnit, type WalkEntry } from "./plan.ts";
 import { cleanupManualScan } from "./cleanup.ts";
@@ -15,55 +15,14 @@ export type ScanHost = {
   afterImport(resourceIds: string[]): void;
   moduleEnabled(kind: ScanKind): boolean;
   assertWritable(): void;
-  notify(topic: string, payload: Record<string, unknown>): void;
+  notify: NoticeEmitter<"scan.progress" | "scan.finished" | "work.updated">;
   forgetRevision?: (revisionId: string) => void;
   forgetWorkCovers?: (workIds: readonly string[]) => void;
 };
 
-export type ScanSchedule = { onStartup: boolean; intervalMinutes: 0 | 30 | 60 | 360 | 1440 };
+export type { LibraryPath, ScanJob, ScanKind, ScanSchedule, ScanStage, ScanStatus, ScanTrigger };
 export const DEFAULT_SCAN_SCHEDULE: ScanSchedule = { onStartup: true, intervalMinutes: 60 };
 export const SCAN_INTERVALS = [0, 30, 60, 360, 1440] as const;
-
-export type ScanStage = "queued" | "discover" | "compare" | "fingerprint" | "import" | "covers" | "finish";
-export type ScanStatus = "queued" | "running" | "done" | "cancelled" | "failed" | "interrupted";
-export type ScanTrigger = "manual" | "startup" | "schedule" | "add";
-
-export type ScanJob = {
-  id: string;
-  pathId: string;
-  path: string;
-  mediaKind: ScanKind;
-  trigger: ScanTrigger;
-  status: ScanStatus;
-  stage: ScanStage;
-  processed: number;
-  total: number;
-  current: string | null;
-  added: number;
-  changed: number;
-  moved: number;
-  unavailable: number;
-  failed: number;
-  skipped: number;
-  /** Folders the scan could not open (no permission, removed while it ran). */
-  unreadable: number;
-  truncated: boolean;
-  error: { code: string; message: string } | null;
-  startedAt: string | null;
-  finishedAt: string | null;
-};
-
-export type LibraryPath = {
-  id: string;
-  path: string;
-  mediaKind: ScanKind;
-  autoScan: boolean;
-  createdAt: string;
-  lastScanAt: string | null;
-  lastScan: Pick<ScanJob, "status" | "added" | "changed" | "moved" | "unavailable" | "failed" | "skipped" | "unreadable" | "truncated" | "error"> | null;
-  files: { present: number; unavailable: number; failed: number };
-  reachable: boolean;
-};
 
 type PathRow = { id: string; path: string; media_kind: ScanKind; auto_scan: number; created_at: string; last_scan_at: string | null; last_scan_json: string | null; managed: number };
 type FileRow = { relative_path: string; size: number; mtime_ms: number; fingerprint: string | null; resource_id: string | null; resource_revision_id: string | null; state: string };

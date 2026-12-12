@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { UpdateStatus } from "@manga/contracts";
 import { App } from "../../apps/desktop/src/renderer/App.tsx";
 import { SETTINGS_GROUPS } from "../../apps/desktop/src/renderer/lib/shell-model.ts";
 import { resetCovers } from "../../apps/desktop/src/renderer/lib/covers.ts";
@@ -233,13 +234,13 @@ describe("Section 6 UI: About MANGA, Settings › Update, Top-Bar Ready Banner &
   });
 
   it("shows top-bar ready banner, release notes with schema upgrade notice, busy confirmation dialog when recording, and post-update notice (AT-159)", async () => {
-    let statusPayload = {
+    let statusPayload: UpdateStatus = {
       version: "0.1.1",
-      channel: "release" as const,
+      channel: "release",
       commit: "c79f49a",
       builtAt: "2026-11-08T08:00:00.000Z",
       schemaVersion: 14,
-      state: "ready" as const,
+      state: "ready",
       lastCheckedAt: "2026-11-08T10:00:00.000Z",
       availableVersion: "0.1.2",
       releaseNotes: "1. 新增每周自动发布\n2. 优化下载体验",
@@ -251,7 +252,8 @@ describe("Section 6 UI: About MANGA, Settings › Update, Top-Bar Ready Banner &
       error: null,
       errorCode: null,
       settings: { autoCheck: true, autoDownload: true },
-      justUpdated: null as { version: string; previousVersion: string; releaseNotes: string } | null,
+      justUpdated: null,
+      skippedVersion: null,
     };
 
     const host = installHost({
@@ -316,15 +318,15 @@ describe("Section 6 UI: About MANGA, Settings › Update, Top-Bar Ready Banner &
     statusPayload = {
       ...statusPayload,
       version: "0.1.2",
-      state: "idle" as never,
-      availableVersion: null as never,
+      state: "idle",
+      availableVersion: null,
       justUpdated: {
         version: "0.1.2",
         previousVersion: "0.1.1",
         releaseNotes: "1. 新增每周自动发布",
       },
     };
-    host.emitNotice("update.changed", statusPayload as unknown as Record<string, unknown>);
+    host.emitNotice("update.changed", statusPayload);
 
     const justUpdatedEl = await screen.findByTestId("update-just-updated");
     expect(justUpdatedEl.textContent).toContain("已更新到 0.1.2");

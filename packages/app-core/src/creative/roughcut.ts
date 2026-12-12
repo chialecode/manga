@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
-  DEFAULT_ROUGHCUT_OPTIONS, MangaError, createId, type RoughcutActionInput, type RoughcutClipPlan, type RoughcutExportOptions, type RoughcutExportView, type RoughcutPlan, type RoughcutProblem, type RoughcutStreams,
+  DEFAULT_ROUGHCUT_OPTIONS, MangaError, createId, type NoticeEmitter, type RoughcutActionInput, type RoughcutClipPlan, type RoughcutExportOptions, type RoughcutExportView, type RoughcutPlan, type RoughcutProblem, type RoughcutStreams,
 } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import { virtualCoordsForResource } from "../domain/virtual-entry.ts";
@@ -55,7 +55,7 @@ export type RoughcutOptions = {
   /** The folders of the works: an export that is not told where to go is put in the folder of the work of its first clip. */
   folders: WorkFolders;
   stagingRoot: string;
-  notify: (topic: string, payload: Record<string, unknown>) => void;
+  notify: NoticeEmitter<"roughcut.export">;
 };
 
 /** The working copy of a cut while one edit runs. */

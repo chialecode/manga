@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { BrowserWindow } from "electron";
 import type { MangaProductApp } from "@manga/app-core";
+import { createAppNotice, type NoticeEmitter } from "@manga/contracts";
 import { createTranslator } from "@manga/i18n";
 import { DRAWN, clickTestId, closeTabs, openLibrary, openShelf, setField, sleep, waitFrames, waitUntil } from "./driver.ts";
 import { js, openSettingsPage, toRail, type caller } from "./common.ts";
@@ -19,7 +20,7 @@ type Call = ReturnType<typeof caller>;
 type ScanHost = {
   importUnit(request: unknown, signal: AbortSignal): Promise<unknown>;
   afterImport(resourceIds: string[]): void;
-  notify(topic: string, payload: Record<string, unknown>): void;
+  notify: NoticeEmitter<"scan.progress" | "scan.finished" | "work.updated">;
 };
 
 export type LibraryEnv = {
@@ -89,11 +90,12 @@ export async function runLibraryWalk(env: LibraryEnv): Promise<{ manyPathId: str
       };
       host.afterImport = (resourceIds) => { seen.afterImport.push(Date.now() - started); original.afterImport.call(host, resourceIds); };
       host.notify = (topic, payload) => {
-        if (topic === "work.updated" && payload.reason === "scan-progress" && seen.progressAt === null) {
+        const notice = createAppNotice(topic, payload);
+        if (notice.topic === "work.updated" && notice.payload.reason === "scan-progress" && seen.progressAt === null) {
           seen.progressAt = Date.now() - started;
-          seen.workIds = Array.isArray(payload.workIds) ? payload.workIds.map(String) : [];
+          seen.workIds = Array.isArray(notice.payload.workIds) ? notice.payload.workIds.map(String) : [];
         }
-        if (topic === "scan.finished" && seen.finishedAt === null && seen.progressAt !== null) seen.finishedAt = Date.now() - started;
+        if (notice.topic === "scan.finished" && seen.finishedAt === null && seen.progressAt !== null) seen.finishedAt = Date.now() - started;
         original.notify.call(host, topic, payload);
       };
 

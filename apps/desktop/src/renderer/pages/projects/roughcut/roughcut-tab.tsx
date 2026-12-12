@@ -193,7 +193,7 @@ function CutView({ ctx, cutId }: { ctx: ProjectTabContext; cutId: string }) {
         return;
       }
       if (notice.topic !== "roughcut.export") return;
-      const view = notice.payload as unknown as ExportView;
+      const view = notice.payload;
       if (view.cutId !== cutId) return;
       setExports((current) => (current.some((item) => item.id === view.id) ? current.map((item) => (item.id === view.id ? view : item)) : [view, ...current]));
       if (TERMINAL.has(view.state)) { void load(); }

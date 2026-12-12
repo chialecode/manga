@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
-  MangaError, createId, type RoughcutClipPlan, type RoughcutExportCommand, type RoughcutExportFile, type RoughcutExportStep, type RoughcutExportView, type RoughcutOutputCheck, type RoughcutPlan, type RoughcutStreams,
+  MangaError, createId, type NoticeEmitter, type RoughcutClipPlan, type RoughcutExportCommand, type RoughcutExportFile, type RoughcutExportStep, type RoughcutExportView, type RoughcutOutputCheck, type RoughcutPlan, type RoughcutStreams,
 } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import { TargetTaken, placeNoReplace } from "../acquisition/files.ts";
@@ -21,7 +21,7 @@ export type ExportOptions = {
   ffmpeg: FfmpegService;
   /** Where each export keeps its working files while it runs; removed when it ends. */
   stagingRoot: string;
-  notify: (topic: string, payload: Record<string, unknown>) => void;
+  notify: NoticeEmitter<"roughcut.export">;
 };
 
 /** Where an export puts its files. The service chooses: the work's own folder, or a folder the person picked. */
@@ -112,7 +112,7 @@ export class RoughcutExports {
       patch.error === undefined ? row.error_json : patch.error ? JSON.stringify(patch.error) : null, new Date().toISOString(), exportId,
     );
     const view = this.get(exportId);
-    this.o.notify("roughcut.export", view as unknown as Record<string, unknown>);
+    this.o.notify("roughcut.export", view);
     return view;
   }
 

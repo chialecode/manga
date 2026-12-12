@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { MangaError, type SemanticKind } from "@manga/contracts";
+import { MangaError, type NoticeEmitter, type SemanticKind } from "@manga/contracts";
 import { abortableSleep } from "@manga/model-protocol";
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import { rangeConsumed } from "../reading-service.ts";
@@ -47,7 +47,7 @@ export type SemanticSearch = {
 
 export type SemanticHooks = {
   embedding: () => EmbeddingPort;
-  notify: (topic: string, payload: Record<string, unknown>) => void;
+  notify: NoticeEmitter<"semantic.progress">;
   featureOn?: (featureId: string) => boolean;
   projectScope: (projectId: string) => { resourceIds: string[]; noteIds: string[]; recordingIds: string[]; excerptIds: string[] };
   /** Test switch: behave as if the vector extension could not be loaded. */

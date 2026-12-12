@@ -300,7 +300,7 @@ describe("roughcut.candidates (7-source aggregator) and roughcut.changed live no
     const notices: RoughcutChangedNotice[] = [];
     ctx.app.onNotice((notice) => {
       if (notice.topic === "roughcut.changed") {
-        notices.push(notice.payload as unknown as RoughcutChangedNotice);
+        notices.push(notice.payload);
       }
     });
 

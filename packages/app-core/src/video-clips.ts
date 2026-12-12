@@ -6,6 +6,7 @@ import {
   type ClipChangedNotice,
   type ClipDeleteResult,
   type ClipListResult,
+  type NoticeEmitter,
   type VideoClipView,
 } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
@@ -100,9 +101,9 @@ export function matchesClipQuery(clip: VideoClipView, rawQuery: string): boolean
  */
 export class VideoClipService {
   private readonly store: DrizzleStore;
-  private readonly notify: (topic: string, payload: Record<string, unknown>) => void;
+  private readonly notify: NoticeEmitter<"clip.changed">;
 
-  constructor(store: DrizzleStore, notify: (topic: string, payload: Record<string, unknown>) => void = () => undefined) {
+  constructor(store: DrizzleStore, notify: NoticeEmitter<"clip.changed"> = () => undefined) {
     this.store = store;
     this.notify = notify;
   }
