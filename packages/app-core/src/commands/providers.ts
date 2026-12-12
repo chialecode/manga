@@ -1,4 +1,4 @@
-/** Adding models from a provider plugin (计划 4.2): the providers on offer, capabilities, balances, and accounts with their shared key. */
+/** Adding models from a provider plugin: the providers on offer, capabilities, balances, and accounts with their shared key. */
 import {
   MangaError,
   createId,
@@ -87,7 +87,7 @@ async function keyFor(app: ProvidersHost, input: { accountId?: string; credentia
   return key;
 }
 
-/** Reads `GET /models` with the account's key and lays it over the catalogue (计划 4.2 step 2). A failure is a result with its kind, not an error. */
+/** Reads `GET /models` with the account's key and lays it over the catalogue. A failure is a result with its kind, not an error. */
 export async function discoverModels(app: ProvidersHost, envelope: CommandEnvelope, signal: AbortSignal) {
   const input = envelope.input as { providerRef: string; accountId?: string; credentialHandle?: string };
   const entry = app.providers.require(input.providerRef);
@@ -152,7 +152,7 @@ function profileFor(entry: ProviderEntry, model: DiscoveredModel | undefined, ca
 }
 
 /**
- * Creates the account (or uses an existing one) and the chosen connections in one transaction (计划 4.2 step 4). Every connection refers to the account's one
+ * Creates the account (or uses an existing one) and the chosen connections in one transaction. Every connection refers to the account's one
  * credential. A new connection becomes the default of its purpose only by being the first of it: what the person already uses is left as it is (Q-41 第 4 项).
  */
 export async function addFromProvider(app: ProvidersHost, envelope: CommandEnvelope, signal: AbortSignal) {
@@ -225,7 +225,7 @@ export async function addFromProvider(app: ProvidersHost, envelope: CommandEnvel
   return { accountId: accountId!, connections: created, verified: Boolean(discovered?.ok && discovered.verified) };
 }
 
-/** A new key for an account: saved once, and every connection of the account uses it from the next request (计划 4.2). */
+/** A new key for an account: saved once, and every connection of the account uses it from the next request. */
 export async function setAccountKey(app: ProvidersHost, envelope: CommandEnvelope) {
   app.assertWritable();
   const input = envelope.input as { accountId: string; credentialHandle: string };
@@ -246,7 +246,7 @@ export async function setAccountKey(app: ProvidersHost, envelope: CommandEnvelop
   return { accountId: input.accountId, connections: Number((app.store.sqlite.prepare("SELECT COUNT(*) AS n FROM provider_connections WHERE account_id = ?").get(input.accountId) as { n: number }).n) };
 }
 
-/** Removes an account and its key, once no connection uses it (计划 4.2). */
+/** Removes an account and its key, once no connection uses it. */
 export function deleteAccount(app: ProvidersHost, envelope: CommandEnvelope) {
   app.assertWritable();
   const input = envelope.input as { accountId: string };

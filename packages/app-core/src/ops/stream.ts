@@ -20,7 +20,7 @@ import type { StreamAgent, StreamItem, VoiceSessionLike } from "./stream-types.t
 
 export type { StreamItem } from "./stream-types.ts";
 
-/** The most messages a refresh from an earlier message returns; past it the newest are kept and "older messages" comes back (LOOP-07). */
+/** The most messages a refresh from an earlier message returns; past it the newest are kept and "older messages" comes back. */
 export const FROM_CAP = 5000;
 
 type SessionRow = { id: string; kind: string; target_id: string | null; project_id: string | null };

@@ -812,7 +812,7 @@ export class ProposalService {
    * `operations` receipt under the proposal id. A `command_requests` row alone only means the command was started, so it is not
    * evidence that it finished. A completed receipt settles the proposal as `applied` without running a second time; if the owning
    * module is disabled on startup and the work did not finish before shutdown, the proposal settles to terminal `failed`
-   * ("模块已关闭", LOOP-33) so re-enabling the module later never executes it; anything else returns to `pending`.
+   * ("模块已关闭") so re-enabling the module later never executes it; anything else returns to `pending`.
    */
   recover(): { applied: number; reverted: number; failed?: number } {
     const rows = this.sqlite.prepare("SELECT * FROM agent_proposals WHERE status = 'applying'").all() as ProposalRow[];
@@ -899,7 +899,7 @@ export class ProposalService {
 
   /**
    * Prepares the concise one-time summary of proposals decided since the last turn in `sessionId`, and returns the mutations that mark
-   * them as reported for `runId` so subsequent runs in the same session never carry them again (计划 4.3).
+   * them as reported for `runId` so subsequent runs in the same session never carry them again.
    */
   consumeUnreportedDecisions(sessionId: string, runId: string, maxTokens = Number.POSITIVE_INFINITY): { summaryText: string | null; mutations: Mutation[] } {
     const allRows = this.sqlite.prepare("SELECT * FROM agent_proposals WHERE session_id = ? ORDER BY created_at ASC, rowid ASC").all(sessionId) as ProposalRow[];

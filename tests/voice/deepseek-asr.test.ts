@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { startMockDeepSeek } from "@manga/model-protocol";
 import { AsrEngine, capabilitiesForExternalInterface, type ExternalAsrConnectionConfig } from "../../packages/app-core/src/voice/engine/index.ts";
 
-/** DeepSeek recognition (`deepseek-asr@1`, 计划 4.6, AT-190): only the file, no hint, blocks of at most 110 s, limited retries, the seconds counted. */
+/** DeepSeek recognition (`deepseek-asr@1`, AT-190): only the file, no hint, blocks of at most 110 s, limited retries, the seconds counted. */
 
 const closers: Array<() => Promise<void>> = [];
 afterEach(async () => { while (closers.length) await closers.pop()!(); });

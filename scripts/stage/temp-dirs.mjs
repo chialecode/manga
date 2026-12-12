@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 
 /**
- * The system temporary folder around a gate run (LOOP-26). `stage package` and `stage bench` make isolated Profiles, sample libraries and plugin
+ * The system temporary folder around a gate run. `stage package` and `stage bench` make isolated Profiles, sample libraries and plugin
  * homes there; a run that passed removes what it made under these prefixes and then must leave no other new `manga-*` entry, and a run that failed
  * keeps everything it made and names it in the log, for the person looking into the failure.
  */

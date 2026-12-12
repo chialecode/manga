@@ -7,7 +7,7 @@ import { startApp, tempProfile } from "./app.ts";
 import { makeKey, tmpDir, type TestKey } from "./plugin-fixtures.ts";
 
 /**
- * A DeepSeek provider for tests (计划 4.1/4.2): the bundled provider file in a test-signed package, the fake service on this machine as the provider's origin,
+ * A DeepSeek provider for tests: the bundled provider file in a test-signed package, the fake service on this machine as the provider's origin,
  * and an app with the plugin installed and its models and services added under one account. No request leaves the machine.
  */
 export const PROVIDER_JSON = fs.readFileSync(path.join(import.meta.dirname, "../../plugins/provider-deepseek/provider.json"), "utf8");

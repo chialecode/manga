@@ -4,7 +4,7 @@ import path from "node:path";
 import { appRootOf, channelInfoOf, packagedVersion } from "./launch-paths.ts";
 
 /**
- * The way back after an update that does not start (4.2, LOOP-32), Node only so the bootstrap entry can run it before anything else is loaded.
+ * The way back after an update that does not start, Node only so the bootstrap entry can run it before anything else is loaded.
  *
  * - Before a release runs the installer of a new version, the update service keeps the installer of the version that is running in
  *   `cache\updater\previous\` with its version and SHA-512 (`previous.json`, one at a time; see `UpdateService.keepPreviousInstaller`).
@@ -271,7 +271,7 @@ export type BootstrapStartOutcome =
   | { mode: "ask"; guarded: GuardedBootstrapStart & { decision: Extract<LaunchDecision, { kind: "ask" }> }; attemptFile: null; failOnPurpose: false };
 
 /**
- * Pure bootstrap start classifier (`bootstrap.ts`, 4.1, 4.2):
+ * Pure bootstrap start classifier (`bootstrap.ts`):
  * - `--manga-light` goes straight to light open and never touches launch guard state.
  * - Unpackaged `pnpm dev`, `development` / `test` channels, `--quit-for-update`, and ordinary `--manga-smoke` runs never count as watched launches.
  * - `MANGA_TEST_FAIL_LAUNCH` is honored only when `testIdentity === true` on a watched launch.

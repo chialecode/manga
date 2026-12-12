@@ -11,7 +11,7 @@ import { caller, ensureDock, js, openSettingsPage, toRail, type FlowResult } fro
  * now: the library tab's shelf, the card, the work's page, "read". The PDF's text is selected and taken to a note from the dock.
  */
 
-/** What the text layer of the open PDF page was doing when a selection was made or failed (LOOP-06). */
+/** What the text layer of the open PDF page was doing when a selection was made or failed. */
 type PdfLayerState = { epoch: number; spans: number; connected: boolean; selected: string };
 
 /** The page's render count, read from the page itself: it goes up every time the PDF is painted again and its text layer replaced. */
@@ -75,7 +75,7 @@ export async function runFormatsSmoke(appService: MangaProductApp, grant: string
     if (book.format === "pdf" && visible) {
       const painted = await waitUntil(view, `(() => { const canvas = document.querySelector('[data-testid="reading-pdf-canvas"]'); return canvas && canvas.width > 0 && canvas.height > 0; })()`, 8000);
       await ensureDock(view);
-      // LOOP-06: a selection made while the page is still being painted again is lost with the text layer it was made in. The page is
+      // A selection made while the page is still being painted again is lost with the text layer it was made in. The page is
       // given the time to settle (its render count unchanged for a while) before the text is selected; nothing is retried. The count and
       // whether the chosen node is still in the document are recorded at the selection and again at the end, so a failure can be placed.
       const settled = await js<{ stable: boolean; epoch: number; changes: number; timeline: Array<{ ms: number; epoch: number; width: number }> }>(view, `new Promise((resolve) => {

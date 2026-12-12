@@ -63,7 +63,7 @@ export function projectsModule(app: CreativeHost): MangaModule {
       reg("project.importPackage", (envelope) => {
         return importProjectPackage(app.store, app.resolvePathFor(input<{ pathHandle: string }>(envelope).pathHandle, ["file", "import"]), creativePackageHooks(app));
       });
-      // Pending actions proposed by an Agent in a project conversation (A-121, 计划 4.1–4.3), and the owner commands that list, apply or reject them.
+      // Pending actions proposed by an Agent in a project conversation (A-121), and the owner commands that list, apply or reject them.
       const proposalScope = (envelope: CommandEnvelope) => {
         const grant = app.grantOf(envelope);
         const projectId = app.agentAccess.projectOf(grant);
@@ -118,7 +118,7 @@ export function creativeAccess(app: CreativeHost, envelope: CommandEnvelope, com
   if (commandId === "semantic.search" && grant.actor.kind === "agent" && grant.allowedCommands.includes("semantic.search")) {
     return (value) => app.agentAccess.fit(value);
   }
-  // "联网搜索" (计划 4.5): any conversation's agent, when the person allowed it for this task; the result goes to the model only, cut to a size it can be given.
+  // "联网搜索": any conversation's agent, when the person allowed it for this task; the result goes to the model only, cut to a size it can be given.
   if (commandId === "web.search" && grant.actor.kind === "agent" && grant.allowedCommands.includes("web.search")) {
     return (value) => app.agentAccess.fit(value);
   }
@@ -545,7 +545,7 @@ export function researchModule(app: CreativeHost): MangaModule {
         const local = await app.research.fetch(value.url, signal);
         return { ...local, source: "local" as const };
       });
-      // A web search through the provider's search service (计划 4.5): for the panel, and for the Agent when the task allows it; nothing is saved.
+      // A web search through the provider's search service: for the panel, and for the Agent when the task allows it; nothing is saved.
       reg("web.search", (envelope, signal) => {
         const value = input<{ query: string; count?: number; needContent?: boolean; connectionId?: string }>(envelope);
         const runId = envelope.actor.kind === "agent" && envelope.actor.id.startsWith("agent:") ? envelope.actor.id.slice("agent:".length) : undefined;

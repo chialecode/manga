@@ -266,7 +266,7 @@ export function PdfPageView(props: {
     let first = true;
     // The page is painted once at the width it opens with. A later change (a scrollbar appearing beside the painted page, the side panes
     // settling) is taken only once the width has held still, so one open is one paint and the text layer a person is selecting in is not
-    // thrown away by a repaint a moment after it was made (LOOP-06). A real resize still repaints, after the pause.
+    // thrown away by a repaint a moment after it was made. A real resize still repaints, after the pause.
     const measure = () => {
       const next = node.clientWidth;
       window.clearTimeout(timer);

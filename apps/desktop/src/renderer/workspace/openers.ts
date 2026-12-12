@@ -60,7 +60,7 @@ export function createOpeners(get: () => OpenerDeps): Openers {
   };
 
   /**
-   * The library tab a library page goes to (A-107, LOOP-24 item 4): the one in front if it is a library tab of the view on screen, else the view's
+   * The library tab a library page goes to (A-107): the one in front if it is a library tab of the view on screen, else the view's
    * other library tab; none when the page belongs to another feature view than the one on screen, or the view has no library tab yet.
    */
   function libraryTabFor(target: Record<string, unknown>) {
@@ -139,7 +139,7 @@ export function createOpeners(get: () => OpenerDeps): Openers {
       const options = withIntent(given);
       const target = { page };
       const title = libraryTitle(t, page);
-      // A view has one library tab (LOOP-24 item 4): the shelf, the sidebar's management entries and the search box navigate it and bring it in front.
+      // A view has one library tab: the shelf, the sidebar's management entries and the search box navigate it and bring it in front.
       const existing = options.mode ? undefined : libraryTabFor(target);
       if (existing) {
         if (existing.target.page !== page || existing.target.workId) c().navigate(existing.id, target, title);

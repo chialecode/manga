@@ -4,7 +4,7 @@ import type { DrizzleStore } from "@manga/storage-drizzle";
  * Usage records (A-49): each Agent run with the model it used, the tokens and cost the service reported, how long it took and how it
  * ended; and each transcription with the length of audio it covered. A value the service did not provide is `null` and the page says
  * "not provided"; a run saved before these fields existed has `recorded: false` and the page says "not recorded". The uses of a provider's services
- * (recognition seconds, speech characters, searches; 计划 4.9) are rows of their own, and a cost worked out from the provider's price list is marked as an
+ * (recognition seconds, speech characters, searches) are rows of their own, and a cost worked out from the provider's price list is marked as an
  * estimate with the date its prices were checked.
  */
 export type UsageRow = {

@@ -46,7 +46,7 @@ export function frozenImageHashes(sqlite: Database.Database): string[] {
 }
 
 /**
- * v12 → v13 (计划 4.4): the pictures frozen inline in `agent_runs.snapshot_json` move to `agent_media`, once per content, and the snapshot keeps a
+ * v12 → v13: the pictures frozen inline in `agent_runs.snapshot_json` move to `agent_media`, once per content, and the snapshot keeps a
  * reference (`hash`) with the source and size. It runs inside the migration's transaction, a batch of runs at a time; nothing is removed for age here
  * (the first clean-up follows the new rules after the start). The multiset of picture hashes is computed before and after, from the bytes themselves;
  * if they differ the migration throws and the transaction leaves the library as it was.

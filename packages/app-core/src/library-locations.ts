@@ -188,7 +188,7 @@ export const outsideSql = (alias: string) => `(EXISTS (SELECT 1 FROM resource_re
   AND NOT EXISTS (SELECT 1 FROM resource_revisions ohv2 JOIN file_locations ohl2 ON ohl2.resource_revision_id = ohv2.id WHERE ohv2.resource_id = ${alias}.id AND ohl2.library_path_id IS NOT NULL))`;
 
 /**
- * The one condition every list of resources uses (A-113, 计划 4.13): the resource's file is in a library path, or it has no file at all (text that
+ * The one condition every list of resources uses (A-113): the resource's file is in a library path, or it has no file at all (text that
  * was pasted in). A resource whose file is in a path but missing for now is still listed, as unavailable (LIB-01). `tests/library/in-library.test.ts`
  * checks that every query that lists resources uses it.
  */

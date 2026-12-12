@@ -82,7 +82,7 @@ const PRIVATE_SUFFIXES = ["localhost", "local", "lan", "home", "internal", "intr
 
 /**
  * Pages the app opens in the system browser, and nothing else: the metadata source's own subject pages, and ordinary web pages the app shows as links
- * (the sources of a web search, the results in the material search, a provider's key page, 计划 4.2/4.4/4.5). A web page is http or https on the default
+ * (the sources of a web search, the results in the material search, a provider's key page). A web page is http or https on the default
  * port, without a user name or password, at a public host name: not an address, not this machine, not a single-label or reserved name.
  */
 export function externalUrlAllowed(value: unknown): boolean {

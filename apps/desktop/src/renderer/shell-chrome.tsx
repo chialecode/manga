@@ -7,7 +7,7 @@ export type Side = "sidebar" | "dock";
 export type DividerDrag = { width: number; hidden: boolean };
 
 /**
- * The divider between a column and the main area (A-104, 计划 4.4). Dragged, it sets the width between the least and the most; dragged on past half the
+ * The divider between a column and the main area (A-104). Dragged, it sets the width between the least and the most; dragged on past half the
  * least width it folds the column away while the pointer is there (a line in the accent says that letting go folds it), and letting go there hides the
  * column with its saved width as it was before the drag. With the sidebar folded away the same divider is the strip at the rail's right edge that pulls
  * it out (`pull`): past half the least width the sidebar comes, follows the pointer, and stays when let go. A cancelled pointer or a window that loses

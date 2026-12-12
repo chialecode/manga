@@ -94,11 +94,11 @@ export default defineConfig({
     hookTimeout: 60_000,
     pool: "forks",
     // Node 24's V8 (13.6) can abort while freeing WebAssembly code after a worker thread that ran it exits ("jit_page_->allocations_.erase(addr)
-    // == 1", nodejs/node#66366, open; the V8 fix is not in a 24.x release yet). It took down the voice filter's test process once (LOOP-08).
+    // == 1", nodejs/node#66366, open; the V8 fix is not in a 24.x release yet). It took down the voice filter's test process once.
     // The test processes keep WebAssembly code instead of collecting it; the app runs on Electron's own V8, not this Node.
     execArgv: ["--no-wasm-code-gc"],
     // Non-subprocess files run in parallel on half the logical processors (10 on the development machine, 2 on a CI runner):
-    // with headroom so a test that waits for a render is not starved (LOOP-27).
+    // with headroom so a test that waits for a render is not starved.
     fileParallelism: true,
     maxWorkers: "50%",
     projects: [

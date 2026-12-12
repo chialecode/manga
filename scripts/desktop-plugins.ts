@@ -24,7 +24,7 @@ type PluginSource = {
   source?: string;
   /** A plugin that runs code: its entry, bundled with what it needs. */
   bundle?: { entry: string; out: string; alias?: Record<string, string>; external?: string[] };
-  /** A declarative plugin (no entry, 计划 4.1): the files of its folder that go into the payload as they are. */
+  /** A declarative plugin (no entry): the files of its folder that go into the payload as they are. */
   files?: string[];
 };
 

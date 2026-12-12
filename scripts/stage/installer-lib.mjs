@@ -43,10 +43,10 @@ export const INSTALLER_META = {
 };
 
 /**
- * The per-user installer (A-119, 计划 4.6, 4.8): electron-builder's NSIS target over the directory Forge packaged (`--prepackaged`). No administrator rights,
+ * The per-user installer (A-119): electron-builder's NSIS target over the directory Forge packaged (`--prepackaged`). No administrator rights,
  * the folder can be changed, the default is `%LOCALAPPDATA%\Programs\manga` (development: `manga-dev`), and uninstalling removes the program, its
  * shortcuts and its uninstall entry only: the data (A-118) and the person's files stay. The two channels differ in everything Windows tells apart, so
- * both can be installed at once. Test identities (`TEST_CHANNEL_INSTALL`, 计划 4.8) isolate automated installer and update runs from real installations.
+ * both can be installed at once. Test identities (`TEST_CHANNEL_INSTALL`) isolate automated installer and update runs from real installations.
  * The uninstall entry is `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\<uninstallKey>`, named for the identity like the author's other
  * desktop apps (A-139; electron-builder's `nsis.guid`); the Electron `appId` (taskbar and notification identity) is a separate name.
  */
@@ -93,7 +93,7 @@ export function installMeta(channel, { testIdentity = false } = {}) {
 }
 
 /**
- * "Open with" (L5, 4.5, Q-39 item 2): the types MANGA offers to open with light open. The same lists as `@manga/app-core/light` (a test keeps them
+ * "Open with" (Q-39 item 2): the types MANGA offers to open with light open. The same lists as `@manga/app-core/light` (a test keeps them
  * equal). `.zip` and folders are opened by dropping them on a light window or with "打开文件…", never registered.
  */
 export const OPEN_WITH_TYPES = {
@@ -338,7 +338,7 @@ export async function generateAppIcons({
 }
 
 /**
- * Generate the `app-update.yml` placed in `resources/` of a release installation (计划 3.1, 4.4).
+ * Generate the `app-update.yml` placed in `resources/` of a release installation.
  * `electron-updater` 6.8.11's `NsisUpdater.verifySignature` only invokes `verifyUpdateCodeSignature` when `publisherName`
  * is present in `app-update.yml`; without it, `verifySignature` returns `null` and skips verification completely.
  */
@@ -596,7 +596,7 @@ export function installerConfig(channel, { output, include, version, testIdentit
   };
 }
 
-/** What the installer must be (计划 4.6, 4.8, 4.10); a list of problems, empty when it is right. */
+/** What the installer must be; a list of problems, empty when it is right. */
 export function checkInstallerConfig(channel, config, includeText, { testIdentity = false, appUpdateText } = {}) {
   const meta = installMeta(channel, { testIdentity });
   const problems = [];
@@ -633,7 +633,7 @@ export function checkInstallerConfig(channel, config, includeText, { testIdentit
     || !includeText.includes("  !insertmacro MangaShortcutsUninstall")) {
     problems.push("shortcuts not the include's");
   }
-  // "Open with" is the include's own registration (4.5), never electron-builder's file associations, which take over the extension's default.
+  // "Open with" is the include's own registration, never electron-builder's file associations, which take over the extension's default.
   if (config.fileAssociations !== undefined || config.win?.fileAssociations !== undefined || config.nsis?.fileAssociations !== undefined) problems.push("fileAssociations is set");
   if (writesExtensionDefault(includeText)) problems.push("writes an extension's default value");
   const wanted = openWithNsis(channel, { testIdentity }).filter((line) => line.trim().startsWith("WriteRegStr") || line.trim().startsWith("Delete"));
@@ -990,7 +990,7 @@ function hashLocation(value) {
 }
 
 /**
- * Capture a snapshot of real installations (`MANGA` and `MANGA Dev`) without storing raw machine paths (计划 4.8).
+ * Capture a snapshot of real installations (`MANGA` and `MANGA Dev`) without storing raw machine paths.
  * Tracks registry uninstall entry, executable presence/size/mtime/version, Start Menu & Desktop shortcuts, and `%LOCALAPPDATA%` data directories.
  */
 export function snapshotRealInstallations(options = {}) {
@@ -1070,7 +1070,7 @@ function openWithSnapshot(channel) {
 }
 
 /**
- * Compare two snapshots from `snapshotRealInstallations()` and report any aspect of a real installation that changed (计划 4.8).
+ * Compare two snapshots from `snapshotRealInstallations()` and report any aspect of a real installation that changed.
  */
 export function compareRealInstallations(before, after, options = {}) {
   const channels = options.channels ?? Object.keys(before ?? {});

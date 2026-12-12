@@ -7,7 +7,7 @@ import { BUILD_SCHEMA_VERSION, MangaError } from "@manga/contracts";
 import { DrizzleStore, PRODUCT_SCHEMA_VERSION } from "@manga/storage-drizzle";
 import { testTempRoot } from "../helpers/global-temp.ts";
 
-/** Schema v17 (计划 4.2/4.8): provider accounts, the account and provider model of a connection, and the usage of the provider's services. */
+/** Schema v17: provider accounts, the account and provider model of a connection, and the usage of the provider's services. */
 
 const dirs: string[] = [];
 function tempDir(prefix: string): string {

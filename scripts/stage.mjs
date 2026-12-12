@@ -26,7 +26,7 @@ try {
   else if (command === "test") process.exitCode = runStageTest();
   else if (command === "bench") process.exitCode = script("bench", restArgs);
   else if (command === "package") process.exitCode = script("package", restArgs);
-  // A real installation and removal of both channels (计划 4.8); run on its own, after package.
+  // A real installation and removal of both channels; run on its own, after package.
   else if (command === "installer") process.exitCode = script("installer", restArgs);
   else if (command === "install-dev") process.exitCode = script("install-dev", restArgs);
   else if (command === "release") process.exitCode = script("release", restArgs);

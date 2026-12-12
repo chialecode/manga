@@ -27,7 +27,7 @@ export const RELOCATION_MARKER = "RELOCATED.json";
 
 export type LaunchRequest = {
   channel?: Channel;
-  /** Whether the process is running as the isolated test installation identity (`MANGA Test` / `MANGA Dev Test`, 计划 4.8). */
+  /** Whether the process is running as the isolated test installation identity (`MANGA Test` / `MANGA Dev Test`). */
   testIdentity?: boolean;
   profileRoot?: string;
   pointerPath?: string;
@@ -45,7 +45,7 @@ export const APP_PARTITIONS = ["data", "cache", "logs", "backups", "runtime"] as
 /** What the person makes and looks for in the file manager: the Documents folder. Downloads go to the Downloads folder. */
 export const USER_PARTITIONS = ["works", "projects", "attachments", "resources", "exports"] as const satisfies readonly LocationPartition[];
 
-/** The folder names of each channel (A-118, 计划 4.9): all lowercase `manga`, with the release and the development build side by side. A test always names its own root. */
+/** The folder names of each channel (A-118): all lowercase `manga`, with the release and the development build side by side. A test always names its own root. */
 const APP_FOLDER: Record<Channel, string> = { release: "manga", development: "manga-dev", test: "manga-test" };
 const FILES_FOLDER: Record<Channel, string> = { release: "manga", development: "manga-dev", test: "manga-test" };
 
@@ -232,8 +232,8 @@ function freeBytes(dir: string): number | null {
 }
 
 /**
- * The move of a profile from where earlier versions kept it (`<Documents>\manga\<channel>`, or the root their pointer named) to the new places (A-118,
- * 计划 4.9), before the database is opened. Only the application's own partitions are copied (`cache` is rebuilt); the person's files stay where they
+ * The move of a profile from where earlier versions kept it (`<Documents>\manga\<channel>`, or the root their pointer named) to the new places (A-118),
+ * before the database is opened. Only the application's own partitions are copied (`cache` is rebuilt); the person's files stay where they
  * are and the new pointer names them as overrides. Every file is compared with its source and the database checked before the new pointer is written;
  * then the old root is marked so an older version follows. Nothing old is deleted. Any failure removes what was copied and leaves the old place working.
  */
@@ -344,7 +344,7 @@ export function resolveLaunchLayout(request: LaunchRequest & { crashAt?: string 
   const explicitRoot = request.profileRoot ?? process.env.MANGA_PROFILE_ROOT;
   const explicitPointer = request.pointerPath ?? process.env.MANGA_POINTER_FILE;
   let pointerPath = explicitPointer ?? defaultPointerPath(localAppData, channel, testIdentity);
-  // The first start after the split: an old profile and no new pointer (计划 4.9). Test identities (计划 4.8) never touch the user's real legacy location.
+  // The first start after the split: an old profile and no new pointer. Test identities never touch the user's real legacy location.
   let upgrade: LocationUpgradeResult | undefined;
   if (!explicitRoot && !explicitPointer && channel !== "test" && !testIdentity && !fs.existsSync(pointerPath)) {
     upgrade = upgradeLegacyLocation({ channel, documentsRoot, downloadsRoot, appRoot, pointerPath, crashAt: request.crashAt });

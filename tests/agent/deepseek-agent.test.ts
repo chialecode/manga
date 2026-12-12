@@ -4,7 +4,7 @@ import { waitForRun } from "../helpers/app.ts";
 import { call, deepseekApp } from "../helpers/provider-fixture.ts";
 
 /**
- * A DeepSeek connection added from the provider plugin, in Agent tasks (计划 4.3/4.4, AT-186—AT-188): thinking on at its level, the step's thinking sent
+ * A DeepSeek connection added from the provider plugin, in Agent tasks (AT-186—AT-188): thinking on at its level, the step's thinking sent
  * back within the turn and kept with the run, built-in web search with its sources, thinking off for the small background tasks, and a run cut off when
  * the plugin is turned off. Everything runs against the fake service on this machine.
  */

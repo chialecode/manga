@@ -565,7 +565,7 @@ export class PluginService {
   }
 
   /**
-   * The provider files of the enabled, trusted, compatible plugins that fill `model.provider` (计划 4.1). Each is read from the installed copy after its
+   * The provider files of the enabled, trusted, compatible plugins that fill `model.provider`. Each is read from the installed copy after its
    * signature is checked again; a plugin that is off, whose key was removed or whose files changed gives none, so nothing is sent on its behalf.
    */
   providerFilesEnabled(): Array<{ pluginId: string; version: string; file: ProviderFile }> {

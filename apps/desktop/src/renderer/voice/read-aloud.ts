@@ -3,7 +3,7 @@ import type { SpeechVoice } from "@manga/contracts";
 import workletUrl from "./speech-worklet.ts?worker&url";
 
 /**
- * Reading aloud (计划 4.7, 4.8): one reading at a time, of an answer or of a novel's paragraphs. Each paragraph is one request to the speech service; the
+ * Reading aloud: one reading at a time, of an answer or of a novel's paragraphs. Each paragraph is one request to the speech service; the
  * next is asked for as soon as the one before has all arrived, so there is no wait between them. When WebSocket streaming TTS is available on the host
  * bridge and requested (`streaming: true`), paragraphs flow over a single continuous stream. The PCM is played as it arrives and nothing is kept on disk.
  * Dictation and recording pause a reading; it does not go on by itself.
@@ -494,7 +494,7 @@ export function useReadAloud(): ReadAloudState {
   return useSyncExternalStore(readAloud.subscribe, readAloud.getState, readAloud.getState);
 }
 
-/** What the failure of a reading says (计划 4.7): the key of the message and whether trying again can help. */
+/** What the failure of a reading says: the key of the message and whether trying again can help. */
 export function readAloudProblem(error: SpeechFailure | null): { key: string; retry: boolean } | null {
   if (!error) return null;
   const reason = (error.details as { reason?: unknown; kind?: unknown } | undefined) ?? {};

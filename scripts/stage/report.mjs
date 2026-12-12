@@ -188,10 +188,10 @@ export function evaluateStageEvidence(dir, fingerprints, config) {
   const pack = readJson(dir, "package.json");
   current("package.json", pack);
   if (pack && pack.status !== "passed") errors.push("package.json: result is not passed");
-  // LOOP-27: consecutive full passes on the same inputs (package.mjs counts them).
+  // Consecutive full passes on the same inputs (package.mjs counts them).
   const streak = config.package.passStreak ?? 1;
   if (pack && !((pack.passStreak ?? 0) >= streak)) errors.push(`package.json: ${pack.passStreak ?? 0} consecutive passes on these inputs, ${streak} required`);
-  // The real installation and removal (计划 4.10), on the package of these inputs.
+  // The real installation and removal, on the package of these inputs.
   const installer = readJson(dir, "installer.json");
   current("installer.json", installer);
   if (installer && installer.status !== "passed") errors.push("installer.json: result is not passed");
@@ -278,7 +278,7 @@ export function evaluateStageEvidence(dir, fingerprints, config) {
     for (const key of ["importMs", "tailMs", "noteMs", "selectionMs"]) {
       if (!Number.isFinite(timings[key]) || timings[key] < 0) errors.push(`package.json: reading-loop timing ${key} missing`);
     }
-    // LOOP-06: the PDF page is painted once at its opening width and not again after the width has held still, with the selection kept.
+    // The PDF page is painted once at its opening width and not again after the width has held still, with the selection kept.
     const loop = pack.loop06;
     if (loop?.settled?.stable !== true || loop?.tagged !== true || loop?.repainted !== false || loop?.atEnd?.nodeConnected !== true) errors.push("package.json: the PDF selection was not kept through the settled page (LOOP-06)");
     if (pack.agent?.runningShown !== true || pack.agent?.stoppedShown !== true || pack.agent?.conversationShown !== true) errors.push("package.json: agent smoke did not show the stop control, the send control after it, and the conversation after a restart");

@@ -1,5 +1,5 @@
 // Makes the Profile the `credentials-async` window observation starts from: a model key, DanDanPlay credentials and a Bangumi token saved through the
-// synchronous safeStorage interface of Electron 44 (计划 4.1), so the packaged Electron 45 build proves it reads what the earlier release wrote.
+// synchronous safeStorage interface of Electron 44, so the packaged Electron 45 build proves it reads what the earlier release wrote.
 // Run on Electron 44 (it must be the main script of an Electron 44 process): node scripts/samples/build-legacy-credentials.mjs.
 // The ciphertext is bound to this Windows account (DPAPI); the Profile stays under dist/samples and is never committed.
 import fs from "node:fs";

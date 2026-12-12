@@ -127,7 +127,7 @@ export class DrizzleStore {
       if (existingVersion < 12) this.sqlite.exec(V12_SCHEMA_SQL);
       this.sqlite.exec(V12_TABLES_SQL);
       const workspace = existingVersion < 12 ? migrateWorkspace(this.sqlite) : undefined;
-      // v13: the frozen pictures of Agent tasks move out of the snapshots into one copy per content (计划 4.4); the hashes are checked before and after.
+      // v13: the frozen pictures of Agent tasks move out of the snapshots into one copy per content; the hashes are checked before and after.
       if (existingVersion < 13) this.sqlite.exec(V13_SCHEMA_SQL);
       this.sqlite.exec(V13_TABLES_SQL);
       const agentMedia = existingVersion > 0 && existingVersion < 13 ? migrateAgentMedia(this.sqlite, () => this.maybeCrash("agent-media-batch")) : undefined;

@@ -9,9 +9,9 @@ import { caller, capturePage, js, leaveSettings, openSettingsPage, toRail } from
 import { openTrace, waitRun } from "./loop-media.ts";
 
 /**
- * Two observations of the dependency and Agent loop stage that start from a Profile made before the application ran (计划第 7 节):
- * - `credentials-async`: the Profile an Electron 44 build saved its three credentials into, opened by this build (AT-141, 计划 4.1);
- * - `migrate-v13`: a synthetic v12 library whose Agent runs carry their pictures inline, moved to v13 on the first start (AT-145, 计划 4.4).
+ * Two observations of the dependency and Agent loop stage that start from a Profile made before the application ran:
+ * - `credentials-async`: the Profile an Electron 44 build saved its three credentials into, opened by this build (AT-141);
+ * - `migrate-v13`: a synthetic v12 library whose Agent runs carry their pictures inline, moved to v13 on the first start (AT-145).
  * Each has a restart phase. What the stand-in services saw and what is in the database file are checked by the harness, outside the application.
  */
 export type StageObservation = { name: string; status: "passed" | "failed"; detail: unknown };
@@ -52,7 +52,7 @@ export async function runCredentialsSmoke(input: Input): Promise<{ ok: boolean; 
     return result.status === "ok" && (result.value as { ok?: boolean }).ok === true;
   };
   if (phase === "credentials-async") {
-    // The first decryption of a ciphertext the Electron 44 build wrote, through the platform's asynchronous interface (recorded, 计划第 7 节).
+    // The first decryption of a ciphertext the Electron 44 build wrote, through the platform's asynchronous interface (recorded).
     const row = appService.store.sqlite.prepare("SELECT c.ciphertext AS ciphertext FROM provider_connections p JOIN credentials c ON c.ref = p.credential_ref WHERE p.id = ?").get(LEGACY.connectionId) as { ciphertext: Buffer } | undefined;
     if (row) {
       const started = performance.now();
@@ -162,7 +162,7 @@ export async function runMigrateSmoke(input: Input): Promise<{ ok: boolean; obse
 }
 
 /**
- * Where a packaged build keeps things (AT-148, AT-149, 计划 4.9), started by the harness with temporary LOCALAPPDATA, Documents and Downloads:
+ * Where a packaged build keeps things (AT-148, AT-149), started by the harness with temporary LOCALAPPDATA, Documents and Downloads:
  * - `locations-seed` is an installation of the version before the split: its root under `<文档>\manga\<channel>` named by MANGA_PROFILE_ROOT, where it
  *   leaves a work with a content folder, a screenshot and a note file (the harness adds a download override to its pointer);
  * - `locations` reports where this start put each partition and whether what the person made still opens, and shows the three groups in settings.

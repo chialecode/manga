@@ -76,14 +76,14 @@ export async function resolveExternalAsrConnection(
     .prepare("SELECT * FROM provider_connections WHERE id = ? AND purpose = 'transcription'")
     .get(connectionId) as (ConnectionRow & { label?: string }) | undefined;
   if (!row) return null;
-  // A connection from a provider whose plugin is off makes no request (计划 4.1): the transcription fails with the reason, and no other service is tried.
+  // A connection from a provider whose plugin is off makes no request: the transcription fails with the reason, and no other service is tried.
   await providerOf(app, row);
   const verified = JSON.parse(String(row.verified_capabilities_json || "[]")) as string[];
   const profile = effectiveProfile(row.profile_json, verified);
   const settings = readRecordingSettings(app.store);
   const apiKey = row.credential_ref ? ((await readCredential(app, row.credential_ref)) ?? "") : "";
   return {
-    // The seconds the provider counted, for the usage page (计划 4.8).
+    // The seconds the provider counted, for the usage page.
     ...(row.account_id ? { onServiceUse: (use: { seconds: number }) => recordServiceUse(app, { connectionId: row.id, modelId: row.model_id, service: "transcription", task: "transcription", unit: "second", quantity: use.seconds, status: "ok" }) } : {}),
     id: row.id,
     name: row.label,
@@ -107,7 +107,7 @@ export function llmPort(app: CoreCommandHost): LlmPort {
     complete: async (connection, request) => {
       const opened = await openConnection(app, connection.id, ["text", "vision"], request.signal);
       const { row, apiKey } = opened;
-      // The small background tasks (polishing, naming, summaries) do not think: for DeepSeek, thinking is switched off explicitly (计划 4.3, Q-41 第 5 项).
+      // The small background tasks (polishing, naming, summaries) do not think: for DeepSeek, thinking is switched off explicitly (Q-41 第 5 项).
       const dialect = dialectOf(effectiveProfile(row.profile_json), row.base_url);
       try {
         const answer = await completeText(row.protocol as "openai-responses" | "openai-chat-completions", row.base_url, apiKey, {

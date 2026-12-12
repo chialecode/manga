@@ -9,7 +9,7 @@ import { renderPdfPage } from "../helpers/pdf-pixels.ts";
 import { isAvailable, sampleBytes } from "../helpers/samples.ts";
 
 /**
- * LOOP-04: why the accent of a decomposed "e" + U+0301 drew away from its letter in the synthetic PDF sample.
+ * Why the accent of a decomposed "e" + U+0301 drew away from its letter in the synthetic PDF sample.
  *
  * A PDF has no text shaping: a viewer draws each glyph at the pen position the file gives it. These tests draw the same
  * word three ways through a real embedded open-licence font and the same PDF.js options the product uses, and measure

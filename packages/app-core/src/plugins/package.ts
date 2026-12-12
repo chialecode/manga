@@ -131,7 +131,7 @@ export function readPluginPackage(data: Uint8Array): PluginParts {
 }
 
 /**
- * A provider package's file (计划 4.1): present, within its size, valid, naming only the host's adapters and https addresses on the hosts it declares.
+ * A provider package's file: present, within its size, valid, naming only the host's adapters and https addresses on the hosts it declares.
  * The host never runs anything for it; this is everything there is to check.
  */
 export function checkProvider(manifest: PluginManifest, files: ReadonlyMap<string, Uint8Array>): void {

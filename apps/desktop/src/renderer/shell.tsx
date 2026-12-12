@@ -383,7 +383,7 @@ export function ShellFrame(props: {
   const cardTarget = viewOfCard(hover.overlay);
   const cardView: RailView | "settings" = cardTarget === "settings" ? (settingsOn ? "settings" : props.rail.current) : cardTarget !== null ? (cardTarget as RailView) : ownView;
   const renderSidebar = props.sidebar;
-  // The sidebar's content is made again only when what it shows changes: a drag of the divider changes its width, not its lists (计划 4.4).
+  // The sidebar's content is made again only when what it shows changes: a drag of the divider changes its width, not its lists.
   const sidebarBody = useMemo(() => (chrome.sidebar === "dock"
     ? renderSidebar(ownView, { variant: "dock" })
     : chrome.sidebar === "overlay"

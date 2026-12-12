@@ -17,7 +17,7 @@ export function useSettingsActions(s: Services, active: boolean, modelsActive = 
   const { t } = s;
   const [migration, setMigration] = useState<MigrationPlan | null>(null);
   const [inventory, setInventory] = useState<Record<string, unknown> | null>(null);
-  /** The providers of the enabled provider plugins, their accounts, and the provider plugins that are offered but not on (计划 4.2). */
+  /** The providers of the enabled provider plugins, their accounts, and the provider plugins that are offered but not on. */
   const [providers, setProviders] = useState<{ providers: ProviderInfo[]; accounts: ProviderAccount[]; offered: Array<{ pluginId: string; name: string; state: "not-installed" | "disabled" }> } | null>(null);
 
   // Read again whenever the settings are (a plugin turned on or off changes them), while the models page is open.

@@ -17,7 +17,7 @@ export type PluginPermission = (typeof PLUGIN_PERMISSIONS)[number];
 /** The places in the application a plugin can fill. A slot names one job, and the application decides who does it among the enabled plugins. */
 export const PLUGIN_SLOTS = ["acquisition.engine", "model.provider"] as const;
 
-/** Slots a package fills by declaration alone, with no entry and no process: the host does the work through its own adapters (计划 4.1). */
+/** Slots a package fills by declaration alone, with no entry and no process: the host does the work through its own adapters. */
 export const DECLARATIVE_SLOTS: readonly PluginSlot[] = ["model.provider"];
 export type PluginSlot = (typeof PLUGIN_SLOTS)[number];
 

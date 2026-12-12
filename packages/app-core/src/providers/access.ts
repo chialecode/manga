@@ -18,7 +18,7 @@ export async function providerOf(app: ProviderAccessHost, row: Pick<ConnectionRo
 
 /**
  * The key of a connection, after the check that its provider (if it has one) is usable: every request a connection makes starts here, so a connection whose
- * plugin is off makes none (计划 4.1). With `signal`, the call is also tracked so turning the plugin off cancels it; `release` ends the tracking.
+ * plugin is off makes none. With `signal`, the call is also tracked so turning the plugin off cancels it; `release` ends the tracking.
  */
 export async function connectionAccess(
   app: ProviderAccessHost,

@@ -11,7 +11,7 @@ export type ProfileForm = {
   capabilities: string[];
   /** Empty is "not set". */
   reasoningEffort: string;
-  /** What the model takes of a whole PDF and a video clip (计划 4.5): MiB and seconds, typed. */
+  /** What the model takes of a whole PDF and a video clip: MiB and seconds, typed. */
   fileMiB: string;
   videoMiB: string;
   videoSeconds: string;

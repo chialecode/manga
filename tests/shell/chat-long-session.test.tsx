@@ -5,7 +5,7 @@ import { createTranslator } from "@manga/i18n";
 import { MessageList, ROW_ESTIMATE, resetScrollMemory, type BubbleActions, type RevealRequest } from "../../apps/desktop/src/renderer/components/chat/messages.tsx";
 import { useSessionStream, type StreamItem } from "../../apps/desktop/src/renderer/hooks/use-session-stream.ts";
 
-// AT-143 / LOOP-07 in the renderer: only the rows near the viewport are rendered; a refresh keeps the pages already loaded (and drops what was
+// AT-143 in the renderer: only the rows near the viewport are rendered; a refresh keeps the pages already loaded (and drops what was
 // deleted); a page loaded above or a refresh leaves the message at the top of the viewport where it was; the top of the list reads the next
 // page on its own, once; a message not loaded yet is brought into view after the pages above it. Synthetic messages only.
 

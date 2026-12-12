@@ -32,7 +32,7 @@
 .chat-log-wide { max-width: 780px; margin: 0 auto; width: 100%; padding: 14px 24px 24px; }
 .chat-empty { padding: 28px 10px; text-align: center; }
 .chat-older { align-self: center; }
-/* Only the rows near the viewport are rendered (LOOP-07); each sits at its measured offset and carries the gap below it. */
+/* Only the rows near the viewport are rendered; each sits at its measured offset and carries the gap below it. */
 .chat-rows { position: relative; width: 100%; flex: none; }
 .chat-row { position: absolute; top: 0; left: 0; width: 100%; display: flex; flex-direction: column; padding-bottom: 12px; }
 .chat-row[data-highlight] > .bubble { outline: 2px solid var(--color-accent); outline-offset: 2px; }
@@ -62,7 +62,7 @@ ul.bubble-sources { display: flex; flex-wrap: wrap; gap: 4px; list-style: none; 
 .bubble-markdown table { border-collapse: collapse; display: block; overflow-x: auto; }
 .bubble-markdown :where(th, td) { border: 1px solid var(--color-border); padding: 3px 8px; }
 .bubble-error { margin: 0; color: var(--color-danger-text); font-size: 12px; }
-/* An answer's thinking (folded) and the sources it cites (计划 4.3/4.4). */
+/* An answer's thinking (folded) and the sources it cites. */
 .bubble-thinking summary { cursor: pointer; color: var(--color-subtle); font-size: 12px; }
 .bubble-thinking .bubble-text { margin-top: 4px; font-size: 12px; }
 div.bubble-sources, .bubble-citations { display: block; font-size: 12px; }
@@ -505,7 +505,7 @@ div.bubble-sources ol, .bubble-citations ol { margin: 4px 0 0; padding-left: 20p
 .msettings-field-stack textarea { width: 100%; min-height: 110px; resize: vertical; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); color: var(--color-text); font-size: 13px; line-height: 1.6; }
 .connection { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; }
 .connection + .connection { border-top: 1px solid var(--color-border); }
-/* Connections from a provider plugin, under their account (计划 4.2): the heading carries the account's key and the plugin's state. */
+/* Connections from a provider plugin, under their account: the heading carries the account's key and the plugin's state. */
 .connection-account { border-top: 1px solid var(--color-border); }
 .connection-account-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 12px 16px 4px; }
 .connection-account-head .msettings-actions { margin-left: auto; }

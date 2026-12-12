@@ -5,7 +5,7 @@ import { phase } from "./bench-reader.mjs";
 const SMOKE_DEEPSEEK_KEY = ["sk", "smoke", "deepseek", "walk"].join("-");
 
 /**
- * The read-aloud figures (计划第 7 节): the packaged window reads ten answers and a novel of 24 paragraphs against the fake DeepSeek on the loopback address.
+ * The read-aloud figures: the packaged window reads ten answers and a novel of 24 paragraphs against the fake DeepSeek on the loopback address.
  * Every answer is a different text, so the speech cache never answers; each paragraph is about half a second of the fake service's audio.
  */
 export async function runReadAloudBench({ executable, args, answers = 10, paragraphs = 24 }) {

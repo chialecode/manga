@@ -5,7 +5,7 @@ import { caller, ensureDock, js, toRail } from "./common.ts";
 import { seedLongSession } from "./fixtures.ts";
 
 /**
- * The right pane with a conversation of 5000 messages in the real window (LOOP-07, 计划第 7 节), on a Profile of its own, synthetic:
+ * The right pane with a conversation of 5000 messages in the real window, on a Profile of its own, synthetic:
  * - open: the work's tab pressed (from the other book's tab, whose conversation is in the dock), to the newest rows of its 5000 painted: the dock
  *   changes session, reads the stream and draws the list;
  * - input: a key into the composer, to the forced layout after React's commit;

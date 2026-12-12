@@ -8,7 +8,7 @@ import { DrizzleStore } from "@manga/storage-drizzle";
 export type SeededV12 = { root: string; data: string; runs: string[]; images: number; unique: number; hashes: string[] };
 
 /**
- * A synthetic v12 library for the move of the frozen pictures to v13 (计划 4.4): a current database made by this code and turned back into v12 (v13 only
+ * A synthetic v12 library for the move of the frozen pictures to v13: a current database made by this code and turned back into v12 (v13 only
  * added the two picture tables and one column of the call record), then `runs` Agent runs whose snapshots carry their pictures inline the way v12 wrote
  * them. Every third run reuses the same picture, one run is still running and one failed. `image` may give real picture bytes (the packaged
  * observation sends one); otherwise the bytes are synthetic. Nothing real is read.

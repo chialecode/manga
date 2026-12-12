@@ -132,7 +132,7 @@ export const WorkspaceCommandInputs = {
   }).strict(),
   "notes.delete": z.object({ objectId: id }).strict(),
   "notes.undelete": z.object({ objectId: id }).strict(),
-  // `from`: every message from this time to the newest (at most 5000), for a refresh that keeps the pages already loaded (LOOP-07).
+  // `from`: every message from this time to the newest (at most 5000), for a refresh that keeps the pages already loaded.
   "session.stream": z.object({ sessionId: id, limit: z.number().int().positive().max(1000).optional(), before: iso.optional(), from: iso.optional(), includeRecords: z.boolean().optional() }).strict(),
   /** Records (notes, recordings, screenshots) in the current conversation scope, with work/unit/resource filtering. Owner only. */
   "scope.records": z.object({ scope: ConversationScopeSchema, filter: ScopeRecordsFilterSchema.optional() }).strict(),

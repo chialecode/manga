@@ -1,5 +1,5 @@
 /**
- * Minimal replaceable reading-engine boundary (唯一计划第 14.3 节的最小落地).
+ * Minimal replaceable reading-engine boundary.
  *
  * Domain identity — resources, revisions, anchors, refs, progress and notes — stays with MANGA. A
  * reading engine only turns bytes into parts, text layers and page geometry, so it can be evaluated,

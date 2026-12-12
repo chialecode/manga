@@ -7,7 +7,7 @@ import { packAllPlugins, pluginBuildDir } from "./desktop-plugins.ts";
 
 const prepared = spawnSync(process.execPath, ["scripts/verify-electron-sqlite.mjs"], { cwd: repoRoot, stdio: "inherit", windowsHide: true });
 if (prepared.status !== 0) process.exit(prepared.status ?? 1);
-// A development run is the development channel and keeps to its own places (计划 4.9): %LOCALAPPDATA%\manga-dev, <Documents>\manga-dev and
+// A development run is the development channel and keeps to its own places: %LOCALAPPDATA%\manga-dev, <Documents>\manga-dev and
 // <Downloads>\manga-dev, beside an installed release and never in its folders. `--isolated` keeps everything under dist/desktop/development instead.
 const isolated = process.argv.includes("--isolated");
 const devRoot = path.join(desktopOutput, "development");

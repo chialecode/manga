@@ -11,7 +11,7 @@ import { callOk as ok, capturePage, caller, ensureDock, js, readSamplePath as sa
 import { waitRun } from "./loop-media.ts";
 
 /**
- * Window observations for Agent pending proposals, per-task opt-in capabilities, and schema v14 migration (计划第 7 节, AT-151—AT-156):
+ * Window observations for Agent pending proposals, per-task opt-in capabilities, and schema v14 migration (AT-151—AT-156):
  * - `proposal-delete-rename`: delete a referenced whiteboard + rename a mindmap via proposal cards, light/dark screenshots, confirm/reject, next-turn result summary;
  * - `proposal-stale-once`: edit a draft after a delete proposal -> stale on confirm; simultaneous confirm from dock + conversation tab executes once;
  * - `proposal-roughcut`: 5-step roughcut edit proposal + undo (`Agent：...`) + roughcut lossless export proposal;
@@ -652,7 +652,7 @@ export async function runProposalObservations(input: {
 
         if (pPending && pCommitted && pUncommitted && pDisabledRoughcut) {
           // Simulate process termination while pCommitted, pUncommitted, and pDisabledRoughcut are in 'applying':
-          // pCommitted has its idempotent receipt in storage; pUncommitted does not; roughcut module is disabled before recovery (LOOP-33).
+          // pCommitted has its idempotent receipt in storage; pUncommitted does not; roughcut module is disabled before recovery.
           await ok(call, "whiteboard.rename", { boardId: board3, title: "重启前已落库的白板丙" });
           appService.store.sqlite.prepare("INSERT OR IGNORE INTO operations(idempotency_key, command_id, result_json, committed_at) VALUES (?, 'whiteboard.rename', ?, ?)")
             .run(pCommitted.id, JSON.stringify({ status: "ok", value: { board: { id: board3, title: "重启前已落库的白板丙" } } }), new Date().toISOString());

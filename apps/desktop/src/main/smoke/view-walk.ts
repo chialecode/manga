@@ -71,7 +71,7 @@ async function openGroup(view: BrowserWindow, key: string): Promise<void> {
 // ------------------------------------------------------------------------------------------------------------------------ view-main-linkage
 
 /**
- * 计划 4.1, AT-130: a whiteboard open in the whiteboard view and an episode playing in the video view of a project. Back in the whiteboard view the main area is
+ * AT-130: a whiteboard open in the whiteboard view and an episode playing in the video view of a project. Back in the whiteboard view the main area is
  * the board, the video is paused and the dock stays on the project's conversation scope; the comic view has opened nothing and shows its empty page; back in the
  * video view it is the same element at the same time (no new load), the dock stays on the project's conversation scope while showing the live 正在看 toggle for the
  * episode; the home holds both and takes them side by side; the sidebar marks what is in front; a reference card on the board opens the episode in the video view.
@@ -195,7 +195,7 @@ const nodesOf = (view: BrowserWindow, selector: string) => js<NodeFacts[]>(view,
 }))()`);
 
 /**
- * 计划 4.8, AT-131: with cards on the board and nodes on a mind map, the settings, another tab of the same column and another view each hide them: a pointer at
+ * AT-131: with cards on the board and nodes on a mind map, the settings, another tab of the same column and another view each hide them: a pointer at
  * a card's middle reaches what is on screen, the page says the card cannot be seen, and the screen there is not the card. Back, the cards are where they were.
  */
 async function walkHiddenLayers(env: ViewEnv): Promise<void> {
@@ -288,7 +288,7 @@ async function openRecentRows(view: BrowserWindow, count: number): Promise<numbe
 }
 
 /**
- * LOOP-24 2 and 3, AT-128: in two columns, the middle tab of the right one is closed and comes back with Ctrl+Shift+T in the right column at its place; with the
+ * AT-128: in two columns, the middle tab of the right one is closed and comes back with Ctrl+Shift+T in the right column at its place; with the
  * focus on a tab, Delete and Backspace close nothing.
  */
 async function walkReopen(env: ViewEnv): Promise<void> {
@@ -352,7 +352,7 @@ async function walkReopen(env: ViewEnv): Promise<void> {
 // ---------------------------------------------------------------------------------------------------------------------------- quit-saves-layout
 
 /**
- * LOOP-23, 计划 4.8: a change of the layout made 60 ms before the window is asked to close is in the stored state when the page answers that it saved, and
+ * A change of the layout made 60 ms before the window is asked to close is in the stored state when the page answers that it saved, and
  * the answer comes within the 1.5 s the close waits for. The request is the one the window's close sends (`manga:save-now`), without closing the walk's window.
  */
 async function walkQuitSave(env: ViewEnv): Promise<void> {

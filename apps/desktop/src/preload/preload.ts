@@ -61,7 +61,7 @@ contextBridge.exposeInMainWorld("manga", {
     ipcRenderer.on("manga:window-state", handler);
     return () => { ipcRenderer.removeListener("manga:window-state", handler); };
   },
-  // Before the window closes the main process asks the page to save what waits for its save now (LOOP-23); the page answers when it is done.
+  // Before the window closes the main process asks the page to save what waits for its save now; the page answers when it is done.
   onSaveNow: (listener: () => Promise<unknown>) => {
     saveListeners.add(listener);
     return () => { saveListeners.delete(listener); };

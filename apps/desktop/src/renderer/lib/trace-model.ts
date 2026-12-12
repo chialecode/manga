@@ -23,7 +23,7 @@ export type TraceEntry = {
   hasContent: boolean;
   usage: { inputTokens?: number; outputTokens?: number; costUsd?: number } | null;
   error: { code?: string; message?: string } | null;
-  /** How this request carried its pictures, PDFs and video (计划 4.5): sent whole, or as text and frames, and why. Absent for older entries. */
+  /** How this request carried its pictures, PDFs and video: sent whole, or as text and frames, and why. Absent for older entries. */
   delivery?: DeliveryNote[] | null;
 };
 

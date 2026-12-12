@@ -7,7 +7,7 @@ import { caller, ensureDock, js, toRail } from "./common.ts";
 import { SMOKE_DEEPSEEK_KEY } from "./deepseek-walk.ts";
 
 /**
- * The read-aloud figures (计划第 7 节, T1), in the packaged window against the fake DeepSeek on the loopback address (no network):
+ * The read-aloud figures, in the packaged window against the fake DeepSeek on the loopback address (no network):
  * - `ttsFirstAudioMs`: an answer's 朗读 clicked, to the first block of audio handed to the playback (the controller's own clock, which starts in the click);
  *   every answer is a different text, so none comes from the cache;
  * - `readAloudGapMs`: a novel read paragraph by paragraph, the silence at each boundary (0 when the next paragraph was there before the one before ended).

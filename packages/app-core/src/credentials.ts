@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:
 import { MangaError, createId } from "@manga/contracts";
 
 /**
- * Platform protection for saved credentials (计划 4.1). Every operation is asynchronous: Electron's synchronous safeStorage interface is deprecated
+ * Platform protection for saved credentials. Every operation is asynchronous: Electron's synchronous safeStorage interface is deprecated
  * in 45 and removed in 46. `decrypt` may hand back `renewed`, the same secret encrypted again because the platform rotated its key; the caller stores it.
  */
 export interface CredentialVault {
@@ -122,7 +122,7 @@ export interface CredentialHost {
 const reads = new WeakMap<CredentialHost, Map<string, Promise<string | undefined>>>();
 
 /**
- * Every decryption of a saved credential goes through here (计划 4.1): the row is read, decrypted, and when the platform hands back a renewed
+ * Every decryption of a saved credential goes through here: the row is read, decrypted, and when the platform hands back a renewed
  * ciphertext it is written back, only over the very ciphertext that was read, so two readers never write twice and a newer save is never
  * overwritten. A failed write-back does not fail the read. Two reads of the same credential at the same time share one decryption.
  * Returns undefined when nothing is saved under `ref`; a ciphertext that does not open throws.

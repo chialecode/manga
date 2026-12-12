@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { waitForRun } from "../helpers/app.ts";
 import { call, deepseekApp } from "../helpers/provider-fixture.ts";
 
-/** `web.search` through the provider's search service (计划 4.5, AT-189): results, retries, refusals, and the Agent's tool when the model does not search by itself. */
+/** `web.search` through the provider's search service (AT-189): results, retries, refusals, and the Agent's tool when the model does not search by itself. */
 
 const closers: Array<() => Promise<void>> = [];
 afterEach(async () => { while (closers.length) await closers.pop()!(); });

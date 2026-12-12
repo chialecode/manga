@@ -322,7 +322,7 @@ export async function runReleaseUpgradeRehearsal({
       throw new Error("upgrade rehearsal did not create pre-update SQLite backup");
     }
 
-    // Confirm a 1-byte tampered installer for the next patch version is rejected with UPDATE_VERIFY_FAILED (计划 4.5 第 3 步, AT-161).
+    // Confirm a 1-byte tampered installer for the next patch version is rejected with UPDATE_VERIFY_FAILED (AT-161).
     const nextPatch = Number.parseInt(version.split(".")[2] ?? "1", 10) + 1;
     const tamperedVersion = `0.1.${nextPatch}`;
     const tamperedFileName = `manga-setup-${tamperedVersion}.exe`;
@@ -387,7 +387,7 @@ export async function runReleaseUpgradeRehearsal({
 }
 
 /**
- * One-command release pipeline (`node scripts/stage.mjs release [--ci] [--version <0.1.x>] [--publish]`, 计划 4.5, 4.9, AT-161, AT-163).
+ * One-command release pipeline (`node scripts/stage.mjs release [--ci] [--version <0.1.x>] [--publish]`, AT-161, AT-163).
  */
 export async function runStageRelease(options = {}) {
   const startedMs = Date.now();
@@ -645,7 +645,7 @@ export async function runStageRelease(options = {}) {
 
     return releaseRecord;
   } catch (error) {
-    // Never leave an unsigned, tampered, or failed release directory behind (计划 4.5, 4.9, AT-161, AT-163).
+    // Never leave an unsigned, tampered, or failed release directory behind (AT-161, AT-163).
     if (!stagePublished) { try { fs.rmSync(outDir, { recursive: true, force: true }); } catch { /* ignore */ } }
     throw error;
   } finally {

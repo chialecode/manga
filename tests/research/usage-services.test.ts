@@ -3,7 +3,7 @@ import { waitForRun } from "../helpers/app.ts";
 import { call, deepseekApp } from "../helpers/provider-fixture.ts";
 
 /**
- * The usage page with a provider's services (计划 4.9, AT-192): an answer whose cost the service does not state is estimated from the provider's price
+ * The usage page with a provider's services (AT-192): an answer whose cost the service does not state is estimated from the provider's price
  * list and says so with the date its prices were checked; speech and searches are rows of their own; a run refused for want of balance says what to do.
  */
 

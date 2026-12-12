@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 
 /**
- * LOOP-13: `stage bench` asks Windows not to slow its own Node process down for power (`SetProcessInformation(ProcessPowerThrottling)` with the
+ * `stage bench` asks Windows not to slow its own Node process down for power (`SetProcessInformation(ProcessPowerThrottling)` with the
  * execution-speed bit controlled and off), the process the service-layer figures (the scan, the call trace, the search) are measured in. Left to
  * Windows, a process whose window is not in front runs about three times slower on this kind of machine. The bench windows do the same for their
  * own processes (apps/desktop/src/main/smoke/power-throttling.ts). Only the bench calls this; the product never does. Answers whether it was done.

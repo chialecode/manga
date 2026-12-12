@@ -165,7 +165,7 @@ export async function runFrameWalk(env: FrameEnv): Promise<void> {
     // Hover paints a button; the close button turns the danger color.
     const paint = async (testId: string) => js<string>(view, `getComputedStyle(document.querySelector('[data-testid="${testId}"]')).backgroundColor`);
     const rest = { minimize: await paint("window-minimize"), close: await paint("window-close") };
-    // LOOP-27: the colour is read only once the window is in front and the pointer is really over the button (the page's hit test and `:hover`);
+    // The colour is read only once the window is in front and the pointer is really over the button (the page's hit test and `:hover`);
     // when another window took the front, the window is focused again and the hover done once more, and the retry is part of the result.
     const hovered = (testId: string) => js<boolean>(view, `(() => { const el = document.querySelector('[data-testid="${testId}"]'); return Boolean(el && el.matches(":hover")); })()`);
     const hits = (testId: string, at: { x: number; y: number }) => js<boolean>(view, `(() => { const el = document.querySelector('[data-testid="${testId}"]'); const hit = document.elementFromPoint(${at.x}, ${at.y}); return Boolean(el && hit && (hit === el || el.contains(hit))); })()`);
@@ -270,7 +270,7 @@ export async function runFrameWalk(env: FrameEnv): Promise<void> {
   }
   if (flat.sidebar && (flat.sidebar.background === flat.frame || flat.sidebar.background === flat.surface)) flatProblems.push("the sidebar is drawn in the frame's color or the page's, not in between");
   if (flat.main && flat.main.background !== flat.surface) flatProblems.push(`the main area is ${flat.main.background}, not the page color ${flat.surface}`);
-  // The main area meets the sidebar, the rail and the top row at right angles (UI-01, 计划 4.13).
+  // The main area meets the sidebar, the rail and the top row at right angles (UI-01).
   if (flat.main && flat.main.radius[0] !== 0) flatProblems.push(`the main area's top left corner is ${flat.main.radius[0]}px, not square`);
   if (!flat.root || flat.root.padding.some((p: string) => p !== "0px")) flatProblems.push("the window keeps a margin around the regions");
   for (const key of ["dividerSidebar", "dividerDock"] as const) {

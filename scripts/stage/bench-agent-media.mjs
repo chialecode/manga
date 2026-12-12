@@ -12,7 +12,7 @@ import { DrizzleStore } from "../../packages/storage-drizzle/src/index.ts";
 import { seedV12 } from "../../tests/helpers/legacy-v12.ts";
 
 /**
- * The service-side figures of the dependency and Agent loop stage (计划第 7 节), on synthetic data in temporary folders only:
+ * The service-side figures of the dependency and Agent loop stage, on synthetic data in temporary folders only:
  *  - a 60 s clip cut without re-encoding from a 90 s H.264 file (gated);
  *  - freezing a 4 MB picture for a run: its hash and the one transaction that keeps it (gated);
  *  - the v13 move of 300 runs' inline pictures, and the copy of a 500 MB profile to the new place (recorded).

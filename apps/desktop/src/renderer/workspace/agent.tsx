@@ -931,13 +931,13 @@ export function hasAvailableTextModel(connections: Array<Record<string, unknown>
   return connections.some((item) => item.purpose === "text" && (item.account as { available?: boolean } | null | undefined)?.available !== false);
 }
 
-/** Whether answers and novels can be read aloud (计划 4.7): a speech connection whose plugin is on. */
+/** Whether answers and novels can be read aloud: a speech connection whose plugin is on. */
 export function speechAvailable(connections: Array<Record<string, unknown>>): boolean {
   return connections.some((item) => item.purpose === "speech" && (item.account as { available?: boolean } | null | undefined)?.available !== false);
 }
 
 /**
- * Whether "联网搜索" can be offered (计划 4.4): the active conversation model searches by itself (a DeepSeek model whose profile says so), or a web search
+ * Whether "联网搜索" can be offered: the active conversation model searches by itself (a DeepSeek model whose profile says so), or a web search
  * service from a provider is configured and its plugin is on.
  */
 export function webSearchAvailable(connections: Array<Record<string, unknown>>, activeConnection?: Record<string, unknown> | null): boolean {

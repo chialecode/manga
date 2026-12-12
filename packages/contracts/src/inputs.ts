@@ -164,7 +164,7 @@ export const CommandInputs = {
     readAllowlist: z.array(id).max(10000).optional(),
     resourceId: id.optional(),
     withinProgress: z.boolean().optional(),
-    /** The search box's medium (计划 4.8): only the hits of resources of this medium (by the work's medium, else the resource's own kind); no note hits. */
+    /** The search box's medium: only the hits of resources of this medium (by the work's medium, else the resource's own kind); no note hits. */
     mediaKind: z.enum(["novel", "comic", "video"]).optional(),
   }).strict(),
   "notes.undo": z.object({ objectId: id, expectedRevision: z.number().int().positive() }).strict(),
@@ -224,7 +224,7 @@ export const CommandInputs = {
     connectionId: id,
     capability: z.enum(["text", "tools", "streaming", "transcription", "embedding", "vision", "speech", "search", "fetch", "ocr"]),
   }).strict(),
-  /** Searches the web with the configured search service (计划 4.5); for the Agent only when the person ticked "联网搜索" for the task. */
+  /** Searches the web with the configured search service; for the Agent only when the person ticked "联网搜索" for the task. */
   "web.search": z.object({
     query: z.string().min(1).max(2000),
     count: z.number().int().min(1).max(50).optional(),
@@ -270,7 +270,7 @@ export const CommandInputs = {
       mimeType: z.string().min(1).max(128).optional(),
       purpose: z.enum(["user_data", "text_recognition", "rich_layout_recognition"]).optional(),
     }).strict()).max(10).optional(),
-    /** Opt-in commands enabled for this run only (`metadata.search`, `semantic.search`, `webpage.fetch`, `web.search`: "联网搜索", 计划 4.4). */
+    /** Opt-in commands enabled for this run only (`metadata.search`, `semantic.search`, `webpage.fetch`, `web.search`: "联网搜索"). */
     allowCommands: z.array(z.enum(["metadata.search", "semantic.search", "webpage.fetch", "web.search"])).max(4).optional(),
     /** Set when the message was made by a quick task: the chat shows the task as a tag and the debug panel names it. The task changes nothing about what the run may use. */
     quickTask: z.object({ id: id.nullable(), name: z.string().min(1).max(80) }).strict().optional(),

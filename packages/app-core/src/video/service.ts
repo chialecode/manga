@@ -516,7 +516,7 @@ export class VideoService {
   }
 
   /**
-   * A stretch of the video as an MP4 clip, without re-encoding (计划 4.5): the primary video and the first audio stream, no subtitles or data. The seek goes to
+   * A stretch of the video as an MP4 clip, without re-encoding: the primary video and the first audio stream, no subtitles or data. The seek goes to
    * the keyframe at or before the start, so the clip may begin a little earlier; it lasts `durationMs` from there, so it never ends after the asked end.
    * A codec MP4 cannot hold fails here, and the caller sends frames instead.
    */

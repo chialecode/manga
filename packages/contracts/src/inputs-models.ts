@@ -5,7 +5,7 @@ const id = z.string().min(1).max(256);
 
 /**
  * What a model can be given besides text. Audio is transcribed first. A model that takes PDF is given a whole PDF the person put into the task as the file,
- * and one that takes video a clip of the stretch asked about, when the conditions of 计划 4.5 hold; otherwise the text and frame pictures go as before.
+ * and one that takes video a clip of the stretch asked about, when the conditions in `agent-native-input.ts` hold; otherwise the text and frame pictures go as before.
  */
 export const MODEL_INPUT_TYPES = ["text", "image", "video", "pdf", "audio"] as const;
 export type ModelInputType = (typeof MODEL_INPUT_TYPES)[number];
@@ -21,7 +21,7 @@ export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 /** Which HTTP shape a transcription connection speaks: multipart `/audio/transcriptions` or `/chat/completions` with `input_audio`. */
 export const TRANSCRIPTION_INTERFACES = ["audio_transcriptions", "chat_input_audio", "deepseek_asr"] as const;
 
-/** How a chat service differs from plain Chat Completions (计划 4.3); see `TextRequest.dialect`. */
+/** How a chat service differs from plain Chat Completions; see `TextRequest.dialect`. */
 export const MODEL_DIALECTS = ["deepseek"] as const;
 export type ModelDialect = (typeof MODEL_DIALECTS)[number];
 export type TranscriptionInterface = (typeof TRANSCRIPTION_INTERFACES)[number];
@@ -29,7 +29,7 @@ export type TranscriptionInterface = (typeof TRANSCRIPTION_INTERFACES)[number];
 /** Where a number of the profile came from: left at the default, typed by the person, or read from the service by a test. */
 export type ProfileSource = "default" | "user" | "detected";
 
-/** How large a file and a video clip a model is given at most (计划 4.5). Saved with the profile; a profile saved before this has the defaults. */
+/** How large a file and a video clip a model is given at most. Saved with the profile; a profile saved before this has the defaults. */
 export const ModelLimitsSchema = z.object({
   /** A whole file (a PDF), in bytes: 1 MiB to 50 MiB, the most one request may carry. */
   fileBytes: z.number().int().min(1024 * 1024).max(50 * 1024 * 1024),
@@ -185,7 +185,7 @@ export type AgentLimits = z.infer<typeof AgentLimitsSchema>;
 export const DEFAULT_AGENT_LIMITS: AgentLimits = { maxSteps: 24, maxDurationMs: 10 * 60_000 };
 
 /**
- * How long the pictures and clips frozen for a task are kept after the task has ended (计划 4.4, Q-36): 1 to 365 days, or for ever (`null`). After that a
+ * How long the pictures and clips frozen for a task are kept after the task has ended (Q-36): 1 to 365 days, or for ever (`null`). After that a
  * retry takes them again from their source.
  */
 export const AgentMediaSettingsSchema = z.object({
@@ -246,7 +246,7 @@ const providerRef = z.string().min(3).max(200).regex(/^[a-z][a-z0-9]*(?:[.-][a-z
 const SERVICE_KINDS = PROVIDER_SERVICE_KINDS;
 
 export const ModelInputs = {
-  /** The providers the enabled provider plugins offer, with their catalogues, and the accounts already set up for each (计划 4.2). */
+  /** The providers the enabled provider plugins offer, with their catalogues, and the accounts already set up for each. */
   "providers.list": z.object({}).strict(),
   /** Reads the models an account can use (`GET /models`), with a new key (a handle the page stashed) or an existing account's. */
   "providers.discover": z.object({ providerRef, accountId: id.optional(), credentialHandle: id.optional() }).strict(),

@@ -13,7 +13,7 @@ import type { UpdateHandle } from "../hooks/use-update.ts";
 type T = Translator["t"];
 
 /**
- * What sits on the right of the title bar (交互设计 3.5, 计划 6): the update ready prompt / post-update notice; the context debug button;
+ * What sits on the right of the title bar (交互设计 3.5): the update ready prompt / post-update notice; the context debug button;
  * the recording state while there is one (it is the stop button too); the scan that is running (it opens the library page); nothing else.
  */
 export function TitleActions(props: {

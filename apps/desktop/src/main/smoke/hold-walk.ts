@@ -5,7 +5,7 @@ import { realClick } from "./player-menus-walk.ts";
 import type { Observe } from "./reader-controls-walk.ts";
 
 /**
- * The arrow keys of the player in the real window (A-112, AT-134, AT-135, 计划 4.12). In window full screen a held → plays at the temporary rate with only its hint
+ * The arrow keys of the player in the real window (A-112, AT-134, AT-135). In window full screen a held → plays at the temporary rate with only its hint
  * on the picture: the bar never comes while the key is down (it is sampled every 100 ms), a bar that was showing fades, a bar with the pointer on it stays, and after
  * the hold the bar stays away; a tap steps once and shows the bar when the key goes up; a held ← is the same. Then three sequences that used to leave a hold without
  * effect, sent through the DevTools protocol so the repeat flag is the keyboard's: a key-up that never came, a hold whose first press went to a menu, and a change
@@ -33,7 +33,7 @@ const barSampler = (view: BrowserWindow) => ({
 });
 
 /**
- * LOOP-27: whether a hold reached the temporary rate in time is judged by the page's own clock, not by how long the walk waited. The page notes
+ * Whether a hold reached the temporary rate in time is judged by the page's own clock, not by how long the walk waited. The page notes
  * when → goes down and up (`performance.now()` in its key handlers, capture phase) and every change of the player's state ("in": rate 2 with the
  * hint; "out": the base rate without it); `stateAt` reads the state at a time. The walk waits as long as it likes for the result to appear; the
  * conditions (the rate within 450 ms of the press, back within 600 ms of the release; in the full-screen hold, the rate at 900 ms and back at 300 ms)
@@ -119,7 +119,7 @@ async function walkHintOnly(view: BrowserWindow, observe: Observe): Promise<void
     if (!(await idle(view))) problems.push("the bar did not fade while the video played");
 
     // A hold of → with the bar gone: the rate and the hint, and never the bar.
-    // The rate and the hint 900 ms into the hold, the base rate 300 ms after it, by the page's clock (LOOP-27).
+    // The rate and the hint 900 ms into the hold, the base rate 300 ms after it, by the page's clock.
     await js(view, holdClock(base));
     await sampler.start();
     const mark = await pageNow(view);

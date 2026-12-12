@@ -92,7 +92,7 @@ export function capabilitiesForExternalInterface(
   } = {},
 ): AsrCapabilities {
   if (transcriptionInterface === "deepseek_asr") {
-    // DeepSeek's recognition takes the file and nothing else: no hot words, prompt, language or context (计划 4.6). A dictation piece stays under 110 s.
+    // DeepSeek's recognition takes the file and nothing else: no hot words, prompt, language or context. A dictation piece stays under 110 s.
     return {
       hotwords: 0,
       promptChars: 0,

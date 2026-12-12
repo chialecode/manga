@@ -9,7 +9,7 @@ import { peekSchemaMeta } from "@manga/storage-drizzle";
 import { seedVideo } from "../helpers/media-seed.ts";
 import { readPointer, resolveLaunchLayout, UPGRADE_MARKER } from "../../packages/app-core/src/locations.ts";
 
-// AT-148 / AT-149 / 计划 4.9: the application's own data under %LOCALAPPDATA%, the person's files under Documents, downloads under Downloads; an old
+// AT-148 / AT-149: the application's own data under %LOCALAPPDATA%, the person's files under Documents, downloads under Downloads; an old
 // profile in Documents is moved on the first start (only the application's data; the person's files stay and are named by the pointer), checked before
 // the switch, and on any failure the old place keeps working. Everything here is a synthetic profile in a temporary folder.
 

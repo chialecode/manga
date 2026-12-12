@@ -62,7 +62,7 @@ function errorName(error: unknown): string {
  * when unsupported. Applied `track.getSettings()` are recorded for the debug panel.
  */
 export async function openMicrophone(deviceId: string | null, options?: MicCaptureOptions): Promise<MicHandle> {
-  // Dictation and recording pause a reading aloud; it waits to be continued by hand (计划 4.7).
+  // Dictation and recording pause a reading aloud; it waits to be continued by hand.
   readAloud.pauseForCapture();
   const baseEcho = options?.echoCancellation ?? true;
   const wantedEcho: boolean | "all" = options?.systemLoopbackAec ? "all" : baseEcho;

@@ -351,7 +351,7 @@ export function ConnectionDialog(props: {
                 <label className="msettings-field" title={declared ? t("models.effortDeclared") : t("models.effortHint")}>
                   <span>{t("models.effort")}</span>
                   {declared ? (
-                    // The levels the provider declares, and turning thinking off (计划 4.2: DeepSeek shows 低、高、最高 and 关闭思考).
+                    // The levels the provider declares, and turning thinking off (DeepSeek shows 低、高、最高 and 关闭思考).
                     <select data-testid="profile-effort" aria-label={t("models.effort")} value={profile.reasoningEffort} onChange={(event) => changeProfile({ ...profile, reasoningEffort: event.target.value })}>
                       {declared.map((item) => <option key={item} value={item}>{t(`models.effort.${item}` as MessageKey)}</option>)}
                       <option value="">{t("models.effort.off")}</option>

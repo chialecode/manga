@@ -50,7 +50,7 @@ const HAN = /\p{Script=Han}/u;
 const charBilled = (char: string): number => (HAN.test(char) ? 2 : 1);
 
 /**
- * Splits a text into the pieces one request takes (计划 4.7): at most 10,000 billed characters (a Chinese character counts 2), cut after a sentence where it
+ * Splits a text into the pieces one request takes: at most 10,000 billed characters (a Chinese character counts 2), cut after a sentence where it
  * can, and inside one only when a sentence alone is longer.
  */
 export function splitForSpeech(text: string, limit = DEEPSEEK_TTS_LIMITS.billedChars): string[] {
@@ -147,7 +147,7 @@ export class SpeechService {
     const voice = resolveVoice(request.voice, this.settings().voice);
     const key = createHash("sha256").update(`${row.id}\u0000${voice}\u0000${text}`).digest("hex");
     const started = this.now();
-    // A connection whose plugin is off does not read aloud, not even from memory (计划 4.1).
+    // A connection whose plugin is off does not read aloud, not even from memory.
     const verifiedProvider = await providerOf(this.app, row);
     const hit = this.fromCache(key);
     if (hit) {

@@ -73,7 +73,7 @@ export function verifyReleaseManifest(text, { version, installerName, sha512, si
 }
 
 /**
- * Zero-dependency verifier for the `publish` job in `.github/workflows/release.yml` (计划 4.9, AT-163).
+ * Zero-dependency verifier for the `publish` job in `.github/workflows/release.yml` (AT-163).
  * Verifies:
  * 1. All required release artifacts exist in `dir`.
  * 2. Every entry in `SHA256SUMS` matches the file on disk.

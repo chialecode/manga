@@ -23,7 +23,7 @@ export type NsisUpdaterAdapterOptions = {
 };
 
 /**
- * Configure `electron-updater`'s `NsisUpdater` with MANGA's Ed25519 signature verifier and security settings (计划 3.1, 4.3, 4.4).
+ * Configure `electron-updater`'s `NsisUpdater` with MANGA's Ed25519 signature verifier and security settings.
  *
  * In `electron-updater` 6.8.11, `NsisUpdater.verifySignature` only invokes `verifyUpdateCodeSignature` when `publisherName`
  * is present in `resources/app-update.yml`; without `publisherName`, `verifySignature` returns `null` without calling the verifier.
@@ -296,7 +296,7 @@ export function attachNsisUpdater(options: NsisUpdaterAdapterOptions & {
 }
 
 /**
- * Invoke `NsisUpdater`'s internal `verifySignature(tempUpdateFile)` method against `appUpdateConfigPath` (计划 3.1, AT-160).
+ * Invoke `NsisUpdater`'s internal `verifySignature(tempUpdateFile)` method against `appUpdateConfigPath` (AT-160).
  */
 export async function invokeNsisVerifySignature(
   updater: NsisUpdater,

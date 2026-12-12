@@ -4,7 +4,7 @@ import type { DrizzleStore, Mutation } from "@manga/storage-drizzle";
 import { resolveLocation } from "./library-locations.ts";
 
 /**
- * The pictures and video clips frozen for Agent tasks (LOOP-05, 计划 4.4). The bytes are kept once per content in `agent_media`, keyed by SHA-256; a run's
+ * The pictures and video clips frozen for Agent tasks. The bytes are kept once per content in `agent_media`, keyed by SHA-256; a run's
  * snapshot names them by hash and `agent_run_media` says which run uses which. When a run has been over for longer than the retention period its
  * references go, the snapshot keeps the source and size of each picture with `expired: true`, and a content no run refers to any more is deleted.
  */

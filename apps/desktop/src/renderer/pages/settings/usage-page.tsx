@@ -68,7 +68,7 @@ function figure(t: T, row: UsageRow, value: number | null, format: (value: numbe
 
 const cost = (value: number) => `$${value < 0.01 && value > 0 ? value.toFixed(4) : value.toFixed(2)}`;
 
-/** A cost from the provider's price list is an estimate (计划 4.9): it says so, and when its prices were checked. */
+/** A cost from the provider's price list is an estimate: it says so, and when its prices were checked. */
 function costCell(t: T, row: UsageRow): string {
   if (row.costUsd === null) return figure(t, row, null, cost);
   return row.estimated ? t("usage.estimate", { cost: cost(row.costUsd) }) : cost(row.costUsd);

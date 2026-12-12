@@ -34,7 +34,7 @@ const WHEEL_GESTURE_GAP_MS = 220;
 const round = (value: number) => Math.round(value * 100) / 100;
 
 /**
- * Light open's comic reader (READ-05, 4.4): a CBZ/ZIP, or the folder of an opened picture starting at that picture, with the full app's page
+ * Light open's comic reader (READ-05): a CBZ/ZIP, or the folder of an opened picture starting at that picture, with the full app's page
  * model, page view and page sources. Turning pages, direction, one or two pages or a strip, fit and size, full screen, the page number and the
  * folder's previous and next book. No region tool, screenshots, notes, Agent or works.
  */

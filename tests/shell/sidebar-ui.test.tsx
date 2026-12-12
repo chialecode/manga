@@ -57,7 +57,7 @@ describe("AT-111 AT-114 AT-119 the home view of the sidebar", () => {
   it("starts a project from the projects' title, lists the projects before the recent things, and names the one on screen (A-110)", async () => {
     start();
     const sidebar = await screen.findByTestId("sidebar");
-    // The home's own content comes after its first render; under a loaded parallel run that can be a moment later (LOOP-27).
+    // The home's own content comes after its first render; under a loaded parallel run that can be a moment later.
     const add = await within(sidebar).findByTestId("sidebar-new-project");
     expect(sidebar.getAttribute("data-view")).toBe("home");
     expect(within(sidebar).getByTestId("sidebar-title").textContent).toBe("主页");

@@ -96,7 +96,7 @@
 /* ---- the main area: the docks of the contexts kept on screen ---- */
 .workspace-area { position: relative; flex: 1 1 0; min-height: 0; min-width: 0; overflow: clip; }
 /*
- * The one way a layer that stays mounted is hidden (计划 4.8): the workspace behind the settings (A-101), the dock of a view out of sight and the parking
+ * The one way a layer that stays mounted is hidden: the workspace behind the settings (A-101), the dock of a view out of sight and the parking
  * layer (A-107), a panel the dock has put behind another. `visibility: hidden` keeps the layer laid out (React Flow does not measure again when it comes
  * back), and `!important` on every descendant beats the inline `visibility: visible` that some parts set for themselves (the nodes of the whiteboard
  * and the mind map, the dock's own overlays).

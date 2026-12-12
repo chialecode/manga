@@ -315,7 +315,7 @@ export function Composer(props: ComposerProps) {
   const showThinkPill = Boolean(props.thinking?.supported);
   const network = props.network ?? null;
   const searchRaisesThink = Boolean(network?.on && network.webSearch && props.thinking?.supported && !props.thinking.enabled);
-  // The model makes the search words from the conversation; nothing of the library is put in them by itself (计划 4.4).
+  // The model makes the search words from the conversation; nothing of the library is put in them by itself.
   const networkTitle = !network ? "" : network.allows.length === 0
     ? (network.missing ?? t("chat.network.none"))
     : [t("chat.network.allows", { what: network.allows.join("、") }), t("chat.network.privacy"), searchRaisesThink ? t("chat.pill.searchRaisesThink") : "", network.missing ?? ""].filter(Boolean).join("\n");

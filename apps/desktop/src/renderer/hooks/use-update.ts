@@ -112,7 +112,7 @@ export function useUpdate(options: {
     await reload();
   }, [setError, reload]);
 
-  /** "取消跳过" (4.2): the version skipped after going back from it is offered again at the next check. */
+  /** "取消跳过": the version skipped after going back from it is offered again at the next check. */
   const unskip = useCallback(async (): Promise<void> => {
     const res = await attempt<UpdateStatus>("update.unskip", {});
     if (!res.ok) {

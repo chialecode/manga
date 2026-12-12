@@ -21,7 +21,7 @@ import { benchLightOpen } from "./light-open.mjs";
 import { collectVoiceRecords, runDictationCorrectionBench, runDictationWindowBench } from "./bench-dictation.mjs";
 import { runReadAloudBench } from "./bench-read-aloud.mjs";
 
-// LOOP-13: this process (where the service-layer figures are measured) and the bench windows (apps/desktop/src/main/smoke/power-throttling.ts) ask
+// This process (where the service-layer figures are measured) and the bench windows (apps/desktop/src/main/smoke/power-throttling.ts) ask
 // Windows not to slow them down for power, so a figure does not depend on which application is in front. Only the bench acts on it;
 // MANGA_BENCH_NO_THROTTLE=0 leaves it to Windows (for a comparison).
 process.env.MANGA_BENCH_NO_THROTTLE ??= "1";
@@ -34,7 +34,7 @@ const requiredBenchTargets = config.bench.targets;
 const requiredScale = config.bench.scale;
 const METADATA = requiredScale.metadataCount;
 const BLOCKS = requiredScale.searchBlocks;
-// What this run makes in the system's temporary folder is removed when it passes and kept, by name in the log, when it fails (LOOP-26).
+// What this run makes in the system's temporary folder is removed when it passes and kept, by name in the log, when it fails.
 const tempWatch = watchGateTemp("stage-bench");
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "manga-bench-"));
 const evidence = runDir();
@@ -293,7 +293,7 @@ const workspace = await runWorkspaceBench({ ...appCommand, ...config.bench.works
 endSection("workspace");
 if (workspace.window?.ok !== true || workspace.memory?.ok !== true) process.stderr.write(`workspace window bench incomplete: ${JSON.stringify({ reason: workspace.reason, window: workspace.window && { ok: workspace.window.ok, reason: workspace.window.reason, failures: workspace.window.failures, stderr: workspace.window.stderr, counts: workspace.window.counts }, memory: workspace.memory && { ok: workspace.memory.ok, failures: workspace.memory.failures } })}
 `);
-// The right pane with a conversation of 5000 messages in the real window (LOOP-07), on a Profile of its own the window seeds for itself.
+// The right pane with a conversation of 5000 messages in the real window, on a Profile of its own the window seeds for itself.
 function runChatBench() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "manga-bench-chat-"));
   try {
@@ -425,7 +425,7 @@ for (const [id, wanted] of Object.entries(config.bench.creative ?? {})) {
     };
   }
   if (id === "ttsFirstAudio" || id === "readAloudGap") {
-    // One window run gives both figures (计划第 7 节): answers read aloud, then a novel.
+    // One window run gives both figures: answers read aloud, then a novel.
     readAloudRun ??= await runReadAloudBench({ ...appCommand, answers: config.bench.creative.ttsFirstAudio?.minSamples ?? 10, paragraphs: config.bench.creative.readAloudGap?.scale?.paragraphs ?? 24 });
     creative[id] = {
       kind: "electron-read-aloud",
@@ -510,7 +510,7 @@ fs.writeFileSync(path.join(evidence, "bench.json"), `${JSON.stringify({
   arch: process.arch,
   node: process.version,
   metrics,
-  // Recorded, not limits (计划第 7 节): the v13 move of 300 runs' pictures, the v14 proposal table migration, the copy of a 500 MB profile to the new place, memory with 1000 and 5000 messages open, and the 4 update/release records.
+  // Recorded, not limits: the v13 move of 300 runs' pictures, the v14 proposal table migration, the copy of a 500 MB profile to the new place, memory with 1000 and 5000 messages open, and the 4 update/release records.
   records: { powerThrottling: process.env.MANGA_BENCH_NO_THROTTLE === "1" ? { benchProcess: benchProcessThrottlingOff ? "off" : "could not be turned off", windows: "off" } : "left to Windows", migrationV13: agentMedia.migration, migrationV14: proposalRuns?.migrationV14 ?? null, upgradeCopy: agentMedia.upgrade, chatMemoryMiB: chat.memoryMiB ?? null, voice: voiceRecords, update: updateRecords, sectionSeconds },
   targets: requiredBenchTargets,
   scale: { metadataCount: METADATA, searchBlocks: BLOCKS },

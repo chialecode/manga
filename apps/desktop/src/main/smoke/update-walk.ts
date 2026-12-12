@@ -194,7 +194,7 @@ export async function runUpdateSmoke(input: {
 
   try {
     // =========================================================================
-    // 1. Observation: `version-about` (AT-157, 计划 4.1, 6, 7)
+    // 1. Observation: `version-about` (AT-157)
     // =========================================================================
     {
       const problems: string[] = [];
@@ -314,7 +314,7 @@ export async function runUpdateSmoke(input: {
     });
 
     // =========================================================================
-    // 2. Observation: `update-flow` (AT-159, 计划 4.3, 4.4, 6, 7)
+    // 2. Observation: `update-flow` (AT-159)
     // =========================================================================
     {
       const problems: string[] = [];
@@ -434,7 +434,7 @@ export async function runUpdateSmoke(input: {
         await js(view, `document.documentElement.removeAttribute("data-theme"); true`);
         await waitFrames(view, 2);
 
-        // Close popover and capture light + dark screenshots of Settings › Update (`ui-settings-update.png`, `ui-settings-update-dark.png`, LOOP-34)
+        // Close popover and capture light + dark screenshots of Settings › Update (`ui-settings-update.png`, `ui-settings-update-dark.png`)
         await clickTestId(view, "update-notes-button", 3000);
         const updatePageOpened = await openSettingsPage(view, "update");
         const updatePageReady = updatePageOpened && await waitUntil(
@@ -565,7 +565,7 @@ export async function runUpdateSmoke(input: {
     }
 
     // =========================================================================
-    // 3. Observation: `update-on-quit` (AT-159, 计划 4.3, 7)
+    // 3. Observation: `update-on-quit` (AT-159)
     // =========================================================================
     {
       const problems: string[] = [];
@@ -649,7 +649,7 @@ export async function runUpdateSmoke(input: {
     }
 
     // =========================================================================
-    // 4. Observation: `update-rejected` (AT-160, 计划 3.1, 4.4, 7)
+    // 4. Observation: `update-rejected` (AT-160)
     // =========================================================================
     {
       const problems: string[] = [];
@@ -783,7 +783,7 @@ export async function runUpdateSmoke(input: {
           problems.push(`non-HTTPS feed URL was not rejected: ${JSON.stringify(detail.nonHttps)}`);
         }
 
-        // (6) `app-update.yml` with `publisherName` stripped (计划 3.1, AT-160)
+        // (6) `app-update.yml` with `publisherName` stripped (AT-160)
         const yamlWithoutPublisher = makeAppUpdateYaml([]);
         const configProblems = checkAppUpdateConfig(yamlWithoutPublisher);
         fs.writeFileSync(appUpdatePath, yamlWithoutPublisher, "utf8");
@@ -846,7 +846,7 @@ export async function runUpdateSmoke(input: {
     }
 
     // =========================================================================
-    // 5. Observation: `update-offline` (AT-160, 计划 4.3, 4.4, 7)
+    // 5. Observation: `update-offline` (AT-160)
     // =========================================================================
     {
       const problems: string[] = [];

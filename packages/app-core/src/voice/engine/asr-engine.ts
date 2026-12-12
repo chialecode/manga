@@ -101,7 +101,7 @@ export type ExternalAsrConnectionConfig = {
   maxSeconds?: number;
   supportsLanguage?: boolean;
   supportsTimestamps?: boolean;
-  /** Told the seconds a provider's recognition counted for each piece, for the usage record (计划 4.9). */
+  /** Told the seconds a provider's recognition counted for each piece, for the usage record. */
   onServiceUse?: (use: { seconds: number }) => void;
 };
 
@@ -936,7 +936,7 @@ export class AsrEngine {
     const workingSamples = denoised.samples;
     const denoiseMs = denoised.denoiseMs;
 
-    // The upload limit caps a block by its size; the length is the interface's own (30 s for most, 110 s for DeepSeek, 计划 4.6).
+    // The upload limit caps a block by its size; the length is the interface's own (30 s for most, 110 s for DeepSeek).
     const maxByBytes = capabilities.maxUploadBytes > 0 ? Math.max(1_000, Math.floor((capabilities.maxUploadBytes - 44) / 32_000) * 1000) : MAX_CHUNK_MS;
     const maxChunkMs = Math.min(Math.max(1_000, capabilities.maxSeconds * 1000), maxByBytes);
 
@@ -985,7 +985,7 @@ export class AsrEngine {
 
         try {
           if (conn.transcriptionInterface === "deepseek_asr") {
-            // Only the file goes: the service takes no hint, so none is sent; 429 and 503 are tried twice more, anything else is reported (计划 4.6).
+            // Only the file goes: the service takes no hint, so none is sent; 429 and 503 are tried twice more, anything else is reported.
             const heard = await withRetries(() => transcribeDeepSeek(conn.baseUrl, conn.apiKey, {
               bytes: chunkWav,
               fileName: chunkFileName,

@@ -87,7 +87,7 @@ const emptyCtx = (contextId: ContextId): Ctx => ({
   dirty: false, saveTimer: null, saving: Promise.resolve(), inflight: 0, launches: new Map(), extra: {},
 });
 
-/** Whether a tab is in a view: the home holds every tab, a feature view the tabs of its kind (计划 4.1). */
+/** Whether a tab is in a view: the home holds every tab, a feature view the tabs of its kind. */
 export const inView = (tab: Pick<WorkspaceTab, "kind" | "target">, view: WorkspaceView): boolean => view === "home" || viewOfTab(tab) === view;
 
 /**
@@ -280,7 +280,7 @@ export class WorkspaceController {
       }
       ctx.extra = extra;
       // Only a context that was never saved gets the seeded tabs (the service answers an empty state with `updatedAt: null` then); one saved with
-      // every tab closed stays empty (LOOP-24).
+      // every tab closed stays empty.
       const neverSaved = result.value.state == null || result.value.updatedAt == null;
       if (ctx.tabs.length === 0 && neverSaved) {
         ctx.tabs = (this.env.seed?.(ctx.contextId) ?? []).map((request) => makeTab({ kind: request.kind, target: request.target ?? {}, title: request.title ?? this.env.titleFor({ kind: request.kind, target: request.target ?? {} }) }));
@@ -520,7 +520,7 @@ export class WorkspaceController {
   // ---------------------------------------------------------------------------------------------------------------- operations
 
   /**
-   * Opens a tab, or switches to the one that already shows the same thing (A-94), and answers the tab's id. Where (A-107, 计划 4.1): in the home it opens
+   * Opens a tab, or switches to the one that already shows the same thing (A-94), and answers the tab's id. Where (A-107): in the home it opens
    * there and in its own view as well; in a feature view, a thing of that kind opens there and in the home; a thing of another kind first moves to the
    * view of its kind (the home for the things shown only there).
    */
@@ -605,7 +605,7 @@ export class WorkspaceController {
     if (id) this.closeTab(id);
   }
 
-  /** Brings back the tab closed last: in the view, the column and the place it was closed from when they are still there (计划 4.8), else at the end of the column in front. */
+  /** Brings back the tab closed last: in the view, the column and the place it was closed from when they are still there, else at the end of the column in front. */
   reopen(): string | null {
     const ctx = this.current();
     const closed = ctx?.closed[0];
@@ -842,7 +842,7 @@ export class WorkspaceController {
     }));
   }
   flushAll = (options?: { onlyDirty?: boolean }): Promise<unknown> => this.flush(null, options);
-  /** Whether a save is planned or on its way (the window waits for these before it closes, 计划 4.8). */
+  /** Whether a save is planned or on its way (the window waits for these before it closes). */
   pendingSaves(): boolean {
     return [...this.contexts.values()].some((ctx) => ctx.dirty || ctx.saveTimer !== null || ctx.inflight > 0);
   }

@@ -6,7 +6,7 @@ import { startApp, waitForRun } from "../helpers/app.ts";
 import { inLibrary, requireSamples, samplePath } from "../helpers/samples.ts";
 import { mediaPrerequisitesAbsent } from "../helpers/prerequisites.ts";
 
-// AT-144 / 计划 4.4: a task's stills are kept once per content and named by hash in the snapshot; after the retention period they go, the snapshot
+// AT-144: a task's stills are kept once per content and named by hash in the snapshot; after the retention period they go, the snapshot
 // keeps their source and size, and a retry takes the same still again from an unchanged source or stops and says why.
 
 type App = Awaited<ReturnType<typeof startApp>>;

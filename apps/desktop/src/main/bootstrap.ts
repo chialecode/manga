@@ -14,13 +14,13 @@ import {
 } from "./launch-guard.ts";
 
 /**
- * The packaged main entry (`main.cjs`, A-128, 4.1). Node and Electron only: it decides which main process this start is and loads it.
+ * The packaged main entry (`main.cjs`, A-128). Node and Electron only: it decides which main process this start is and loads it.
  *
  * - `--manga-light` loads light open (`light-main.cjs`), which never touches the library, plugins, the Agent or updates.
  * - Everything else (a normal start, `--manga-smoke`, `--quit-for-update`) loads the full application (`full-main.cjs`), as before.
  *
  * Before the full application of a release that came by an update, it keeps count of the starts that never reached the window and, after two of
- * them, asks what to do (4.2) before any other code is loaded.
+ * them, asks what to do before any other code is loaded.
  */
 // The bundles sit next to this one; the path is worked out at run time, so the bundler leaves the require alone.
 const load = (file: string): void => { require(path.join(__dirname, file)); };

@@ -650,7 +650,7 @@ async function walkHomeList(env: ShellEnv): Promise<void> {
 // --------------------------------------------------------------------------------------------------------------------------- sidebar-counts
 
 /**
- * 计划 4.3, AT-124: a comic of 最近 and a material of the project whose files cannot be opened are neither rows nor counted: every "更多 (n)" says what it then
+ * AT-124: a comic of 最近 and a material of the project whose files cannot be opened are neither rows nor counted: every "更多 (n)" says what it then
  * brings, no group draws an empty title or a number without rows.
  */
 async function walkCounts(env: ShellEnv): Promise<void> {

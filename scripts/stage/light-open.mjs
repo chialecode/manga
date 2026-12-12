@@ -145,10 +145,10 @@ export async function observeLightOpen({ appPath, samplesRoot, evidenceDir }) {
     // ---- an empty window, and a file light open does not take ----
     rows.push(...(await runPhase(appPath, env, "light-empty", null, shots)).rows);
     rows.push(...(await runPhase(appPath, env, "light-unsupported", samples.unsupported)).rows);
-    // ---- light open writes only under <app data root>\light\ (4.6) ----
+    // ---- light open writes only under <app data root>\light\ ----
     const outside = filesUnder(home).map((name) => name.replaceAll("\\", "/")).filter((name) => !name.startsWith("root/light/") && !name.startsWith("files/") && !name.startsWith("reports/"));
     const remembered = readJson(path.join(lightRoot, "positions.json"));
-    // Hashes only (4.4): file keys, and a comic page by the hash of its id; no name of a file, a folder or a page anywhere in the file.
+    // Hashes only: file keys, and a comic page by the hash of its id; no name of a file, a folder or a page anywhere in the file.
     const entries = Object.entries(remembered?.positions ?? {});
     const named = filesUnder(path.join(home, "files")).flatMap((name) => name.replaceAll("\\", "/").split("/")).filter((part) => part.length > 2);
     const text = JSON.stringify(remembered ?? {});
@@ -195,7 +195,7 @@ export async function observeLightOpen({ appPath, samplesRoot, evidenceDir }) {
 }
 
 /**
- * `light-boundary` (4.1): the packaged bootstrap, light open's main process and light open's page carry none of the full application's library,
+ * `light-boundary`: the packaged bootstrap, light open's main process and light open's page carry none of the full application's library,
  * plugin, Agent or update code. Each marker is first found in the full application's bundle, so a marker that a build renames cannot pass unseen.
  */
 export const LIGHT_BOUNDARY_MARKERS = [
@@ -242,7 +242,7 @@ export function checkLightBoundary(appPath) {
 }
 
 /**
- * `light-update` (4.6): a test identity's development build "installed" in a machine of its own, with a real light window open from the package
+ * `light-update`: a test identity's development build "installed" in a machine of its own, with a real light window open from the package
  * (it runs the same executable an install replaces). `install-dev` asks light open to keep its place and leave, then installs; a light open that
  * will not leave (the test identity's refusal switch) means nothing is installed and the reason is given.
  */

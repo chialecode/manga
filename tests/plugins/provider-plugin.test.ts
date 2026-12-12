@@ -8,7 +8,7 @@ import { buildPluginPackage, readPluginPackage } from "../../packages/app-core/s
 import { startApp, tempProfile } from "../helpers/app.ts";
 import { makeKey, tmpDir, type TestKey } from "../helpers/plugin-fixtures.ts";
 
-/** Provider plugins (PLUG-07, 计划 4.1/4.2, AT-184/AT-185): a declarative package, its checks, and the models it lets the person add. */
+/** Provider plugins (PLUG-07, AT-184/AT-185): a declarative package, its checks, and the models it lets the person add. */
 
 type App = Awaited<ReturnType<typeof startApp>>;
 type Call = Awaited<ReturnType<App["app"]["call"]>>;

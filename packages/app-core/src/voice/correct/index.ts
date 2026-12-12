@@ -1,5 +1,5 @@
 /**
- * Phonetic recall & deterministic replacement for MANGA voice dictation (R1).
+ * Phonetic recall & deterministic replacement for MANGA voice dictation.
  *
  * Adapted from HaujetZhao/asr-hotword (https://github.com/HaujetZhao/asr-hotword,
  * commit 7e282137e780ac4096cac537bef360235d2efe43).

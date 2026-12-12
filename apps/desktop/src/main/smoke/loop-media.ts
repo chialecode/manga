@@ -7,7 +7,7 @@ import { clickTestId, sleep, viaSidebar, waitUntil } from "./driver.ts";
 import { callOk as ok, capturePage, js, readSamplePath as sample, toRail, type SmokeCall as Call } from "./common.ts";
 
 /**
- * `agent-media-native` and `agent-media-retain` (计划第 7 节, AT-144—AT-146) in the packaged application: its own FFmpeg cuts the clips, its own
+ * `agent-media-native` and `agent-media-retain` (AT-144—AT-146) in the packaged application: its own FFmpeg cuts the clips, its own
  * database keeps the stills, and stand-in models on the loopback address show what was sent. The window shows a run's record with the reasons and an
  * expired still's placeholder. Synthetic samples only; nothing leaves the machine.
  */

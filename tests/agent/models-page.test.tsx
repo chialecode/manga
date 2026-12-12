@@ -54,7 +54,7 @@ describe("the profile of a model in the form", () => {
     expect(profileProblem({ ...before, maxOutput: "10" })).toBe("output");
     expect(profileProblem({ ...before, maxOutput: "40000" })).toBe("order");
     expect(profileProblem({ ...before, contextWindow: "abc" })).toBe("window");
-    // The limits of a whole PDF and a clip (计划 4.5): saved in bytes and seconds, checked only for an input the model takes.
+    // The limits of a whole PDF and a clip: saved in bytes and seconds, checked only for an input the model takes.
     expect(profilePatch(before, { ...before, fileMiB: "10", videoMiB: "2.5", videoSeconds: "30" })).toEqual({ limits: { fileBytes: 10 * 1024 * 1024, videoBytes: 2.5 * 1024 * 1024, videoSeconds: 30 } });
     expect(profileProblem({ ...before, fileMiB: "0" })).toBeNull();
     expect(profileProblem({ ...before, inputTypes: ["text", "pdf"], fileMiB: "0" })).toBe("fileLimit");

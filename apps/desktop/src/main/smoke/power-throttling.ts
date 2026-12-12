@@ -4,7 +4,7 @@ import path from "node:path";
 import { app } from "electron";
 
 /**
- * LOOP-13: a benchmark window asks Windows not to slow its processes down for power (`SetProcessInformation(ProcessPowerThrottling)` with the
+ * A benchmark window asks Windows not to slow its processes down for power (`SetProcessInformation(ProcessPowerThrottling)` with the
  * execution-speed bit controlled and off), so a figure does not depend on which application is in front. Only a bench phase does this, and only
  * when `stage bench` asks (`MANGA_BENCH_NO_THROTTLE=1`); the product never does. The call goes through PowerShell's `Add-Type`; the processes of
  * the application (the GPU and renderer processes come later) are taken again every two seconds. What was done is written to the logs.

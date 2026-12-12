@@ -20,7 +20,7 @@ import { mediaPrerequisitesAbsent } from "../helpers/prerequisites.ts";
 import { DEFAULT_LIGHT_BOUNDS, fileArgument, placeWindow, readWindowState, writeWindowState } from "../../apps/desktop/src/main/light/window-state.ts";
 
 /**
- * Light open's media service (READ-05, A-128, 4.3): it answers the full app's commands under the same names and in the same shapes, refuses every
+ * Light open's media service (READ-05, A-128): it answers the full app's commands under the same names and in the same shapes, refuses every
  * other command, reads nothing outside the file it opened, and stops serving a file that changed. Positions are kept by a hash, never a path.
  */
 const dirs: string[] = [];
