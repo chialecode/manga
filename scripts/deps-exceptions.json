@@ -8,12 +8,6 @@
       "reviewBy": "2027-02-14"
     },
     {
-      "advisory": "GHSA-c6wh-w8c3-cv3g",
-      "package": "glob",
-      "reason": "修复版本为 glob >= 14.0.6，但该传递路径为开发与构建期工具 electron-builder -> app-builder-lib -> @electron/asar@3.4.1 / @electron/universal@2.0.3 / electron-winstaller@5.4.0（含 rimraf@2.6.3）依赖的 glob@7.2.3；glob@14 移除了回调函数与 glob.sync() API，无法用 override 强升主版本。仅限开发与构建期，不进入应用运行时；MANGA 通过 Electron Forge（@electron/asar@4.3.1 -> glob@14.0.6）打包 asar，仅调用 electron-builder --prepackaged 生成 NSIS x64 安装包（不使用 Squirrel Windows，也不处理带花括号路径的不可信输入）。待上游升级至 @electron/asar@4+ 后复查并删除。",
-      "reviewBy": "2027-02-06"
-    },
-    {
       "advisory": "GHSA-7c32-79xj-j3jp",
       "package": "tar",
       "reason": "仅在 tar >= 8.0.2 修复（小归档通过路径保留簿记耗尽内存或 CPU）。已将 tar@7 覆盖升级至 7.5.24；tar@8 移除了可写流 tar.extract()，会破坏 node-gyp/lib/install.js，且上游 app-builder-lib 与 node-gyp 仍依赖 tar@^7.5.x。仅限开发与构建期（不进入应用运行时），只解压经 SHA-256 校验的官方构建二进制与 Node 头文件，不处理不可信归档。待上游迁移至 tar@8 后复查并删除。",

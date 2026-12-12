@@ -109,7 +109,7 @@ Electron 37 已停止维护，而媒介能力新增了网络与媒体解析，�
 | --- | --- | --- | --- |
 | Electron | 44.9.3 | 45.0.0 | 升级（2026-11-04 起满 14 天，当天满龄的只有 45.0.0）。凭据改用异步的 `safeStorage` 接口，同步接口在源码里只留给生成旧版 Profile 的样本脚本（`scripts/check-deps.mjs` 守护）；Electron 44 保存的三种凭据在 45 的打包产物上解得开（打包观察 `credentials-async`）。沙箱预加载没有用到被移除的 `Buffer` / `setImmediate` / Node 模块 |
 | @earendil-works/pi-ai | 0.85.1 | 1.3.0 | 升级到当天满 14 天的最新（1.4.0 在 2026-11-04 22:43 UTC 满龄，晚于本次盘点）。工具参数直接写 JSON Schema，不再从 pi-ai 取 TypeBox，1.4 与 1.5 的入口变化不影响；两个运行时的契约用例（`tests/agent/runtime-contract.test.ts`）覆盖工具 Schema、流式、图片与中止。复查条件：下次盘点取满龄的最新 1.x |
-| electron-builder（新增，开发依赖） | — | 26.18.0 | 只用它的 NSIS 目标、以 `--prepackaged` 把 Forge 打好的目录做成按用户安装的安装包；`electron-winstaller` 的安装脚本在 `pnpm-workspace.yaml` 里关掉（不用 Squirrel） |
+| electron-builder（新增，开发依赖） | — | 26.18.0 | 只用它的 NSIS 目标、以 `--prepackaged` 把 Forge 打好的目录做成按用户安装的安装包；不用 Squirrel：2026-12-12 起 `pnpm-workspace.yaml` 的 `overrides` 直接去掉 `app-builder-lib` 的 `electron-builder-squirrel-windows` 对等依赖（连带 `electron-winstaller`），见下文 2026-12-12 一节 |
 | knip | 6.41.0 | 6.42.1 | 满龄的最新 |
 | @types/node | 24.5.2 | 24.19.2 | 留在 24.x，与 Electron 45 的 Node 24 和 CI 的 Node 一致 |
 | linkedom | 0.18.13 | 保持 0.18.13 | **再次回退。** 复试 0.18.14：`vitest run tests/danmaku/credential-leak.test.ts`（它先做主进程打包）报 `MISSING_EXPORT`：`parse` 不是 `@acemir/cssom` 的导出（CommonJS 的具名导出 Rolldown 认不出）。上游没有新的发行。复查条件同上一次 |
@@ -196,6 +196,17 @@ Agent 的待审操作与门禁提速这一阶段开始时与门禁前各盘点�
 | 同主版本 24 项满 7 天直接依赖（PR `#222`，已合并；替代 `#188`、`#189` 并补齐新满龄项） | `@types/node 26.6.6`、`@types/react 19.3.0`、`vitest 5.1.1`、`knip 6.46.1`、`electron 45.4.1`、`vite 8.3.8`、`dockview-react 8.9.1`、`@earendil-works/pi-ai 1.5.2`、`@napi-rs/canvas 1.1.1`、`sharp 0.35.5`、`mdast-util-to-markdown 2.2.3`、`sherpa-onnx-node` 与 `sherpa-onnx-win-x64 2.0.2`、Tiptap 五件 `3.34.0`、`@codemirror/commands 6.11.1`、`@codemirror/view 6.43.15`、`@tanstack/react-virtual 3.14.26`、`lucide-react 1.76.0`、`mermaid 12.3.0`、`tailwind-merge 3.7.0` | `@types/node 26.6.11`、`@types/react 19.3.3`、`vitest 5.1.2`、`knip 6.49.0`、`electron 45.5.0`、`vite 8.4.0`、`dockview-react 8.10.0`（同步 `dockview` / `dockview-core 8.10.0`）、`@earendil-works/pi-ai 1.7.0`、`@napi-rs/canvas 1.2.1`、`sharp 0.35.6`、`mdast-util-to-markdown 2.2.5`、`sherpa-onnx-node` 与 `sherpa-onnx-win-x64 2.0.3`、Tiptap 五件 `3.35.1`、`@codemirror/commands 6.11.2`、`@codemirror/view 6.44.2`、`@tanstack/react-virtual 3.14.29`、`lucide-react 1.84.0`、`mermaid 12.4.0`、`tailwind-merge 3.7.1` | 全部同主版本升级。执行 `pnpm dedupe` 合并 `@codemirror/view` 为单一 `6.44.2` 实例，消除 `apps/desktop` 类型检查中 `KeyBinding` 跨实例冲突；`deps.mjs` 确认剩余满龄同主版本直接依赖为 0，`deps.mjs --audit` 通过 |
 | `@xyflow/react`（主版本，`risk:high` PR 替代 `#190`） | 12.12.1 | 13.0.3 | 主版本升级（2026-11-24 发行，满 7 天；传递引入 MIT 许可的 `zustand 5.1.0` 与 `react-compiler-runtime 1.0.0`）。同步修复 v13 三处静默/边界变更：（1）`fitViewOptions.padding` 数值改为像素单位，将 `mindmap-tab.tsx` 与 `whiteboard-tab.tsx` 的 `0.2` 改为百分比 `"10%"`（并统一传给导图 `Controls`）；（2）v13 在 `@layer xyflow` 对 `.react-flow` 设置 `color-scheme: light dark` 与 `light-dark(...)`，在 `styles.css` 为 `:root` 显式声明 `color-scheme: light` 并在未分层 `styles-canvas.css` 对 `.wb-canvas .react-flow, .mm-canvas .react-flow` 设 `color-scheme: inherit`，防止跟随系统深浅色而偏离 MANGA `data-theme`；（3）`@xyflow/system@1.0.1` `XYDrag` 结束回调新增 `domNode?.contains(event.sourceEvent.target)` 校验，同步修正烟测/基准 `creative-walk.ts` 与 `bench-canvas.ts` 中直接对 `window` 派发合成 `mouseup` 的写法为对坐标下 DOM 节点派发（与真实浏览器冒泡一致）。已补充单测回归并通过打包 `creative`/`window-walk` 烟测 |
 | `jsdom`（主版本） | 30.1.3 | 保持 30.1.3 | 主版本 `31.0.1` 按单锁文件 PR 规则留待后续独立 `risk:high` PR 评估（复查条件同 2026-11-21 记录） |
+
+## 2026-12-12 依赖安全告警：去掉 glob@7
+
+远程 Dependabot 告警 GHSA-c6wh-w8c3-cv3g（`glob` ≤ 14.0.5，仅开发/构建期）的唯一来源是 `glob@7.2.3`，它的回调接口在 glob 14 里已删，不能直接覆盖升级。两条来路分别处理：
+
+| 项 | 前 | 后 | 结果 |
+| --- | --- | --- | --- |
+| `@electron/asar`（`app-builder-lib`、`@electron/universal` 引入） | 3.4.1（依赖 `glob@7`） | 4.3.1（`overrides` 的 `"@electron/asar@3"`，与 Forge 已用的版本合并） | `app-builder-lib` 以动态 `import()` 取 `createPackageFromStreams` 与 `statFile`，4.x 签名不变；MANGA 只以 `--prepackaged` 做 NSIS 包，这两个调用不在打包路径上 |
+| `electron-builder-squirrel-windows`（`app-builder-lib` 的对等依赖，自动安装） | 26.18.0（经 `electron-winstaller` → `temp` → `rimraf@2.6.3` 引入 `glob@7`） | 去掉（`overrides` 的 `"app-builder-lib@26>electron-builder-squirrel-windows": "-"`） | 只有 Squirrel 目标会加载它；同时删掉不再需要的 `allowBuilds.electron-winstaller` |
+
+`scripts/deps-exceptions.json` 里对应的 `glob` 例外一并删除。只在 `tar` ≥ 8 修复的告警（远程 18 条，本地审计 22 条例外）仍按例外处理：`node-gyp@12.4.0` 依赖 tar 7 的可写流 `extract()`，迁到 `tar@^8.0.2` 的 `node-gyp@13.2.0` 发布于 2026-12-09T06:56Z，2026-12-16 满 7 天最小发行龄后再升级（最小发行龄不绕过，跟踪于 #249）。
 
 ## 2026-11-13 依赖盘点与语音输入选型
 
