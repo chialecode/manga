@@ -86,6 +86,7 @@ export function stageBundledAssets(resourcesDir: string, sources: Sources): Asse
   const ffmpegLock = lock<{ version: string; source: { repository: string; tag: string; url: string; zipSha256: string }; license: string }>("ffmpeg.lock.json", root);
   const sileroLock = lock<{ version: string; commit: string; license: string }>("silero-vad.lock.json", root);
   const gtcrnLock = lock<{ name: string; version: string; commit: string; license: string }>("gtcrn.lock.json", root);
+  const rqbitLock = lock<{ name: string; version: string; tag: string; commit: string; license: string; repository: string }>("rqbit.lock.json", root);
   const fontLock = lock<{ name: string; family: string; version: string; commit: string; license: string; files: Record<string, { url: string }> }>("subtitle-font.lock.json", root);
   const assets: BundledAsset[] = [];
   mkdirSync(resourcesDir, { recursive: true });
@@ -148,6 +149,15 @@ export function stageBundledAssets(resourcesDir: string, sources: Sources): Asse
   assets.push(record(resourcesDir, "gtcrn-model", "gtcrn/gtcrn_simple.onnx"));
   assets.push(record(resourcesDir, "gtcrn-license", "gtcrn/LICENSE"));
 
+  // Built-in BitTorrent transfer engine (rqbit, Apache-2.0): invoked lazily as a separate child process.
+  const rqbitDir = path.join(root, "dist", "tools", "rqbit");
+  if (!existsSync(path.join(rqbitDir, "rqbit.exe")) || !existsSync(path.join(rqbitDir, "LICENSE"))) {
+    fail("rqbit is not in the tool cache; run: node scripts/tools/fetch-rqbit.mjs");
+  }
+  copyFiles(rqbitDir, path.join(resourcesDir, "rqbit"), ["rqbit.exe", "LICENSE"]);
+  assets.push(record(resourcesDir, "rqbit", "rqbit/rqbit.exe"));
+  assets.push(record(resourcesDir, "rqbit-license", "rqbit/LICENSE"));
+
   // The subtitle renderer's fallback font: Chinese and Japanese subtitles whose style fonts are neither in the file nor on the machine are drawn with it.
   const fontDir = path.join(root, "dist", "tools", "subtitle-font");
   if (!existsSync(path.join(fontDir, "NotoSansSC-Regular.otf"))) fail("the subtitle font is not in the tool cache; run: node scripts/tools/fetch-subtitle-font.mjs");
@@ -204,6 +214,7 @@ export function stageBundledAssets(resourcesDir: string, sources: Sources): Asse
       { name: "FFmpeg", version: ffmpegLock.version, license: ffmpegLock.license, source: ffmpegLock.source.url, files: ["ffmpeg/LICENSE.txt", "ffmpeg/SOURCE.txt"] },
       { name: "Silero VAD", version: sileroLock.version, license: sileroLock.license, source: `https://github.com/snakers4/silero-vad/tree/${sileroLock.commit}`, files: ["vad/LICENSE"] },
       { name: "GTCRN", version: gtcrnLock.version, license: gtcrnLock.license, source: `https://github.com/Xiaobin-Rong/gtcrn/tree/${gtcrnLock.commit}`, files: ["gtcrn/LICENSE"] },
+      { name: rqbitLock.name, version: rqbitLock.version, license: rqbitLock.license, source: `${rqbitLock.repository}/tree/${rqbitLock.commit}`, files: ["rqbit/LICENSE"] },
       { name: "ONNX Runtime Web", version: ortVersion, license: "MIT", source: "https://github.com/microsoft/onnxruntime", files: ["vad/ort/LICENSE"] },
       { name: fontLock.name, version: fontLock.version, license: fontLock.license, source: `https://github.com/notofonts/noto-cjk/tree/${fontLock.commit}`, files: ["subtitle-font/LICENSE"] },
       { name: "PDF.js", version: (JSON.parse(readFileSync(path.join(pdfjs, "package.json"), "utf8")) as { version: string }).version, license: "Apache-2.0", source: "https://github.com/mozilla/pdf.js", files: [`${PDFJS_DIR}/LICENSE`] },

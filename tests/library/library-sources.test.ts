@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { startApp } from "../helpers/app.ts";
-import { HASH, MAGNET, boot, emit, installFake, ok as okAcq, run as runAcq, stage, waitState } from "../helpers/acquisition-app.ts";
+import { HASH, MAGNET, boot, emit, ok as okAcq, run as runAcq, stage, waitState } from "../helpers/acquisition-app.ts";
 
 type App = Awaited<ReturnType<typeof startApp>>;
 let counter = 0;
@@ -115,7 +115,6 @@ describe("downloads are published into a library path (AT-79)", () => {
   it("puts a finished download into that folder, and the library lists it from there", async () => {
     const ctx = await boot();
     try {
-      await installFake(ctx);
       const folder = okAcq<{ path: { id: string; path: string } }>(await runAcq(ctx, "library.paths.ensureDownloads", { mediaKind: "novel" })).path;
       const text = chapter("下载来的一话");
       const added = okAcq<{ jobId: string }>(await runAcq(ctx, "acquisition.add", { magnet: MAGNET(HASH(31)), pathId: folder.id, subdir: "下载" }));

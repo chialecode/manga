@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { startEngine, type Engine } from "../helpers/bt-engine.ts";
 import { startSwarm, type Swarm } from "../helpers/bt-swarm.ts";
 import { tmpDir } from "../helpers/plugin-fixtures.ts";
+import { mediaPrerequisitesAbsent } from "../helpers/prerequisites.ts";
 
 const closers: Array<() => Promise<unknown>> = [];
 afterEach(async () => { while (closers.length) await closers.pop()!().catch(() => undefined); });
@@ -18,7 +19,7 @@ function jobDirs() {
   return { stateDir, dir: path.join(stateDir, "data") };
 }
 
-describe("the BitTorrent engine on a loopback swarm", () => {
+describe.skipIf(mediaPrerequisitesAbsent)("the BitTorrent engine on a loopback swarm", () => {
   it("fetches a magnet link's file list first, downloads only the files chosen, and checks them against the torrent's hashes", async () => {
     const s = await swarm();
     const e = await engine();
@@ -117,7 +118,7 @@ describe("the BitTorrent engine on a loopback swarm", () => {
     await e.call("engine.remove", { jobId: "w1" });
   });
 
-  it("releases its sockets and files when it is stopped", async () => {
+  it("releases its process and files when it is stopped", async () => {
     const s = await swarm();
     const e = await engine();
     const seeded = await s.seed({ id: "t7", root: tmpDir(), name: "stop.bin", files: [{ path: "stop.bin", bytes: 2 * 1024 * KIB }], pieceLength: 64 * KIB });
@@ -125,9 +126,11 @@ describe("the BitTorrent engine on a loopback swarm", () => {
     await s.throttle(100);
     await e.call("engine.add", { jobId: "j7", torrentPath: seeded.torrentFile, dir: path.join(stateDir, "data"), stateDir, selected: [0] });
     await e.wait("j7", "acq.metadata");
-    const pid = e.runtime.info("manga.acquisition-bt").pid!;
-    await e.runtime.stop("manga.acquisition-bt");
+    const pid = e.engine.state().pid!;
+    expect(pid).toBeGreaterThan(0);
+    await e.engine.shutdown();
     expect(() => process.kill(pid, 0)).toThrow();
+    expect(e.engine.state().state).toBe("stopped");
     // What was written can be removed: nothing holds it open.
     fs.rmSync(stateDir, { recursive: true, force: true });
     expect(fs.existsSync(stateDir)).toBe(false);

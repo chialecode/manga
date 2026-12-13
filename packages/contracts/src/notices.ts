@@ -1,3 +1,4 @@
+import type { AcquisitionJobView } from "./acquisition.ts";
 import { AGENT_STREAM_NOTICE_TOPIC, type AgentStreamEvent } from "./agent.ts";
 import type { DictationSessionSnapshot, DictionarySuggestionStatus, LocalAsrModelState } from "./dictation.ts";
 import type { DraftChangedNotice, WhiteboardChangedNotice } from "./inputs-canvas.ts";
@@ -196,6 +197,25 @@ export type SemanticProgressNotice = {
   error?: { code: string; message: string };
 };
 
+export type AcquisitionChangedNotice =
+  | { jobId: string; removed: true }
+  | { jobId: string; job: AcquisitionJobView };
+
+export type AcquisitionDoneNotice = {
+  jobId: string;
+  name: string;
+};
+
+export type AcquisitionSeedStoppedNotice = {
+  jobId: string;
+  name: string;
+  reason: string;
+};
+
+export type AcquisitionEngineErrorNotice = {
+  engineId: string;
+};
+
 /**
  * Topic-to-payload map for main-process notices pushed over `manga:notice`.
  * Declared as an interface so feature branches (such as upcoming `acquisition.*` payloads) can extend or specialize entries cleanly.
@@ -239,11 +259,10 @@ export interface NoticePayloadMap {
   "metadata.findMissing": MetadataFindMissingNotice;
   "plugin.changed": PluginChangedNotice;
   "semantic.progress": SemanticProgressNotice;
-  // Extensible placeholders for acquisition topics; specialized by the acquisition feature work.
-  "acquisition.changed": Record<string, unknown>;
-  "acquisition.done": Record<string, unknown>;
-  "acquisition.seedStopped": Record<string, unknown>;
-  "acquisition.engineError": Record<string, unknown>;
+  "acquisition.changed": AcquisitionChangedNotice;
+  "acquisition.done": AcquisitionDoneNotice;
+  "acquisition.seedStopped": AcquisitionSeedStoppedNotice;
+  "acquisition.engineError": AcquisitionEngineErrorNotice;
 }
 
 export type KnownNoticeTopic = keyof NoticePayloadMap;

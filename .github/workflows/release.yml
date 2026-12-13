@@ -131,6 +131,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/tools/fetch-gtcrn.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/tools/fetch-rqbit.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/tools/fetch-speech-asr.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/tools/fetch-subtitle-font.mjs
@@ -202,6 +204,8 @@ jobs:
           node scripts/tools/fetch-silero-vad.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/tools/fetch-gtcrn.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/tools/fetch-rqbit.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/tools/fetch-subtitle-font.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

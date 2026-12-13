@@ -422,13 +422,14 @@ export function pluginsModule(app: CreativeHost): MangaModule {
 }
 
 /**
- * Downloads through an engine plugin. The page is offered by the plugin's own facet (and only while app feature is on), not by app module, so
- * without an engine installed there is no page. Switching the feature off puts every running download on hold.
+ * Built-in BitTorrent downloads module (ACQ-01—03, A-160). Enabled by default and toggleable in Settings -> Modules;
+ * offers the `acquisition` UI facet directly while enabled. Switching the feature off suspends every running transfer
+ * and stops the managed engine process without losing job records or downloaded library files.
  */
 export function acquisitionModule(app: CreativeHost): MangaModule {
   type Budget = { maxBytes?: number; downKbps?: number; upKbps?: number };
   return creativeModule(app, {
-    moduleId: "manga.acquisition", featureId: "acquisition", displayName: "下载", facet: false,
+    moduleId: "manga.acquisition", featureId: "acquisition", displayName: "下载",
     onDeactivate: () => { void app.acquisition.suspend(); },
     register: (reg, input) => {
       if (!app.closed) app.acquisition.recover();

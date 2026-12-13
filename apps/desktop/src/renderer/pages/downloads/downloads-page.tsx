@@ -17,7 +17,7 @@ type T = Translator["t"];
  */
 export function DownloadsPage(props: {
   t: T;
-  onOpenSettings: (page: "plugins" | "library") => void;
+  onOpenSettings: (page: "library") => void;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
   /** Called when something was added to the library, so shelves show it. */
@@ -74,14 +74,12 @@ export function DownloadsPage(props: {
 
   useEffect(() => {
     const off = window.manga.onNotice?.((notice) => {
-      const payload = notice.payload as { jobId?: string; job?: DownloadJob; removed?: boolean; name?: string; reason?: string };
       if (notice.topic === "plugin.changed") { void load(); return; }
-      if (notice.topic === "acquisition.done") { callbacksRef.current.onNotice(callbacksRef.current.t("downloads.notice.done", { name: payload.name ?? "" })); callbacksRef.current.onLibraryChanged?.(); return; }
-      if (notice.topic === "acquisition.seedStopped") { callbacksRef.current.onNotice(callbacksRef.current.t(payload.reason === "error" ? "downloads.notice.seedFailed" : "downloads.notice.seedStopped", { name: payload.name ?? "" })); void load(); return; }
-      if (notice.topic !== "acquisition.changed" || !payload.jobId) return;
-      if (payload.removed) { put((current) => (current ? { ...current, jobs: current.jobs.filter((job) => job.id !== payload.jobId) } : current)); return; }
-      const job = payload.job;
-      if (!job) return;
+      if (notice.topic === "acquisition.done") { callbacksRef.current.onNotice(callbacksRef.current.t("downloads.notice.done", { name: notice.payload.name })); callbacksRef.current.onLibraryChanged?.(); return; }
+      if (notice.topic === "acquisition.seedStopped") { callbacksRef.current.onNotice(callbacksRef.current.t(notice.payload.reason === "error" ? "downloads.notice.seedFailed" : "downloads.notice.seedStopped", { name: notice.payload.name })); void load(); return; }
+      if (notice.topic !== "acquisition.changed") return;
+      if ("removed" in notice.payload) { put((current) => (current ? { ...current, jobs: current.jobs.filter((job) => job.id !== notice.payload.jobId) } : current)); return; }
+      const job = notice.payload.job;
       const before = known.current?.jobs.find((item) => item.id === job.id);
       put((current) => (current ? { ...current, jobs: mergeJob(current.jobs, job) } : current));
       // The files of a job are fetched when the page first needs them: when it has to choose, finishes, or stops with something to show.
@@ -131,9 +129,8 @@ export function DownloadsPage(props: {
       <header className="downloads-head">
         <h2 id="downloads-title">{t("downloads.title")}</h2>
         <span className={`chip${engine?.running ? "" : " chip-warn"}`} data-testid="downloads-engine" data-running={engine?.running ? "yes" : "no"}>
-          {t(engine?.running ? "downloads.engine.running" : engine?.reason === "not-running" ? "downloads.engine.notRunning" : "downloads.engine.none")}
+          {t(engine?.running ? "downloads.engine.running" : "downloads.engine.none")}
         </span>
-        {engine && !engine.running ? <button type="button" className="secondary-button" data-testid="downloads-open-plugins" onClick={() => props.onOpenSettings("plugins")}>{t("downloads.openPlugins")}</button> : null}
       </header>
       <p className="detail-muted">{t("downloads.hint")}</p>
       <p className="detail-muted" data-testid="downloads-legal">{t("downloads.legal")}</p>
@@ -171,7 +168,7 @@ export function DownloadsPage(props: {
   );
 }
 
-function AddDownload(props: { t: T; paths: LibraryPathOption[]; enabled: boolean; onEnsureDefault: (mediaKind: string) => Promise<string | null>; failure: (error: CommandError) => string; onOpenSettings: (page: "plugins" | "library") => void; onError: (message: string) => void; onAdded: (job: DownloadJob) => void }) {
+function AddDownload(props: { t: T; paths: LibraryPathOption[]; enabled: boolean; onEnsureDefault: (mediaKind: string) => Promise<string | null>; failure: (error: CommandError) => string; onOpenSettings: (page: "library") => void; onError: (message: string) => void; onAdded: (job: DownloadJob) => void }) {
   const { t } = props;
   const [magnet, setMagnet] = useState("");
   const [file, setFile] = useState<{ pathHandle: string; name: string } | null>(null);

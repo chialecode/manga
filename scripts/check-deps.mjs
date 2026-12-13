@@ -53,12 +53,6 @@ const rules = [
     forbid: [/^electron$/, /^sherpa-onnx/],
   },
   {
-    // A first-party plugin is a package of its own: it reaches the product only through the wire protocol, never by importing it.
-    dir: "plugins/acquisition-bt",
-    allow: [/^node:/, /^\.\//, /^webtorrent$/, /^parse-torrent$/],
-    forbid: [/^@manga\//, /^electron$/],
-  },
-  {
     // A declarative first-party provider plugin ships JSON only and must never import product or Electron modules.
     dir: "plugins/provider-deepseek",
     allow: [/^node:/, /^\.\//],
@@ -247,7 +241,6 @@ function selfTest() {
   try {
     fs.mkdirSync(path.join(dir, "packages/contracts/src/node_modules/ignored"), { recursive: true });
     fs.mkdirSync(path.join(dir, "packages/app-core/src"), { recursive: true });
-    fs.mkdirSync(path.join(dir, "plugins/acquisition-bt/src"), { recursive: true });
     fs.mkdirSync(path.join(dir, "plugins/provider-deepseek"), { recursive: true });
     const put = (file, lines) => fs.writeFileSync(path.join(dir, file), lines.join("\n") + "\n");
     put("packages/contracts/src/bad.ts", ['import electron from "electron";']);
@@ -256,8 +249,7 @@ function selfTest() {
     put("packages/contracts/src/up.ts", ['import { x } from "../../../other/outside.ts";']);
     put("packages/contracts/src/ok.ts", ['import { y } from "./bad.ts";']);
     put("packages/app-core/src/index.ts", ['import sherpa from "sherpa-onnx-node";', "export const v = sherpa;"]);
-    put("plugins/acquisition-bt/src/reach.mjs", ['import { run } from "@manga/app-core";']);
-    put("plugins/acquisition-bt/src/fine.mjs", ['import WebTorrent from "webtorrent";', 'import { connect } from "./link.mjs";']);
+    put("plugins/provider-deepseek/reach.mjs", ['import { run } from "@manga/app-core";']);
     put("plugins/provider-deepseek/bad.mjs", ['import { app } from "electron";']);
     fs.mkdirSync(path.join(dir, "apps/desktop/src"), { recursive: true });
     put("apps/desktop/src/vault.ts", ["const ok = safeStorage.isEncryptionAvailable();"]);
@@ -306,9 +298,6 @@ function selfTest() {
     }
     if (errors.some((item) => item.includes("node_modules"))) {
       throw new Error("dependency gate self-test walked into node_modules");
-    }
-    if (errors.some((item) => item.includes("fine.mjs"))) {
-      throw new Error("dependency gate self-test rejected a plugin's own dependency");
     }
     if (errors.some((item) => item.includes("ok.ts"))) {
       throw new Error("dependency gate self-test rejected a relative import inside the package");

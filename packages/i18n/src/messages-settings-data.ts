@@ -107,6 +107,6 @@ export const zhCNSettingsData = {
   "modules.desc.embeds": "在文稿、白板与导图之间互相嵌入内容块；关闭后原始对象不受影响。",
   "modules.desc.agent": "右侧与主区的 AI 对话、模型配置、快捷任务与工具调用；关闭后本地功能照常使用。",
   "modules.desc.plugins": "安装与管理经签名校验的扩展插件；关闭后已装插件与数据留在磁盘。",
-  "modules.desc.acquisition": "通过已授权下载插件获取资源并归入资源库位置；关闭后已下文件保留。",
+  "modules.desc.acquisition": "内置 BitTorrent 下载：用磁力链接或种子获取资源并归入资源库位置；关闭后引擎停止，已下文件与下载记录保留。",
   "modules.desc.other": "可选功能模块；关闭后仅隐藏入口并释放后台占用，已保存的数据仍保留。",
 } as const;

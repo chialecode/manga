@@ -253,6 +253,7 @@ export async function runSmoke(input: { appService: MangaProductApp | undefined;
     exitCode = 1;
   } finally {
     powerThrottling();
+    await appService?.acquisitionEngine.shutdown().catch(() => undefined);
     appService?.close();
     appService = undefined;
   }

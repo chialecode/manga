@@ -4,7 +4,7 @@
     {
       "advisory": "GHSA-2p57-rm9w-gvfp",
       "package": "ip",
-      "reason": "No fixed release. Only imported by bittorrent-tracker's tracker-server UDP parser (lib/server/parse-udp.js); the BitTorrent plugin runs the tracker client only, so isPublic is never reached.",
+      "reason": "No fixed release. Development and test only: bittorrent-tracker is a root devDependency for the loopback test swarm (tests/helpers/bt-swarm.mjs), whose tracker runs with udp: false, so lib/server/parse-udp.js and isPublic are never reached; nothing of it ships in the application (BitTorrent downloading uses the bundled rqbit binary, A-160).",
       "reviewBy": "2027-02-14"
     },
     {

@@ -7,6 +7,10 @@ import {
   AGENT_STREAM_NOTICE_TOPIC,
   createAppNotice,
   matchNotice,
+  type AcquisitionChangedNotice,
+  type AcquisitionDoneNotice,
+  type AcquisitionEngineErrorNotice,
+  type AcquisitionSeedStoppedNotice,
   type AgentStreamEvent,
   type AppNotice,
   type AsrModelChangedNotice,
@@ -94,6 +98,10 @@ describe("typed notice payload contracts", () => {
     expectTypeOf<NoticePayload<"asrModel.changed">>().toEqualTypeOf<AsrModelChangedNotice>();
     expectTypeOf<NoticePayload<typeof AGENT_STREAM_NOTICE_TOPIC>>().toEqualTypeOf<AgentStreamEvent>();
     expectTypeOf<NoticePayload<"scan.finished">>().toEqualTypeOf<{ job: ScanJob }>();
+    expectTypeOf<NoticePayload<"acquisition.changed">>().toEqualTypeOf<AcquisitionChangedNotice>();
+    expectTypeOf<NoticePayload<"acquisition.done">>().toEqualTypeOf<AcquisitionDoneNotice>();
+    expectTypeOf<NoticePayload<"acquisition.seedStopped">>().toEqualTypeOf<AcquisitionSeedStoppedNotice>();
+    expectTypeOf<NoticePayload<"acquisition.engineError">>().toEqualTypeOf<AcquisitionEngineErrorNotice>();
     expectTypeOf<NoticePayload<"acquisition.futureEvent">>().toEqualTypeOf<Record<string, unknown>>();
     expectTypeOf<NoticePayload<"custom.unregistered">>().toEqualTypeOf<Record<string, unknown>>();
     expectTypeOf<NoticePayloadMap["update.changed"]>().toEqualTypeOf<UpdateStatus>();
@@ -233,6 +241,10 @@ describe("typed notice payload contracts", () => {
         `emit("dictation.changed", { historyCleared: true });`,
         `emit("asrModel.changed", { modelId: "asr-model-1", state: "downloading", downloadedBytes: 10, totalBytes: 100 });`,
         `emit(AGENT_STREAM_NOTICE_TOPIC, streamEvent);`,
+        `emit("acquisition.done", { jobId: "job_1", name: "测试包" });`,
+        `emit("acquisition.seedStopped", { jobId: "job_1", name: "测试包", reason: "ratio" });`,
+        `emit("acquisition.changed", { jobId: "job_1", removed: true });`,
+        `emit("acquisition.engineError", { engineId: "builtin:rqbit" });`,
         `emit("acquisition.engineState", { running: true, peers: 3 });`,
         `emit("unregistered.future", { arbitrary: 123, ok: true });`,
         ``,
@@ -245,6 +257,8 @@ describe("typed notice payload contracts", () => {
         `emit("asrModel.changed", { modelId: "asr-model-1", state: "bogus" });`,
         `// @ts-expect-error mismatched payload for augmented acquisition.engineState`,
         `emit("acquisition.engineState", { running: "yes" });`,
+        `// @ts-expect-error acquisition.seedStopped requires name`,
+        `emit("acquisition.seedStopped", { jobId: "job_1", reason: "ratio" });`,
         ``,
         `// Receiver narrowing checks (zero casts needed)`,
         `export function handleNotice(notice: AppNotice): string | number | boolean | null {`,
@@ -269,6 +283,12 @@ describe("typed notice payload contracts", () => {
         `    if (notice.payload.action === "renamed") return notice.payload.title;`,
         `    // @ts-expect-error deleted object.changed payload has no title`,
         `    return notice.payload.title;`,
+        `  }`,
+        `  if (notice.topic === "acquisition.seedStopped") {`,
+        `    return notice.payload.name;`,
+        `  }`,
+        `  if (notice.topic === "acquisition.changed") {`,
+        `    return "removed" in notice.payload ? notice.payload.jobId : notice.payload.job.name;`,
         `  }`,
         `  if (notice.topic === "acquisition.engineState") {`,
         `    return notice.payload.peers;`,
