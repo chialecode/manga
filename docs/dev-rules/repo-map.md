@@ -19,7 +19,7 @@
 | `tests/` | 按能力分目录：`acquisition`、`agent`、`comic`、`contracts`、`creative`、`danmaku`、`library`、`light`、`media`、`metadata`、`net`、`notes`、`package`、`plugins`、`reading`、`research`、`runtime`、`samples`、`semantic`、`shell`、`smoke`、`update`、`video`、`voice`、`real`（默认关闭的真实服务/本机资源）；`helpers/`、`fixtures/`（含 `voice-correction.json` 固定纠错回归集）为共享件。不按阶段或审查轮次命名 |
 | `plugins/` | 随应用的第一方插件源码（`provider-deepseek`：声明式 DeepSeek 提供者，只有 `plugin.json` 与 `provider.json`，不运行代码；`source-dmhy`：声明式 DMHY 下载来源，只有 `plugin.json` 与 `source.json`，A-161；原 `acquisition-bt` 已按 A-160 迁为内置下载模块并退役）；`scripts/pack-plugin.mjs` 构建并用第一方私钥签名到 `dist/plugins`，打包时随包放进 `resources/plugins` |
 | `docs/modules/` | 内置模块规格（agent、library、notes、settings、inventory、comic、video、metadata、voice、projects、whiteboard、mindmap、embeds、copywriting、research、semantic、danmaku、roughcut、plugins、acquisition） |
-| `docs/guides/`、`docs/reference/`、`docs/assets/` | 面向用户与评估者的快速上手指南、CLI/环境变量/快捷键速查参考，以及从门禁中策划沉淀的稳定界面截图 |
+| `docs/guides/`、`docs/reference/`、`docs/assets/` | 面向用户与评估者的快速上手指南、CLI/环境变量/快捷键速查参考，以及由 `scripts/capture-docs-shots.mjs` 基于 100% 合成临时夹具自动截取的界面预览图 |
 | `docs/product/`、`docs/design/`、`docs/design/ui/` | 需求、系统详细设计及按工作面拆分的 4 份 UI/工作流子文档 |
 | `docs/product-rules/`、`docs/dev-rules/`、`docs/design-rules/` | 按任务触发的持续约束 |
 | `docs/governance/`、`docs/decisions/` | 文档治理规范和决定（已确认决定、归档决定与 ADR） |
@@ -31,7 +31,7 @@
 | `scripts/voice-eval/` | 离线语音评测与采集前端开关对比：`generate-corpus.mjs`、`corpus.json`（80 句虚构二次元语料）、`audio-dsp.mjs`、`sherpa-runner.mjs`、`metrics.mjs`、`run-eval.mjs` |
 | `scripts/tools/` | 随包与门禁工具的下载、锁定与链接预检（月末保留标签的 FFmpeg LGPL 构建、40 位提交 SHA 的 Silero VAD 模型、GTCRN 16 kHz 增强模型、字幕字体、锁定 SHA-256 的内置 `rqbit` v9.1.0 二进制与许可，以及门禁离线烟测专用的极速 ASR 模型锁 `speech-asr.lock.json`；`check-tool-links.mjs`） |
 | `scripts/desktop-assets.ts`、`desktop-paths.ts`、`dev-desktop.mjs`、`verify-electron-sqlite.mjs` | 打包资产暂存、生成物路径（正本）、开发启动、Electron SQLite ABI 校验 |
-| `scripts/deps.mjs`、`generate-icons.mjs`、`terminal-sanitize.mjs`、`generate-bangumi-types.mjs`、`live-models.mjs`、`pack-plugin.mjs`、`desktop-plugins.ts` | 依赖盘点/升级检查/`THIRD-PARTY-NOTICES.txt` 对齐校验、SVG→PNG/ICO 图标生成与 `--check` 门禁、CLI/阶段诊断 JSON 的 C0/C1/BiDi 终端控制字符转义、Bangumi OpenAPI 类型再生、模型有限真实短测、插件构建与签名 |
+| `scripts/deps.mjs`、`generate-icons.mjs`、`capture-docs-shots.mjs`、`terminal-sanitize.mjs`、`generate-bangumi-types.mjs`、`live-models.mjs`、`pack-plugin.mjs`、`desktop-plugins.ts` | 依赖盘点/升级检查/`THIRD-PARTY-NOTICES.txt` 对齐校验、SVG→PNG/ICO 图标生成与 `--check` 门禁、基于 100% 合成临时 Profile 的文档实机截图生成（`MANGA_QUIET=1` + `MANGA_OFFLINE_LOCK=1`）、CLI/阶段诊断 JSON 的 C0/C1/BiDi 终端控制字符转义、Bangumi OpenAPI 类型再生、模型有限真实短测、插件构建与签名 |
 | `release-keys/release-signing-keys.json` | 随仓校验的正式版更新与第一方插件 Ed25519 公钥字节镜像（与编译内置公钥做位级一致性断言；绝不含私钥） |
 | `.node-version` | CI 与本地 Node 版本 |
 | `.github/workflows/ci.yml`、`release.yml` | `ci.yml` 为 PR/手动检查（job 名 `repository-quality`，先无条件校验提交 DCO `Signed-off-by` 再按 `scripts/ci-scope.mjs` 判定纯文档快路径）；`release.yml`（`Release Build Check`）为每周一 00:00 UTC 定时与无参数手动触发的正式版构建、签名、演练与 7 天制品留存检查（`decide` → `check` → `build`，空闲周跳过重型 Windows 构建并保留外链与漏洞检查，零 `contents: write`，不自动发布 GitHub Release） |

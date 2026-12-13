@@ -372,8 +372,10 @@ export function checkToolchainParity(root, markdown) {
 
 /**
  * Guard 2 — DB Schema Version Guard:
- * Parses `PRODUCT_SCHEMA_VERSION` from `packages/storage-drizzle/src/sql.ts` and asserts every
- * `Schema vN` / `SQLite vN` mention in `README.md` / `README.en.md` matches the live constant.
+ * Parses `PRODUCT_SCHEMA_VERSION` from `packages/storage-drizzle/src/sql.ts` and asserts:
+ * - Technical status docs (`docs/delivery/status.md`, `docs/README.md`) declare `Schema vN` / `SQLite vN` matching the live constant.
+ * - User-facing `README.md` / `README.en.md` are NOT forced to carry raw internal schema jargon,
+ *   but fail closed if they ever mention a stale or mismatched `Schema vN` / `SQLite vN`.
  */
 export function checkSchemaVersionParity(root, markdown) {
   const errors = [];
@@ -387,15 +389,30 @@ export function checkSchemaVersionParity(root, markdown) {
     return ['Schema guard: cannot parse PRODUCT_SCHEMA_VERSION from packages/storage-drizzle/src/sql.ts'];
   }
   const liveVersion = Number(constMatch[1]);
-  const readmeFiles = ['README.md', 'README.en.md'].filter((name) => markdown.has(name));
-  for (const file of readmeFiles) {
+  const schemaRe = /(?<![A-Za-z0-9])(?:Schema|SQLite)[_\s]+v(\d+)\b/gi;
+
+  // Positive presence + exact match required in technical status docs (when present in repo/fixture).
+  const requiredDocs = ['docs/delivery/status.md', 'docs/README.md'].filter((name) => markdown.has(name));
+  for (const file of requiredDocs) {
     const text = markdown.get(file);
-    const mentions = [...text.matchAll(/(?<![A-Za-z0-9])(?:Schema|SQLite)[_\s]+v(\d+)\b/gi)];
+    const mentions = [...text.matchAll(schemaRe)];
     if (mentions.length === 0) {
       errors.push(`${file}: missing Schema v${liveVersion} / SQLite v${liveVersion} mention`);
       continue;
     }
     for (const match of mentions) {
+      const mentioned = Number(match[1]);
+      if (mentioned !== liveVersion) {
+        errors.push(`${file}: "${match[0]}" does not match live PRODUCT_SCHEMA_VERSION=${liveVersion} in packages/storage-drizzle/src/sql.ts`);
+      }
+    }
+  }
+
+  // User-facing READMEs: fail closed on any wrong/stale Schema vN / SQLite vN mention.
+  const readmeFiles = ['README.md', 'README.en.md'].filter((name) => markdown.has(name));
+  for (const file of readmeFiles) {
+    const text = markdown.get(file);
+    for (const match of text.matchAll(schemaRe)) {
       const mentioned = Number(match[1]);
       if (mentioned !== liveVersion) {
         errors.push(`${file}: "${match[0]}" does not match live PRODUCT_SCHEMA_VERSION=${liveVersion} in packages/storage-drizzle/src/sql.ts`);

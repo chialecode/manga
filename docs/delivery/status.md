@@ -4,7 +4,7 @@
 
 > **详录与历史台账**：原单文件里的完整历史合并记录（旧记录 5–旧记录 28）、14 项能力完整演进明细、30 项性能基准表、动画支持矩阵、真实服务与真实库试验、依赖选型记录、实现默认项、已处理审查发现、人工检查历史与原 LOOP 去向已拆分至 [实现详录、性能基准与历史台账](benchmarks-and-history.md)（正文零删减）。
 
-当前全部基本功能 MVP、单一工作区、右侧平级情境停靠栏、Schema v21 独立视频片段与 7 源粗剪素材箱、Schema v22 内置受管 `rqbit v9.1.0` BitTorrent 下载与声明式 `acquisition.source`（随包可选 DMHY 插件）、应用内离线听写、DeepSeek 声明式插件与朗读、轻量打开（`--manga-light`）及正式版更新退路均已合入 `main`；此后按 issue 驱动的小 PR 持续演进（A-138），尚未对外发布正式 GitHub Release，产品验收没有任何一项被自动标为通过（DeepSeek 插件批次的人工检查 H-112—H-123 仍为 not-run，见 旧记录 63、旧记录 64）。
+当前全部基本功能 MVP、单一工作区、右侧平级情境停靠栏、独立视频片段与 7 源粗剪素材箱、Schema v22 内置受管 `rqbit v9.1.0` BitTorrent 下载与声明式 `acquisition.source`（随包可选 DMHY 插件）、应用内离线听写、DeepSeek 声明式插件与朗读、轻量打开（`--manga-light`）及正式版更新退路均已合入 `main`；此后按 issue 驱动的小 PR 持续演进（A-138），尚未对外发布正式 GitHub Release，产品验收没有任何一项被自动标为通过（DeepSeek 插件批次的人工检查 H-112—H-123 仍为 not-run，见 旧记录 63、旧记录 64）。
 
 ## 已实现的能力
 

@@ -1,191 +1,136 @@
 <div align="center">
 
-<img src="apps/desktop/assets/icon.png" width="88" alt="MANGA">
+<img src="apps/desktop/assets/icon.png" width="96" alt="MANGA">
 
 # MANGA
 
-### Local-first ACG reader, player, excerpting, canvas creation, and auditable BYOK Agent workbench
+### Read, note, and create in one place.
 
-**Read novels, browse manga, watch anime, take excerpts, and assemble rough cuts inside one local desktop workspace.**<br>
-Built with Electron, React, SQLite WAL (Schema v22), and multi-process isolation so core reading and playback work completely offline.<br>
-Its Bring-Your-Own-Key (BYOK) Agent shares the exact same business command layer, gating high-risk mutations behind in-chat proposal approval cards.
+**Bring your local novels, comics, and anime into a single workspace where every note stays anchored to its exact page or frame.**<br>
+Stop bouncing between readers, note apps, whiteboards, and chat windows—ideas and source material flow straight into one creative pipeline.<br>
+Local-first with no account required; your original files and notes always stay on your own drive.
 
-[![License](https://img.shields.io/badge/license-MIT-111111)](LICENSE) [![CI](https://img.shields.io/github/actions/workflow/status/manga/ci.yml?label=CI&color=111111)](本地工程记录) [![Stack](https://img.shields.io/badge/Electron_45_%C2%B7_React_19-111111)](#architecture) [![Schema](https://img.shields.io/badge/SQLite-Schema_v22-111111)](#data-security-and-privacy)<br>
-![Windows](https://img.shields.io/badge/Windows_11_x64-0078D4?logo=windows&logoColor=white)
+[![License](https://img.shields.io/badge/license-MIT-111111)](LICENSE) [![CI](https://img.shields.io/github/actions/workflow/status/manga/ci.yml?branch=main&label=CI&color=111111)](本地工程记录) ![Windows 11](https://img.shields.io/badge/Windows_11-0078D4?logo=windows&logoColor=white)
 
-**[Quick Start](#quick-start)** &nbsp;·&nbsp; **[User Guide (zh-CN)](docs/guides/quick-start.md)** &nbsp;·&nbsp; **[CLI & Env Reference (zh-CN)](docs/reference/cli-and-env.md)** &nbsp;·&nbsp; **[Docs Index (zh-CN)](docs/README.md)** &nbsp;·&nbsp; **[Changelog](CHANGELOG.md)** &nbsp;·&nbsp; **Discussions** &nbsp;·&nbsp; **[简体中文](README.md)** &nbsp;·&nbsp; **English**
+**[Quick Start](#quick-start)** &nbsp;·&nbsp; **[Guide (zh-CN)](docs/guides/quick-start.md)** &nbsp;·&nbsp; **[Reference (zh-CN)](docs/reference/cli-and-env.md)** &nbsp;·&nbsp; **[Changelog](CHANGELOG.md)** &nbsp;·&nbsp; **Discussions** &nbsp;·&nbsp; [简体中文](README.md) · **English**
 
 <br>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/models-settings-dark.png">
-  <img src="docs/assets/models-settings-light.png" width="880" alt="MANGA Desktop Settings › Models in light and dark themes: left icon rail and settings directory, right AI runtime switcher and auto-discovered DeepSeek declarative plugin connections for chat, ASR, and TTS">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-workspace-dark.png">
+  <img src="docs/assets/hero-workspace-light.png" width="900" alt="MANGA main workspace: project and recent works sidebar on the left, novel reading view in the center, and contextual right dock showing tagged anchored notes and quick-note capture">
 </picture>
 
 </div>
 
 <br>
 
-## Is MANGA for You?
+## Is MANGA for you?
 
-MANGA stands for **Manga, Anime, Novel, Game, Agent**. Reading novels, viewing comics, watching anime, capturing lines, writing notes, organizing timelines, and clipping footage normally span seven or eight disconnected apps, quickly breaking provenance links back to source material. MANGA consolidates consumption and creation into a single multi-pane workspace backed by a unified content-reference model:
+After finishing a light novel volume or a few manga chapters, screenshots live in one folder, quotes sit in a scratchpad, and plot theories vanish inside chat history. MANGA brings reading, capturing, and creative synthesis into one calm desktop window:
 
-- **Continuous workflow inside one workspace**: Each project and the "Recent" context independently persist their own tabs, split layouts, reading progress, and conversations, while readers, notes, screenshots, video clips, whiteboards, mind maps, drafts, and rough cuts share stable source anchors.
-- **Offline-first with instant lightweight open**: Core reading, playback, note-taking, dictation (with optional local offline `sherpa-onnx` models), and stream-copy rough cuts run locally with no account sign-in; Explorer "Open with" launches a zero-database `--manga-light` window for instant image and video viewing.
-- **Auditable BYOK Agent and declarative extensions**: Switch symmetrically between the native adapter and `@earendil-works/pi-ai` runtime, with spoiler guards clipped to read progress; deletions, renames, rough-cut edits, and project-package exports are only proposed via approval cards and executed atomically after explicit human confirmation.
-- **Data sovereignty and channel isolation**: Production `MANGA` and development `MANGA Dev` are physically isolated with separate databases and encrypted credentials; no cloud hosting, piracy resources, or external content indexes are bundled.
+- **One shelf for three media**: Manage local novels, comics, and anime together with seamless resume—without touching or reorganizing your original files.
+- **Anchored capture while you read**: Jot notes, grab screenshots, or mark video clips in the right dock, automatically linked back to the exact chapter, page, or timestamp.
+- **Turn fragments into finished work**: Pull notes directly onto project whiteboards, mind maps, and long-form drafts without breaking your train of thought.
+- **AI that helps without overstepping**: Bring your own API keys; the assistant reads only what you authorize and asks for explicit confirmation before renaming, deleting, or editing project assets.
 
-If you only need a standalone image/video viewer or a plain text editor, built-in OS tools or single-purpose utilities are lighter; MANGA is built for Windows 11 users cultivating a personal local library and deep ACG creative workflow.
+If you read novels, comics, or watch anime and love tracking foreshadowing, archiving references, or writing essays, MANGA is built for you. If you only open an occasional ebook or single episode, a lightweight standalone reader or video player will be simpler.
 
-## Current Status and Capability Boundaries
-
-> This repository is under active development (version `0.1.x`, no public GitHub Release published yet, and manual hardware acceptance is pending). The table below strictly separates **implemented capabilities on `main`** from **planned work** (see [Implementation Status (zh-CN)](docs/delivery/status.md)):
-
-| Capability Area | Status | Current Scope |
-| --- | :---: | --- |
-| **Reading & Playback** | Implemented | TXT (auto UTF-8 / GBK / GB18030 detection and chapter splitting), EPUB, MOBI, PDF (PDF.js), image folders, CBZ; native video + FFmpeg 8.1 LGPL + JASSUB ASS and broadcast-style text subtitles + `danmaku` overlay; `--manga-light` zero-database viewer |
-| **Excerpts, Tags & Dictation** | Implemented | Anchored block notes (Tiptap / CodeMirror 6), full-resolution screenshots, standalone video clips (`video_clips`), cross-work MRU tags and batch tagging; physical Right `Alt` in-app dictation (`sherpa-onnx` isolated `utilityProcess` + GTCRN denoise + ACG phonetic lexicon + optional polish) |
-| **Creation & Lossless Rough Cut** | Implemented | `dockview-react` multi-pane splits, flat contextual right dock with one-click insert into whiteboard/mind map/draft, `@xyflow/react` whiteboards and mind maps, mutual embeds, draft revisions/suggestions/diffs, 7-source clip bin, and keyframe-snapped stream-copy rough cuts |
-| **Agent, Downloads & Plugins** | Implemented | Native and `@earendil-works/pi-ai` dual runtimes, proposal approval cards, KaTeX/Mermaid/PrismJS chat rendering; declarative DeepSeek plugin (manifest-driven `serverFeatures` for chat/reasoning/web search/ASR/TTS/`deepseek-fetch@1`/`deepseek-ocr@1`), built-in toggleable `rqbit` BitTorrent downloads (Schema v22 queues/work links/50+ public trackers & Settings › Downloads), declarative `acquisition.source` slot with bundled optional DMHY plugin, read-only Bangumi metadata, and optional `sqlite-vec` semantic search |
-| **3rd-Party Plugin Sandbox / Cross-Platform / Final EPUB Engine** | Planned | Executable plugins currently use a separate `utilityProcess` as a fault boundary (trusted signed publishers only; full permission sandbox TBD); initial release targets Windows 11 x64 only; final production EPUB/MOBI engine selection remains open |
+First-class target is Windows 11 (64-bit). Prebuilt public installers are not published yet; you can run the full app directly from source today.
 
 ## Quick Start
 
-**1 · Clone and launch the development host**
+**1 · Clone and launch.**
 
-```powershell
+```bash
 git clone 本地工程记录
 cd manga
-pnpm install --frozen-lockfile
-pnpm dev                              # Launch dev channel (isolated manga-dev data dir; never touches production)
+pnpm install
+pnpm dev
 ```
 
-<sub>Prerequisites: Windows 11 x64, Node.js 24.19+ (see `.node-version`), and `pnpm 11.24.0` (pinned in `package.json`). Pass `pnpm dev --isolated` to keep all dev data inside `dist/desktop/development/`. Before first use of video playback, subtitle rendering, voice enhancement, or built-in BitTorrent downloads, fetch pinned bundled tools via `node scripts/tools/fetch-ffmpeg.mjs`, `fetch-silero-vad.mjs`, `fetch-gtcrn.mjs`, `fetch-subtitle-font.mjs`, and `fetch-rqbit.mjs` (full setup and troubleshooting in [Quick Start Guide (zh-CN)](docs/guides/quick-start.md)).</sub>
+<sub>Running from source requires Node.js 24.19+ and pnpm 11.24.0 (desktop built with Electron 45 and React 19). `pnpm dev` uses an isolated development profile by default (or pass `--isolated` to stay inside the repository) so your main data is never touched; placing an empty `.manga-portable` marker next to the executable activates portable mode inside a sibling `data/` directory. To fetch optional local tools for video playback, subtitle fonts, offline dictation, or the built-in download engine, follow the [Quick Start Guide (zh-CN)](docs/guides/quick-start.md).</sub>
 
-**2 · Common verification commands**
+**2 · Link your local folders.** Open **Settings › Library** and authorize the folders containing your novels, comics, or anime. MANGA indexes them in place without moving or altering original files.
 
-```powershell
-pnpm dev --isolated                   # Run completely isolated inside dist/desktop/development
-pnpm test:fast && pnpm typecheck      # Run core Vitest suites and workspace TypeScript typecheck
-pnpm verify                           # Run full offline quality gate (docs, publication, workflows, deps, knip, types, tests)
-```
+**3 · Read, capture, and connect models on demand.** Open any title to take tagged notes in the right dock; whenever you want AI assistance, web search, or read-aloud, add your own provider keys under **Settings › Models**.
 
-<sub>To build a per-user Windows NSIS installer (installs to `%LOCALAPPDATA%\Programs\manga` by default and preserves user data on uninstall) or review maintainer workflows and gate tiers, see [`CONTRIBUTING.md`](CONTRIBUTING.md) and [Quality Gates (zh-CN)](docs/dev-rules/quality-gates.md).</sub>
+## Features
 
-## Architecture
+### Unified Library & Focused Reading
 
-MANGA is structured as a multi-process local modular monolith: `main.cjs` routes standard launches to the full workspace and `--manga-light` launches to a zero-database process; heavy offline speech inference and executable plugins run in dedicated `utilityProcess` workers; renderers enforce `contextIsolation`, `sandbox`, and narrowed `preload` bridges, converging all writes into a single-writer SQLite WAL database.
+Your local collection is cleanly organized across novels, comics, and anime with covers, reading progress, and shelf status at a glance. The multi-tab reader offers customizable typography, reading themes, and distraction-free flow.
 
-```mermaid
-flowchart LR
-  Boot["bootstrap (main.cjs)"] -->|Standard launch| Full["Electron Main (full-main.cjs)"]
-  Boot -->|--manga-light| Light["Light Main (light-main.cjs)"]
-
-  Full <-->|Narrow Preload IPC| UI["Renderer (React 19 · dockview · @xyflow/react)"]
-  Full <-->|MessagePort| ASR["ASR utilityProcess (asr-host.cjs · sherpa-onnx)"]
-  Full <-->|Managed subprocess| BT["Builtin rqbit (BitTorrent · Apache-2.0)"]
-  Full <-->|Signed boundary| Plug["Plugins (utilityProcess / Declarative JSON · Ed25519)"]
-
-  Full --> Core["@manga/app-core · @manga/kernel · @manga/model-protocol"]
-  Core --> DB["@manga/storage-drizzle (SQLite v22 · FTS5 · sqlite-vec)"]
-  Core --> Net["BYOK / DeepSeek / DMHY / Bangumi / Danmaku"]
-
-  Light --> LightCore["@manga/app-core/light (Zero-DB media entry)"]
-```
-
-## Key Features
-
-### Unified Reading, Excerpting, and Context Dock
-
-Readers and video players run directly as workspace tabs with multi-pane splitting and uninterrupted playback when dragging video across panes. The flat contextual right dock adapts automatically to the active object so excerpting, tagging, and direct insertion work seamlessly across works, readers, and creative canvases.
-
-<table>
-<tr>
-<td width="50%">
-<picture>
-  <img src="docs/assets/workspace-novel-reading.png" alt="MANGA novel reading workspace: left project and recent sidebar, center multi-tab paginated reader with sentence-level read-aloud highlighting, right contextual dock and quick task entry">
-</picture>
-</td>
-<td width="50%">
-<picture>
-  <img src="docs/assets/workspace-research-web.png" alt="MANGA project research view: literal and semantic search across works, notes, voice recordings, excerpts, and saved web captures">
-</picture>
-</td>
-</tr>
-</table>
+<img src="docs/assets/library-shelf.png" width="900" alt="MANGA unified library shelf showing categorized novel and comic covers, reading progress bars, and shelf status badges">
 
 | | |
 | :-- | :-- |
-| **Multi-Format Reading & Video** | TXT (auto UTF-8 / GBK / GB18030 detection and chapter splitting), EPUB, MOBI, PDF (PDF.js), image folders, and CBZ; native video + FFmpeg 8.1 LGPL probe/remux/play-copy, JASSUB ASS styling and bilingual text subtitles, `danmaku` overlay and filtering |
-| **Anchored Excerpts & Video Clips** | Tiptap / CodeMirror 6 block notes, native-resolution screenshots (with optional subtitle and danmaku compositing), one-click A–B range saving to standalone `video_clips`, cross-work MRU tag filtering, and batch tagging |
-| **Offline In-App Dictation** | Physical Right `Alt` hold-to-talk / double-tap hands-free lock across chat, notes, drafts, whiteboards, mind maps, and `Ctrl+K` search; `SilenceTrimmer` + GTCRN denoise + local CPU `sherpa-onnx` + ACG character/VA phonetic replacement + one-click revert and vocabulary learning |
-| **Instant Light Open (`--manga-light`)** | Registers per-user `HKCU` "Open with" candidates for 21 media/CBZ/image extensions (never hijacks file defaults); separate single-instance lock and `%LOCALAPPDATA%\manga\light` storage without loading SQLite, plugins, or Agent |
+| **Ready for common formats** | Reads TXT (with automatic GBK/GB18030 chapter splitting), EPUB, MOBI, PDF, CBZ, and image folders |
+| **Zero file intrusion** | Scans authorized folders in place while keeping covers, progress, and tags neatly separated |
+| **Fast filtering & metadata** | Filter by reading state or search instantly, with optional Bangumi metadata linking |
+| **Context-aware progress** | Reading positions stay independent across creative projects so research never overwrites leisure reading |
 
-### Creative Canvases, 7-Source Lossless Rough Cut, and Auditable Agent
+### Creative Projects & Visual Canvas
 
-When focusing a standalone whiteboard, mind map, draft, or rough-cut tab, the right dock presents the current project's asset pool and target bar for one-click insertion into whiteboards, mind map nodes, single-undo draft insertions, or 7-source clip assembly for stream-copy rough cuts.
+When a work deserves a deeper dive, spin up a creative project: gather works, anchored notes, screenshots, and clips under one scope, arrange plotlines on an infinite canvas, and grow them into outlines and essays.
 
-<div align="center">
-<picture>
-  <img src="docs/assets/agent-chat-sources.png" width="760" alt="MANGA built-in Agent chat interface: collapsible reasoning trace, cited web search source badges, answer read-aloud, and auditable call-trace entry">
-</picture>
-</div>
+<img src="docs/assets/creative-whiteboard.png" width="900" alt="MANGA creative whiteboard displaying color-coded story groups, clue cards, a live referenced note card, and labeled connections">
 
 | | |
 | :-- | :-- |
-| **Creative Canvases & Mutual Embeds** | `@xyflow/react` whiteboard cards/groups/edges and `d3-hierarchy` single-root mind maps, bidirectional embeds across notes/whiteboards/mind maps with broken-state tracking, multi-version drafts and 6 suggestion categories |
-| **7-Source Clip Bin & Stream-Copy Export** | Aggregates video clips, time-ranged notes, voice transcripts, sibling rough cuts, point notes, video screenshots, and project episodes; keyframe snapping, pre-export cut plan with 15 diagnostic checks, and verified FFmpeg stream-copy concatenation |
-| **Dual-Runtime BYOK Agent** | Symmetric switching between native adapters and `@earendil-works/pi-ai`; KaTeX math, PrismJS syntax highlighting, and strict-mode Mermaid rendering; sensitive writes require explicit human approval via atomic proposal cards |
-| **Built-in Downloads & Declarative Extensions** | Built-in toggleable BitTorrent module (managed `rqbit v9.1.0` with lazy start/idle unload, Schema v22 work links & queues, 50+ public trackers, dedicated Settings › Downloads); bundled zero-code DeepSeek plugin using manifest `serverFeatures` (chat, reasoning, web search, ASR, TTS, `deepseek-fetch@1`, `deepseek-ocr@1`); declarative `acquisition.source` slot & optional bundled DMHY plugin with two-tier smart facets and work-homepage jump-to-search; optional `sqlite-vec` semantic search and read-only Bangumi metadata |
+| **Infinite whiteboard** | Organize cards, groups, and labeled edges freely, and insert notes straight from the contextual right dock |
+| **Live references, never copies** | Referenced cards stay linked to their source notes and works so updates stay automatically in sync |
+| **Mind maps, drafts & rough cuts** | Move effortlessly between mind maps, versioned long-form drafts, and timeline video rough cuts inside one project |
+| **Portable project bundles** | Export an entire project with its layout and reference snapshots for backup or sharing |
 
-### Also Included
+### Auditable BYOK AI Assistant
 
-- **Progress-based spoiler guard**: Full-text search, semantic retrieval, and Agent context snapshots can clip strictly to each context's furthest read/watched position.
-- **Bangumi metadata decoupled from local identity**: Manual match by ID or URL, diff previews, per-field locking, and deduplicated portrait covers; notes, recordings, screenshots, and glossaries survive moved files and auto-reconnect on fingerprint match.
-- **Per-user dual-channel NSIS installers**: No admin rights required (defaults to `%LOCALAPPDATA%\Programs\manga` and `manga-dev`), production and dev channels coexist cleanly, and uninstalling preserves user data and files.
-- **Popout mini-windows and read-aloud follow**: Chat, quick note, screenshot, and add-to-roughcut detach into independent windows; answer and TXT/EPUB/MOBI novel read-aloud highlight paragraph-by-paragraph and pause automatically when dictation starts.
+Connect your preferred LLM provider to cross-check plot threads, summarize project notes, or polish drafts against your real local sources. Everything the assistant reads, thinks, and proposes stays completely transparent.
 
-<details>
-<summary><b>Expand: Repository layout and specialized tooling commands</b></summary>
-<br>
+<img src="docs/assets/agent-chat-audit.png" width="900" alt="MANGA auditable AI conversation showing model badge, collapsible reasoning trace, structured note-backed analysis, and an interactive rename proposal card with confirm and reject buttons">
 
-| Path | Responsibility |
-| --- | --- |
-| `apps/desktop` | Electron host: bootstrap router, full main, light main, `asr-host` worker, preload bridges, and React renderer |
-| `packages/*` | Shared business packages: `contracts`, `kernel`, `plugin-sdk`, `storage-drizzle`, `model-protocol`, `app-core`, `i18n` |
-| `plugins/*` | First-party bundled declarative plugin sources: `provider-deepseek` (DeepSeek model provider) and `source-dmhy` (optional DMHY acquisition source, not auto-installed; BitTorrent engine is now built into `manga.acquisition`) |
-| `scripts/` | Verification gates (`verify.mjs`, `quick-gate.mjs`, `check-*.mjs`), packaging/release (`stage.mjs`), and pinned tools (`tools/`) |
-| `tests/` | Capability-organized Vitest regression suites (`reading`, `comic`, `video`, `danmaku`, `voice`, `creative`, `agent`, `light`, `update`, etc.) |
+| | |
+| :-- | :-- |
+| **Strict scope boundaries** | The assistant sees only the currently authorized work or project—never unrelated folders on your disk |
+| **Approval before writes** | Destructive or structural edits always appear as reviewable proposal cards waiting for your click |
+| **Full inspection trail** | Review collapsible reasoning traces, tool steps, token/cache stats, and full request logs anytime |
+| **Bring your own keys** | Works with OpenAI-compatible endpoints and declarative provider plugins; keys stay encrypted in OS credential storage |
 
-Common specialized checks (full flags and environment variables in [CLI & Env Reference (zh-CN)](docs/reference/cli-and-env.md)):
+### Built-in Downloads & Source Plugins
 
-```powershell
-node scripts/quick-gate.mjs           # Daily fast gate (static checks + related tests + optional --phases smoke)
-node scripts/tools/check-tool-links.mjs --pins   # Offline check for pinned bundled tool lockfile formats
-node scripts/check-publication.mjs    # Scan worktree and Git index for paths, secrets, and cross-repo leaks
-```
+A built-in BitTorrent engine and clean transfer queue let you download directly into authorized library folders, then automatically verify, publish, and link completed files straight onto your shelf.
 
-</details>
+<img src="docs/assets/downloads-manager.png" width="900" alt="MANGA built-in downloads manager showing engine readiness, speed controls, and queued, paused, and completed transfers linked directly to library works">
+
+| | |
+| :-- | :-- |
+| **All-in-one transfer queue** | Supports magnet links and `.torrent` files, folder-tree file selection, bandwidth limits, and automatic library import |
+| **Linked to your shelf** | Completed transfers stay attached to their works so you can open or reveal them in one click |
+| **Extensible discovery** | Dual tasks and search views with optional declarative source plugins enabled only when you choose |
+
+### Also
+
+- **Anime playback, subtitles & danmaku**: Local video player with crisp ASS subtitle rendering, optional DanDanPlay danmaku matching, A-B clip saving, and a 7-source rough-cut clip bin.
+- **Offline voice dictation & read-aloud**: Fully local speech recognition with custom ACG term correction so your voice never leaves the machine, plus optional text read-aloud.
+- **Instant light preview**: Open a standalone local video or comic via `--manga-light` in a split second without loading the full library, plugins, or AI runtime.
+- **In progress**: Core reading, anchored notes, creative studio, auditable AI proposals, offline dictation, and built-in downloads are all merged on `main`; public signed installers and cross-platform support remain in progress—see [Implementation Status (zh-CN)](docs/delivery/status.md) and [Roadmap & Acceptance (zh-CN)](docs/delivery/roadmap-and-acceptance.md).
 
 ## Documentation
 
 | | |
 | :-- | :-- |
-| **[Quick Start Guide (zh-CN)](docs/guides/quick-start.md)** | Environment setup, fetching pinned tools, isolated dev mode, light open, and offline dictation models |
-| **[CLI & Env Reference (zh-CN)](docs/reference/cli-and-env.md)** | Desktop CLI flags, `MANGA_*` environment variables, data directory layout, and default keybindings |
-| **[Implementation Status (zh-CN)](docs/delivery/status.md)** | Current capability overview, verification baseline, 9 POC proofs, and [Benchmarks & History (zh-CN)](docs/delivery/benchmarks-and-history.md) |
-| **[Architecture & Tech Stack (zh-CN)](docs/design/architecture.md)** | Process boundaries, module ownership, and storage invariants (stack evolution in [ADR-0007 (zh-CN)](docs/decisions/0007-technology-stack.md)) |
-| **[Developer & Agent Entry (zh-CN)](AGENTS.md)** | Collaboration rules, quality gates, repository map, and module specs (complete index in [Docs Index (zh-CN)](docs/README.md)) |
+| **[Quick Start Guide (zh-CN)](docs/guides/quick-start.md)** | Environment setup, fetching bundled tools, isolated runs, and troubleshooting |
+| **[CLI, Env & Shortcuts Reference (zh-CN)](docs/reference/cli-and-env.md)** | Launch flags, directory layout, environment variables, and default keybindings |
+| **[Implementation Status (zh-CN)](docs/delivery/status.md)** | Current module readiness, verification coverage, and known limits |
+| **[Full Documentation Index (zh-CN)](docs/README.md)** | Complete directory of user guides, product requirements, design docs, and module specs |
+| **[Architecture & Contributing (zh-CN)](docs/design/architecture.md)** | System architecture design, repository layout, and [Contributing Guide](CONTRIBUTING.md) |
 
-## Data, Security, and Privacy
+## Privacy & Data
 
-- **Partitioned directories & dual-channel isolation**: Production app data lives under `%LOCALAPPDATA%\manga` (dev: `manga-dev`), while user content and downloads live under system Documents/Downloads `manga` (`manga-dev` for dev). All paths are configurable and channels never cross-read; `--manga-light` writes only `<appDataRoot>\light\` using hashed progress keys with zero network calls.
-- **Credential and backup hygiene**: API keys and danmaku credentials are encrypted via Electron async `safeStorage` and never written in plaintext to config or exported packages; automatic `premigrate` and `preupdate` database backups strip `dictation_history` and `agent_requests` before running `VACUUM`.
-- **Network boundaries & zero telemetry**: MANGA sends zero telemetry. Network requests occur only on explicit user actions (models, Bangumi, danmaku, web fetch, or update checks), with host allowlists, DNS validation, and loopback/private-network blocking enforced on fetches and declarative providers.
-- **Signature verification & startup rollback**: First-party plugins and release installers are verified with separate Ed25519 detached signatures; if two consecutive launches fail after an update, the third launch offers a `SHA-512`-verified rollback to the previous version. Report security vulnerabilities privately via [SECURITY.md](SECURITY.md).
+MANGA runs locally by default with no account sign-in and zero telemetry. Your media stays inside the folders you choose, while notes, progress, and indexes live in a local SQLite database with automatic safety backups. Model API keys are encrypted via Windows OS credential storage and never written in plaintext to configs or logs. Enabling the offline privacy lock (`MANGA_OFFLINE_LOCK=1`) blocks all outbound network requests at the transport layer for guaranteed zero-byte offline operation. Please report security issues privately via [SECURITY.md](SECURITY.md).
 
-## Contributing and License
+## Community & License
 
-- Ask questions, report bugs, or propose features in **GitHub Discussions** (Issues and PRs are collaborators-only; see [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`REVIEW.md`](REVIEW.md) — commits follow Conventional Commits, require DCO `Signed-off-by`, and must pass local verification gates).
-- Every Monday on `main`, a read-only `Release Build Check` runs ([release.yml](.github/workflows/release.yml)): idle weeks run lightweight tool-link and dependency-audit checks while skipping heavy Windows builds, and the workflow never auto-publishes public GitHub Releases.
-- Licensed under the **[MIT](LICENSE)** license; third-party notices for bundled FFmpeg (LGPL), JASSUB, Silero VAD, GTCRN, `rqbit` (Apache-2.0), and other components are listed in [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt).
+Questions, feature ideas, or bug reports? Join **Discussions** or open an **Issue**; contributors can start with [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Released under the [MIT](LICENSE) license; third-party notices live in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

@@ -14,7 +14,7 @@
 
 | 文档 | 内容 |
 | --- | --- |
-| [项目主页 (README)](../README.md) / [English README](../README.en.md) | 产品定位、能力边界、双主题界面预览、快速开始与多进程架构一览（中英 1:1 对齐） |
+| [项目主页 (README)](../README.md) / [English README](../README.en.md) | 产品定位、双主题主工作区预览、快速开始与核心功能导览（中英 1:1 对齐） |
 | [快速上手指南](guides/quick-start.md) | Windows 11 环境准备、随包工具拉取、隔离运行、轻量打开、离线听写与排障 |
 | [命令、环境变量与快捷键参考](reference/cli-and-env.md) | 工作区脚本、桌面 CLI 参数、双通道目录布局、`MANGA_*` 环境变量与默认键位表 |
 | [变更日志](../CHANGELOG.md) | 已合入 `main` 的主要能力演进与工程加固摘要 |

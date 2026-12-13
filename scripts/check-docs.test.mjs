@@ -172,26 +172,33 @@ test("Guard 1 (Toolchain Lockfile Parity) enforces Node, pnpm, Electron, and Rea
   }
 });
 
-test("Guard 2 (DB Schema Version Guard) enforces README Schema vN / SQLite vN against PRODUCT_SCHEMA_VERSION", () => {
+test("Guard 2 (DB Schema Version Guard) enforces Schema vN in status/docs and rejects stale mentions in READMEs", () => {
   const dir = makeTempDir("manga-guard-schema-");
   try {
     writeFiles(dir, {
       "packages/storage-drizzle/src/sql.ts": "export const PRODUCT_SCHEMA_VERSION = 22;\n",
     });
+    // Clean user-facing READMEs need not expose raw Schema vN, while status/index docs must match live v22.
     assert.deepEqual(
       checkSchemaVersionParity(dir, new Map([
-        ["README.md", "SQLite WAL（Schema v22）与 SQLite v22"],
-        ["README.en.md", "SQLite WAL (Schema v22) and Schema_v22"],
+        ["README.md", "本地 SQLite 数据库与自动备份"],
+        ["README.en.md", "Local SQLite database with automatic safety backups"],
+        ["docs/delivery/status.md", "SQLite Schema v22"],
+        ["docs/README.md", "内置下载（Schema v22）"],
       ])),
       [],
     );
     const errors = checkSchemaVersionParity(dir, new Map([
       ["README.md", "Schema v21 and SQLite v20"],
-      ["README.en.md", "No schema version at all"],
+      ["README.en.md", "Schema v19"],
+      ["docs/delivery/status.md", "No schema version at all"],
+      ["docs/README.md", "Schema v21"],
     ]));
     assert.ok(errors.some((e) => e.includes("README.md") && e.includes("Schema v21")));
     assert.ok(errors.some((e) => e.includes("README.md") && e.includes("SQLite v20")));
-    assert.ok(errors.some((e) => e.includes("README.en.md") && e.includes("missing Schema v22")));
+    assert.ok(errors.some((e) => e.includes("README.en.md") && e.includes("Schema v19")));
+    assert.ok(errors.some((e) => e.includes("docs/delivery/status.md") && e.includes("missing Schema v22")));
+    assert.ok(errors.some((e) => e.includes("docs/README.md") && e.includes("Schema v21")));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
