@@ -1,4 +1,7 @@
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 /**
@@ -34,11 +37,7 @@ export function quoteWindowsArg(arg: string): string {
  *   4. Background watchdog reading parent stdin pipe EOF -> `TerminateJobObject` + `CloseHandle` on parent crash/SIGKILL
  *   5. `ResumeThread(pi.hThread)` and propagate child exit code cleanly.
  */
-export const WINDOWS_PER_CHILD_JOB_SCRIPT = [
-  "$ErrorActionPreference = 'Stop'",
-  "$exe = $env:MANGA_WINJOB_EXE; $line = $env:MANGA_WINJOB_LINE; $dir = $env:MANGA_WINJOB_DIR",
-  "Remove-Item Env:MANGA_WINJOB_EXE, Env:MANGA_WINJOB_LINE, Env:MANGA_WINJOB_DIR -ErrorAction SilentlyContinue",
-  "Add-Type -TypeDefinition @'",
+const WINDOWS_PER_CHILD_JOB_CSHARP = [
   "using System; using System.ComponentModel; using System.Runtime.InteropServices; using System.Text; using System.Threading;",
   "public static class MangaPerChildJob {",
   "  const uint CREATE_SUSPENDED = 0x00000004;",
@@ -85,6 +84,17 @@ export const WINDOWS_PER_CHILD_JOB_SCRIPT = [
   "  [DllImport(\"kernel32.dll\", SetLastError = true)] static extern IntPtr GetStdHandle(int nStdHandle);",
   "  [DllImport(\"kernel32.dll\", SetLastError = true)] static extern bool SetHandleInformation(IntPtr hObject, uint dwMask, uint dwFlags);",
   "  [DllImport(\"kernel32.dll\")] static extern bool CloseHandle(IntPtr hObject);",
+  "  public static int Main() {",
+  "    string exe = Environment.GetEnvironmentVariable(\"MANGA_WINJOB_EXE\");",
+  "    string line = Environment.GetEnvironmentVariable(\"MANGA_WINJOB_LINE\");",
+  "    string dir = Environment.GetEnvironmentVariable(\"MANGA_WINJOB_DIR\");",
+  "    Environment.SetEnvironmentVariable(\"MANGA_WINJOB_EXE\", null);",
+  "    Environment.SetEnvironmentVariable(\"MANGA_WINJOB_LINE\", null);",
+  "    Environment.SetEnvironmentVariable(\"MANGA_WINJOB_DIR\", null);",
+  "    Environment.SetEnvironmentVariable(\"MANGA_WINJOB_CACHE\", null);",
+  "    if (string.IsNullOrEmpty(exe)) return 1;",
+  "    return Run(exe, string.IsNullOrEmpty(line) ? exe : line, string.IsNullOrEmpty(dir) ? Environment.CurrentDirectory : dir);",
+  "  }",
   "  public static int Run(string exe, string line, string dir) {",
   "    IntPtr job = CreateJobObjectW(IntPtr.Zero, null);",
   "    if (job == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());",
@@ -140,7 +150,58 @@ export const WINDOWS_PER_CHILD_JOB_SCRIPT = [
   "    }",
   "  }",
   "}",
+].join("\n");
+
+const WINDOWS_JOB_LAUNCHER_HASH = createHash("sha256")
+  .update(WINDOWS_PER_CHILD_JOB_CSHARP)
+  .digest("hex")
+  .slice(0, 16);
+
+export function resolveWindowsJobCachePath(cacheDir?: string): string {
+  const base = cacheDir ?? path.join(os.tmpdir(), "win-job-launcher");
+  return path.join(path.resolve(base), `winjob-${WINDOWS_JOB_LAUNCHER_HASH}.exe`);
+}
+
+function hasCachedLauncher(exePath: string): boolean {
+  try {
+    const stat = fs.statSync(exePath);
+    return stat.isFile() && stat.size > 0;
+  } catch {
+    return false;
+  }
+}
+
+export const WINDOWS_PER_CHILD_JOB_SCRIPT = [
+  "$ErrorActionPreference = 'Stop'",
+  "$exe = $env:MANGA_WINJOB_EXE; $line = $env:MANGA_WINJOB_LINE; $dir = $env:MANGA_WINJOB_DIR; $cache = $env:MANGA_WINJOB_CACHE",
+  "Remove-Item Env:MANGA_WINJOB_EXE, Env:MANGA_WINJOB_LINE, Env:MANGA_WINJOB_DIR, Env:MANGA_WINJOB_CACHE -ErrorAction SilentlyContinue",
+  "$src = @'",
+  WINDOWS_PER_CHILD_JOB_CSHARP,
   "'@",
+  "$loaded = $false",
+  "if ($cache) {",
+  "  $tmp = \"$cache.$PID.tmp.exe\"",
+  "  try {",
+  "    $parent = [System.IO.Path]::GetDirectoryName($cache)",
+  "    if ($parent) { [System.IO.Directory]::CreateDirectory($parent) | Out-Null }",
+  "    if (-not (Test-Path -LiteralPath $cache -PathType Leaf)) {",
+  "      Add-Type -TypeDefinition $src -OutputAssembly $tmp -OutputType ConsoleApplication | Out-Null",
+  "      try {",
+  "        [System.IO.File]::Move($tmp, $cache)",
+  "      } catch {",
+  "        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }",
+  "        if (-not (Test-Path -LiteralPath $cache -PathType Leaf)) { throw }",
+  "      }",
+  "    }",
+  "    [System.Reflection.Assembly]::LoadFrom($cache) | Out-Null",
+  "    $loaded = $true",
+  "  } catch {",
+  "    if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }",
+  "  }",
+  "}",
+  "if (-not $loaded) {",
+  "  Add-Type -TypeDefinition $src | Out-Null",
+  "}",
   "[Environment]::Exit([MangaPerChildJob]::Run($exe, $line, $dir))",
 ].join("\n");
 
@@ -151,6 +212,8 @@ export type WindowsJobSpawnOptions = {
   windowsJob?: boolean;
   /** Platform override for unit testing. */
   platform?: NodeJS.Platform;
+  /** Override cache directory for the compiled Win32 Job Object launcher executable (defaults to `<tmpdir>/win-job-launcher`). */
+  cacheDir?: string;
 };
 
 /**
@@ -158,6 +221,11 @@ export type WindowsJobSpawnOptions = {
  * (`CREATE_SUSPENDED -> AssignProcessToJobObject(KILL_ON_JOB_CLOSE) -> ResumeThread`).
  * If the parent Node/Electron process crashes or is SIGKILLed, the OS kernel reaps the entire
  * child process tree automatically. On non-Windows platforms, delegates directly to `spawn()`.
+ *
+ * To avoid ~2.5 s of PowerShell + C# compilation overhead on every spawn, the first cold invocation
+ * compiles a small content-hashed console launcher asynchronously via `Add-Type -OutputAssembly` and
+ * reuses the cached executable directly on subsequent calls (falling back gracefully to in-memory
+ * `Add-Type` if the cache directory is unavailable or unwritable).
  */
 export function spawnInWindowsJob(
   command: string,
@@ -180,11 +248,29 @@ export function spawnInWindowsJob(
   const line = [exe, ...args].map(quoteWindowsArg).join(" ");
   const cwd = options.cwd ? path.resolve(options.cwd) : path.dirname(exe);
   const baseEnv = options.env ?? process.env;
+  const cachedExe = resolveWindowsJobCachePath(options.cacheDir);
+
+  if (hasCachedLauncher(cachedExe)) {
+    const env: NodeJS.ProcessEnv = {
+      ...baseEnv,
+      MANGA_WINJOB_EXE: exe,
+      MANGA_WINJOB_LINE: line,
+      MANGA_WINJOB_DIR: cwd,
+    };
+    return spawn(cachedExe, [], {
+      cwd,
+      env,
+      windowsHide: true,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+  }
+
   const env: NodeJS.ProcessEnv = {
     ...baseEnv,
     MANGA_WINJOB_EXE: exe,
     MANGA_WINJOB_LINE: line,
     MANGA_WINJOB_DIR: cwd,
+    MANGA_WINJOB_CACHE: cachedExe,
   };
   return spawn(
     "powershell.exe",

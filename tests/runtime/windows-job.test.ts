@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   WINDOWS_PER_CHILD_JOB_SCRIPT,
   quoteWindowsArg,
+  resolveWindowsJobCachePath,
   spawnInWindowsJob,
   terminateWindowsJobChild,
 } from "../../packages/app-core/src/shared/windows-job.ts";
@@ -141,4 +142,132 @@ describe("P1-3: Windows Per-Child Job Object atomic attach", () => {
     await exited;
     expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
   }, 20_000);
+
+  it.skipIf(process.platform !== "win32")("compiles and caches the launcher executable on cold miss, then reuses it directly with stripped env, exit code, and SIGKILL grandchild reaping", async () => {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "manga-winjob-cache-"));
+    const cacheDir = path.join(temp, "cache");
+    const cachedExe = resolveWindowsJobCachePath(cacheDir);
+    const runProbe = (exitCode: number, errTag: string) => new Promise<{
+      spawnfile: string;
+      code: number | null;
+      stdout: string;
+      stderr: string;
+      elapsedMs: number;
+    }>((resolve, reject) => {
+      const started = Date.now();
+      const child = spawnInWindowsJob(
+        process.execPath,
+        [
+          "-e",
+          `process.stdout.write(JSON.stringify({ ok: true, leakedExe: "MANGA_WINJOB_EXE" in process.env, leakedLine: "MANGA_WINJOB_LINE" in process.env, leakedDir: "MANGA_WINJOB_DIR" in process.env, leakedCache: "MANGA_WINJOB_CACHE" in process.env })); process.stderr.write(${JSON.stringify(errTag)}); process.exit(${exitCode});`,
+        ],
+        { windowsJob: true, cacheDir },
+      );
+      let stdout = "";
+      let stderr = "";
+      child.stdout?.on("data", (d) => { stdout += d.toString("utf8"); });
+      child.stderr?.on("data", (d) => { stderr += d.toString("utf8"); });
+      child.on("error", reject);
+      child.on("close", (code) => resolve({ spawnfile: child.spawnfile, code, stdout, stderr, elapsedMs: Date.now() - started }));
+    });
+
+    try {
+      expect(fs.existsSync(cachedExe)).toBe(false);
+
+      // Cold compile + run via PowerShell.
+      const cold = await runProbe(9, "cold-err");
+      expect(cold.code).toBe(9);
+      expect(JSON.parse(cold.stdout)).toEqual({ ok: true, leakedExe: false, leakedLine: false, leakedDir: false, leakedCache: false });
+      expect(cold.stderr).toContain("cold-err");
+      expect(fs.existsSync(cachedExe)).toBe(true);
+      expect(fs.statSync(cachedExe).size).toBeGreaterThan(0);
+      expect(fs.readdirSync(cacheDir).filter((name) => name.includes(".tmp."))).toEqual([]);
+
+      // Warm hit spawns the cached .exe directly (no powershell.exe / csc.exe).
+      const warm = await runProbe(11, "warm-err");
+      expect(warm.spawnfile).toBe(cachedExe);
+      expect(warm.code).toBe(11);
+      expect(JSON.parse(warm.stdout)).toEqual({ ok: true, leakedExe: false, leakedLine: false, leakedDir: false, leakedCache: false });
+      expect(warm.stderr).toContain("warm-err");
+      expect(warm.elapsedMs).toBeLessThan(1_500);
+
+      // SIGKILL parent process while grandchild runs through the compiled cached .exe.
+      const pidFile = path.join(temp, "warm-grandchild.pid");
+      const childScript = path.join(temp, "warm-child.mjs");
+      const parentScript = path.join(temp, "warm-parent.mjs");
+      fs.writeFileSync(
+        childScript,
+        `import fs from "node:fs"; fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 60_000);\n`,
+        "utf8",
+      );
+      fs.writeFileSync(
+        parentScript,
+        [
+          `import { spawn } from "node:child_process";`,
+          `const line = ${JSON.stringify(quoteWindowsArg(process.execPath))} + " " + ${JSON.stringify(quoteWindowsArg(childScript))};`,
+          `spawn(${JSON.stringify(cachedExe)}, [], {`,
+          `  cwd: ${JSON.stringify(temp)},`,
+          `  env: { ...process.env, MANGA_WINJOB_EXE: process.execPath, MANGA_WINJOB_LINE: line, MANGA_WINJOB_DIR: ${JSON.stringify(temp)} },`,
+          `  windowsHide: true,`,
+          `  stdio: ["pipe", "pipe", "pipe"],`,
+          `});`,
+          `setInterval(() => {}, 60_000);`,
+        ].join("\n"),
+        "utf8",
+      );
+
+      const parent = spawn(process.execPath, [parentScript], { cwd: temp, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+      let grandchildPid = 0;
+      try {
+        const started = await waitForCondition(() => {
+          if (!fs.existsSync(pidFile)) return false;
+          const n = Number(fs.readFileSync(pidFile, "utf8").trim());
+          if (Number.isInteger(n) && n > 0) {
+            grandchildPid = n;
+            return isPidAlive(n);
+          }
+          return false;
+        }, 10_000);
+        expect(started).toBe(true);
+        expect(grandchildPid).toBeGreaterThan(0);
+
+        parent.kill("SIGKILL");
+        const reaped = await waitForCondition(() => !isPidAlive(grandchildPid), 5_000);
+        expect(reaped).toBe(true);
+      } finally {
+        try { parent.kill("SIGKILL"); } catch { /* already gone */ }
+        if (grandchildPid > 0 && isPidAlive(grandchildPid)) {
+          try { process.kill(grandchildPid, "SIGKILL"); } catch { /* already gone */ }
+        }
+      }
+    } finally {
+      fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
+  }, 40_000);
+
+  it.skipIf(process.platform !== "win32")("falls back gracefully to in-memory Add-Type when cache directory is unwritable", async () => {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "manga-winjob-fallback-"));
+    const blockerFile = path.join(temp, "not-a-directory");
+    fs.writeFileSync(blockerFile, "occupied", "utf8");
+    try {
+      const result = await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+        const child = spawnInWindowsJob(
+          process.execPath,
+          ["-e", "process.stdout.write(JSON.stringify({ ok: true, leaked: Boolean(process.env.MANGA_WINJOB_CACHE) })); process.exit(5);"],
+          { windowsJob: true, cacheDir: blockerFile },
+        );
+        let stdout = "";
+        let stderr = "";
+        child.stdout?.on("data", (d) => { stdout += d.toString("utf8"); });
+        child.stderr?.on("data", (d) => { stderr += d.toString("utf8"); });
+        child.on("error", reject);
+        child.on("close", (code) => resolve({ code, stdout, stderr }));
+      });
+      expect(result.code).toBe(5);
+      expect(JSON.parse(result.stdout)).toEqual({ ok: true, leaked: false });
+      expect(fs.statSync(blockerFile).isFile()).toBe(true);
+    } finally {
+      fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
+  }, 30_000);
 });
