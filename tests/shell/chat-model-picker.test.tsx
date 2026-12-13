@@ -223,12 +223,16 @@ describe("the model picker of the conversation page (A-137)", () => {
   it("evaluates webSearchAvailable against the selected active connection rather than always the first text connection (US-07)", () => {
     const plain = { id: "conn_plain", purpose: "text", profile: { capabilities: ["tools"], dialect: "openai" }, account: { available: true } };
     const dsSearch = { id: "conn_ds", purpose: "text", modelId: "deepseek-flash", profile: { capabilities: ["tools", "web_search"], dialect: "deepseek" }, account: { available: true } };
-    const dsPro = { id: "conn_pro", purpose: "text", modelId: "deepseek-v4-pro", profile: { capabilities: ["tools", "web_search"], dialect: "deepseek" }, account: { available: true } };
+    const dsNoSearch = { id: "conn_pro", purpose: "text", modelId: "deepseek-v4-pro", profile: { capabilities: ["tools", "reasoning"], dialect: "deepseek" }, account: { available: true } };
+    const stalePro = { id: "conn_stale", purpose: "text", modelId: "deepseek-v4-pro", profile: { capabilities: ["tools", "web_search"], dialect: "deepseek" }, account: { available: true } };
     const disabledSearch = { id: "conn_search", purpose: "search", account: { available: false } };
     expect(webSearchAvailable([plain, dsSearch], dsSearch)).toBe(true);
     expect(webSearchAvailable([dsSearch, plain], plain)).toBe(false);
     expect(webSearchAvailable([dsSearch, plain], null)).toBe(false);
-    expect(webSearchAvailable([dsSearch, dsPro, disabledSearch], dsPro)).toBe(false);
+    expect(webSearchAvailable([dsSearch, dsNoSearch, disabledSearch], dsNoSearch)).toBe(false);
+    // Main-process `providers.capabilities` takes precedence over connection fallback without relying on model names.
+    expect(webSearchAvailable([dsSearch, stalePro, disabledSearch], stalePro, { webSearchAvailable: false })).toBe(false);
+    expect(webSearchAvailable([plain], plain, { webSearchAvailable: true })).toBe(true);
   });
 
   it("uses the project's model override for web search availability without letting an in-flight global model override projectId (#92)", async () => {

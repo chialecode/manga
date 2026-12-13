@@ -525,7 +525,7 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     const disabled = disabledToolsRef.current;
     const canSemantic = s.facets.has("semantic") && conns.some((item) => item.purpose === "embedding");
     const canWebpage = s.facets.has("research") && origin.contextId !== null;
-    const canWebSearch = capabilities ? capabilities.webSearchAvailable : webSearchAvailable(conns, activeConnectionRef.current as Record<string, unknown> | null);
+    const canWebSearch = webSearchAvailable(conns, activeConnectionRef.current as Record<string, unknown> | null, capabilities);
     const allowCommands: string[] = [];
     // The one 联网 switch (A-146) opens every outside lookup that can be reached here; semantic search keeps its own tick. A tool turned
     // off in 设置 › 智能体 (#157) is left out, so the switch still opens the others.
@@ -691,7 +691,7 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
   const noModel = s.settings !== null && !hasAvailableText;
   const semantic = s.facets.has("semantic") && connections.some((item) => item.purpose === "embedding");
   const webpage = s.facets.has("research") && shown.contextId !== null;
-  const webSearch = capabilities ? capabilities.webSearchAvailable : webSearchAvailable(connections, activeConnection as Record<string, unknown> | null);
+  const webSearch = webSearchAvailable(connections, activeConnection as Record<string, unknown> | null, capabilities);
   const readAloudOn = capabilities ? capabilities.speechAvailable : speechAvailable(connections);
   const streamingTts = Boolean(capabilities?.streamingTtsAvailable);
   const liveReader = useReaderContext();
@@ -937,10 +937,15 @@ export function speechAvailable(connections: Array<Record<string, unknown>>): bo
 }
 
 /**
- * Whether "联网搜索" can be offered: the active conversation model searches by itself (a DeepSeek model whose profile says so), or a web search
- * service from a provider is configured and its plugin is on.
+ * Whether "联网搜索" can be offered: uses the main-process `providers.capabilities` snapshot whenever available;
+ * before it resolves, falls back to the active connection's already-narrowed profile capabilities or an enabled standalone search service.
  */
-export function webSearchAvailable(connections: Array<Record<string, unknown>>, activeConnection?: Record<string, unknown> | null): boolean {
+export function webSearchAvailable(
+  connections: Array<Record<string, unknown>>,
+  activeConnection?: Record<string, unknown> | null,
+  capabilities?: Pick<ProviderCapabilities, "webSearchAvailable"> | null,
+): boolean {
+  if (capabilities) return capabilities.webSearchAvailable;
   const usable = (item: Record<string, unknown>) => { const account = item.account as { available?: boolean } | null | undefined; return !account || account.available !== false; };
   const text = activeConnection !== undefined
     ? (activeConnection && usable(activeConnection) ? activeConnection : undefined)
@@ -948,8 +953,6 @@ export function webSearchAvailable(connections: Array<Record<string, unknown>>, 
   const profile = (text?.profile ?? {}) as { capabilities?: string[]; dialect?: string };
   let deepseekHost = false;
   try { deepseekHost = new URL(String(text?.baseUrl ?? "")).hostname === "api.deepseek.com"; } catch { /* not an address */ }
-  const modelKey = String(text?.providerModel ?? text?.modelId ?? "").toLowerCase();
-  const isV4Pro = modelKey === "deepseek-v4-pro";
-  if (text && !isV4Pro && profile.capabilities?.includes("web_search") && (profile.dialect === "deepseek" || deepseekHost)) return true;
+  if (text && profile.capabilities?.includes("web_search") && (profile.dialect === "deepseek" || deepseekHost)) return true;
   return connections.some((item) => item.purpose === "search" && usable(item));
 }

@@ -1,7 +1,11 @@
+import fs from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ProviderCapabilities } from "@manga/contracts";
+import { startMockDeepSeek } from "@manga/model-protocol";
 import { startApp, tempProfile } from "../helpers/app.ts";
-import { call, deepseekApp, PROVIDER_REF } from "../helpers/provider-fixture.ts";
+import { tmpDir } from "../helpers/plugin-fixtures.ts";
+import { call, deepseekApp, PROVIDER_JSON, PROVIDER_KEY, PROVIDER_REF, providerPackage, providerPublisher } from "../helpers/provider-fixture.ts";
 
 const closers: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -298,5 +302,104 @@ describe("providers.capabilities, providers.balance, and fetch/ocr services", ()
     expect(ocrOff.error?.code).toBe("PROVIDER_UNAVAILABLE");
     expect(rig.server.count("/v1/tools/fetch")).toBe(1);
     expect(rig.server.count("/v1/tools/ocr")).toBe(1);
+  });
+
+  it("reads model serverFeatures solely from the provider manifest for new models and narrows stale web_search on read", async () => {
+    const server = await startMockDeepSeek({ key: PROVIDER_KEY });
+    const ctx = await startApp({ profileRoot: tempProfile(), options: { providers: { testOrigin: server.url } } });
+    closers.push(async () => {
+      try { ctx.app.close(); } catch { /* closed */ }
+      await server.close();
+    });
+
+    const manifestJson = JSON.parse(PROVIDER_JSON) as { models: Array<Record<string, unknown>> };
+    const template = manifestJson.models.find((m) => m.id === "deepseek-v4-pro")!;
+    manifestJson.models.push(
+      {
+        ...template,
+        id: "deepseek-v5-pro",
+        name: "DeepSeek V5 Pro",
+        capabilities: ["tools", "reasoning"],
+        serverFeatures: [],
+      },
+      {
+        ...template,
+        id: "deepseek-v5-search-read",
+        name: "DeepSeek V5 Search Read",
+        capabilities: ["tools", "web_search", "reasoning"],
+        serverFeatures: ["web_search", "read_url"],
+      },
+      {
+        ...template,
+        id: "deepseek-legacy-no-sf",
+        name: "DeepSeek Legacy Without ServerFeatures",
+        capabilities: ["tools", "reasoning"],
+        serverFeatures: undefined,
+      },
+    );
+    delete manifestJson.models.at(-1)!.serverFeatures;
+
+    await call(ctx, "plugin.trust.add", { publicKey: providerPublisher.publicKey, label: providerPublisher.label });
+    const pkgPath = path.join(tmpDir(), "provider-custom-sf.manga-plugin");
+    fs.writeFileSync(pkgPath, providerPackage({ provider: JSON.stringify(manifestJson) }));
+    expect((await call(ctx, "plugin.install", { pathHandle: ctx.app.registerPath("file", pkgPath), grant: ["network"] })).status).toBe("ok");
+
+    const addRes = await call(ctx, "providers.add", {
+      providerRef: PROVIDER_REF,
+      credentialHandle: ctx.app.stashSecret(PROVIDER_KEY),
+      models: ["deepseek-v5-pro", "deepseek-v5-search-read", "deepseek-legacy-no-sf"],
+      services: [],
+      verified: false,
+    });
+    expect(addRes.status, JSON.stringify(addRes)).toBe("ok");
+    const connections = (addRes.value as { connections: Array<{ id: string; modelId: string }> }).connections;
+    const v5ProId = connections.find((c) => c.modelId === "deepseek-v5-pro")!.id;
+    const v5PartialId = connections.find((c) => c.modelId === "deepseek-v5-search-read")!.id;
+    const legacyId = connections.find((c) => c.modelId === "deepseek-legacy-no-sf")!.id;
+
+    // Inject stale `web_search` into SQLite for both `deepseek-v5-pro` and the legacy model without `serverFeatures`.
+    for (const id of [v5ProId, legacyId]) {
+      const row = ctx.app.store.sqlite.prepare("SELECT profile_json FROM provider_connections WHERE id = ?").get(id) as { profile_json: string };
+      const parsed = JSON.parse(row.profile_json) as Record<string, unknown>;
+      ctx.app.store.sqlite.prepare("UPDATE provider_connections SET profile_json = ? WHERE id = ?")
+        .run(JSON.stringify({ ...parsed, capabilities: ["tools", "reasoning", "web_search"] }), id);
+    }
+
+    // `connections.list` narrows stale `web_search` away on read.
+    const listed = (await call(ctx, "connections.list", {})).value as Array<{ id: string; profile: { capabilities: string[] } }>;
+    expect(listed.find((c) => c.id === v5ProId)?.profile.capabilities).not.toContain("web_search");
+    expect(listed.find((c) => c.id === legacyId)?.profile.capabilities).not.toContain("web_search");
+    expect(listed.find((c) => c.id === v5PartialId)?.profile.capabilities).toContain("web_search");
+
+    // `connections.setProfile` cannot re-enable `web_search` when the manifest does not declare it.
+    const updated = await call(ctx, "connections.setProfile", {
+      connectionId: v5ProId,
+      profile: { capabilities: ["tools", "reasoning", "web_search"] },
+    });
+    expect(updated.status, JSON.stringify(updated)).toBe("ok");
+    expect((updated.value as { profile: { capabilities: string[] } }).profile.capabilities).not.toContain("web_search");
+
+    // `providers.capabilities` obeys each model's declared `serverFeatures` with zero name special-cases.
+    expect((await call(ctx, "providers.capabilities", { connectionId: v5ProId })).value as ProviderCapabilities).toMatchObject({
+      webSearchAvailable: false,
+      nativeWebSearchAvailable: false,
+      readUrlAvailable: false,
+      filesAvailable: false,
+      activeTextModelId: "deepseek-v5-pro",
+    });
+    expect((await call(ctx, "providers.capabilities", { connectionId: v5PartialId })).value as ProviderCapabilities).toMatchObject({
+      webSearchAvailable: true,
+      nativeWebSearchAvailable: true,
+      readUrlAvailable: true,
+      filesAvailable: false,
+      activeTextModelId: "deepseek-v5-search-read",
+    });
+    expect((await call(ctx, "providers.capabilities", { connectionId: legacyId })).value as ProviderCapabilities).toMatchObject({
+      webSearchAvailable: false,
+      nativeWebSearchAvailable: false,
+      readUrlAvailable: false,
+      filesAvailable: false,
+      activeTextModelId: "deepseek-legacy-no-sf",
+    });
   });
 });

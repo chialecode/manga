@@ -45,6 +45,16 @@ export type ProviderServiceInterface = (typeof PROVIDER_SERVICE_INTERFACES)[numb
 export const PROVIDER_ACCOUNT_CAPABILITIES = ["balance", "files"] as const;
 export type ProviderAccountCapability = (typeof PROVIDER_ACCOUNT_CAPABILITIES)[number];
 
+/** Model-level server-side features a declarative provider model can support. */
+export const PROVIDER_MODEL_SERVER_FEATURES = [
+  "web_search",
+  "read_url",
+  "files",
+  "inline_title",
+  "latest_reminder",
+] as const;
+export type ProviderModelServerFeature = (typeof PROVIDER_MODEL_SERVER_FEATURES)[number];
+
 /** Voices offered for read-aloud speech synthesis. */
 export const SPEECH_VOICES = ["stella", "tide"] as const;
 export type SpeechVoice = (typeof SPEECH_VOICES)[number];
@@ -80,6 +90,8 @@ export const ProviderModelSchema = z.object({
   maxOutput: z.number().int().min(256).max(1_000_000),
   inputTypes: z.array(z.enum(["text", "image", "video", "pdf", "audio"])).min(1).max(5),
   capabilities: z.array(z.enum(["tools", "structured_output", "web_search", "reasoning"])).max(4),
+  /** Model-level server-side features supported by this model (`[]` disables all; omitted for older manifests). */
+  serverFeatures: z.array(z.enum(PROVIDER_MODEL_SERVER_FEATURES)).max(PROVIDER_MODEL_SERVER_FEATURES.length).optional(),
   /** The reasoning levels the model takes, the one it uses by default, and whether thinking can be turned off. Left out for a model that does not reason. */
   reasoning: z.object({ levels: z.array(z.enum(["minimal", "low", "medium", "high", "max"])).min(1).max(5), default: z.enum(["minimal", "low", "medium", "high", "max"]), canDisable: z.boolean() }).strict().optional(),
   /** Selected by default in the add dialog (Q-41 第 3 项). */
@@ -145,6 +157,9 @@ export const ProviderFileSchema = z.object({
   for (const [index, model] of file.models.entries()) {
     if (model.maxOutput >= model.contextWindow) ctx.addIssue({ code: "custom", message: "the answer cannot be as long as the window", path: ["models", index, "maxOutput"] });
     if (model.reasoning && !model.reasoning.levels.includes(model.reasoning.default)) ctx.addIssue({ code: "custom", message: "the default reasoning level is not one of the levels", path: ["models", index, "reasoning"] });
+    if (model.serverFeatures && new Set(model.serverFeatures).size !== model.serverFeatures.length) {
+      ctx.addIssue({ code: "custom", message: "a server feature is listed twice", path: ["models", index, "serverFeatures"] });
+    }
   }
 });
 export type ProviderFile = z.infer<typeof ProviderFileSchema>;

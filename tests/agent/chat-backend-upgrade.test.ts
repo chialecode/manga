@@ -6,7 +6,7 @@ import type { AgentStreamEvent, StreamAgent, StreamItem, StreamUser } from "@man
 import { createAgentStreamCoalescer } from "@manga/app-core";
 import { startMockDeepSeek } from "@manga/model-protocol";
 import { startApp, tempProfile, waitForRun } from "../helpers/app.ts";
-import { call, deepseekApp, PROVIDER_KEY, PROVIDER_REF, providerPackage, providerPublisher } from "../helpers/provider-fixture.ts";
+import { call, deepseekApp, PROVIDER_JSON, PROVIDER_KEY, PROVIDER_REF, providerPackage, providerPublisher } from "../helpers/provider-fixture.ts";
 import { tmpDir } from "../helpers/plugin-fixtures.ts";
 
 const closers: Array<() => Promise<void>> = [];
@@ -705,5 +705,117 @@ describe("Enriched StreamAgent, DeepSeek product capabilities, and agent run com
     // Two model steps => reasoning appears once per step (never doubled by leftover live extras).
     const segments = (finalAgent.reasoning ?? "").split("\n\n").filter(Boolean);
     expect(segments.length).toBe(2);
+  });
+
+  it("enforces manifest serverFeatures for newly added models without host model-name special-cases", async () => {
+    const server = await startMockDeepSeek({
+      key: PROVIDER_KEY,
+      toolScript: [{ name: "web.search", arguments: JSON.stringify({ query: "新模型清单验证" }) }],
+      answer: "按清单执行完成。",
+    });
+    const ctx = await startApp({ profileRoot: tempProfile(), options: { providers: { testOrigin: server.url } } });
+    closers.push(async () => {
+      try { ctx.app.close(); } catch { /* closed */ }
+      await server.close();
+    });
+
+    const manifestJson = JSON.parse(PROVIDER_JSON) as { models: Array<Record<string, unknown>> };
+    const template = manifestJson.models.find((m) => m.id === "deepseek-v4-pro")!;
+    manifestJson.models.push(
+      {
+        ...template,
+        id: "deepseek-v5-pro",
+        name: "DeepSeek V5 Pro",
+        capabilities: ["tools", "reasoning"],
+        serverFeatures: [],
+      },
+      {
+        ...template,
+        id: "deepseek-v5-search-only",
+        name: "DeepSeek V5 Search Only",
+        capabilities: ["tools", "web_search", "reasoning"],
+        serverFeatures: ["web_search"],
+      },
+    );
+
+    await call(ctx, "plugin.trust.add", { publicKey: providerPublisher.publicKey, label: providerPublisher.label });
+    const pkgPath = path.join(tmpDir(), "provider-v5.manga-plugin");
+    fs.writeFileSync(pkgPath, providerPackage({ provider: JSON.stringify(manifestJson) }));
+    expect((await call(ctx, "plugin.install", { pathHandle: ctx.app.registerPath("file", pkgPath), grant: ["network"] })).status).toBe("ok");
+
+    const addRes = await call(ctx, "providers.add", {
+      providerRef: PROVIDER_REF,
+      credentialHandle: ctx.app.stashSecret(PROVIDER_KEY),
+      models: ["deepseek-v5-pro", "deepseek-v5-search-only"],
+      services: ["search"],
+      verified: false,
+    });
+    expect(addRes.status, JSON.stringify(addRes)).toBe("ok");
+    const conns = (addRes.value as { connections: Array<{ id: string; modelId: string }> }).connections;
+    const v5ProId = conns.find((c) => c.modelId === "deepseek-v5-pro")!.id;
+    const v5SearchOnlyId = conns.find((c) => c.modelId === "deepseek-v5-search-only")!.id;
+
+    // 1. New model `deepseek-v5-pro` with `serverFeatures: []` and stale `web_search` in SQLite:
+    //    blocks all native server features and falls back to standalone `web.search`.
+    const staleRow = ctx.app.store.sqlite.prepare("SELECT profile_json FROM provider_connections WHERE id = ?").get(v5ProId) as { profile_json: string };
+    ctx.app.store.sqlite.prepare("UPDATE provider_connections SET profile_json = ? WHERE id = ?")
+      .run(JSON.stringify({ ...(JSON.parse(staleRow.profile_json) as Record<string, unknown>), capabilities: ["tools", "reasoning", "web_search"] }), v5ProId);
+
+    const sessPro = String(((await call(ctx, "conversation.new", { contextId: null, choice: { connectionId: v5ProId } })).value as { sessionId: string }).sessionId);
+    const sentPro = await call(ctx, "agent.send", {
+      sessionId: sessPro,
+      text: "帮我查 https://example.org/v5 并搜索",
+      allowCommands: ["web.search"],
+    });
+    expect(sentPro.status, JSON.stringify(sentPro)).toBe("ok");
+    const donePro = await waitForRun(ctx.app, ctx.actor, ctx.grant.handle, String((sentPro.value as { runId: string }).runId));
+    expect(donePro.value?.status, JSON.stringify(donePro.value?.error)).toBe("succeeded");
+
+    const proBodies = chatBodies(server.requests).filter((b) => b.model === "deepseek-v5-pro");
+    expect(proBodies.length).toBeGreaterThanOrEqual(2);
+    for (const body of proBodies) {
+      const tools = (body.tools as Array<Record<string, any>> | undefined) ?? [];
+      const msgs = (body.messages as Array<Record<string, any>> | undefined) ?? [];
+      expect(tools.some((t) => t.type === "deepseek_web_search")).toBe(false);
+      expect(tools.some((t) => t.type === "deepseek_read_url")).toBe(false);
+      expect(msgs.some((m) => m.role === "latest_reminder")).toBe(false);
+      expect(body.title).toBeUndefined();
+    }
+    expect(server.requests.some((r) => r.path === "/v1/tools/search")).toBe(true);
+
+    // 2. New model `deepseek-v5-search-only` declaring only `["web_search"]`:
+    //    sends `deepseek_web_search`, but omits `deepseek_read_url`, `title`, and `latest_reminder`, and rejects non-image file attachments.
+    const sessPartial = String(((await call(ctx, "conversation.new", { contextId: null, choice: { connectionId: v5SearchOnlyId } })).value as { sessionId: string }).sessionId);
+    const sentPartial = await call(ctx, "agent.send", {
+      sessionId: sessPartial,
+      text: "请结合 https://example.org/v5 搜索新闻",
+      allowCommands: ["web.search"],
+    });
+    expect(sentPartial.status, JSON.stringify(sentPartial)).toBe("ok");
+    const donePartial = await waitForRun(ctx.app, ctx.actor, ctx.grant.handle, String((sentPartial.value as { runId: string }).runId));
+    expect(donePartial.value?.status, JSON.stringify(donePartial.value?.error)).toBe("succeeded");
+
+    const partialBodies = chatBodies(server.requests).filter((b) => b.model === "deepseek-v5-search-only");
+    expect(partialBodies.length).toBeGreaterThanOrEqual(1);
+    const firstPartial = partialBodies[0]!;
+    const partialTools = (firstPartial.tools as Array<Record<string, any>> | undefined) ?? [];
+    const partialMsgs = (firstPartial.messages as Array<Record<string, any>> | undefined) ?? [];
+    expect(partialTools.some((t) => t.type === "deepseek_web_search")).toBe(true);
+    expect(partialTools.some((t) => t.type === "deepseek_read_url")).toBe(false);
+    expect(partialMsgs.some((m) => m.role === "latest_reminder")).toBe(false);
+    expect(firstPartial.title).toBeUndefined();
+
+    const txtPath = path.join(tmpDir(), "note.txt");
+    fs.writeFileSync(txtPath, "hello manifest");
+    const handle = ctx.app.registerPath("file", txtPath);
+    const sentFile = await call(ctx, "agent.send", {
+      sessionId: sessPartial,
+      text: "读取附件",
+      fileAttachments: [{ pathHandle: handle, name: "note.txt", mimeType: "text/plain" }],
+    });
+    expect(sentFile.status, JSON.stringify(sentFile)).toBe("ok");
+    const doneFile = await waitForRun(ctx.app, ctx.actor, ctx.grant.handle, String((sentFile.value as { runId: string }).runId));
+    expect(doneFile.value?.status).toBe("failed");
+    expect(server.requests.some((r) => r.method === "POST" && r.path.endsWith("/v1/files"))).toBe(false);
   });
 });

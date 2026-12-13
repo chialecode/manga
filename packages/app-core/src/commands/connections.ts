@@ -8,7 +8,7 @@ import { PROBE_PICTURE_SIDE, type ModelPurposeName, type ConnectionRow } from ".
 import { currentRuntime } from "./settings.ts";
 import { saveCredential } from "../credentials.ts";
 import { connectionAccess, providerAbortReason } from "../providers/access.ts";
-import { dialectOf } from "../providers/registry.ts";
+import { dialectOf, narrowProfileByProvider, providerCatalogModel } from "../providers/registry.ts";
 import { recordServiceUse } from "../providers/usage.ts";
 import type { CoreCommandHost } from "./shared.ts";
 
@@ -42,7 +42,9 @@ export function listConnections(app: ConnectionsHost) {
   const rows = app.store.sqlite.prepare("SELECT c.id, c.label, c.adapter_id, c.protocol, c.runtime, c.base_url, c.credential_ref, c.purpose, c.model_id, c.timeout_ms, c.verified_capabilities_json, c.profile_json, c.last_test_json, c.created_at, c.account_id, c.provider_model, a.provider_ref, a.label AS account_label FROM provider_connections c LEFT JOIN provider_accounts a ON a.id = c.account_id ORDER BY c.rowid").all() as Array<Record<string, string | number | null>>;
   return rows.map((row) => {
     const verified = JSON.parse(String(row.verified_capabilities_json || "[]")) as string[];
-    const available = Boolean(row.provider_ref && app.providers.get(String(row.provider_ref)));
+    const providerEntry = row.provider_ref ? app.providers.get(String(row.provider_ref)) : undefined;
+    const available = Boolean(providerEntry);
+    const catalog = providerCatalogModel(providerEntry?.file, String(row.provider_model ?? row.model_id ?? ""));
     const parsedTest = parseLastTest(row.last_test_json as string | null);
     const lastTest = row.account_id && available && parsedTest && !parsedTest.ok && parsedTest.failure?.category === "provider" ? null : parsedTest;
     return {
@@ -56,8 +58,8 @@ export function listConnections(app: ConnectionsHost) {
       modelId: row.model_id,
       timeoutMs: Number(row.timeout_ms ?? 60_000),
       verifiedCapabilities: verified,
-      // The numbers and switches the model works with: what the person set, what a test found, or the default; the budget follows from them.
-      profile: effectiveProfile(row.profile_json as string | null, verified),
+      // The numbers and switches the model works with: what the person set, what a test found, or the default; narrowed against the provider manifest.
+      profile: narrowProfileByProvider(effectiveProfile(row.profile_json as string | null, verified), catalog),
       lastTest,
       createdAt: row.created_at,
       adapterId: row.adapter_id,
@@ -134,10 +136,14 @@ export function checkedProfile(app: ConnectionsHost, profile: ModelProfile): Mod
 export function setProfile(app: ConnectionsHost, envelope: CommandEnvelope) {
   app.assertWritable();
   const input = envelope.input as { connectionId: string; profile: Parameters<typeof applyProfile>[1] };
-  const row = app.store.sqlite.prepare("SELECT profile_json, verified_capabilities_json FROM provider_connections WHERE id = ?").get(input.connectionId) as { profile_json: string | null; verified_capabilities_json: string } | undefined;
+  const row = app.store.sqlite.prepare(
+    "SELECT c.profile_json, c.verified_capabilities_json, c.model_id, c.provider_model, a.provider_ref FROM provider_connections c LEFT JOIN provider_accounts a ON a.id = c.account_id WHERE c.id = ?",
+  ).get(input.connectionId) as { profile_json: string | null; verified_capabilities_json: string; model_id: string; provider_model: string | null; provider_ref: string | null } | undefined;
   if (!row) throw new MangaError("NOT_FOUND", "connection missing");
-  const base = effectiveProfile(row.profile_json, JSON.parse(row.verified_capabilities_json || "[]") as string[]);
-  const next = checkedProfile(app, applyProfile(base, input.profile, "user"));
+  const providerEntry = row.provider_ref ? app.providers.get(row.provider_ref) : undefined;
+  const catalog = providerCatalogModel(providerEntry?.file, row.provider_model ?? row.model_id);
+  const base = narrowProfileByProvider(effectiveProfile(row.profile_json, JSON.parse(row.verified_capabilities_json || "[]") as string[]), catalog);
+  const next = narrowProfileByProvider(checkedProfile(app, applyProfile(base, input.profile, "user")), catalog);
   app.store.sqlite.prepare("UPDATE provider_connections SET profile_json = ? WHERE id = ?").run(JSON.stringify(next), input.connectionId);
   app.notify("settings.changed", {});
   return { id: input.connectionId, profile: next };
