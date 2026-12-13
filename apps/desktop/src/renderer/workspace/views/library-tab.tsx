@@ -63,6 +63,7 @@ export function LibraryTab() {
         onOpenWork={(id) => s.open.work(id)}
         onOpenRecording={s.voiceOn ? (sessionId) => s.reviewRecording({ sessionId, workId }) : undefined}
         onOpenConversation={(sessionId) => void s.open.conversation(sessionId)}
+        onSearchDownload={s.facets.has("acquisition") ? (options) => s.open.downloads(options) : undefined}
         onAddPath={() => s.open.settings("library")}
         onLoaded={(info) => {
           env.controller.retarget(env.tabId, { author: info.author ?? "", kind: info.mediaKind });

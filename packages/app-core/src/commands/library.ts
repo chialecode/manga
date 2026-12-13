@@ -9,6 +9,7 @@ import { deleteEntry, listUnassigned, previewDeleteEntry } from "../works-delete
 import { ScreenshotService } from "../screenshots.ts";
 import { batchUpdateTags, listRecentTags, type BatchTagsInput } from "../tags.ts";
 import { getWork, listWorks, moveResource, openResource, setOrdinal, setOverride, setResourceKind, setShelf } from "../works-service.ts";
+import { buildWorkSearchCandidates } from "../acquisition/sources/facets.ts";
 import { counterpart } from "../works-versions.ts";
 import { resolveVirtualMediaTarget, type VirtualMediaTargetInput } from "../domain/virtual-entry.ts";
 import { resourceContent } from "../resource-content.ts";
@@ -171,9 +172,20 @@ export function libraryModule(app: LibraryHost): MangaModule {
         if (grant.access !== "owner") return work;
         // What the owner's detail page shows beside the file facts: what to search for, and what the linked entry says (kept offline).
         const linked = app.metadata.snapshotFor(workId);
+        const suggestedQuery = app.suggestedQuery(workId);
+        const fields = (work.fields ?? {}) as Record<string, { value?: unknown } | undefined>;
+        const titleOriginal = typeof fields.titleOriginal?.value === "string" ? fields.titleOriginal.value : null;
+        const aliases = Array.isArray(linked?.snapshot.aliases) ? linked.snapshot.aliases : [];
+        const searchCandidates = buildWorkSearchCandidates({
+          title: typeof work.title === "string" ? work.title : null,
+          titleOriginal,
+          suggestedQuery,
+          aliases,
+        });
         return {
           ...work,
-          suggestedQuery: app.suggestedQuery(workId),
+          suggestedQuery,
+          searchCandidates,
           linkedSource: linked ? {
             providerId: linked.providerId,
             externalId: linked.externalId,

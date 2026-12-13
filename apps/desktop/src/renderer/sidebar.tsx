@@ -196,6 +196,9 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
     }
     const manage = manageAction(view, s.open);
     if (manage) entry("manage", "sidebar-manage", t(`sidebar.manage.${view}` as MessageKey), <SquareStack size={16} aria-hidden="true" />, () => { done(); manage(); });
+    if (view === "downloads") {
+      entry("downloads-search", "sidebar-downloads-search", t("downloads.tab.search"), <Search size={16} aria-hidden="true" />, () => { done(); s.open.downloads({ tab: "search" }); });
+    }
   }
 
   async function createObject(kind: ObjectListKind, anchor: HTMLElement) {
@@ -582,6 +585,7 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
         speedLimits: { downKbps: 0, upKbps: 0 },
       };
       const dlTarget = focusedTab?.kind === "downloads" ? (focusedTab.target ?? {}) : {};
+      const activeTab: "tasks" | "search" = dlTarget.tab === "search" ? "search" : "tasks";
       const activeFilter: AcquisitionStatusFilter = typeof dlTarget.filter === "string" && (ACQUISITION_STATUS_FILTERS as readonly string[]).includes(dlTarget.filter)
         ? (dlTarget.filter as AcquisitionStatusFilter)
         : "all";
@@ -604,7 +608,7 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
             <ul className="sidebar-dl-list">
               {ACQUISITION_STATUS_FILTERS.map((filter) => {
                 const count = summary.counts[filter] ?? 0;
-                const currentItem = focusedTab?.kind === "downloads" && !activeWorkId && activeFilter === filter;
+                const currentItem = focusedTab?.kind === "downloads" && activeTab === "tasks" && !activeWorkId && activeFilter === filter;
                 return (
                   <li key={filter}>
                     <button
@@ -633,7 +637,7 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
                       type="button"
                       className="sidebar-dl-filter"
                       data-testid={`sidebar-downloads-work-${work.workId}`}
-                      aria-current={focusedTab?.kind === "downloads" && activeWorkId === work.workId ? "true" : undefined}
+                      aria-current={focusedTab?.kind === "downloads" && activeTab === "tasks" && activeWorkId === work.workId ? "true" : undefined}
                       onClick={() => { done(); s.open.downloads({ filter: "all", workId: work.workId, tab: "tasks" }); }}
                     >
                       <Film size={14} aria-hidden="true" />

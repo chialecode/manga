@@ -8,6 +8,7 @@ import { zhCNMedia } from "./messages-media.ts";
 import { zhCNLight } from "./messages-light.ts";
 import { zhCNResearch } from "./messages-research.ts";
 import { zhCNAcquisition } from "./messages-acquisition.ts";
+import { zhCNAcquisitionSource } from "./messages-acquisition-source.ts";
 import { zhCNRoughcut } from "./messages-roughcut.ts";
 import { zhCNPlugins } from "./messages-plugins.ts";
 import { zhCNProvider } from "./messages-provider.ts";
@@ -239,7 +240,7 @@ const zhCNBase = {
 } as const;
 
 // Later catalogs replace the wording of an earlier screen whose behavior changed.
-const zhCN = { ...zhCNBase, ...zhCNMedia, ...zhCNWorkspace, ...zhCNShell, ...zhCNCreative, ...zhCNDictation, ...zhCNCanvas, ...zhCNCopy, ...zhCNResearch, ...zhCNSemantic, ...zhCNPlugins, ...zhCNAcquisition, ...zhCNRoughcut, ...zhCNWorks, ...zhCNDanmaku, ...zhCNAgent, ...zhCNLight, ...zhCNProvider, ...zhCNSettingsData } as const;
+const zhCN = { ...zhCNBase, ...zhCNMedia, ...zhCNWorkspace, ...zhCNShell, ...zhCNCreative, ...zhCNDictation, ...zhCNCanvas, ...zhCNCopy, ...zhCNResearch, ...zhCNSemantic, ...zhCNPlugins, ...zhCNAcquisition, ...zhCNAcquisitionSource, ...zhCNRoughcut, ...zhCNWorks, ...zhCNDanmaku, ...zhCNAgent, ...zhCNLight, ...zhCNProvider, ...zhCNSettingsData } as const;
 
 type MessageKey = keyof typeof zhCN;
 

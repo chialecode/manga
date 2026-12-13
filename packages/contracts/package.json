@@ -22,6 +22,7 @@
     "./research": "./src/inputs-research.ts",
     "./semantic": "./src/inputs-semantic.ts",
     "./plugin": "./src/plugin.ts",
+    "./acquisition-source": "./src/acquisition-source.ts",
     "./keys": "./src/key-bindings.ts",
     "./danmaku": "./src/inputs-danmaku.ts",
     "./models": "./src/inputs-models.ts",

@@ -53,7 +53,7 @@ const ENTRIES: Record<RailName, string[]> = {
   mindmap: ["sidebar-new-object", "sidebar-manage"],
   draft: ["sidebar-new-object", "sidebar-manage"],
   roughcut: ["sidebar-new-object", "sidebar-manage"],
-  downloads: ["sidebar-manage"],
+  downloads: ["sidebar-manage", "sidebar-downloads-search"],
 };
 
 /** What "管理" opens: the page in a tab that is drawn, and the attribute that says which kind of it. */

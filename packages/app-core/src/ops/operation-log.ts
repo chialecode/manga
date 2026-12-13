@@ -82,7 +82,7 @@ export const LOGGED_COMMANDS: Readonly<Record<string, string>> = {
   "plugin.install": "plugins", "plugin.enable": "plugins", "plugin.disable": "plugins", "plugin.rollback": "plugins", "plugin.uninstall": "plugins", "plugin.exportData": "plugins", "plugin.deleteData": "plugins",
   "plugin.trust.add": "plugins", "plugin.trust.remove": "plugins",
   "acquisition.add": "acquisition", "acquisition.addBatch": "acquisition", "acquisition.select": "acquisition", "acquisition.updateFiles": "acquisition", "acquisition.pause": "acquisition", "acquisition.resume": "acquisition", "acquisition.cancel": "acquisition", "acquisition.remove": "acquisition",
-  "acquisition.retryPublish": "acquisition", "acquisition.retryImport": "acquisition", "acquisition.restart": "acquisition", "acquisition.setSeeding": "acquisition", "acquisition.updateSettings": "acquisition", "acquisition.revealEntry": "acquisition",
+  "acquisition.retryPublish": "acquisition", "acquisition.retryImport": "acquisition", "acquisition.restart": "acquisition", "acquisition.setSeeding": "acquisition", "acquisition.updateSettings": "acquisition", "acquisition.revealEntry": "acquisition", "acquisition.setSourceConfig": "acquisition",
   "danmaku.choose": "danmaku", "danmaku.setCredentials": "danmaku", "danmaku.clearCache": "danmaku",
   "roughcut.create": "roughcut", "roughcut.rename": "roughcut", "roughcut.delete": "roughcut", "roughcut.export": "roughcut", "roughcut.cancel": "roughcut",
   "clip.create": "clips", "clip.update": "clips", "clip.delete": "clips", "clip.tags": "clips",
@@ -226,6 +226,14 @@ export function describeObject(store: DrizzleStore, input: unknown, value: unkno
   const downloadId = pick("jobId");
   const download = downloadId ? pick("jobName") ?? label("SELECT name AS label FROM acquisition_jobs WHERE id = ?", downloadId) : null;
   if (downloadId && download !== null) return { kind: "download", id: downloadId, label: download || null };
+  // A search source mirror update records only the source identifier and display name, never the user's custom URL.
+  const sourceRef = pick("sourceRef");
+  if (sourceRef && action === "acquisition.setSourceConfig") {
+    const sourceName = source.source && typeof source.source === "object" && typeof (source.source as { name?: unknown }).name === "string"
+      ? String((source.source as { name: string }).name)
+      : null;
+    return { kind: "acquisitionSource", id: sourceRef, label: sourceName ?? sourceRef };
+  }
   const keyId = pick("keyId");
   if (keyId) return { kind: "pluginKey", id: keyId, label: label("SELECT label FROM plugin_keys WHERE key_id = ?", keyId) };
   const projectId = pick("projectId");

@@ -206,7 +206,7 @@ interface TransferEngine {
 
 `TransferCapabilities` 明确协议、暂停、续传、限速和校验支持。暂停/恢复是独立可选接口；无续传能力就明确显示只能重下，不能所有下载器都被假设支持。模型不能伪造 requestHandle；敏感 URL、Cookie、认证头由凭据/网络 broker 管理，普通日志仅保留脱敏来源。
 
-首批正式下载采用 BitTorrent（A-160）：传输引擎为受管子进程 `rqbit`（Apache-2.0，随安装包锁定并按需懒启动、空闲自动卸载），作为默认启用的内置可启停模块 `manga.acquisition` 随应用提供，无需额外安装引擎插件；各站点下载源的检索规则随站而变，后续通过零代码声明式插件槽（`acquisition.source`）与传输引擎解耦。来源可以提供种子或 magnet（纯 BitTorrent v2 `urn:btmh:` 明确拒绝并提示，混合链接按 v1 哈希接受），实际适配范围逐项验证；Bangumi 只提供元数据，不由关联推导下载源。受控 HTTP 获取的实验证明获取/入库边界，不证明 BT 支持。
+首批正式下载采用 BitTorrent（A-160）：传输引擎为受管子进程 `rqbit`（Apache-2.0，随安装包锁定并按需懒启动、空闲自动卸载），作为默认启用的内置可启停模块 `manga.acquisition` 随应用提供，无需额外安装引擎插件；各站点下载源的检索规则随站而变，已按 A-161 通过零代码声明式插件槽（`acquisition.source`，首个随包可选插件为 `plugins/source-dmhy/`，同时在宿主 `AcquisitionSource` 接口保留未来可执行适配器扩展口）与传输引擎解耦。来源可以提供种子或 magnet（纯 BitTorrent v2 `urn:btmh:` 明确拒绝并提示，混合链接按 v1 哈希接受），实际适配范围逐项验证；Bangumi 只提供元数据，不由关联推导下载源。受控 HTTP 获取的实验证明获取/入库边界，不证明 BT 支持。
 
 BT 计划记录内容身份（info hash）、文件选择、目标目录、分片验证与引擎/恢复版本；多文件路径同样检查越界。断点数据与引擎版本绑定，换引擎不盲用旧状态。任务展示元数据获取、下载、校验、完成、上传/做种和停止状态；用户能控制上传，做种默认和带宽策略后续明确。只下载有权获取的资源，受控种子/本地 peer 用于自动验证。网盘与其他传输后续独立适配，不内置到资源身份。
 
@@ -216,7 +216,7 @@ BT 计划记录内容身份（info hash）、文件选择、目标目录、分�
 
 `acquisition.start` 提交计划 ID、预期计划版本与幂等键。宿主验证计划未过期、来源仍启用、目标授权、剩余空间与费用/网络范围。用户已经明确选择并授权的任务直接执行；更换目标、扩大下载清单或产生新费用则属于需要重新校验的计划变化。
 
-**已实现的形状。** 两步由 `acquisition.add` 与 `acquisition.select` 承担：`add` 接收磁力链接或种子文件、已授权的库路径、可选子目录与预算（大小上限、限速），建立任务并进入 `choosing`；`select` 在文件清单已知后选择要下载的文件，同时校验预算与目标卷的剩余空间。没有独立的计划 ID 与计划版本，任务记录本身就是被固定下来的计划；更换目标或扩大清单需要重新 `select`。不内置资源搜索，所以没有 `acquisition.search`。任务状态是 `metadata → choosing → downloading → verifying → publishing → importing → done`，另有 `paused`、`failed`、`cancelled`，不使用通用 Job 的 `waiting_input` 表示暂停。其余命令见[下载模块规格](../modules/acquisition.md)。
+**已实现的形状。** 两步由 `acquisition.add` 与 `acquisition.select` 承担：`add` 接收磁力链接或种子文件、已授权的库路径、可选子目录与预算（大小上限、限速），建立任务并进入 `choosing`；`select` 在文件清单已知后选择要下载的文件，同时校验预算与目标卷的剩余空间。没有独立的计划 ID 与计划版本，任务记录本身就是被固定下来的计划；更换目标或扩大清单需要重新 `select`。资源搜索由声明式 `acquisition.source` 插件槽按需提供（A-161），对应所有者命令 `acquisition.sources`、`acquisition.search` 与 `acquisition.setSourceConfig`（不内置强绑站点，默认不自动安装任何下载来源插件）。任务状态是 `metadata → choosing → downloading → verifying → publishing → importing → done`，另有 `paused`、`failed`、`cancelled`，不使用通用 Job 的 `waiting_input` 表示暂停。其余命令见[下载模块规格](../modules/acquisition.md)。
 
 目标路径由宿主授予目录句柄和生成安全文件名。提供者返回的名称不得成为任意磁盘路径；下载后文件经过标准容器和格式检查，下载成功不意味着格式可信或一定可阅读。
 

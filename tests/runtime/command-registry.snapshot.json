@@ -127,6 +127,15 @@
       "noteContent": false
     },
     {
+      "commandId": "acquisition.search",
+      "moduleId": "manga.acquisition",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
       "commandId": "acquisition.select",
       "moduleId": "manga.acquisition",
       "owner": true,
@@ -137,6 +146,24 @@
     },
     {
       "commandId": "acquisition.setSeeding",
+      "moduleId": "manga.acquisition",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
+      "commandId": "acquisition.setSourceConfig",
+      "moduleId": "manga.acquisition",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
+      "commandId": "acquisition.sources",
       "moduleId": "manga.acquisition",
       "owner": true,
       "agent": false,

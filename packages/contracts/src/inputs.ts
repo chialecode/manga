@@ -9,6 +9,7 @@ import { SemanticCommandInputs } from "./inputs-semantic.ts";
 import { CreativeCommandInputs } from "./inputs-creative.ts";
 import { PluginCommandInputs } from "./inputs-plugins.ts";
 import { AcquisitionCommandInputs } from "./inputs-acquisition.ts";
+import { AcquisitionSourceCommandInputs } from "./acquisition-source.ts";
 import { RoughcutCommandInputs } from "./inputs-roughcut.ts";
 import { ClipCommandInputs } from "./inputs-clips.ts";
 import { ProposalCommandInputs } from "./inputs-proposals.ts";
@@ -300,6 +301,7 @@ export const CommandInputs = {
   ...SemanticCommandInputs,
   ...PluginCommandInputs,
   ...AcquisitionCommandInputs,
+  ...AcquisitionSourceCommandInputs,
   ...RoughcutCommandInputs,
   ...ClipCommandInputs,
   ...ProposalCommandInputs,

@@ -220,6 +220,10 @@ export type AcquisitionSettingsChangedNotice = {
   settings: AcquisitionSettings;
 };
 
+export type AcquisitionSourcesChangedNotice = {
+  sourceRef?: string;
+};
+
 /**
  * Topic-to-payload map for main-process notices pushed over `manga:notice`.
  * Declared as an interface so feature branches (such as upcoming `acquisition.*` payloads) can extend or specialize entries cleanly.
@@ -268,6 +272,7 @@ export interface NoticePayloadMap {
   "acquisition.seedStopped": AcquisitionSeedStoppedNotice;
   "acquisition.engineError": AcquisitionEngineErrorNotice;
   "acquisition.settingsChanged": AcquisitionSettingsChangedNotice;
+  "acquisition.sourcesChanged": AcquisitionSourcesChangedNotice;
 }
 
 export type KnownNoticeTopic = keyof NoticePayloadMap;
