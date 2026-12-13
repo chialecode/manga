@@ -11,7 +11,7 @@ pnpm install
 node scripts/verify.mjs
 ```
 
-`verify.mjs` 是本地与 CI 共用的统一入口，并行执行独立的静态检查与批量脚本自测：`scripts/` 下全部 MJS 语法；文档登记表与 GitHub 配置 JSON；文档结构（`check-docs.mjs`）；随包工具与门禁模型锁文件引用形态（`check-tool-links.mjs --pins`：离线核对 FFmpeg 锁定月末保留标签而非会被清理的每日标签，Silero VAD、字幕字体与 GTCRN 许可锁定 40 位完整提交 SHA，GTCRN 模型与门禁离线 ASR 模型锁定明确 GitHub Release 标签、同名资产、64 位十六进制 SHA-256 与字节数，含反例自测）；GitHub Actions 工作流静态安全检查（`check-workflows.mjs`）；公开内容检查（通过单次 `git cat-file --batch` 批量读暂存区）及其反例；文档检查、CI 范围判定、pre-push 与阶段报告门禁的反例自测；包依赖方向、主进程与轻量入口闭包边界（`check-deps.mjs`，含 `checkLightClosure`、`sherpa-onnx-node` / `asr-host.ts` 仅限推理子进程加载、安装包配置禁止 `fileAssociations` 及内置反例）；根与 `apps/desktop` 两个 `tsc --noEmit`；未使用代码与依赖（`knip`）；`gate.json` 必需用例与 `optionalSampleTests` 正则匹配检查（`check-gate-cases.mjs` 及其反例自测 `check-gate-cases.test.mjs`，收集 Vitest 测试全名含被跳过用例以及阶段自测文件，在 `--skip-tests` 与 CI 下照常运行，仅本地 `pre-push` 在未改测试/`gate.json` 时传 `--skip-gate-cases`）；烟测无未注释 `sleep(` 检查（`findUncommentedSmokeSleeps()`）；全部 Vitest（`--docs-only` 仅用于纯文档 PR 的 CI 轻量路径，跳过 `node_modules`/类型/Vitest）；`git diff --check` 与 `git diff --cached --check`。它不安装依赖；缺少 `node_modules` 或 vitest 时非零退出（`--docs-only` 除外），不使用 `--if-present`。10 MiB TXT 与 30 MiB EPUB 等大文件用例只在 `MANGA_LARGE_FILES=1` 时运行，阶段入口会设置它。需要合成样本、固定 FFmpeg 或语音模型的用例在这些前置缺失时失败；只有声明了 `MANGA_MEDIA_PREREQUISITES=absent` 的环境（CI）才把它们记为跳过，阶段入口会清除这个变量。
+`verify.mjs` 是本地与 CI 共用的统一入口，并行执行独立的静态检查与批量脚本自测：`scripts/` 下全部 MJS 语法；GitHub 配置 JSON；Gen-2 文档结构与新鲜度门禁（`check-docs.mjs`）；随包工具与门禁模型锁文件引用形态（`check-tool-links.mjs --pins`：离线核对 FFmpeg 锁定月末保留标签而非会被清理的每日标签，Silero VAD、字幕字体与 GTCRN 许可锁定 40 位完整提交 SHA，GTCRN 模型与门禁离线 ASR 模型锁定明确 GitHub Release 标签、同名资产、64 位十六进制 SHA-256 与字节数，含反例自测）；GitHub Actions 工作流静态安全检查（`check-workflows.mjs`）；公开内容检查（通过单次 `git cat-file --batch` 批量读暂存区）及其反例；文档检查、CI 范围判定、pre-push 与阶段报告门禁的反例自测；包依赖方向、主进程与轻量入口闭包边界（`check-deps.mjs`，含 `checkLightClosure`、`sherpa-onnx-node` / `asr-host.ts` 仅限推理子进程加载、安装包配置禁止 `fileAssociations` 及内置反例）；根与 `apps/desktop` 两个 `tsc --noEmit`；未使用代码与依赖（`knip`）；`gate.json` 必需用例与 `optionalSampleTests` 正则匹配检查（`check-gate-cases.mjs` 及其反例自测 `check-gate-cases.test.mjs`，收集 Vitest 测试全名含被跳过用例以及阶段自测文件，在 `--skip-tests` 与 CI 下照常运行，仅本地 `pre-push` 在未改测试/`gate.json` 时传 `--skip-gate-cases`）；烟测无未注释 `sleep(` 检查（`findUncommentedSmokeSleeps()`）；全部 Vitest（`--docs-only` 仅用于纯文档 PR 的 CI 轻量路径，跳过 `node_modules`/类型/Vitest）；`git diff --check` 与 `git diff --cached --check`。它不安装依赖；缺少 `node_modules` 或 vitest 时非零退出（`--docs-only` 除外），不使用 `--if-present`。10 MiB TXT 与 30 MiB EPUB 等大文件用例只在 `MANGA_LARGE_FILES=1` 时运行，阶段入口会设置它。需要合成样本、固定 FFmpeg 或语音模型的用例在这些前置缺失时失败；只有声明了 `MANGA_MEDIA_PREREQUISITES=absent` 的环境（CI）才把它们记为跳过，阶段入口会清除这个变量。
 
 开发启动用 `pnpm dev`，自动检查 Electron SQLite ABI 并隔离开发 Profile；目录约定见 [仓库地图](repo-map.md#生成物约定)。人工检查的启动、样本、操作和预期写在`needs-user` issue，写到用户能直接照做，不只引用本页。
 
@@ -29,8 +29,8 @@ node scripts/verify.mjs
 
 | 当前自动覆盖 | 边界 |
 | --- | --- |
-| 仓库自有 Markdown 与登记表相互覆盖，状态/角色/日期等字段、替代目标合法 | 不识别真实用户审批；不检查第三方依赖和构建输出 |
-| 登记表 `currentStage` 与条目 `retireAfter`：当前阶段晚于 `retireAfter` 而文件仍存在则失败 | 阶段顺序固定在脚本中；不判断提炼是否充分，由 A 抽查 |
+| Gen-2 目录白名单（`REQUIRED_ROOT_FILES` / `ALLOWED_DOCS_SUBDIRS` / `ALLOWED_NESTED_DOCS_DIRS`）、全小写 `kebab-case.md` 命名与退役旧治理文件拦截（拒绝 `document-registry.json` / `.gitbook.yaml` / `docs/SUMMARY.md`） | 不识别真实用户审批；不检查第三方依赖和构建输出 |
+| 阶段标签清理（文档与源码中禁止已退役阶段标签）与 4 项代码-文档新鲜度守卫（工具链锁文件、SQLite `PRODUCT_SCHEMA_VERSION`、反幽灵依赖、中英双语 `README` 对齐） | 不替代语义审查与真实运行测试 |
 | Markdown 行内相对链接、引用式定义和本地锚点存在，目标不逃逸仓库 | 不访问网络链接，不充当完整 Markdown/HTML 解析器；不检查代码块内示例路径 |
 | CLAUDE 只引用 AGENTS | 不验证所有宿主是否自动加载仓库指令 |
 | PRD 需求 ID 唯一、交付矩阵完整且不引用不存在需求/AT、AT/POC 定义唯一 | 不证明测试覆盖深度或需求合理性，不推断阶段子场景已通过 |
@@ -40,7 +40,7 @@ node scripts/verify.mjs
 
 ## 2. 阶段证据入口
 
-阶段门禁的配置是 `scripts/stage/gate.json`（指纹覆盖范围、必需用例、基准目标与规模、包烟测阶段与窗口场景），当前阶段取自登记表的 `currentStage`，所以命令不带阶段名；改动涉及门禁范围（用例、基准、烟测阶段）时在同一个 PR 里更新这份配置，统一入口为：
+阶段门禁的配置是 `scripts/stage/gate.json`（指纹覆盖范围、必需用例、基准目标与规模、包烟测阶段与窗口场景），阶段标签固定为 `issue-driven`（A-138），所以命令不带阶段名；改动涉及门禁范围（用例、基准、烟测阶段）时在同一个 PR 里更新这份配置，统一入口为：
 
 ```powershell
 node scripts/quick-gate.mjs [--phases a,b] # 日常的快速门禁（约 5 分钟内，见下方“两级门禁”）：verify、与分支/工作区改动相关的测试、点名的打包烟测阶段；不写证据
@@ -113,7 +113,7 @@ node scripts/stage.mjs report      # 核对上述结果并写 report.json
 
 ## 3. 应用与工程门禁
 
-正式工程的测试工具按 [ADR-0007](../decisions/0007-technology-stack.md) 采用 Vitest、Testing Library/jsdom 和对应浏览器烟测的 playwright-core。jsdom 测试用文件头 `/** @vitest-environment jsdom */`，共享设置在 `tests/helpers/`；jsdom 和浏览器烟测不替代 Electron 原生输入法与设备实测。`vitest.config.ts` 按隔离与并发需求拆成 6 个项目：`voice-long`（2 个 30 分钟合成 WAV Silero VAD 用例，供 `pnpm test:fast` 本机跳过）、`unit-node`（无 jsdom/mock/`process.env` 改动的纯 Node 用例，`isolate: false` 复用模块图）、`unit-isolated`（全部 `*.test.tsx` 与含 jsdom/mock/环境改动的 `.test.ts`，`isolate: true`）、`media-parallel`（14 个 FFmpeg 用例，`maxWorkers: 4` 有界并发）、`media-serial`（仅 AT-80 `import-light.test.ts` 串行）与 `update`（Windows 更新恢复用例串行），非子进程项目工作进程数为逻辑处理器的一半；等渲染的界面用例要用 `findBy*` / `waitFor` 等到元素出现，不能在首次渲染后同步取。性能与超时类用例在机器忙时会偶发失败（旧记录 33、旧记录 95，由 LESSONS 出现 3 次后提升为规则）：门禁与 `pre-push` 不和其他重负载任务（另一个仓库的构建、打包或整套门禁）同时跑；超时失败先在空闲时单独重跑确认，再按需建 `bug` issue，改用显式就绪信号，不靠删除或放宽断言通过。Vitest 的测试进程带 `--no-wasm-code-gc`：Node 24 所带的 V8 在工作线程结束、回收 WebAssembly 代码时偶发致命错误（[LOOP-08](../delivery/status.md#loop-08)），这个参数只作用于测试进程，不影响应用（应用跑在 Electron 自带的 V8 上）；Node 24.x 发行带上修复后去掉。
+正式工程的测试工具按 [ADR-0007](../decisions/0007-technology-stack.md) 采用 Vitest、Testing Library/jsdom 和对应浏览器烟测的 playwright-core。jsdom 测试用文件头 `/** @vitest-environment jsdom */`，共享设置在 `tests/helpers/`；jsdom 和浏览器烟测不替代 Electron 原生输入法与设备实测。`vitest.config.ts` 按隔离与并发需求拆成 6 个项目：`voice-long`（2 个 30 分钟合成 WAV Silero VAD 用例，供 `pnpm test:fast` 本机跳过）、`unit-node`（无 jsdom/mock/`process.env` 改动的纯 Node 用例，`isolate: false` 复用模块图）、`unit-isolated`（全部 `*.test.tsx` 与含 jsdom/mock/环境改动的 `.test.ts`，`isolate: true`）、`media-parallel`（14 个 FFmpeg 用例，`maxWorkers: 4` 有界并发）、`media-serial`（仅 AT-80 `import-light.test.ts` 串行）与 `update`（Windows 更新恢复用例串行），非子进程项目工作进程数为逻辑处理器的一半；等渲染的界面用例要用 `findBy*` / `waitFor` 等到元素出现，不能在首次渲染后同步取。性能与超时类用例在机器忙时会偶发失败（旧记录 33、旧记录 95，由 LESSONS 出现 3 次后提升为规则）：门禁与 `pre-push` 不和其他重负载任务（另一个仓库的构建、打包或整套门禁）同时跑；超时失败先在空闲时单独重跑确认，再按需建 `bug` issue，改用显式就绪信号，不靠删除或放宽断言通过。Vitest 的测试进程带 `--no-wasm-code-gc`：Node 24 所带的 V8 在工作线程结束、回收 WebAssembly 代码时偶发致命错误（[LOOP-08](../delivery/benchmarks-and-history.md#loop-08)），这个参数只作用于测试进程，不影响应用（应用跑在 Electron 自带的 V8 上）；Node 24.x 发行带上修复后去掉。
 
 产品 AT 仍按阶段执行，不能用 POC 子集标为 passed。
 

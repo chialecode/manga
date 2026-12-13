@@ -9,11 +9,9 @@ export { repoRoot };
 const SMOKE_DIR = "apps/desktop/src/main/smoke";
 const SKIP = new Set(["node_modules", "dist", "out", ".vite", ".cache", "coverage"]);
 
-/** The stage being developed, from the document registry. */
+/** The stage label written into stage evidence; fixed to "issue-driven" after stage numbering & document-registry.json retired (A-138). */
 export function currentStage() {
-  const registry = JSON.parse(fs.readFileSync(path.join(repoRoot, "docs/governance/document-registry.json"), "utf8"));
-  if (typeof registry.currentStage !== "string" || !registry.currentStage) throw new Error("document-registry.json declares no currentStage");
-  return registry.currentStage;
+  return "issue-driven";
 }
 
 /** The stage gate: required cases, scenarios, bench targets and fingerprinted inputs. One file, rewritten for each stage. */

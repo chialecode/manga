@@ -236,6 +236,9 @@ describe("the per-user installer's configuration (AT-150, AT-162)", () => {
     expect(nsis).toContain('!insertmacro MangaDeleteBareKey "Software\\Classes\\.mkv"');
     expect(nsis).not.toMatch(/DeleteRegKey(?: \/ifempty)? HKCU "Software\\Classes\\\./);
     expect(nsis).toContain('DeleteRegKey HKCU "Software\\MANGA\\Release"');
+    // NSIS error-flag hygiene: no FileRead loops without ClearErrors, and MangaDeleteBareKey clears sticky ${Errors} before returning.
+    expect(nsis).not.toMatch(/\bFileRead\b/i);
+    expect(nsis).toMatch(/!macro MangaDeleteBareKey KEY[\s\S]*\$\{EndIf\}\n  ClearErrors\n!macroend/);
 
     const config = make("release");
     expect(checkInstallerConfig("release", { ...config, fileAssociations: [{ ext: "mp4", name: "Video" }] }, installerInclude("release"))).toEqual(["fileAssociations is set"]);

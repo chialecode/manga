@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | 入口 | 根 README、AGENTS、CONTRIBUTING、DESIGN、REVIEW、LESSONS | 如何理解、工作、评审和避坑 | 不重复维护专项协议 |
 | 需求队列 | GitHub Issues；需要用户的带 `needs-user` 标签 | 需求、缺陷与后续项；用户需要做的事：待决定（含当前默认）、人工检查（含步骤）、授权与外部配置（A-138） | 不放长期规则或证据正文；结论回写正本 |
-| 治理 | 本文、[登记表](document-registry.json) | 状态、负责人、权威范围与更新规则 | 不直接决定产品功能 |
+| 治理 | 本文、`scripts/check-docs.mjs` | 目录白名单、命名规范、链接/锚点、权威范围、更新规则与代码-文档新鲜度校验 | 不直接决定产品功能 |
 | 产品规则 | [产品原则](../product-rules/core-product-principles.md) | 已确认的长期产品承诺 | 不存未决定的库与技术细节 |
 | 需求 | [requirements.md](../product/requirements.md) | 需求 ID、具体行为、阶段范围 | 不宣称实现完成 |
 | 设计 | `docs/design/` | 架构、领域、命令、组合、来源和交互方案 | 不把示例代码当实际 SDK |
@@ -18,7 +18,7 @@
 | 验证证据 | `docs/evidence/` | 某个版本上观察到什么 | 不自动升级为约束 |
 | 模板 | `docs/templates/`、PR 模板 | 新变更必需信息 | 不代表已有模块或已通过报告 |
 
-同一事实只有一个维护位置。登记表管理文档元数据；需求正文管理需求定义；交付矩阵管理需求到 AT 的映射；实现现状链接证据；决策记录解释选择并链接已经更新的正本。索引、入口和专题规则可以摘要引用，不另存一份数值、状态机或字段列表。
+同一事实只有一个维护位置。`docs/README.md` 与 `scripts/check-docs.mjs` 管理导航入口与结构约束；需求正文管理需求定义；交付矩阵管理需求到 AT 的映射；实现现状链接证据；决策记录解释选择并链接已经更新的正本。索引、入口和专题规则可以摘要引用，不另存一份数值、状态机或字段列表。
 
 后续开发按以下关系维护文档，是否单独建提案或 ADR 取决于第 5 节的变更规模：
 
@@ -35,9 +35,9 @@ flowchart LR
 
 产品具体要求以需求正本的有效决定为准；基础数据语义归领域模型，命令/上下文归 Agent 协议，组合解析/生命周期细化归组合方案，外部身份/字段策略/获取恢复归外部扩展，页面流程和候选视觉参数归交互设计。专项约束可以细化，不得与上位有效决定矛盾。
 
-## 2. 状态、责任与登记
+## 2. 状态、责任与自动化治理
 
-[document-registry.json](document-registry.json)登记所有仓库自有 Markdown（根目录、`docs`、`.github`、`experiments` 说明，以及以后新增的模块说明），不登记依赖、第三方 vendor 或生成输出。每项包含 `path`、`kind`、`status`、`owner`、`scope`、`reviewed`、`basis`，被替代文档增加 `supersededBy`。
+仓库采用 Gen-2 自动化文档治理（早期手工维护的 `document-registry.json` 与未启用的 GitBook 胶水 `.gitbook.yaml` / `docs/SUMMARY.md` 已退役）：由 `scripts/check-docs.mjs` 直接扫描全部受控 Markdown，机械强制根目录必需文档（`REQUIRED_ROOT_FILES`）、`docs/` 允许子目录白名单（`ALLOWED_DOCS_SUBDIRS` 与 `ALLOWED_NESTED_DOCS_DIRS`）、全小写 `kebab-case.md` 命名、全量相对链接/锚点/图片存在性、需求/AT/POC 追踪以及 4 项代码-文档新鲜度守卫，无需人工重复登记元数据。文档自身顶部状态字段沿用下列口径：
 
 | 状态 | 含义 |
 | --- | --- |
@@ -50,7 +50,7 @@ flowchart LR
 
 负责人使用角色：产品负责人（当前需求提出者）、技术负责人（当前维护者）、设计负责人、质量负责人、文档维护者。角色尚未分配专人时由当前维护者承担协调；这不是已任命某个人的声明。AI 可以撰写、验证和提出技术方案，不能捏造人的产品确认或验收签字。
 
-`reviewed` 是最近内容核对日期，不是审批日期或自动刷新时间。`basis` 写明依据的需求、决定或任务；禁止用“已批准”替代可追溯依据。每周维护、公开契约变更、发现冲突或依赖关键版本变化时复核相关文档；无需每次任务全量重审。
+核对日期（如各正本顶部的“核对日期”）是最近内容核对日期，不是审批日期或自动刷新时间。每周维护、公开契约变更、发现冲突或依赖关键版本变化时复核相关文档；无需每次任务全量重审。
 
 ## 3. 规范用词与编号
 
@@ -89,7 +89,7 @@ flowchart LR
 
 ## 6. 新建、移动、废弃与经验回写
 
-新文档放入职责目录，补登记表和至少一个相关导航入口。跨目录规则在根 AGENTS 增加触发项；模块专用说明放模块附近。不要把临时讨论倾倒成根目录新规范。
+新文档放入允许的职责目录（`ALLOWED_DOCS_SUBDIRS` / `ALLOWED_NESTED_DOCS_DIRS`），采用小写 `kebab-case.md` 命名并补至少一个相关导航入口（以 `docs/README.md` 为唯一总导航）。跨目录规则在根 AGENTS 增加触发项；模块专用说明放模块附近。不要把临时讨论倾倒成根目录新规范。
 
 文档直接说明 MANGA 的目标、契约、选择理由和验证结果，设计依据应能在本项目的需求、决定与证据中追溯。文件链接和示例使用仓库相对路径或可移植配置变量，不记录个人机器的绝对目录、用户目录、临时文件位置或工作区副本位置。
 
@@ -103,7 +103,7 @@ flowchart LR
 
 ## 7. 机械检查与人工判断
 
-文档变更运行 [文档检查](../dev-rules/quality-gates.md)。检查覆盖登记、相对链接、锚点、编号和需求到验收映射。语义冲突、用户确认真实性、任务授权、平台支持和证据质量仍需人工/Agent 核对。
+文档变更运行 [文档检查](../dev-rules/quality-gates.md)。检查覆盖目录与命名规范、相对链接、锚点、编号、需求到验收映射以及工具链/Schema/依赖/双语新鲜度守卫。语义冲突、用户确认真实性、任务授权、平台支持和证据质量仍需人工/Agent 核对。
 
 本地与 CI 共用 `node scripts/verify.mjs`，文档检查是其中一部分。触发范围、实际覆盖与失败处理见 [质量门禁](../dev-rules/quality-gates.md)；GitHub 设置与 Ruleset 的配置文件、应用和核验按 [Git 与 GitHub](../dev-rules/git-and-github.md)分别处理，不能只在文档中写“CI 会检查”。
 
@@ -158,11 +158,10 @@ flowchart LR
 
 例外：
 
-- 当前阶段的名称（登记表的 `currentStage`）可以出现，用在实现现状与交付路线描述当前阶段的地方。
 - Git 提交信息、PR 与 issue 的标题和正文是历史记录，不是文档，不改写。
 - 固定归档链接（`https://github.com/<所有者>/<仓库>/tree|blob/<提交>/<路径>`）指向只存在于历史中的文件，链接里的路径可以带标签；链接文字和周围的说明不可以。
 
-机械检查：`scripts/check-docs.mjs` 拒绝登记文档中出现 `currentStage` 以外的阶段标签；登记表里 `retireAfter` 等于 `currentStage` 的文档和阶段门禁的原始证据不在检查范围内；`m4a`、`m4v` 这类格式名和固定归档链接里的路径不算阶段标签。更新 `currentStage` 后，以前的标签随即全部报错，这就是执行本节整理的提醒。
+机械检查：`scripts/check-docs.mjs` 拒绝全部 Markdown 文档与源码中出现已退役的阶段标签（A-138 转为 issue 驱动后不再保留任何活跃阶段编号）；`m4a`、`m4v` 这类格式名、GitHub Advisory ID、SVG `d="..."` 路径与固定归档链接里的路径不算阶段标签。
 
 <a id="file-cleanup"></a>
 ### 8.4 按内容整理文件（A-45、A-56）
@@ -208,4 +207,4 @@ flowchart LR
 - 测试、审计、打包和基准的运行输出默认写到 Git 忽略的 `dist/evidence-runs/<跑次>/`；只把审查需要引用的最终结果复制进 `docs/evidence/gate/`。
 - 入库证据优先结构化 JSON/Markdown，截图只留关键状态，总量目标不超过 5 MiB，超出时在 PR 里写明理由。样本 PDF/EPUB/视频不复制进证据目录：合成样本放测试夹具目录，或由生成脚本重建。
 - 不另建阶段计划与阶段报告文件：方案写在 issue，过程与审查写在 PR，结论进正本（A-138）。
-- 登记表可以为临时文档标注 `retireAfter: <阶段>`；当前阶段晚于该值时文档检查失败，提醒执行整理。阶段顺序按编号比较，不写死阶段列表；反例见 `scripts/check-docs.test.mjs`。
+- 已退役的旧治理文件（`document-registry.json`、`.gitbook.yaml`、`docs/SUMMARY.md`）以及未列入 `ALLOWED_DOCS_SUBDIRS` 的目录会被 `scripts/check-docs.mjs` 直接拒绝；反例见 `scripts/check-docs.test.mjs`。

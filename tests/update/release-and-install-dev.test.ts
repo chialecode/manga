@@ -589,7 +589,7 @@ describe("GitHub Actions weekly release workflow, `decideWeeklyRelease`, and `--
     );
     expect(validateWorkflows({ releaseYamlText: withoutHeavyGate }).ok).toBe(false);
 
-    // 9b. Adding on.pull_request.paths or dropping ELECTRON_SKIP_BINARY_DOWNLOAD in ci.yml must fail
+    // 9b. Adding on.pull_request.paths, dropping ELECTRON_SKIP_BINARY_DOWNLOAD, or dropping DCO check in ci.yml must fail
     const ciYaml = fs.readFileSync(path.resolve(".github/workflows/ci.yml"), "utf8");
     const ciWithPaths = ciYaml.replace(
       "    branches: [main]\n",
@@ -599,6 +599,9 @@ describe("GitHub Actions weekly release workflow, `decideWeeklyRelease`, and `--
     const ciWithoutElectronSkip = ciYaml.replace('          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"\n', "");
     expect(ciWithoutElectronSkip).not.toBe(ciYaml);
     expect(validateWorkflows({ ciYamlText: ciWithoutElectronSkip }).ok).toBe(false);
+    const ciWithoutDco = ciYaml.replace(/\n {6}- name: Verify DCO Signed-off-by trailers[\s\S]*?(?=\n {6}- name: Detect change scope)/, "");
+    expect(ciWithoutDco).not.toBe(ciYaml);
+    expect(validateWorkflows({ ciYamlText: ciWithoutDco }).ok).toBe(false);
 
     // 10. A failing native command cannot be hidden by a successful later command in pwsh.
     const withoutExitCheck = releaseYaml.replace(

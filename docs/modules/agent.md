@@ -19,7 +19,7 @@
 
 AgentRun 固定会话、grant、材料修订快照、冻结 runtime、会话历史、连接与预算；`agent.send` 立即返回当前 `runId`，实时输出经 `MangaProductApp.onAgentStream` 与主进程约 33 ms 合并通道 `manga:agent-stream` 推给渲染端（增量合并、结构事件即时送达），同时 `live_text` 的 SQLite 写入节流到约 280 ms（步骤切换、完成或取消时立即刷盘），兼顾流畅度与崩溃恢复。`session.stream` 返回的 `StreamAgent` 携带 `reasoningStartedAt`、`reasoningElapsedMs`、`search`、`serverToolSteps`、`toolSteps`、`citations`、`usage`（含缓存命中、思考令牌、搜索/抓页次数与估算费用）、`modelId`、`stopReason`、`canContinue`、`refusal`、`generatedTitle`、`errorCode` 与 `thinkingRaised`；`StreamUser` 携带脱敏附件摘要。`agent.continueRun`（续写不重复用户消息）、`agent.regenerateRun`（标记旧运行已替代并重跑）与 `agent.editAndResend`（编辑重发）均为所有者命令。任务 grant 只含用户勾选的可读材料，不附带资源写权限，Agent 只能改自己创建的笔记。已执行工具按同一 run 的命令回执恢复，重试不得因模型改参数再生成一条副作用。截止时间与已用步数跨恢复保持。无报价不写假费用。取消只作用于未结束的运行。
 
-媒体材料（漫画区域图、视频帧、字幕窗口、转写、资源库摘要）在发送时冻结进 run 快照。图像按预算重编码为 JPEG：每任务 ≤ 4 张、每张 ≤ 1.5 MB、合计 ≤ 4 MB，字节保存在 `agent_runs.snapshot_json`，使重试与恢复发送同一画面；会话与运行列表不读取快照字段，对外的 run 详情去掉图像字节，资料包不导出运行记录，完整备份按数据库原样包含。改为附件引用并给历史图像定保留期记为 [LOOP-05](../delivery/status.md#loop-05)。
+媒体材料（漫画区域图、视频帧、字幕窗口、转写、资源库摘要）在发送时冻结进 run 快照。图像按预算重编码为 JPEG：每任务 ≤ 4 张、每张 ≤ 1.5 MB、合计 ≤ 4 MB，字节保存在 `agent_runs.snapshot_json`，使重试与恢复发送同一画面；会话与运行列表不读取快照字段，对外的 run 详情去掉图像字节，资料包不导出运行记录，完整备份按数据库原样包含。改为附件引用并给历史图像定保留期记为 [LOOP-05](../delivery/benchmarks-and-history.md#loop-05)。
 
 ### 模型配置、上下文预算与调用追踪（A-82、A-83）
 

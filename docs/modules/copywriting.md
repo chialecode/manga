@@ -3,7 +3,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | 模块 ID / 产品名称 / 负责人 | `manga.copywriting` / 文案 / 开发者 |
-| 文档状态 / 实现状态 | 已实现并自检（产品验收 not-run，见[实现现状](../delivery/status.md)）；真实模型调用 not-run，生成走受控提供者验证（ACT-05） |
+| 文档状态 / 实现状态 | 已实现并自检（产品验收 not-run，见[实现现状](../delivery/status.md)）；真实模型调用 not-run，生成走受控提供者验证（见[本地模型测试配置](../dev-rules/development-workflow.md#model-test-config)） |
 | 需求 / 设计依据 | CRE-05、AT-29；[领域模型](../design/domain-model.md)、[Agent 与插件协议](../design/agent-and-plugins.md) |
 | 包与公开入口 | `packages/app-core/src/creative/drafts.ts`；命令 `draft.list`、`create`、`get`、`rename`、`delete`、`save`、`checkpoint`、`version`、`restore`、`suggest`、`suggestions`、`suggestion`、`cancelSuggestion`、`adopt`、`undoAdopt`、`discardSuggestion`、`keepSuggestion`；界面 `apps/desktop/src/renderer/pages/projects/copy/` |
 
@@ -23,7 +23,7 @@ Feature `copywriting`；Facet `service`/`ui`；硬依赖 `manga.library`、`mang
 
 ## 3. Agent 与界面
 
-命令在同一个网关注册，界面经这一入口调用。Agent 在本项目的会话里可以读（`draft.list/get/version`），并用 `draft.suggest` 写一条建议（作者记为 Agent，不调用模型、不带引用依据；界面显示“由 Agent 写成，采纳前不会改动文稿”）；保存、采纳、撤销采纳与删除仍由用户做，建议先成为待审的差异，不直接改文稿（A-73）。跨项目的调用在命令层被拒绝（`creative/agent-access.ts`），不只是不在工具清单里；“最近”里的对话与资源、作品、笔记的对话没有这些命令；仍只由所有者操作的部分登记在[实现现状](../delivery/status.md#loop-09)。界面里的建议先成为待审的差异，不直接改文稿。界面：项目主页的“文稿”子标签页列出本项目的文稿（新建并打开独立标签页、点击打开独立标签页、内联重命名、删除先确认）；打开单篇文稿时以独立标签页全幅显示编辑区（无内嵌左侧对象列表栏，标签标题随对象名实时同步而不打断未保存正文，被删时自动关闭且不触发卸载保存，A-158；同时经 `creative-tab-bridge.ts` 向右侧情境停靠栏暴露 live TipTap 编辑器插入桥接，使右栏笔记、截图、视频片段与录音支持单条或批量一键 `+ 插入当前文稿`，将内容格式化为结构化 Markdown 引用块并按记忆光标或文末空行后单步 `Ctrl+Z` 可撤销插入，经防抖自动保存落盘而不触发 `REVISION_CONFLICT`；仅在无本地脏编辑且无保存中请求时响应外部 `draft.changed` 重载，顶栏另提供默认展开的 `.draft-side` 折叠开关 `draft-side-toggle` 供并排写作时释放正文宽度，A-159），包含 Tiptap 段落文档（带自己的撤销历史）、版本列表与建议面板（选种类与依据，进度，差异，采纳、放弃、保留、重做）。差异按词标出增删；两段文本合计超过 6 万字或 1.5 秒内算不完时，只显示“太长，无法比较”，仍可采纳或放弃。
+命令在同一个网关注册，界面经这一入口调用。Agent 在本项目的会话里可以读（`draft.list/get/version`），并用 `draft.suggest` 写一条建议（作者记为 Agent，不调用模型、不带引用依据；界面显示“由 Agent 写成，采纳前不会改动文稿”）；保存、采纳、撤销采纳与删除仍由用户做，建议先成为待审的差异，不直接改文稿（A-73）。跨项目的调用在命令层被拒绝（`creative/agent-access.ts`），不只是不在工具清单里；“最近”里的对话与资源、作品、笔记的对话没有这些命令；仍只由所有者操作的部分登记在[实现现状](../delivery/benchmarks-and-history.md#loop-09)。界面里的建议先成为待审的差异，不直接改文稿。界面：项目主页的“文稿”子标签页列出本项目的文稿（新建并打开独立标签页、点击打开独立标签页、内联重命名、删除先确认）；打开单篇文稿时以独立标签页全幅显示编辑区（无内嵌左侧对象列表栏，标签标题随对象名实时同步而不打断未保存正文，被删时自动关闭且不触发卸载保存，A-158；同时经 `creative-tab-bridge.ts` 向右侧情境停靠栏暴露 live TipTap 编辑器插入桥接，使右栏笔记、截图、视频片段与录音支持单条或批量一键 `+ 插入当前文稿`，将内容格式化为结构化 Markdown 引用块并按记忆光标或文末空行后单步 `Ctrl+Z` 可撤销插入，经防抖自动保存落盘而不触发 `REVISION_CONFLICT`；仅在无本地脏编辑且无保存中请求时响应外部 `draft.changed` 重载，顶栏另提供默认展开的 `.draft-side` 折叠开关 `draft-side-toggle` 供并排写作时释放正文宽度，A-159），包含 Tiptap 段落文档（带自己的撤销历史）、版本列表与建议面板（选种类与依据，进度，差异，采纳、放弃、保留、重做）。差异按词标出增删；两段文本合计超过 6 万字或 1.5 秒内算不完时，只显示“太长，无法比较”，仍可采纳或放弃。
 
 ## 4. 生命周期与兼容
 

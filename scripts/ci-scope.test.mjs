@@ -10,9 +10,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 test("isDocsOnlyPath allows docs, root markdown, and PR/issue templates only", () => {
   for (const allowed of [
     "docs/dev-rules/git-and-github.md",
-    "docs/governance/document-registry.json",
+    "docs/governance/documentation-policy.md",
+    "docs/assets/models-settings-light.png",
     "docs/evidence/gate/report.json",
     "README.md",
+    "README.en.md",
     "AGENTS.md",
     "LESSONS.md",
     ".github/PULL_REQUEST_TEMPLATE.md",

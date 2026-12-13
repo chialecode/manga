@@ -5,7 +5,7 @@ import { runStageReport, runStageTest } from "./stage/test.mjs";
 
 // node scripts/stage.mjs gate|test|bench|package|installer|install-dev|release|report
 // gate runs the whole gate in the order that fails soonest and skips a step whose result is still current (scripts/stage/gate.mjs).
-// The stage comes from the document registry (currentStage); the gate definition is scripts/stage/gate.json.
+// The stage is "issue-driven" (A-138); the gate definition is scripts/stage/gate.json.
 // Output goes to dist/evidence-runs/<run>/ (run = STAGE_RUN or "current"); only the chosen final results are
 // copied to docs/evidence/gate/ by hand.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");

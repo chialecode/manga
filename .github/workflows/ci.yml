@@ -30,6 +30,39 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
+      - name: Verify DCO Signed-off-by trailers
+        id: dco
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          node --input-type=module - <<'JS'
+          import { execFileSync } from "node:child_process";
+
+          const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
+          const event = process.env.EVENT_NAME ?? "";
+          const base = process.env.BASE_SHA ?? "";
+          const head = process.env.HEAD_SHA ?? "";
+          const dcoRe = /^Signed-off-by:\s+.+\s+<[^@\s]+@[^@\s]+>\s*$/m;
+
+          const revs = event === "pull_request" && base && head
+            ? git("rev-list", "--no-merges", `${base}..${head}`).split(/\r?\n/).filter(Boolean)
+            : [git("rev-parse", "HEAD").trim()];
+
+          if (revs.length === 0) {
+            console.error("No commits found to verify DCO.");
+            process.exit(1);
+          }
+
+          const missing = revs.filter((rev) => !dcoRe.test(git("log", "-1", "--format=%B", rev)));
+          if (missing.length > 0) {
+            console.error(`Missing valid DCO Signed-off-by trailer in commit(s): ${missing.join(", ")}`);
+            process.exit(1);
+          }
+
+          console.log(`DCO Signed-off-by verified for ${revs.length} commit(s).`);
+          JS
       - name: Detect change scope
         id: scope
         env:

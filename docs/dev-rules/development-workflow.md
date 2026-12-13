@@ -77,7 +77,7 @@ node scripts/stage.mjs install-dev
 
 1. **一个 Agent 一个 issue 一个分支**：各自用独立工作区（`git worktree` 或独立克隆），互不在对方的分支上提交。
 2. **契约先行**：要并行改的模块共用的契约（`packages/contracts`、IPC 通道、数据库 schema、插件协议）先单独做成一个 PR 合并，再开始并行实现。
-3. **不重叠写**：同一时间只有一个进行中的 PR 修改 `pnpm-lock.yaml`、数据库迁移序号、`scripts/stage/gate.json` 或文档登记表；后来者等它合并后 rebase。
+3. **不重叠写**：同一时间只有一个进行中的 PR 修改 `pnpm-lock.yaml`、数据库迁移序号或 `scripts/stage/gate.json`；后来者等它合并后 rebase。
 4. **审查者只审不改**：审查者把问题写进 PR 评论，由作者修复；不直接改作者的分支。
 
 <a id="mvp-loop"></a>

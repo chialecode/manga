@@ -80,7 +80,6 @@ function collectScriptMjs(dir, prefix = 'scripts') {
 }
 
 for (const name of [
-  'docs/governance/document-registry.json',
   '.github/rulesets/main.json',
   '.github/repository-settings.json',
   '.github/actions-policy.json',

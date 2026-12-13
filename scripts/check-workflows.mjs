@@ -183,8 +183,23 @@ export function validateWorkflows({
   const ciJobs = extractJobsBlocks(normalizedCi);
   if (!ciJobs["repository-quality"]) {
     errors.push("ci.yml: missing required job 'repository-quality'");
-  } else if (!/\bELECTRON_SKIP_BINARY_DOWNLOAD:\s*["']?1["']?/.test(ciJobs["repository-quality"])) {
-    errors.push("ci.yml: repository-quality must set ELECTRON_SKIP_BINARY_DOWNLOAD: \"1\"");
+  } else {
+    if (!/\bELECTRON_SKIP_BINARY_DOWNLOAD:\s*["']?1["']?/.test(ciJobs["repository-quality"])) {
+      errors.push("ci.yml: repository-quality must set ELECTRON_SKIP_BINARY_DOWNLOAD: \"1\"");
+    }
+    const ciSteps = extractStepsFromJobBlock(ciJobs["repository-quality"]);
+    const dcoStepIdx = ciSteps.findIndex((s) => /Signed-off-by/.test(s) && /\brev-list\b/.test(s));
+    const scopeStepIdx = ciSteps.findIndex((s) => /\bscripts\/ci-scope\.mjs\b/.test(s));
+    if (dcoStepIdx < 0) {
+      errors.push("ci.yml: repository-quality must verify DCO Signed-off-by trailers on PR commits");
+    } else {
+      if (/^\s+if:/m.test(ciSteps[dcoStepIdx])) {
+        errors.push("ci.yml: repository-quality DCO check must run unconditionally (no if: gate)");
+      }
+      if (scopeStepIdx >= 0 && dcoStepIdx > scopeStepIdx) {
+        errors.push("ci.yml: repository-quality DCO check must run before ci-scope docs-only split");
+      }
+    }
   }
 
   // Validate release.yml unified Release Build Check contract (A-142, AT-163)

@@ -16,7 +16,7 @@
 
 采用“根目录入口 + 产品/开发/设计规则 + 既有需求与详细设计 + 决定台账 + 交付证据”的结构。既有 `docs/product/`、`docs/design/`、`docs/delivery/`保留，避免为目录整齐重写全部链接。
 
-以 [文档治理](../governance/documentation-policy.md)定义职责，以 [登记表](../governance/document-registry.json)记录状态/责任，以根 AGENTS 提供按变更触发的入口。增加标准库实现的本地文档检查；不为检查虚构应用工程或远端 CI。小变更使用简短说明，重要契约和选型保留 ADR。
+以 [文档治理](../governance/documentation-policy.md)定义职责，以根 AGENTS 提供按变更触发的入口。增加标准库实现的本地文档检查；不为检查虚构应用工程或远端 CI。小变更使用简短说明，重要契约和选型保留 ADR。（注：早期手工维护的 `docs/governance/document-registry.json` 与 GitBook 胶水文件已退役，改由 `scripts/check-docs.mjs` 基于目录白名单、命名规范、链接/锚点、需求追踪与代码-文档新鲜度校验自动治理。）
 
 ## 后果与验收
 

@@ -12,7 +12,68 @@ const rules = [
   ['credential-value', /["']?(?:api[_-]?key|access[_-]?token|client[_-]?secret)["']?\s*[:=]\s*["'][A-Za-z0-9_+\/-]{20,}["']/i],
 ];
 
-export function inspectPublication(file, bytes) {
+const PLAIN_ALPHA_NAME_RE = /^[A-Za-z]+$/;
+
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function buildExternalUrlStripRe(owner) {
+  if (owner) {
+    return new RegExp(`https?://(?!(?:www\\.)?github\\.com/${escapeRegExp(owner)}/)[^\\s"'<>` + '`' + `)]+`, 'gi');
+  }
+  return /https?:\/\/(?!(?:www\.)?github\.com\/)[^\s"'<>`)]+/gi;
+}
+
+function buildStrictSiblingPattern(name) {
+  const esc = escapeRegExp(name);
+  return new RegExp(`(?<![A-Za-z0-9_.-])${esc}(?![A-Za-z0-9_(-]|\\.[A-Za-z0-9])`, 'i');
+}
+
+/**
+ * Context-aware pattern for plain alphabetic sibling repository names: avoids false positives
+ * on ordinary English/programming words while catching repo slugs, relative paths, and
+ * Chinese/English project references in linear time.
+ */
+function buildContextSiblingPattern(name, owner) {
+  const esc = escapeRegExp(name);
+  const trailing = '(?![A-Za-z0-9_-]|\\.[A-Za-z0-9])';
+  const openZh = '(?:\\*\\*|[《「『"\'`（(\\u201c\\u2018])';
+  const closeZh = '(?:\\*\\*|[》」』"\'`）)\\u201d\\u2019])';
+  const openEn = '(?:\\*\\*|[`"\'(\\u201c\\u2018])';
+  const closeEn = '(?:\\*\\*|[`"\'\\u201d\\u2019])';
+  const ownerSlug = owner ? `${escapeRegExp(owner)}/${esc}(?:\\.git)?|` : '';
+  const branches = [
+    `(?<![A-Za-z0-9_.-])(?:(?:github|gitlab|gitee)\\.com|bitbucket\\.org|codeberg\\.org)[/:][A-Za-z0-9_.-]+/${esc}(?:\\.git)?${trailing}`,
+    `(?<![A-Za-z0-9_.-])(?:${ownerSlug}(?:[A-Za-z0-9_.-]+/)?${esc}\\.git)${trailing}`,
+    `(?<![A-Za-z0-9_.-])(?:\\.\\.?[\\\\/]|(?:projects?|repos?|workspace)[\\\\/])${esc}(?:\\.git)?${trailing}`,
+    `(?:参考(?:项目|仓库|软件|应用|工具|实现|了)?|同级(?:项目|仓库|目录)?|本机(?:项目|仓库)?|隔壁(?:项目|仓库)?|借鉴了?|仿照了?|抄自|来自|类似|对标|(?:桌面|本地)应用|软件|项目|仓库)[ \\t]*(?:[:：][ \\t]*)?(?:${openZh}[ \\t]*)?${esc}${trailing}`,
+    `(?<![A-Za-z0-9_.-])${esc}(?:${closeZh})?[ \\t]*(?:[（(][ \\t]*)?(?:(?:的[ \\t]*)?(?:(?:同级|参考|本机|隔壁)[ \\t]*)?(?:项目|仓库|软件|应用(?!到|于|至|在|了)|客户端|桌面端|服务端|代码库|源码|工程)|同级|参考)`,
+    `[《「『][ \\t]*${esc}[ \\t]*[》」』]`,
+    `\\b(?:sibling[ \\t]+(?:repo(?:sitory)?|project|app|codebase)|reference[ \\t]+(?:repo(?:sitory)?|project|app|codebase)|(?:repo(?:sitory)?|project|app|software|codebase)[ \\t]+(?:named|called)|from[ \\t]+(?:repo(?:sitory)?|project|app|codebase))(?::[ \\t]*|[ \\t]+)(?:${openEn})?${esc}${trailing}`,
+    `(?<![A-Za-z0-9_.-])${esc}(?:${closeEn})?(?:['\\u2019]s)?(?:[ \\t]+(?:[（(][ \\t]*)?|（[ \\t]*)(?:(?:sibling|reference)[ \\t]+)?(?:repo(?:sitory)?|project|codebase|app|software|client)\\b`,
+  ];
+  return new RegExp(branches.join('|'), 'i');
+}
+
+export function buildSiblingRepoRules(names, { owner = '' } = {}) {
+  const stripExternalUrls = buildExternalUrlStripRe(owner);
+  const seen = new Set();
+  const compiled = [];
+  for (const raw of names ?? []) {
+    const cleaned = String(raw ?? '').trim();
+    const key = cleaned.toLowerCase();
+    if (!cleaned || seen.has(key)) continue;
+    seen.add(key);
+    const pattern = PLAIN_ALPHA_NAME_RE.test(cleaned)
+      ? buildContextSiblingPattern(cleaned, owner)
+      : buildStrictSiblingPattern(cleaned);
+    compiled.push({ category: 'sibling-repo', pattern, stripExternalUrls });
+  }
+  return compiled;
+}
+
+export function inspectPublication(file, bytes, { siblingRules = [] } = {}) {
   const findings = [];
   const normalized = file.replaceAll('\\', '/');
   if (/(?:^|\/)(?:\.env(?:\.[^/]+)?|[^/]+\.(?:pem|key|p12|pfx|sqlite(?:-[^/]+)?|db(?:-[^/]+)?))$/i.test(normalized)
@@ -24,6 +85,16 @@ export function inspectPublication(file, bytes) {
     for (const [index, line] of bytes.toString('utf8').split(/\r?\n/).entries()) {
       for (const [category, pattern] of rules) {
         if (pattern.test(line)) findings.push({ file, line: index + 1, category });
+      }
+      if (siblingRules.length > 0) {
+        let strippedLine = null;
+        for (const rule of siblingRules) {
+          if (strippedLine === null) strippedLine = line.replace(rule.stripExternalUrls, ' ');
+          if (rule.pattern.test(strippedLine)) {
+            findings.push({ file, line: index + 1, category: rule.category });
+            break;
+          }
+        }
       }
     }
   }
@@ -102,11 +173,74 @@ function readIndexSnapshots(root, env) {
   return entries.map(({ file, oid }) => ({ file, bytes: blobs.get(oid) }));
 }
 
-export function checkPublication(root) {
+function detectRepoOwner(root, env) {
+  try {
+    const remote = execFileSync('git', ['remote', 'get-url', 'origin'], {
+      cwd: root,
+      env,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).toString('utf8').trim();
+    const match = /(?:github\.com|gitlab\.com|gitee\.com|bitbucket\.org|codeberg\.org)[/:]([A-Za-z0-9_.-]+)\/[A-Za-z0-9_.-]+(?:\.git)?$/i.exec(remote);
+    if (match?.[1]) return match[1];
+  } catch {
+    // Non-git or no origin remote; fall through.
+  }
+  return '';
+}
+
+/**
+ * Dynamically discover sibling repository directory names (entries containing `.git`) in the
+ * repository's parent directory. When running inside a linked git worktree, resolves the parent
+ * of `git rev-parse --git-common-dir` first and falls back to `path.dirname(root)`.
+ */
+export function discoverSiblingRepos(root, env = cleanGitEnv()) {
+  const resolvedRoot = path.resolve(root);
+  let canonicalRoot = resolvedRoot;
+  try {
+    const commonRaw = execFileSync('git', ['rev-parse', '--git-common-dir'], {
+      cwd: resolvedRoot,
+      env,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).toString('utf8').trim();
+    if (commonRaw) {
+      const commonDir = path.resolve(resolvedRoot, commonRaw);
+      if (path.basename(commonDir).toLowerCase() === '.git') {
+        canonicalRoot = path.dirname(commonDir);
+      }
+    }
+  } catch {
+    // Fall back to path.dirname(root) when git metadata is unavailable.
+  }
+  const parentDir = path.dirname(canonicalRoot);
+  if (!parentDir || parentDir === canonicalRoot || !fs.existsSync(parentDir)) return [];
+  const selfNames = new Set([
+    path.basename(resolvedRoot).toLowerCase(),
+    path.basename(canonicalRoot).toLowerCase(),
+  ]);
+  const siblings = [];
+  try {
+    for (const entry of fs.readdirSync(parentDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+      if (selfNames.has(entry.name.toLowerCase())) continue;
+      if (fs.existsSync(path.join(parentDir, entry.name, '.git'))) {
+        siblings.push(entry.name);
+      }
+    }
+  } catch {
+    return [];
+  }
+  return siblings;
+}
+
+export function checkPublication(root, options = {}) {
   const env = cleanGitEnv();
   const git = args => execFileSync('git', args, { cwd: root, env, maxBuffer: 64 * 1024 * 1024 });
   const names = git(['ls-files', '--cached', '--others', '--exclude-standard', '-z'])
     .toString('utf8').split('\0').filter(Boolean);
+  const siblingNames = options.siblingNames ?? discoverSiblingRepos(root, env);
+  const owner = options.owner ?? detectRepoOwner(root, env);
+  const siblingRules = buildSiblingRepoRules(siblingNames, { owner });
+  const inspectOptions = { siblingRules };
   const indexByFile = new Map();
   for (const { file, bytes } of readIndexSnapshots(root, env)) {
     const list = indexByFile.get(file);
@@ -128,18 +262,18 @@ export function checkPublication(root) {
     const absolute = path.join(root, file);
     if (fs.existsSync(absolute) && fs.lstatSync(absolute).isFile()) {
       worktreeBytes = fs.readFileSync(absolute);
-      worktreeResult = inspectPublication(file, worktreeBytes);
+      worktreeResult = inspectPublication(file, worktreeBytes, inspectOptions);
       record(worktreeResult, 'worktree');
     }
     // A cleaned working copy must not hide a private value still staged for commit.
     for (const indexBytes of indexByFile.get(file) ?? []) {
       const indexResult = worktreeBytes && worktreeResult && indexBytes.equals(worktreeBytes)
         ? worktreeResult
-        : inspectPublication(file, indexBytes);
+        : inspectPublication(file, indexBytes, inspectOptions);
       record(indexResult, 'index');
     }
   }
-  return { files: uniqueNames.length, snapshots, binarySnapshots, findings };
+  return { files: uniqueNames.length, snapshots, binarySnapshots, siblingRepos: siblingNames.length, findings };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -147,7 +281,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const result = checkPublication(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
     for (const finding of result.findings) console.error(JSON.stringify(finding));
     console.log(JSON.stringify({ check: 'publication', status: result.findings.length ? 'failed' : 'passed',
-      files: result.files, snapshots: result.snapshots, binarySnapshots: result.binarySnapshots }));
+      files: result.files, snapshots: result.snapshots, binarySnapshots: result.binarySnapshots,
+      siblingRepos: result.siblingRepos }));
     process.exitCode = result.findings.length ? 1 : 0;
   } catch {
     console.error('Publication check could not read all candidate files or index entries.');

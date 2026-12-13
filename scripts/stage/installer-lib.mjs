@@ -179,6 +179,7 @@ export function openWithNsis(channel, { testIdentity = false } = {}) {
     '      DeleteRegKey HKCU "${KEY}"',
     "    ${EndIf}",
     "  ${EndIf}",
+    "  ClearErrors",
     "!macroend",
     "",
   ];

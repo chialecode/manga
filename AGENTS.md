@@ -27,7 +27,7 @@
 | --- | --- |
 | 流程、提 PR、审查、合并、与用户交流、依赖与每周维护 | [开发流程](docs/dev-rules/development-workflow.md)、[Git 与 GitHub](docs/dev-rules/git-and-github.md)、[质量门禁](docs/dev-rules/quality-gates.md)、[审查口径](REVIEW.md) |
 | 新功能、范围或产品行为 | [产品原则](docs/product-rules/core-product-principles.md)、[需求](docs/product/requirements.md)、[交付验收](docs/delivery/roadmap-and-acceptance.md) |
-| 文档增删、规则修订、决策和归档 | [文档治理](docs/governance/documentation-policy.md)、[登记表](docs/governance/document-registry.json) |
+| 文档增删、规则修订、决策和归档 | [文档治理](docs/governance/documentation-policy.md) |
 | 建工程、依赖、目录或公共契约 | [仓库地图](docs/dev-rules/repo-map.md)、[架构与契约](docs/dev-rules/architecture-and-contracts.md) |
 | Electron、文件、凭据、数据库、迁移、备份 | [数据与安全](docs/dev-rules/data-and-security.md)、[领域模型](docs/design/domain-model.md) |
 | 模块启停、Agent、工具、上下文、模型路由 | [Agent 与插件开发规则](docs/dev-rules/agent-and-plugins.md)、[协议设计](docs/design/agent-and-plugins.md) |

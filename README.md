@@ -1,124 +1,191 @@
+<div align="center">
+
+<img src="apps/desktop/assets/icon.png" width="88" alt="MANGA">
+
 # MANGA
 
-<p align="center">
-  <strong>读、看、记、写，在同一个工作区里接着做。</strong><br />
-  面向小说、漫画与动漫的本地桌面工作台，内置可审计的 AI Agent。
-</p>
+### 本地优先的 ACG 阅读观影、素材摘录、白板创作与可审计 BYOK Agent 工作台
 
-<p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
-  <img src="https://img.shields.io/badge/platform-Windows%2011%20x64-lightgrey.svg" alt="Platform: Windows 11 x64" />
-  <img src="https://img.shields.io/badge/status-开发中-orange.svg" alt="Status: 开发中" />
-</p>
+**读小说、看漫画、追动漫、做摘录与剪粗剪，全部留在同一个本地桌面工作区。**<br>
+以 Electron、React、SQLite WAL（Schema v22）与双进程隔离构建，基础阅读播放完全离线可用。<br>
+自带模型密钥（BYOK）的内置 Agent 共用同一业务命令层，高风险改动一律经对话提议卡片确认后执行。
 
-<p align="center">
-  <a href="docs/delivery/status.md">实现现状</a> ·
-  <a href="docs/README.md">文档导航</a> ·
-  <a href="本地工程记录">反馈与讨论</a> ·
-  <a href="CONTRIBUTING.md">参与开发</a> ·
-  <a href="SECURITY.md">安全报告</a>
-</p>
+[![License](https://img.shields.io/badge/license-MIT-111111)](LICENSE) [![CI](https://img.shields.io/github/actions/workflow/status/manga/ci.yml?label=CI&color=111111)](本地工程记录) [![Stack](https://img.shields.io/badge/Electron_45_%C2%B7_React_19-111111)](#整体架构) [![Schema](https://img.shields.io/badge/SQLite-Schema_v22-111111)](#数据安全与隐私)<br>
+![Windows](https://img.shields.io/badge/Windows_11_x64-0078D4?logo=windows&logoColor=white)
 
-MANGA 取自 **Manga、Anime、Novel、Game、Agent**。它把阅读观看、随手记录、素材整理和辅助创作放进同一个工作区：项目和“最近”各有自己的标签页、分屏、对话与阅读进度，可以一边看原作一边写。阅读器、播放器、笔记、白板、思维导图和创作工具共享稳定的内容引用，内置 Agent 通过结构化上下文和与界面相同的业务命令参与工作。
+**[快速开始](#快速开始)** &nbsp;·&nbsp; **[使用指南](docs/guides/quick-start.md)** &nbsp;·&nbsp; **[命令与配置参考](docs/reference/cli-and-env.md)** &nbsp;·&nbsp; **[文档索引](docs/README.md)** &nbsp;·&nbsp; **[变更日志](CHANGELOG.md)** &nbsp;·&nbsp; **讨论区** &nbsp;·&nbsp; **简体中文** &nbsp;·&nbsp; **[English](README.en.md)**
 
-> [!NOTE]
-> **开发中，目前尚未对外发布正式版（早先的测试性 GitHub Release 与标签已清除；每周例行构建检查见 `.github/workflows/release.yml`）。** 下面列出的能力已经在 `main` 上实现，并通过了自动化测试与打包窗口观察；人工检查与产品验收尚未完成。首版只面向**本地单用户、Windows 11 x64**，基础功能不需要登录。各项能力的验证状态与已知限制见[实现现状](docs/delivery/status.md)。
+<br>
 
-## 能做什么
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/models-settings-dark.png">
+  <img src="docs/assets/models-settings-light.png" width="880" alt="MANGA 桌面端「设置 › 模型」亮暗双主题界面：左侧为应用图标栏与设置目录，右侧展示 AI 运行时切换及 DeepSeek 声明式插件自动发现的对话、语音识别与语音合成连接">
+</picture>
 
-- **读小说与漫画**：TXT、EPUB、MOBI、PDF 与图片目录、CBZ；翻页或滚动、目录、查找与书签、双页与方向、以指针为中心缩放；框选区域可以直接引用到对话里或存为截图。
-- **看动漫**：原生播放加 FFmpeg 探测与重封装；ASS 特效字幕与按国标版式排的文本字幕、双语与次字幕；逐帧与关键帧操作；弹幕匹配、过滤与偏移。
-- **随手记录**：笔记、录音与转写，每条记录都能回到原作的页码或时间点；剧透保护按已读位置生效。
-- **应用内听写与离线语音**：在对话栏、笔记、文稿、白板、思维导图与搜索框按住右 `Alt` 说话（或双击锁定免提），自动裁剪静默、结合当前作品与 Bangumi 角色/声优词库做同音近音替换并可选轻度润色，支持一步恢复原文与从修改中学词；可按需下载本地离线语音模型（独立子进程运行，音频不出本机）或接入兼容的外部转录接口。
-- **资源库与元数据**：资源库位置后台扫描，按作品整理；Bangumi 元数据手动匹配、差异预览与字段锁定；文件移走后用户内容保留，再出现时自动重新关联。
-- **创作**：项目、白板、思维导图、文稿及其版本与建议，彼此可以互嵌；无转码粗剪（关键帧对齐、导出前说明实际切点）；可选的本地语义检索。
-- **内置 Agent**：自带模型密钥（BYOK），两套运行时可切换；按项目范围读取上下文；删除、重命名、导出、粗剪编辑这类操作只由 Agent 提出，在对话里经你确认后才执行。思考型模型的“思考过程”可以展开；“联网搜索”按次勾选，显示搜索进度与引用来源。
-- **模型提供者与朗读**：启用随应用提供的 DeepSeek 插件后，在“设置 › 模型”填一次密钥即可加入对话模型、语音识别、语音合成与网页搜索；回答和 TXT、EPUB、MOBI 小说可以朗读（逐段高亮、翻页跟随，开始听写时暂停）；使用记录按提供者价格估算费用。
-- **插件与获取**：签名插件包；可执行插件在独立进程运行，提供者插件只声明、不运行代码；随应用提供可选的 BitTorrent 获取插件（下载后校验并入库）与 DeepSeek 提供者插件。
+</div>
+
+<br>
+
+## 是否适合你？
+
+MANGA 取自 **Manga、Anime、Novel、Game、Agent**。看小说、看漫画、追番、截台词、写笔记、整理时间线与剪辑素材通常分散在七八个软件里，原作出处与创作草稿很快断链。MANGA 用单一多栏工作区把消费与创作收拢到同一套内容引用模型中：
+
+- **同一工作区内的连续工作流**：项目与“最近”各自保存标签页、分屏布局、阅读进度与对话，阅读器、笔记、截图、视频片段、白板、导图、文稿与粗剪共享稳定锚点。
+- **离线优先与低门槛轻量打开**：基础阅读、播放、笔记、听写（可选本地离线 `sherpa-onnx` 模型）与无转码粗剪全部本地运行，无需账号登录；通过资源管理器“打开方式”可直达零数据库的 `--manga-light` 极速看图看片窗口。
+- **可审计的 BYOK Agent 与声明式扩展**：自研与 `@earendil-works/pi-ai` 双运行时对等切换，防剧透按已读位置过滤；删除、重命名、粗剪修改与项目包导出只由提议卡片发起，经人工确认后原子执行。
+- **数据主权与通道隔离**：正式版 `MANGA` 与开发版 `MANGA Dev` 物理隔离，数据库与凭据不混用；不提供云端托管，也不内置任何盗版资源或外部片源索引。
+
+如果你只需要一个独立的轻量看图/视频播放器或纯文本编辑器，系统自带工具或单一用途软件更合适；MANGA 面向愿意在 Windows 11 本地沉淀个人资料库与深度二次元创作流的用户。
+
+## 当前进度与能力边界
+
+> 本仓库处于积极开发期（当前版本 `0.1.x`，尚未对外发布公开 GitHub Release，人工实机验收尚未完成）。下表严格区分 **当前 `main` 已实现能力** 与 **规划中能力**（详见[实现现状](docs/delivery/status.md)）：
+
+| 能力域 | 状态 | 当前说明 |
+| --- | :---: | --- |
+| **阅读与观影** | 已实现 | TXT（含 GBK/GB18030 自动编码识别与自动切章）、EPUB、MOBI、PDF（PDF.js）、图片目录、CBZ；原生视频 + FFmpeg 8.1 LGPL + JASSUB ASS/国标文本字幕 + `danmaku` 弹幕；`--manga-light` 独立轻量打开窗口 |
+| **摘录、标签与听写** | 已实现 | 位置锚点笔记（Tiptap / CodeMirror 6）、原图截图、独立视频片段（`video_clips`）、跨作品 MRU 标签与批量打标；物理右 `Alt` 听写（独立子进程 `sherpa-onnx` + GTCRN 降噪 + 二次元词库音近替换 + 可选润色） |
+| **创作与无损粗剪** | 已实现 | `dockview-react` 多栏分屏、右侧平级情境停靠栏与一键直插白板/导图/文稿、`@xyflow/react` 白板与思维导图、三者互嵌、文稿版本/建议/差异、7 源粗剪素材箱与关键帧对齐无转码粗剪 |
+| **Agent、下载与插件** | 已实现 | 自研与 `@earendil-works/pi-ai` 双运行时、提议卡片审批、KaTeX/Mermaid/PrismJS 聊天渲染；DeepSeek 声明式插件（按清单 `serverFeatures` 声明对话/思考/搜索/ASR/TTS/`deepseek-fetch@1`/`deepseek-ocr@1`）、内置可启停 `rqbit` BitTorrent 下载（Schema v22 队列/作品关联/50+ 公共 Tracker 加速与「设置 › 下载」）、声明式 `acquisition.source` 槽与随包可选 DMHY 插件、Bangumi 只读元数据与可选 `sqlite-vec` 语义检索 |
+| **第三方插件沙箱 / 跨平台 / EPUB 引擎定稿** | 规划中 | 可执行插件当前以独立 `utilityProcess` 作为故障边界（仅收可信签名发布者，完整权限沙箱待定）；首版仅面向 Windows 11 x64；EPUB/MOBI 生产引擎选型待最终定稿 |
 
 ## 快速开始
 
-需要 Windows 11 x64、Node.js 24.19+ 和 [`package.json`](package.json) 锁定版本的 pnpm。在仓库根目录执行：
+**1 · 克隆并启动开发宿主**
 
 ```powershell
+git clone 本地工程记录
+cd manga
 pnpm install --frozen-lockfile
-pnpm dev
+pnpm dev                              # 启动开发通道（独立数据目录 manga-dev，不触碰正式版）
 ```
 
-`pnpm dev` 会自动准备并校验 Electron 所需的 SQLite 原生模块，以开发版运行：数据放在开发版自己的位置（`%LOCALAPPDATA%\manga-dev`，以及“文档”和“下载”里的 `manga-dev`），与正式版 `manga` 分开；`pnpm dev --isolated` 则把数据全部放在 `dist/desktop/development` 下。首次准备要下载依赖，失败时停止并显示原因；不要手动替换 `node_modules` 里的原生文件来回切环境。
+<sub>前置条件：Windows 11 x64、Node.js 24.19+（见 `.node-version`）与 `pnpm 11.24.0`（`package.json` 锁定）。如需将开发数据完全限制在仓库内 `dist/desktop/development/`，执行 `pnpm dev --isolated`。首次使用视频播放、字幕渲染、语音增强或内置 BitTorrent 下载前，请先运行 `node scripts/tools/fetch-ffmpeg.mjs`、`fetch-silero-vad.mjs`、`fetch-gtcrn.mjs`、`fetch-subtitle-font.mjs`、`fetch-rqbit.mjs` 拉取校验锁定的随包工具（完整步骤与排障见[快速上手指南](docs/guides/quick-start.md)）。</sub>
 
-### 安装、双通道并存与自动更新
+**2 · 常用验证命令**
 
-- **按用户安装、双通道并存**：Windows 安装程序不需要管理员权限，默认装到 `%LOCALAPPDATA%\Programs\manga`（开发版为 `manga-dev`），安装时可以改目录；正式版（`MANGA`）与开发版（`MANGA Dev`）拥有各自的应用 ID、快捷方式、安装目录与数据目录，可以在同一台机器上同时安装、互不干扰；卸载只删程序与快捷方式，保留应用数据与个人文件。
-- **开发版本地自动更新**：本机安装了开发版（`MANGA Dev`）后，每次需要你人工检查时（阶段交付、审查修复或按反馈修复后请你复查），Agent 自动执行 `node scripts/stage.mjs install-dev`，不用你自己装（只为自动验证的 `package`、`gate` 不更新本机开发版）：如果开发版或其轻量窗口正在运行，先请它们保存工作区、草稿与播放位置并退出，静默安装新打出的开发版（版本号形如 `0.1.x-dev.<UTC 时间>`），然后不论原来是否在运行，都在系统托盘里把它打开（不弹窗口，点托盘图标显示）；正式版完全不受影响（设 `MANGA_DEV_AUTO_INSTALL=0` 可关闭）。
-- **正式版每周构建检查、联网更新与失败退路**：GitHub Actions 每周一在 `main` 上无条件运行 `Release Build Check`（`.github/workflows/release.yml`），预检随包工具链接可用后执行完整检查、正式通道打包、独立 Ed25519 私钥签名与升级演练并保留 7 天构建制品，**不自动创建标签或发布 GitHub Releases**；对外正式发布须经人工授权执行。已安装的正式版支持在后台按块图只下载变化的部分，经内置公钥校验通过后在顶部一行右侧提示“新版本已就绪 · 重启以更新”（也可以在下次退出应用时自动安装）；若更新后连续两次启动未完成，第三次启动会提供校验过哈希的“回到上一版”退路并保护资料库备份。可在“设置 › 更新”查看版本、手动检查、取消已跳过版本或关闭自动检查。
+```powershell
+pnpm dev --isolated                   # 在仓库内 dist/desktop/development 完全隔离运行
+pnpm test:fast && pnpm typecheck      # 运行核心 Vitest 套件与全仓 TypeScript 类型检查
+pnpm verify                           # 运行完整离线质量门禁（文档、公开卫生、工作流、依赖、knip、类型与测试）
+```
 
-### 用 MANGA 打开文件
+<sub>如需打包每用户 Windows NSIS 安装包（默认安装至 `%LOCALAPPDATA%\Programs\manga`，卸载自动保留用户数据），或了解维护者流程与质量门禁分层，请参阅 [`CONTRIBUTING.md`](CONTRIBUTING.md) 与 [质量门禁](docs/dev-rules/quality-gates.md)。</sub>
 
-安装后，Windows 资源管理器的右键“打开方式”和“设置 › 默认应用”会出现 `MANGA`（开发版为 `MANGA Dev`），安装过程不会改动你原有的默认播放器或看图软件：
+## 整体架构
 
-- 从资源管理器对视频（`.mp4`、`.mkv` 等）、漫画压缩包（`.cbz`）或图片（`.png`、`.jpg`、`.webp` 等）选择“用 MANGA 打开”（或设为默认应用后双击），会直接启动独立的轻量窗口（`--manga-light`），无需等待完整工作区、资料库、插件或 Agent 加载。
-- 轻量窗口支持内嵌/外挂字幕、多音轨、倍速、逐帧、同目录上下集切换、单双页与条漫阅读、点击单张图片按所在文件夹连续翻页以及按文件摘要记住上次看到的位置；数据严格隔离在 `%LOCALAPPDATA%\manga\light` 下，不改动你的主资料库，也不会在后台与完整版抢占单实例锁。
+MANGA 采用多进程隔离的本地模块化单体：`main.cjs` 按启动参数分流完整工作区与零数据库轻量进程；重型原生离线语音推理与可执行插件运行在独立 `utilityProcess` 中；渲染进程严格锁定 `contextIsolation`、`sandbox` 与受限 `preload` 桥接，所有持久化写入收敛于单写者 SQLite WAL。
 
-| 命令 | 用途 |
+```mermaid
+flowchart LR
+  Boot["bootstrap (main.cjs)"] -->|常规启动| Full["Electron Main (full-main.cjs)"]
+  Boot -->|--manga-light| Light["Light Main (light-main.cjs)"]
+
+  Full <-->|受限 Preload IPC| UI["Renderer (React 19 · dockview · @xyflow/react)"]
+  Full <-->|MessagePort| ASR["ASR utilityProcess (asr-host.cjs · sherpa-onnx)"]
+  Full <-->|按需受管子进程| BT["Builtin rqbit (BitTorrent · Apache-2.0)"]
+  Full <-->|签名进程边界| Plug["Plugins (utilityProcess / 声明式 JSON · Ed25519)"]
+
+  Full --> Core["@manga/app-core · @manga/kernel · @manga/model-protocol"]
+  Core --> DB["@manga/storage-drizzle (SQLite v22 · FTS5 · sqlite-vec)"]
+  Core --> Net["BYOK / DeepSeek / DMHY / Bangumi / 弹幕"]
+
+  Light --> LightCore["@manga/app-core/light (零数据库媒体子入口)"]
+```
+
+## 核心功能
+
+### 单工作区阅读、摘录与情境停靠栏
+
+阅读器与播放器直接作为工作区标签页运行，支持多栏分屏且跨栏拖拽视频不中断播放；右侧平级情境停靠栏随当前激活对象自动切换，可在作品页、阅读器与创作对象之间一键完成摘录、打标与直插。
+
+<table>
+<tr>
+<td width="50%">
+<picture>
+  <img src="docs/assets/workspace-novel-reading.png" alt="MANGA 小说阅读工作区：左侧为项目与最近导航，中间为多标签翻页阅读器与朗读逐段高亮，右侧为情境停靠栏与快捷任务入口">
+</picture>
+</td>
+<td width="50%">
+<picture>
+  <img src="docs/assets/workspace-research-web.png" alt="MANGA 项目材料搜寻界面：支持在作品、笔记、录音、摘录与网页间按字面或语义检索，并联动网页搜索与正文抓取保存">
+</picture>
+</td>
+</tr>
+</table>
+
+| | |
+| :-- | :-- |
+| **多格式阅读与观影** | TXT（自动识别 UTF-8 / GBK / GB18030 并智能切章）、EPUB、MOBI、PDF（PDF.js）、图片目录与 CBZ；原生视频 + FFmpeg 8.1 LGPL 探测/重封装/播放副本、JASSUB ASS 特效与国标双语文本字幕、`danmaku` 弹幕叠加与过滤 |
+| **锚点摘录与独立视频片段** | Tiptap / CodeMirror 6 块笔记、原图分辨率截图（含可选字幕与弹幕合成）、A-B 区间一键存为独立视频片段（`video_clips`）、跨作品 MRU 最近标签筛选与批量打标 |
+| **离线应用内听写** | 物理右 `Alt` 按住说话 / 双击免提锁定，覆盖对话、笔记、文稿、白板、导图与 `Ctrl+K` 搜索框；`SilenceTrimmer` 静默裁剪 + GTCRN 降噪 + `sherpa-onnx` 本地 CPU 推理 + 二次元角色/声优词库音近替换 + 一步恢复原文与学词 |
+| **极速轻量打开 (`--manga-light`)** | 通过 `HKCU` 注册 21 种音视频/CBZ/图片扩展名的“打开方式”候选（绝不篡改默认应用）；独立单实例锁与 `%LOCALAPPDATA%\manga\light` 隔离存储，不加载数据库、插件或 Agent |
+
+### 创作画布、7 源无损粗剪与可审计 Agent
+
+在白板、思维导图、文稿与粗剪独立标签页下，右侧停靠栏直接展示当前项目素材池与目标条，支持一键加入白板、挂到指定导图节点、单步可撤销插入文稿，或从 7 类来源汇聚视频片段进入无转码粗剪序列。
+
+<div align="center">
+<picture>
+  <img src="docs/assets/agent-chat-sources.png" width="760" alt="MANGA 内置 Agent 对话界面：展示可折叠思考过程、联网搜索引用来源角标、回答朗读与可审计的调用记录入口">
+</picture>
+</div>
+
+| | |
+| :-- | :-- |
+| **创作工作区与互嵌** | `@xyflow/react` 白板卡片/分组/连线与 `d3-hierarchy` 单根思维导图、笔记/白板/导图双向互嵌与失效态追踪、文稿多版本与 6 类差异建议 |
+| **7 源粗剪素材箱与无转码导出** | 汇聚视频片段、时间区间笔记、录音转写、同项目粗剪、单点笔记、视频截图与项目分集；关键帧刻度吸附、导出前切点与 15 类问题核对、FFmpeg 无转码逐段拼接并按时长与帧数校验 |
+| **双运行时 BYOK Agent** | 自研适配器与 `@earendil-works/pi-ai` 运行时对等切换；支持 KaTeX 数学公式、PrismJS 代码高亮与严格模式 Mermaid 图表；敏感写操作通过提议卡片经人工确认后原子消费 |
+| **内置下载与声明式扩展** | 内置可启停 BitTorrent 模块（受管 `rqbit v9.1.0` 懒启动与空闲卸载、Schema v22 作品关联与并发队列、50+ 公共 Tracker 加速、独立「设置 › 下载」）；随包 DeepSeek 声明式插件按 `serverFeatures` 声明对话/思考/搜索/ASR/TTS/`deepseek-fetch@1`/`deepseek-ocr@1`；声明式 `acquisition.source` 槽与随包可选 DMHY 插件支持双层智能分面与作品主页一键跳转搜索；可选 `sqlite-vec` 语义检索与 Bangumi 只读元数据 |
+
+### 其他特性
+
+- **按已读位置防剧透**：全文搜索、语义检索与 Agent 上下文快照均可按各上下文已读进度裁剪，避免跨卷剧透。
+- **Bangumi 元数据与本地身份解耦**：支持按条目 ID/链接手动匹配、差异预览、字段锁定与竖版封面原图去重存储；文件移走后笔记、录音、截图与词典完整保留，同指纹文件回归即自动重连。
+- **按用户 NSIS 双通道安装**：无需管理员权限（默认装入 `%LOCALAPPDATA%\Programs\manga` 与 `manga-dev`），正式版与开发版共用机器互不干扰，卸载自动保留应用数据与个人文件。
+- **小窗口与朗读跟随**：对话、速记、截图与加入粗剪支持移出主窗口独立停靠；回答与 TXT/EPUB/MOBI 小说支持逐段高亮朗读与翻页跟随，开始听写时自动暂停。
+
+<details>
+<summary><b>展开查看：仓库目录速览与轻量/工具命令</b></summary>
+<br>
+
+| 路径 | 职责 |
 | --- | --- |
-| `pnpm dev` | 启动开发版桌面应用 |
-| `node scripts/verify.mjs` | 离线统一检查：文档与公开内容、工作流配置、依赖边界、类型检查、未使用代码、Vitest；开发者、pre-push hook 与 CI 共用 |
-| `node scripts/quick-gate.mjs` | 日常的快速门禁（约 5 分钟内）：检查、与改动相关的测试、`--phases` 点名的打包烟测阶段 |
-| `node scripts/stage.mjs gate` | 整套门禁（发布前，以及改到打包、安装、更新、签名或发布链路时跑）：依次运行测试、打包烟测、安装包、性能基准与报告，跳过结果仍有效的步骤 |
-| `node scripts/stage.mjs install-dev` | 把刚打出的开发版安装包更新到本机已装的开发版；每次合并进 `main` 后由 Agent 在本机执行 |
-| `node scripts/stage.mjs release` | 在门禁通过的 `main` 上生成正式版发布产物并完成升级演练 |
+| `apps/desktop` | Electron 宿主：引导入口、主进程、轻量进程、`asr-host` 子进程、预加载桥接与 React 渲染层 |
+| `packages/*` | 共用业务包：`contracts`、`kernel`、`plugin-sdk`、`storage-drizzle`、`model-protocol`、`app-core`、`i18n` |
+| `plugins/*` | 第一方随包声明式插件源码：`provider-deepseek`（DeepSeek 模型提供者）与 `source-dmhy`（可选 DMHY 下载源，默认不自动安装；BitTorrent 引擎已内置于 `manga.acquisition` 模块） |
+| `scripts/` | 验证门禁（`verify.mjs`、`quick-gate.mjs`、`check-*.mjs`）、打包发布（`stage.mjs`）与随包工具锁（`tools/`） |
+| `tests/` | 按能力分目录的 Vitest 回归套件（`reading`、`comic`、`video`、`danmaku`、`voice`、`creative`、`agent`、`light`、`update` 等） |
 
-打包输出在 `dist/desktop/packages`，构建资产与缓存都是生成物。环境要求与检查边界见[质量门禁](docs/dev-rules/quality-gates.md)。
+常用专项命令（全量参数与环境变量见 [命令与配置参考](docs/reference/cli-and-env.md)）：
 
-## 仓库结构
+```powershell
+node scripts/quick-gate.mjs           # 日常快速门禁（静态检查 + 变更相关测试 + 可选 --phases 打包烟测）
+node scripts/tools/check-tool-links.mjs --pins   # 离线校验随包工具锁文件引脚规范
+node scripts/check-publication.mjs    # 扫描工作区与 Git 暂存区的路径、密钥与跨仓泄漏
+```
 
-| 路径 | 内容 |
-| --- | --- |
-| `apps/desktop` | Electron 宿主：主进程、渲染层界面与打包烟测 |
-| `packages/*` | 共用业务包：契约、应用核心、组合运行时、存储、模型协议、插件 SDK、多语言文案 |
-| `plugins/*` | 随应用的第一方插件源码（BitTorrent 获取、DeepSeek 提供者） |
-| `scripts/` | 检查、阶段门禁、样本生成与开发启动脚本 |
-| `tests/` | 按能力组织的 Vitest 用例 |
-| `docs/` | 产品、设计、规则、决策、交付与证据 |
+</details>
 
-各目录的职责与依赖方向见[仓库地图](docs/dev-rules/repo-map.md)。
+## 文档导航
 
-## 技术栈
+| | |
+| :-- | :-- |
+| **[快速上手指南](docs/guides/quick-start.md)** | 首次环境准备、拉取随包工具、隔离运行、轻量打开与离线听写模型配置 |
+| **[命令与配置参考](docs/reference/cli-and-env.md)** | CLI 启动参数、全部常用 `MANGA_*` 环境变量、数据目录布局与默认快捷键速查 |
+| **[实现现状](docs/delivery/status.md)** | 当前已实现能力明细、自动化测试基线、已知限制与待实机人工检查清单 |
+| **[总体架构与技术选型](docs/design/architecture.md)** | 多进程边界、模块职责与存储不变量（基础技术栈演进见 [ADR-0007](docs/decisions/0007-technology-stack.md)） |
+| **[开发者与 Agent 入口](AGENTS.md)** | 工程协作规范、质量门禁、仓库地图与模块规格（完整目录见 [文档索引](docs/README.md)） |
 
-Electron 45、React 19、TypeScript 7、Vite、Tailwind CSS 与 Radix UI、dockview（标签页与分屏）、Tiptap / CodeMirror、SQLite（better-sqlite3 + Drizzle ORM，FTS5，可选 sqlite-vec）、Zod 4、PDF.js、FFmpeg（LGPL）+ JASSUB、sherpa-onnx（独立子进程的本地离线语音识别与 GTCRN 增强）、Vitest。选型理由与使用边界见 [ADR-0007](docs/decisions/0007-technology-stack.md)，当前版本见[实现现状](docs/delivery/status.md)。
+## 数据、安全与隐私
 
-## 设计原则
+- **目录分区与双通道隔离**：正式版应用数据存于 `%LOCALAPPDATA%\manga`（开发版 `manga-dev`），用户内容与下载分别存于系统“文档”与“下载”下的 `manga`（开发版 `manga-dev`），所有目录可配置且通道间互不读写；`--manga-light` 仅读写 `<应用数据根>\light\`，以摘要记进度且零联网。
+- **凭据与备份安全**：API 密钥与弹幕凭据经 Electron 异步 `safeStorage` 加密保管，绝不以明文写入配置或导出资料包；数据库迁移前（`premigrate`）与更新前（`preupdate`）自动备份，并剔除 `dictation_history` 与 `agent_requests` 后执行 `VACUUM` 清理空闲页。
+- **网络边界与零遥测**：应用不发送任何遥测数据；联网仅限于用户主动触发的模型、Bangumi、弹幕、网页抓取或更新检查，外部抓取与声明式提供者均经过主机白名单、DNS 解析与私网/回环拦截校验。
+- **签名校验与启动退路**：第一方插件与正式版更新包均采用独立 Ed25519 分离签名校验；若更新后连续两次启动未完成，第三次启动将提供经 `SHA-512` 双重核验的“回到上一版”退路。安全漏洞请通过 [SECURITY.md](SECURITY.md) 私下报告。
 
-1. Agent 原生接入各模块的状态与能力；用户界面和 Agent 共用业务服务。
-2. 所有业务功能按模块提供，可以不安装、启用、停用和替换；能力依赖与组合配置支持拆分为独立应用。
-3. 阅读位置、笔记、素材和创作结果之间有稳定、可追溯的关联。
-4. 基础阅读、播放、编辑和数据管理本地可用，AI 按配置接入。
-5. 业务模型、阅读交互、格式解析与引用逻辑由项目掌握，通用基础优先组合成熟的开源方案并经适配器接入。
-6. 设计问题从模型和边界修正；架构调整同时提供已有用户数据的迁移路径。
-7. 外部动漫数据库按来源与字段策略组合，本地作品身份独立于网站；下载通过可选的获取源、传输和导入能力接入。
+## 参与贡献与许可证
 
-## 文档
-
-| 想了解 | 入口 |
-| --- | --- |
-| 全部文档与决策状态 | [文档导航](docs/README.md) |
-| 产品需求与验收 | [产品需求](docs/product/requirements.md)、[交付与验收计划](docs/delivery/roadmap-and-acceptance.md) |
-| 架构与数据 | [总体架构](docs/design/architecture.md)、[可组合与 AI-Native 架构](docs/design/composable-ai-native-architecture.md)、[领域模型](docs/design/domain-model.md) |
-| Agent 与插件 | [Agent、上下文与插件协议](docs/design/agent-and-plugins.md)、[外部数据源与下载扩展](docs/design/external-providers-and-acquisition.md) |
-| 界面 | [界面与工作流](docs/design/interaction-and-workflows.md)、[设计规则](DESIGN.md) |
-| 进度 | [实现现状](docs/delivery/status.md)、Issues、[已确认的决定](docs/decisions/confirmed-decisions.md)、[教训](LESSONS.md) |
-
-## 参与开发
-
-- **维护者：**需要你做的事（人工检查、待决定、授权与外部配置）是带 `needs-user` 标签的 issue。
-- **AI Agent 与程序员：**先读 [AGENTS.md](AGENTS.md)，再按任务读取相关规则；入门见 [CONTRIBUTING.md](CONTRIBUTING.md)，评审口径见 [REVIEW.md](REVIEW.md)。
-- **协作方式：**一个 issue 一个分支、一个小 PR；本地验证优先，CI 与独立审查通过后 squash 合并，所有提交带 DCO 签名。详见[开发流程](docs/dev-rules/development-workflow.md#change-loop)与 [Git 与 GitHub](docs/dev-rules/git-and-github.md)。
-- **文档规则：**权威文档、生命周期与变更流程见[文档治理](docs/governance/documentation-policy.md)。
-- **反馈：**缺陷、建议和使用问题请在 Discussions 提出。为避免 AI 批量生成的垃圾内容和难以处理的低质量 Issue，Issues 只允许协作者创建（需求队列，见[开发流程](docs/dev-rules/development-workflow.md#issues)），PR 只接受协作者创建。
-
-## 安全与许可证
-
-安全问题请按 [SECURITY.md](SECURITY.md) 私下报告，不要公开披露可利用细节、真实密钥或私人内容。
-
-项目采用 [MIT](LICENSE)。随包的 FFmpeg（LGPL）、JASSUB、Silero VAD、GTCRN 等第三方组件及打包的开源依赖按各自许可证附带声明（见 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)），项目许可证不改变它们的义务。
+- 提问、缺陷反馈与功能建议请前往 **GitHub Discussions**（Issues 与 PR 仅对协作者开放，详见 [`CONTRIBUTING.md`](CONTRIBUTING.md) 与 [`REVIEW.md`](REVIEW.md)；提交需遵循 Conventional Commits、DCO `Signed-off-by` 并通过本地验证门禁）。
+- 仓库每周一在 `main` 上执行只读 `Release Build Check`（[release.yml](.github/workflows/release.yml)）：无新提交的空闲周仅运行轻量工具链接与依赖漏洞审计并跳过重型 Windows 构建，绝不自动发布公开 GitHub Release。
+- 本项目采用 **[MIT](LICENSE)** 许可证；随包的 FFmpeg（LGPL）、JASSUB、Silero VAD、GTCRN、`rqbit`（Apache-2.0）等第三方组件及其开源许可声明见 [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt)。

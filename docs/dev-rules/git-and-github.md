@@ -13,7 +13,7 @@
 1. 开始先执行 `git status --short --branch`，检查当前分支与跟踪关系；已有任务分支承载相同目标时继续使用，不因开启新聊天、换 Agent、补测试或收到 review 另建分支。
 2. 新目标从已更新的 `main` 建分支，命名 `<type>/<issue号>-<简短描述>`（小写英文和连字符，如 `fix/42-tray-restore`、`feat/57-danmaku-density`）。确认工作区干净或已有改动明确归属后再切换，不自动 stash/reset/覆盖他人文件。
 3. 依赖尚未合并的分支时，从它的提交建立依赖分支，在 PR 里写明基点与前置 PR；前置以 squash 合并后 rebase 到 `main` 并重新验证。必需 CI 只对目标为 `main` 的 PR 触发，依赖分支不能宣称已获得该检查。
-4. `main` 只经 PR 集成，禁止直推。阶段（里程碑）按顺序编号（A-122）：阶段名是 M 加从 1 起的顺序号；给人读的地方用大写（正文、决定记录、带阶段前缀的编号），机器标识用小写（路径、登记表的 `currentStage`）。
+4. `main` 只经 PR 集成，禁止直推。早期阶段按顺序编号（A-122），转为 issue 驱动（A-138）后不再新增阶段编号，文档与代码均不保留已退役的阶段标签。
 
 <a id="commits"></a>
 ### 1.2 提交
@@ -48,7 +48,7 @@ node scripts/verify.mjs
 
 ## 2. CI 的范围与触发
 
-[ci.yml](../../.github/workflows/ci.yml)只提供一个稳定检查 `repository-quality`。面向 main 的 PR 与手动触发先由 `scripts/ci-scope.mjs` 在 job 内判定变更范围：若 PR 仅改动文档/模板（`docs/**`、根目录 `*.md`、`.github/ISSUE_TEMPLATE/**`、`.github/PULL_REQUEST_TEMPLATE.md`），直接运行纯 Node 轻量验证 `node scripts/verify.mjs --docs-only`（文档、公开检查、工作流与工具锁定校验、反例自测与 `git diff --check`），跳过依赖安装、类型检查与 Vitest 并照常产出 `repository-quality` 通过状态；其余改动与手动触发则 Corepack 启用 pnpm 11.24.0、复用 `actions/cache` 的 pnpm store、以 `ELECTRON_SKIP_BINARY_DOWNLOAD=1` 按锁文件安装，再运行完整 `node scripts/verify.mjs`（文档、公开检查及反例、报告反例、依赖、类型、`check-gate-cases` 和契约/修复回归）。超时 15 分钟。它不下载 Electron、不跑完整 POC-03 媒体矩阵或 Windows 打包。runner 上没有 Windows 媒体前置（固定版本的 Windows FFmpeg、语音模型和用它们生成的合成样本），工作流以 `MANGA_MEDIA_PREREQUISITES=absent` 声明，需要它们的用例记为跳过而不是通过；本地 `verify.mjs` 与阶段入口照常运行这些用例（[质量门禁](quality-gates.md#5-ci-接线与扩展)）。
+[ci.yml](../../.github/workflows/ci.yml)只提供一个稳定检查 `repository-quality`。面向 main 的 PR 与手动触发先无条件机械校验提交的 DCO `Signed-off-by` 签名，再由 `scripts/ci-scope.mjs` 在 job 内判定变更范围：若 PR 仅改动文档/模板（`docs/**`、根目录 `*.md`、`.github/ISSUE_TEMPLATE/**`、`.github/PULL_REQUEST_TEMPLATE.md`），直接运行纯 Node 轻量验证 `node scripts/verify.mjs --docs-only`（文档、公开检查、工作流与工具锁定校验、反例自测与 `git diff --check`），跳过依赖安装、类型检查与 Vitest 并照常产出 `repository-quality` 通过状态；其余改动与手动触发则 Corepack 启用 pnpm 11.24.0、复用 `actions/cache` 的 pnpm store、以 `ELECTRON_SKIP_BINARY_DOWNLOAD=1` 按锁文件安装，再运行完整 `node scripts/verify.mjs`（文档、公开检查及反例、报告反例、依赖、类型、`check-gate-cases` 和契约/修复回归）。超时 15 分钟。它不下载 Electron、不跑完整 POC-03 媒体矩阵或 Windows 打包。runner 上没有 Windows 媒体前置（固定版本的 Windows FFmpeg、语音模型和用它们生成的合成样本），工作流以 `MANGA_MEDIA_PREREQUISITES=absent` 声明，需要它们的用例记为跳过而不是通过；本地 `verify.mjs` 与阶段入口照常运行这些用例（[质量门禁](quality-gates.md#5-ci-接线与扩展)）。
 
 
 | 项目 | 策略与理由 |
@@ -76,7 +76,7 @@ node scripts/verify.mjs
   1. `decide`（Ubuntu，`contents: read` + `actions: read`，不安装依赖）：运行 `node scripts/stage/release-decide.mjs --build-check` 计算下一个 `0.1.x` 版本号与中文发布说明素材；随后无条件运行 `node scripts/tools/check-tool-links.mjs`（HTTP `HEAD` 预检全部锁定随包工具，A-127）与 `node scripts/deps.mjs --audit`（直接基于 `pnpm-lock.yaml` 检查已知漏洞与过期例外，退出码 1 阻断、退出码 2 网络/源异常发 warning 继续，不执行 `pnpm install`）；最后运行 `node scripts/stage/release-decide.mjs --heavy-gate` 输出 `run_heavy`——手动 `workflow_dispatch` 始终为 `true`，定时运行在查询到 `main` 当前 `HEAD` 与最近一次成功 `release.yml` 运行完全相同时设为 `false` 以跳过重型 Windows 任务（空闲周仍保留前述工具链接与依赖漏洞检查），API 异常或无历史成功记录时按 fail-open 返回 `true`。离线静态检查 `check-tool-links.mjs --pins` 随 `verify.mjs` 守护 FFmpeg 月末保留标签与 40 位提交 SHA。
   2. `check`（`windows-2025`，`needs: [decide]`，仅在 `github.ref == 'refs/heads/main' && needs.decide.outputs.run_heavy == 'true'` 运行，`contents: read`，**无任何 secret**）：通过 `actions/cache` 缓存 pnpm store、`dist/tools`（按锁文件哈希）与 `dist/samples`（按样本生成脚本与 FFmpeg 锁文件哈希），按锁文件校验/下载随包工具（FFmpeg、Silero VAD、GTCRN、门禁离线 ASR 模型、字幕字体）并生成缺失或变更的合成样本，依次运行 `node scripts/verify.mjs --skip-tests`、`node scripts/stage.mjs test --ci`、`node scripts/stage.mjs package --ci` 与 `node scripts/stage.mjs installer`（使用测试身份 `MANGA Test` / `MANGA Dev Test`）。共享运行器不跑性能基准，基准结论以本机最近一次门禁证据为准，并在 `release.json` 记录基准源码指纹与本次构建源码是否一致。任一步骤失败则停止。
   3. `build`（`windows-2025`，`needs: [decide, check]`，仅在 `github.ref == 'refs/heads/main' && needs.decide.outputs.run_heavy == 'true'` 运行，`contents: read`，绑定受保护环境 `environment: release`）：复用 `actions/cache` 的 pnpm store 与 `dist/tools`，在同一 `main` 提交上构建正式版应用与安装包、生成块图 `.blockmap`、`latest.yml`、Ed25519 分离签名 `.sig`、`SHA256SUMS` 与中文 `RELEASE-NOTES.md`，并执行从上一版到当前版本的升级演练与 1 字节篡改拒绝演练（`node scripts/stage.mjs release --ci --version ...`）。环境的两个 secret（`MANGA_PLUGIN_SIGNING_KEY_PEM` 与 `MANGA_UPDATE_SIGNING_KEY_PEM`）分别只映射给 `package-release` 和 `stage-release` 两个步骤，写入运行器临时目录后交给脚本，步骤结束即在 `finally` 中删除，绝不打印或进入日志与 artifact。产物通过 `actions/upload-artifact` 上传并保留 7 天（`retention-days: 7`，`if-no-files-found: error`）供检查；工作流不含 `publish` job、不含 `actions/download-artifact`，也不调用 `gh release`。
-- **静态检查守护：** `scripts/check-workflows.mjs` 随 `node scripts/verify.mjs` 自动运行，静态校验 `ci.yml`（禁止路径过滤、保留 `repository-quality`、设置 `ELECTRON_SKIP_BINARY_DOWNLOAD`）与 `release.yml` 的工作流名、并发组、触发器（禁止 `workflow_dispatch` inputs 与非授权事件）、顶层 `permissions: {}` 与最小只读权限（`decide` 仅 `contents: read` + `actions: read`，`check`/`build` 仅 `contents: read`，零写权限）、仅含 `decide`/`check`/`build` 三个 job 且均带 `github.ref == 'refs/heads/main'`（`check`/`build` 同时绑定 `needs.decide.outputs.run_heavy == 'true'` 且禁止 `should_release` 跳过）、`decide` 无条件执行 `--build-check` / `tool-links` / `deps-audit` / `--heavy-gate`、secret 只出现在 `build` 的指定步骤、`upload-artifact` 保留 7 天、禁止 `download-artifact` / `gh release` / `publish` job，以及所有 Action 固定 40 位完整 SHA 且在 `.github/actions-policy.json` 允许列表中。
+- **静态检查守护：** `scripts/check-workflows.mjs` 随 `node scripts/verify.mjs` 自动运行，静态校验 `ci.yml`（禁止路径过滤、保留 `repository-quality`、无条件在 `ci-scope` 前校验 DCO `Signed-off-by`、设置 `ELECTRON_SKIP_BINARY_DOWNLOAD`）与 `release.yml` 的工作流名、并发组、触发器（禁止 `workflow_dispatch` inputs 与非授权事件）、顶层 `permissions: {}` 与最小只读权限（`decide` 仅 `contents: read` + `actions: read`，`check`/`build` 仅 `contents: read`，零写权限）、仅含 `decide`/`check`/`build` 三个 job 且均带 `github.ref == 'refs/heads/main'`（`check`/`build` 同时绑定 `needs.decide.outputs.run_heavy == 'true'` 且禁止 `should_release` 跳过）、`decide` 无条件执行 `--build-check` / `tool-links` / `deps-audit` / `--heavy-gate`、secret 只出现在 `build` 的指定步骤、`upload-artifact` 保留 7 天、禁止 `download-artifact` / `gh release` / `publish` job，以及所有 Action 固定 40 位完整 SHA 且在 `.github/actions-policy.json` 允许列表中。
 - **长期不活动与失败排查：** 公开仓库连续 60 天无仓库活动时 GitHub 会自动停用定时 workflow，在 Actions 页面重新启用或手动触发一次即可恢复。如果某周定时运行失败，workflow 直接停止，不自动重跑或自动改代码；每周维护时执行一次 `gh run list --workflow release.yml --limit 3` 查看最近一次运行状态（[开发流程](development-workflow.md#weekly)），失败就建 `bug` issue 修复。
 
 ### 2.2 本机发布、发布授权与更新密钥轮换（A-125）
@@ -145,25 +145,14 @@ Dependabot 告警与自动安全修复 PR 已打开（2026-11-14 用户授权，
 
 这些措施减少无效请求和写入，不能保证账号不会被风控标记。GitHub 未公布一个可保证免于反 spam 审查的请求频率；API 限流额度也不是反 spam 安全额度。
 
-## 6. GitBook 接入准备
+## 6. 文档托管与导航约定
 
-本次只准备 [.gitbook.yaml](../../.gitbook.yaml)和 [阅读目录](../SUMMARY.md)，不连接 Space、不安装 App、不创建站点、不启用发布 workflow。文件存在不代表 GitBook 同步或公开站点已经可用。
-
-内容根设为仓库根：首页使用根 README，目录使用 `docs/SUMMARY.md`。这样 AGENTS、贡献指南和 docs 内相对链接可共享同一内容根，避免把根目录规则排除在阅读范围外。SUMMARY 只承担导航，不另复制需求和设计正文。
-
-后续连接时按此顺序执行：
-
-1. 明确 GitBook 账号/组织、目标 Space、站点公开范围、费用与域名；初始同步选择 GitHub → GitBook，避免用空 Space 覆盖 Git 历史。
-2. GitHub App 仅授权本仓库；使用现有 `main` 作为已审阅内容来源。GitBook 新版连接界面可能生成站点级 `gitbook-docs.yaml`，应在获得真实 Space 信息后保存其映射，不预填虚构标识。
-3. 仓库是编辑正本。默认不在 GitBook 网页编辑正文；若同步方式会回写 Git，必须通过分支和 PR，不授予直写 main 的 Ruleset 绕过权限。无法做到时调整接入方式，不削弱主分支规则。
-4. 先做一次同步预览，检查导航、中文锚点、Mermaid、根目录链接、JSON/脚本下载链接和草稿状态展示，再决定发布。仓库链接校验不等于 GitBook 渲染验收。
-5. 确认成功后登记真实站点地址、Space 映射、授权范围和停用步骤。GitBook App 自身接收事件，无需另加 GitHub Actions 定时同步。
+早期仅作准备且未启用 Space 连接的 GitBook 胶水文件（`.gitbook.yaml` 与 `docs/SUMMARY.md`）已随 Gen-2 文档治理收敛退役；当前统一以 [`docs/README.md`](../README.md) 为仓库内唯一文档导航正本，不再维护第二套手工目录。若未来决定接入外部文档站，须先在 issue 中明确目标站点、同步方式与单向只读边界，且不得削弱 `main` 分支保护规则。
 
 ## 7. 平台说明
 
 - [GitHub REST API 最佳实践](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api)：串行请求、变更间隔和限流处理。
 - [GitHub Rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)：规则、绕过与执行范围。
 - [Dependabot 配置](https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference)：分组、计划、rebase 与 PR 上限。
-- [GitBook 内容配置](https://gitbook.com/docs/docs-as-code/git-sync/content-configuration)：内容根、首页和 SUMMARY；实际接入以当前界面为准。
 
 每次推送前，除统一验证外，还须按 [公开内容门禁](quality-gates.md#11-公开内容检查)核对待推送提交、文件名、文档/证据与暂存内容，清理外部工程参考叙述、私密材料和本机专属信息。自动检查只覆盖明确规则，不能替代该语义审查。
