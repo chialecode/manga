@@ -65,6 +65,7 @@ import { ResearchService } from "./creative/research.ts";
 import { SemanticService } from "./semantic/service.ts";
 import type { EmbeddingPort } from "./semantic/ports.ts";
 import { NetworkBroker, type BrokerOptions } from "./net/broker.ts";
+import { createOfflineGuardedFetch, OfflinePrivacyLock, type OfflinePrivacyLockOptions } from "./net/offline-lock.ts";
 import { ScanService } from "./library-scan/service.ts";
 import { checkOpenable, inLibrarySql, resourcesListed } from "./library-locations.ts";
 import { AcquisitionService, type AcquisitionOptions } from "./acquisition/service.ts";
@@ -110,6 +111,8 @@ export type ProductAppOptions = LaunchRequest & {
   buildInfo?: Partial<BuildInfo>;
   /** Network entry for metadata sources. The desktop host passes Electron's `net.fetch` so system proxies apply. */
   netFetch?: FetchLike;
+  /** Transport-layer 0-byte offline privacy lock; defaults to respecting `MANGA_OFFLINE_LOCK=1`. */
+  offlineLock?: OfflinePrivacyLock | OfflinePrivacyLockOptions;
   /** Overrides for the network broker that fetches the pages people ask to keep (tests allow their loopback server and fake name lookups here). */
   network?: Pick<BrokerOptions, "allowPrivate" | "lookup" | "timeoutMs" | "maxBytes" | "maxRedirects">;
   /** Overrides for the Bangumi client (origin, allowed hosts, retry pacing); tests aim it at a local fake server. */
@@ -247,6 +250,7 @@ export class MangaProductApp {
   readonly secrets = new Map<string, string>();
   readonly builtinDanmakuCredentials: DandanCredentials | null;
   readonly trace: AgentTrace;
+  readonly offlineLock: OfflinePrivacyLock;
   readonly update: UpdateService;
   sealed = false;
   closed = false;
@@ -300,6 +304,11 @@ export class MangaProductApp {
     this.extras = new ResourceExtras(this.store, this.media, this.comics, this.videos, this.covers);
     this.log = new OperationLog(this.store);
     this.trace = new AgentTrace(this.store, () => readAgentSettings(this.store).trace, { appVersion: this.appVersion, commit: this.buildInfo.commit });
+    this.offlineLock = options.offlineLock instanceof OfflinePrivacyLock
+      ? options.offlineLock
+      : new OfflinePrivacyLock(options.offlineLock);
+    const rawFetch: FetchLike = options.netFetch ?? ((url, init) => fetch(url, init as RequestInit));
+    const guardedFetch = createOfflineGuardedFetch(rawFetch, this.offlineLock);
     this.update = new UpdateService({
       store: this.store,
       layout: this.layout,
@@ -308,7 +317,7 @@ export class MangaProductApp {
       notify: (topic, payload) => this.notify(topic, payload),
       resourcesPath: options.resourcesPath,
       packaged: options.packaged,
-      netFetch: options.netFetch,
+      netFetch: guardedFetch,
       isBusy: () => this.busyReasons(),
       ...options.update,
     });
@@ -340,7 +349,7 @@ export class MangaProductApp {
     });
     this.projects.setBeforeDeleteHook((projectId) => this.drafts.abortForProject(projectId));
     this.research = new ResearchService(this.store, {
-      broker: new NetworkBroker({ fetch: options.netFetch, userAgent: `MANGA/${this.appVersion} (local reader)`, ...options.network }),
+      broker: new NetworkBroker({ fetch: guardedFetch, offlineLock: this.offlineLock, userAgent: `MANGA/${this.appVersion} (local reader)`, ...options.network }),
       featureOn: (featureId) => this.featureEnabled(featureId),
     });
     this.semantic = new SemanticService(this.store, {
@@ -370,7 +379,8 @@ export class MangaProductApp {
       store: this.store,
       plugins: this.plugins,
       pluginsEnabled: () => this.featureEnabled("plugins"),
-      netFetch: options.netFetch,
+      netFetch: guardedFetch,
+      offlineLock: this.offlineLock,
       userAgent: bangumiUserAgent(this.appVersion),
       ...(options.acquisitionSources ?? {}),
     });
@@ -382,17 +392,19 @@ export class MangaProductApp {
     this.acquisitionEngine = injectedEngine ?? createBuiltinAcquisitionEngine({
       executablePath: rqbitPath !== undefined ? rqbitPath : locateRqbit({ resourcesPath: options.resourcesPath }),
       stagingRoot: acquisitionStaging,
+      offlineLock: this.offlineLock,
       ...(acquisitionOptions.network ? { network: acquisitionOptions.network } : {}),
     });
     this.acquisition = new AcquisitionService({
       store: this.store, engine: this.acquisitionEngine, scan: this.scan, stagingRoot: acquisitionStaging, legacyStagingRoot: path.join(this.layout.partitions.downloads, "acquisition"),
+      offlineLock: this.offlineLock,
       notify: (topic, payload) => this.notify(topic, payload), ...acquisitionOptions,
     });
     if (this.store.migration) {
       this.log.record({ actorKind: "system", category: "backup", action: "migration", summaryKey: "log.migration", summaryParams: { from: this.store.migration.from, to: this.store.migration.to, covers: this.store.migration.coversImported }, outcome: "ok" });
     }
     const bangumiClient = new BangumiClient({
-      fetch: options.netFetch ?? ((url, init) => fetch(url, init as RequestInit)),
+      fetch: guardedFetch,
       userAgent: bangumiUserAgent(this.appVersion),
       token: () => metadataToken(this, "bangumi"),
       ...options.bangumi,
@@ -407,7 +419,7 @@ export class MangaProductApp {
     });
     this.builtinDanmakuCredentials = options.danmaku?.credentials ?? null;
     this.dandan = new DandanClient({
-      fetch: options.netFetch ?? ((url, init) => fetch(url, init as RequestInit)),
+      fetch: guardedFetch,
       credentials: () => danmakuCredentials(this),
       userAgent: `MANGA/${this.appVersion} (local reader)`,
       origin: options.danmaku?.origin,
@@ -423,7 +435,7 @@ export class MangaProductApp {
     this.asrModels = new AsrModelService({
       appRoot: this.layout.appRoot,
       jobs: this.media.jobs,
-      fetchImpl: (options.netFetch ?? ((url, init) => fetch(url, init as RequestInit))) as typeof fetch,
+      fetchImpl: guardedFetch as typeof fetch,
       unloadModel: async () => { await this.localAsr?.unload?.(); },
       resetRuntimeModelStatus: (modelId) => { this.localAsr?.resetModelStatus?.(modelId); },
       getRuntimeStatus: (modelId) => (this.localAsr ? this.localAsr.getModelStatus(modelId) : { status: "unloaded" }),
@@ -434,7 +446,7 @@ export class MangaProductApp {
       modelService: this.asrModels,
       localRuntime: this.localAsr,
       resolveConnection: (connectionId) => resolveExternalAsrConnection(this, connectionId),
-      fetchImpl: options.netFetch as typeof fetch | undefined,
+      fetchImpl: guardedFetch as typeof fetch,
       denoiseHook: options.asrDenoiseHook,
     });
     const textPort = options.llm ?? llmPort(this);

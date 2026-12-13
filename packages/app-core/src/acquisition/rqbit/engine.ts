@@ -21,6 +21,7 @@ import {
 } from "../engine-port.ts";
 import { unsafeEntryPath } from "../files.ts";
 import { locateRqbit } from "../locate-rqbit.ts";
+import { OfflinePrivacyLock } from "../../net/offline-lock.ts";
 import { appendMagnetTrackers, hasCredentialedTracker, parseAndSanitizeMagnet, parseTorrentBytes, type ParsedTorrent } from "./bencode.ts";
 import { DEFAULT_METADATA_TIMEOUT_MS, RqbitHttpError, redactRqbitText, rqbitSpeedToBytesPerSec, type RqbitLiveStats } from "./client.ts";
 import { RqbitProcess, type RqbitProcessSettings, type RqbitRunning } from "./process.ts";
@@ -203,6 +204,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
   private readonly stagingRoot: string;
   private readonly pollMs: number;
   private readonly metadataTimeoutMs: number;
+  private readonly offlineLock: { isEnabled(): boolean; assertNetworkAllowed(channel?: string): void };
   private idleUnloadMs: number;
   private config: AcquisitionEngineConfig;
   private limits: AcquisitionRateLimits = { downKbps: 0, upKbps: 0 };
@@ -225,6 +227,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
     this.idleUnloadMs = options.idleUnloadMs ?? options.network?.idleUnloadMs ?? DEFAULT_IDLE_UNLOAD_MS;
     this.pollMs = options.pollMs ?? DEFAULT_POLL_MS;
     this.metadataTimeoutMs = options.metadataTimeoutMs ?? DEFAULT_METADATA_TIMEOUT_MS;
+    this.offlineLock = options.offlineLock ?? new OfflinePrivacyLock();
 
     this.proc.onLog((line) => this.handleProcessLog(line));
     this.proc.onExit(({ planned, code, signal, tail }) => this.handleProcessExit(planned, code, signal, tail));
@@ -354,6 +357,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
   }
 
   private async ensureProcess(): Promise<RqbitRunning> {
+    this.offlineLock.assertNetworkAllowed("bittorrent");
     this.clearIdleTimer();
     if (this.proc.current) return this.proc.current;
     if (!this.isAvailable()) {
@@ -463,6 +467,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
   }
 
   async add(request: AcquisitionAddRequest): Promise<{ infoHash: string }> {
+    this.offlineLock.assertNetworkAllowed("bittorrent");
     if (!request.jobId || typeof request.jobId !== "string") throw new Error("missing jobId");
     if (!path.isAbsolute(request.dir) || !path.isAbsolute(request.stateDir)) {
       throw new Error("dir and stateDir must be absolute paths");
@@ -731,6 +736,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
   }
 
   async seed(request: AcquisitionSeedRequest): Promise<void> {
+    this.offlineLock.assertNetworkAllowed("bittorrent");
     if (!request.jobId || typeof request.jobId !== "string") throw new Error("missing jobId");
     if (!path.isAbsolute(request.dir) || !path.isAbsolute(request.stateDir)) {
       throw new Error("dir and stateDir must be absolute paths");

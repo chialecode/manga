@@ -1,6 +1,7 @@
 import { MangaError } from "@manga/contracts";
 import type { ConnectionTestResult, ModelProfile } from "@manga/contracts/models";
 import { joinApiPath, type TextRequest } from "@manga/model-protocol";
+import { createOfflineGuardedFetch, OfflinePrivacyLock } from "./net/offline-lock.ts";
 import { dialectOf } from "./providers/registry.ts";
 
 /** The result of the last test of a connection as it was stored; one that no longer reads is dropped rather than shown. */
@@ -62,10 +63,18 @@ const firstNumber = (entry: Record<string, unknown>, names: readonly string[]): 
  * What the service says about a model's limits, when it says it: a few services list the window and the longest answer next to the model in `/models`, under
  * names that differ from one to the next. Most say nothing, which is an answer too. Any failure here is silent: this is a hint, not part of the test.
  */
-export async function modelLimitsOf(baseUrl: string, apiKey: string, modelId: string, signal: AbortSignal, timeoutMs: number): Promise<{ contextWindow?: number; maxOutput?: number }> {
+export async function modelLimitsOf(
+  baseUrl: string,
+  apiKey: string,
+  modelId: string,
+  signal: AbortSignal,
+  timeoutMs: number,
+  offlineLock?: OfflinePrivacyLock,
+): Promise<{ contextWindow?: number; maxOutput?: number }> {
   try {
     const combined = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
-    const response = await fetch(joinApiPath(baseUrl, "/models"), { headers: { authorization: `Bearer ${apiKey}`, accept: "application/json" }, redirect: "error", signal: combined });
+    const fetchIt = createOfflineGuardedFetch((url, init) => fetch(url, init as RequestInit), offlineLock ?? new OfflinePrivacyLock());
+    const response = await fetchIt(joinApiPath(baseUrl, "/models"), { headers: { authorization: `Bearer ${apiKey}`, accept: "application/json" }, redirect: "error", signal: combined });
     if (!response.ok) return {};
     if (/text\/html/i.test(response.headers.get("content-type") ?? "")) return {};
     const body = await response.json() as { data?: unknown };

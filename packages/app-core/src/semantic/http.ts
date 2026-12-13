@@ -1,17 +1,24 @@
 import { MangaError } from "@manga/contracts";
 import { createRequestSignal, joinApiPath, networkError, parseJsonAnswer, requireMachineAnswer } from "@manga/model-protocol";
+import type { FetchLike } from "../metadata/bangumi.ts";
+import { createOfflineGuardedFetch, isOfflinePrivacyLockError, OfflinePrivacyLock } from "../net/offline-lock.ts";
 
 /**
  * Asks an OpenAI-compatible `/embeddings` endpoint for one vector per input. Nothing of the response is kept beyond the numbers, and its text
  * never goes into an error: the caller learns what kind of failure it was, and whether trying again can help.
  */
-export async function embedTexts(baseUrl: string, apiKey: string, request: { model: string; inputs: string[]; signal: AbortSignal; timeoutMs: number }): Promise<number[][]> {
+export async function embedTexts(
+  baseUrl: string,
+  apiKey: string,
+  request: { model: string; inputs: string[]; signal: AbortSignal; timeoutMs: number; fetchImpl?: FetchLike },
+): Promise<number[][]> {
   if (request.signal.aborted) throw new MangaError("CANCELLED", "request cancelled");
+  const fetchIt = request.fetchImpl ?? createOfflineGuardedFetch((url, init) => fetch(url, init as RequestInit), new OfflinePrivacyLock());
   const req = createRequestSignal(request.timeoutMs, request.signal);
   try {
     let response: Response;
     try {
-      response = await fetch(joinApiPath(baseUrl, "/embeddings"), {
+      response = await fetchIt(joinApiPath(baseUrl, "/embeddings"), {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
         body: JSON.stringify({ model: request.model, input: request.inputs }),
@@ -19,6 +26,7 @@ export async function embedTexts(baseUrl: string, apiKey: string, request: { mod
         signal: req.signal,
       });
     } catch (error) {
+      if (isOfflinePrivacyLockError(error)) throw error;
       if (request.signal.aborted) throw new MangaError("CANCELLED", "request cancelled");
       const timedOut = req.isTimedOut() || (error as { name?: string }).name === "TimeoutError";
       throw new MangaError("PROVIDER_UNAVAILABLE", timedOut ? "the embedding service took too long to answer" : "the embedding service could not be reached", { retryable: true, details: { reason: timedOut ? "timeout" : "network" } });

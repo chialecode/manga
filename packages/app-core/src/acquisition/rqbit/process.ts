@@ -1,9 +1,10 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import { locateRqbit } from "../locate-rqbit.ts";
 import { RqbitClient, redactRqbitText } from "./client.ts";
+import { spawnInWindowsJob, terminateWindowsJobChild } from "../../shared/windows-job.ts";
 
 /**
  * Lazy-spawned lifecycle manager for the bundled `rqbit` binary (`v9.1.0`, Apache-2.0).
@@ -245,11 +246,10 @@ export class RqbitProcess {
       throw Object.assign(new Error("rqbit start aborted by stop()"), { code: "ENGINE_STOPPED" });
     }
     this.outputTail = "";
-    const child = spawn(binary, args, {
+    const child = spawnInWindowsJob(binary, args, {
       cwd: settings.defaultOutputDir,
       env,
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
+      windowsJob: true,
     });
     this.child = child;
 
@@ -359,9 +359,9 @@ export class RqbitProcess {
         resolve();
       };
       child.once("exit", finish);
-      try { child.kill(); } catch { finish(); return; }
+      try { terminateWindowsJobChild(child); } catch { finish(); return; }
       const killTimer = setTimeout(() => {
-        try { child.kill("SIGKILL"); } catch { /* already gone */ }
+        try { terminateWindowsJobChild(child, "SIGKILL"); } catch { /* already gone */ }
         finish();
       }, 3_000);
       killTimer.unref?.();
@@ -396,7 +396,7 @@ export class RqbitProcess {
     const child = this.child;
     this.child = null;
     if (child && child.exitCode === null && child.signalCode === null) {
-      try { child.kill(); } catch { /* already gone */ }
+      try { terminateWindowsJobChild(child, "SIGKILL"); } catch { /* already gone */ }
     }
   }
 }

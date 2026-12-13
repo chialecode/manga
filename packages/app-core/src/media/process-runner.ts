@@ -1,7 +1,8 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import os from "node:os";
 import { MangaError } from "@manga/contracts";
 import { errorMessage } from "../shared/utils.ts";
+import { spawnInWindowsJob, terminateWindowsJobChild } from "../shared/windows-job.ts";
 
 export type ToolRun = {
   code: number | null;
@@ -28,6 +29,8 @@ export type ToolRunOptions = {
   onSpawn?: (pid: number | undefined) => void;
   /** Background work (a probe nobody is waiting for, a cover) runs below normal priority so it does not compete with what the user is doing. */
   lowPriority?: boolean;
+  /** Attach the child atomically to a Windows Per-Child Job Object (`KILL_ON_JOB_CLOSE`) on win32. */
+  windowsJob?: boolean;
 };
 
 const DEFAULT_TIMEOUT = 120_000;
@@ -71,9 +74,12 @@ export function runTool(file: string, args: string[], options: ToolRunOptions = 
       return;
     }
     const started = Date.now();
-    let child;
+    let child: ChildProcess;
+    const useWindowsJob = process.platform === "win32" && options.windowsJob === true;
     try {
-      child = spawn(file, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"], cwd: options.cwd });
+      child = useWindowsJob
+        ? spawnInWindowsJob(file, args, { cwd: options.cwd, windowsJob: true })
+        : spawn(file, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"], cwd: options.cwd });
     } catch (error) {
       reject(new MangaError("CAPABILITY_UNAVAILABLE", `tool could not be started: ${redactToolText(errorMessage(error), options.redact)}`));
       return;
@@ -91,7 +97,8 @@ export function runTool(file: string, args: string[], options: ToolRunOptions = 
     const stop = (reason: NonNullable<ToolRun["killed"]>) => {
       if (killed) return;
       killed = reason;
-      child.kill("SIGKILL");
+      if (useWindowsJob) terminateWindowsJobChild(child, "SIGKILL");
+      else child.kill("SIGKILL");
     };
     const timer = setTimeout(() => stop("timeout"), timeoutMs);
     const onAbort = () => stop("cancelled");
@@ -103,7 +110,7 @@ export function runTool(file: string, args: string[], options: ToolRunOptions = 
         stop("cancelled");
       }
     };
-    child.stdout.on("data", (chunk: Buffer) => {
+    child.stdout?.on("data", (chunk: Buffer) => {
       if (options.onStdoutLine) {
         lineBuffer += chunk.toString("utf8");
         let at = lineBuffer.indexOf("\n");
@@ -122,7 +129,7 @@ export function runTool(file: string, args: string[], options: ToolRunOptions = 
       if (outBytes > maxStdout) { stop("output-limit"); return; }
       out.push(chunk);
     });
-    child.stderr.on("data", (chunk: Buffer) => {
+    child.stderr?.on("data", (chunk: Buffer) => {
       err += chunk.toString("utf8");
       if (err.length > maxStderr) err = err.slice(err.length - maxStderr);
     });

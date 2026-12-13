@@ -5,9 +5,14 @@ import os from "node:os";
 import { currentStage, loadGate, optionalSamplesMissing, repoRoot, runDir, stageFingerprints } from "./lib.mjs";
 import { writeReport } from "./report.mjs";
 import { loadManifest } from "../samples/media-manifest.mjs";
+import { sanitizeTerminalJson } from "../terminal-sanitize.mjs";
 
 /** Node self-tests executed alongside Vitest by `stage test` and matched by name in gate.json. */
-export const STAGE_SELF_TESTS = ["scripts/stage-report.test.mjs", "scripts/check-docs.test.mjs"];
+export const STAGE_SELF_TESTS = [
+  "scripts/stage-report.test.mjs",
+  "scripts/check-docs.test.mjs",
+  "scripts/stage/breakaway-fallback.test.mjs",
+];
 
 /** A new attempt supersedes the old result immediately, including when the test process exits before writing its report. */
 export function beginTestEvidence(evidence, fields) {
@@ -50,7 +55,7 @@ export function runStageTest({ withReport = false, ci = process.argv.includes("-
   const reporterFile = path.join(scratch, "vitest.json");
   // Stage evidence runs every test: the large files on, and never the CI switch that skips tests needing the media tools.
   // The global setup and its workers all live under this attempt's root. Keep it on failure; delete it after a successful run.
-  const env = { ...process.env, MANGA_LARGE_FILES: "1", MANGA_KEEP_TEST_TMP: "1", TMP: scratch, TEMP: scratch, TMPDIR: scratch };
+  const env = { ...process.env, MANGA_QUIET: "1", MANGA_LARGE_FILES: "1", MANGA_KEEP_TEST_TMP: "1", TMP: scratch, TEMP: scratch, TMPDIR: scratch };
   delete env.MANGA_MEDIA_PREREQUISITES;
   const result = spawnSync(process.execPath, [vitest, "run", "--config", "vitest.config.ts", "--reporter=default", "--reporter=json", `--outputFile.json=${reporterFile}`], {
     cwd: root,
@@ -127,15 +132,15 @@ export function runStageTest({ withReport = false, ci = process.argv.includes("-
     cases,
   }, null, 2)}\n`);
   if (!attemptPassed) {
-    console.error(JSON.stringify(stageTestFailure({ vitestExit: result.status, vitestSuccess: vitestReport.success, executed, selfTests, cases, accepted, tempDirs }), null, 2));
+    console.error(sanitizeTerminalJson(stageTestFailure({ vitestExit: result.status, vitestSuccess: vitestReport.success, executed, selfTests, cases, accepted, tempDirs }), 2));
     return 1;
   }
   if (tempDirs.left > 0) {
-    console.error(JSON.stringify({ status: "failed", check: "stage-test", reason: "temporary directories left behind", count: leftovers.length, ...tempDirs }));
+    console.error(sanitizeTerminalJson({ status: "failed", check: "stage-test", reason: "temporary directories left behind", count: leftovers.length, ...tempDirs }));
     return 1;
   }
   if (withReport) return runStageReport();
-  console.log(JSON.stringify({ status: "passed", check: "stage-test", evidence: path.relative(root, evidence).replaceAll("\\", "/"), productAcceptance: "not-run" }));
+  console.log(sanitizeTerminalJson({ status: "passed", check: "stage-test", evidence: path.relative(root, evidence).replaceAll("\\", "/"), productAcceptance: "not-run" }));
   return 0;
 }
 
@@ -179,9 +184,9 @@ export function runStageReport() {
   const evidence = runDir();
   const report = writeReport(evidence, stageFingerprints(repoRoot, config), config);
   if (!report.engineeringReviewable) {
-    console.error(JSON.stringify({ status: "failed", check: "stage-report", errors: report.errors }, null, 2));
+    console.error(sanitizeTerminalJson({ status: "failed", check: "stage-report", errors: report.errors }, 2));
     return 1;
   }
-  console.log(JSON.stringify({ status: "passed", check: "stage-report", evidence: path.relative(repoRoot, evidence).replaceAll("\\", "/"), productAcceptance: "not-run" }));
+  console.log(sanitizeTerminalJson({ status: "passed", check: "stage-report", evidence: path.relative(repoRoot, evidence).replaceAll("\\", "/"), productAcceptance: "not-run" }));
   return 0;
 }

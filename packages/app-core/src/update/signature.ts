@@ -1,4 +1,4 @@
-import { createHash, createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, sign, timingSafeEqual, verify } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -16,6 +16,74 @@ export { rawPublicKey };
 export const RELEASE_UPDATE_PUBLIC_KEYS: ReadonlyArray<{ publicKey: string; label: string }> = [
   { publicKey: "/QcvJ88lzHM5/JLVgAfn12mVRJrWBwR0vJVXwkyQY1Y=", label: "MANGA Release Update" },
 ];
+
+export const ReleaseSigningKeyEntrySchema = z.object({
+  label: z.string().min(1),
+  algorithm: z.literal("ed25519"),
+  publicKey: z.string().min(1),
+  spkiDerBase64: z.string().min(1),
+  keyId: z.string().regex(/^[0-9a-f]{16}$/),
+}).strict();
+
+export const ReleaseSigningKeysManifestSchema = z.object({
+  format: z.literal("manga.release-signing-keys.v1"),
+  updateKeys: z.array(ReleaseSigningKeyEntrySchema).min(1),
+  firstPartyPluginKeys: z.array(ReleaseSigningKeyEntrySchema).min(1),
+}).strict();
+
+export type PublicKeyParityEntry = z.infer<typeof ReleaseSigningKeyEntrySchema>;
+export type ReleaseSigningKeysManifest = z.infer<typeof ReleaseSigningKeysManifestSchema>;
+
+/**
+ * Verify byte-for-byte parity between compiled-in Ed25519 public keys and the repository's
+ * checked-in key manifest (`release-keys/release-signing-keys.json`): raw 32-byte key material,
+ * SubjectPublicKeyInfo DER encoding, 16-hex `keyId`, and label must all match exactly.
+ */
+export function verifyPublicKeyParity(
+  compiledIn: ReadonlyArray<{ publicKey: string; label: string }>,
+  declared: ReadonlyArray<PublicKeyParityEntry>,
+): { ok: true; keyIds: string[] } | { ok: false; errors: string[] } {
+  const errors: string[] = [];
+  const keyIds: string[] = [];
+  if (compiledIn.length !== declared.length) {
+    errors.push(`key count mismatch: compiled-in has ${compiledIn.length}, manifest has ${declared.length}`);
+  }
+  const count = Math.min(compiledIn.length, declared.length);
+  for (let i = 0; i < count; i += 1) {
+    const built = compiledIn[i]!;
+    const file = declared[i]!;
+    if (built.label !== file.label) {
+      errors.push(`key[${i}] label mismatch: compiled-in "${built.label}" vs manifest "${file.label}"`);
+    }
+    let parsedBuilt: ReturnType<typeof publicKeyFromBase64>;
+    let parsedFile: ReturnType<typeof publicKeyFromBase64>;
+    try {
+      parsedBuilt = publicKeyFromBase64(built.publicKey);
+    } catch (error) {
+      errors.push(`key[${i}] compiled-in publicKey invalid: ${error instanceof Error ? error.message : String(error)}`);
+      continue;
+    }
+    try {
+      parsedFile = publicKeyFromBase64(file.publicKey);
+    } catch (error) {
+      errors.push(`key[${i}] manifest publicKey invalid: ${error instanceof Error ? error.message : String(error)}`);
+      continue;
+    }
+    if (parsedBuilt.raw.length !== parsedFile.raw.length || !timingSafeEqual(parsedBuilt.raw, parsedFile.raw)) {
+      errors.push(`key[${i}] raw 32-byte Ed25519 key mismatch`);
+    }
+    const builtSpki = parsedBuilt.key.export({ type: "spki", format: "der" });
+    const fileSpki = Buffer.from(file.spkiDerBase64.trim(), "base64");
+    if (fileSpki.toString("base64") !== file.spkiDerBase64.trim() || builtSpki.length !== fileSpki.length || !timingSafeEqual(builtSpki, fileSpki)) {
+      errors.push(`key[${i}] SPKI DER byte mismatch`);
+    }
+    if (parsedBuilt.keyId !== file.keyId) {
+      errors.push(`key[${i}] keyId mismatch: compiled-in "${parsedBuilt.keyId}" vs manifest "${file.keyId}"`);
+    }
+    keyIds.push(parsedBuilt.keyId);
+  }
+  return errors.length === 0 ? { ok: true, keyIds } : { ok: false, errors };
+}
 
 export const UPDATE_SIGNATURE_FORMAT = "manga.update.signature.v1";
 

@@ -24,6 +24,8 @@ export type PointerBody = {
 };
 
 export const RELOCATION_MARKER = "RELOCATED.json";
+/** Marker file beside the executable that activates portable mode (all data stays in `<dir>/data`, bypassing `%LOCALAPPDATA%`). */
+export const PORTABLE_MARKER_FILE = ".manga-portable";
 
 export type LaunchRequest = {
   channel?: Channel;
@@ -31,6 +33,12 @@ export type LaunchRequest = {
   testIdentity?: boolean;
   profileRoot?: string;
   pointerPath?: string;
+  /** Directory checked for `.manga-portable` (packaged desktop builds pass `path.dirname(process.execPath)`). */
+  portableSearchDir?: string;
+  /** Explicit source-tree sandbox root (Tier 3, below `.manga-portable` and above `%LOCALAPPDATA%`). */
+  sourceSandboxRoot?: string;
+  /** Working directory fallback for `MANGA_ISOLATED=1` when `sourceSandboxRoot` is not explicitly passed. */
+  cwd?: string;
   /** The system's registered Documents folder (the main process asks Electron before it starts); else `MANGA_DOCUMENTS_DIR`, else `~/Documents`. */
   documentsDir?: string;
   /** The system's registered Downloads folder; else `MANGA_DOWNLOADS_DIR`, else `~/Downloads`. */
@@ -325,6 +333,32 @@ export function upgradeLegacyLocation(options: { channel: Channel; documentsRoot
   return { ...base, state: "migrated", files, bytes, carried, marked };
 }
 
+/**
+ * Detect portable mode from a `.manga-portable` marker file in `searchDir`.
+ * Requires a regular non-symlink file inside a non-reparse directory; rejects directories, symlinks, and junctions.
+ * When active, returns `<searchDir>/data` as the self-contained profile root bypassing `%LOCALAPPDATA%`, Documents, and Downloads.
+ */
+export function detectPortableRoot(searchDir?: string): string | null {
+  if (!searchDir) return null;
+  const resolvedDir = path.resolve(searchDir);
+  if (isReparsePath(resolvedDir)) return null;
+  const marker = path.join(resolvedDir, PORTABLE_MARKER_FILE);
+  try {
+    const stat = fs.lstatSync(marker);
+    if (stat.isSymbolicLink() || !stat.isFile()) return null;
+  } catch {
+    return null;
+  }
+  const dataDir = path.join(resolvedDir, "data");
+  try {
+    const dataStat = fs.lstatSync(dataDir);
+    if (dataStat.isSymbolicLink() || !dataStat.isDirectory()) return null;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return null;
+  }
+  return dataDir;
+}
+
 export function resolveLaunchLayout(request: LaunchRequest & { crashAt?: string } = {}): LocationLayout {
   const channel = request.channel ?? defaultChannel(request.packaged);
   const testIdentity = request.testIdentity ?? (process.env.MANGA_TEST_IDENTITY === "1");
@@ -335,18 +369,35 @@ export function resolveLaunchLayout(request: LaunchRequest & { crashAt?: string 
   const downloadsRoot = resolveDownloadsDir(request.downloadsDir);
   const localAppData = resolveLocalAppData(request.localAppDataDir);
   const bases = [documentsRoot, downloadsRoot];
-  if (channel !== "test") {
+  // 4-tier profile root priority:
+  // 1. Explicit override (`request.profileRoot` / `MANGA_PROFILE_ROOT`)
+  // 2. Portable marker (`.manga-portable` beside executable -> `<dir>/data`, bypassing `%LOCALAPPDATA%`)
+  // 3. Source-tree sandbox (`request.sourceSandboxRoot` or unpackaged `MANGA_ISOLATED=1`)
+  // 4. System channel default (`%LOCALAPPDATA%\manga*`, split with Documents & Downloads)
+  const explicitRoot = request.profileRoot ?? process.env.MANGA_PROFILE_ROOT;
+  const portableSearchDir = request.portableSearchDir ?? (request.packaged ? path.dirname(process.execPath) : undefined);
+  const portableRoot = !explicitRoot && channel !== "test" ? detectPortableRoot(portableSearchDir) : null;
+  const isolatedRoot = !explicitRoot && !portableRoot && channel !== "test" && !request.packaged
+    ? (request.sourceSandboxRoot
+        ? path.resolve(request.sourceSandboxRoot)
+        : process.env.MANGA_ISOLATED === "1"
+          ? path.join(path.resolve(request.cwd ?? process.cwd()), ".manga-isolated")
+          : null)
+    : null;
+  const selfContainedRoot = portableRoot ?? isolatedRoot;
+  const pinnedRoot = explicitRoot ?? selfContainedRoot ?? undefined;
+  if (channel !== "test" && !selfContainedRoot) {
     if (!testIdentity) lowercaseOnDisk(path.join(documentsRoot, "manga"));
     lowercaseOnDisk(defaultFilesRoot(documentsRoot, channel, testIdentity));
     lowercaseOnDisk(defaultDownloadsDir(downloadsRoot, channel, testIdentity));
   }
   const appRoot = defaultAppRoot(localAppData, channel, testIdentity);
-  const explicitRoot = request.profileRoot ?? process.env.MANGA_PROFILE_ROOT;
   const explicitPointer = request.pointerPath ?? process.env.MANGA_POINTER_FILE;
-  let pointerPath = explicitPointer ?? defaultPointerPath(localAppData, channel, testIdentity);
-  // The first start after the split: an old profile and no new pointer. Test identities never touch the user's real legacy location.
+  let pointerPath = explicitPointer
+    ?? (selfContainedRoot ? path.join(selfContainedRoot, "launcher", "pointer.json") : defaultPointerPath(localAppData, channel, testIdentity));
+  // The first start after the split: an old profile and no new pointer. Test identities and portable/isolated roots never touch the user's real legacy location.
   let upgrade: LocationUpgradeResult | undefined;
-  if (!explicitRoot && !explicitPointer && channel !== "test" && !testIdentity && !fs.existsSync(pointerPath)) {
+  if (!pinnedRoot && !explicitPointer && channel !== "test" && !testIdentity && !fs.existsSync(pointerPath)) {
     upgrade = upgradeLegacyLocation({ channel, documentsRoot, downloadsRoot, appRoot, pointerPath, crashAt: request.crashAt });
     // A failed move keeps the old place working for this start, through its own pointer; the next start tries again.
     if (upgrade?.state === "failed") pointerPath = upgrade.legacyPointerPath;
@@ -354,13 +405,13 @@ export function resolveLaunchLayout(request: LaunchRequest & { crashAt?: string 
   const followed = resolvePointerChain(pointerPath);
   pointerPath = followed.pointerPath;
   const resolvedPointer = followed.pointer;
-  let defaultRoot = explicitRoot
+  let defaultRoot = pinnedRoot
     ?? (resolvedPointer?.profileRoot ? lowercaseMangaPath(resolvedPointer.profileRoot, bases) : upgrade?.state === "failed" ? upgrade.from : appRoot);
   const admitted = authoritativeRoot(defaultRoot);
   defaultRoot = admitted.root;
   // The default application root splits the profile: the person's files go to the Documents folder and downloads to the Downloads folder. A root the
-  // person chose (or a test's isolated root) keeps every partition under it, as before.
-  const split = !explicitRoot && comparablePath(defaultRoot) === comparablePath(appRoot);
+  // person chose (or a portable/isolated/test root) keeps every partition under it, as before.
+  const split = !pinnedRoot && comparablePath(defaultRoot) === comparablePath(appRoot);
   const filesRoot = split ? defaultFilesRoot(documentsRoot, channel, testIdentity) : defaultRoot;
   const downloads = split ? defaultDownloadsDir(downloadsRoot, channel, testIdentity) : path.join(defaultRoot, "downloads");
   const overrides: Partial<Record<LocationPartition, string>> = {};

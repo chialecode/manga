@@ -13,16 +13,17 @@ export const POPOUTS_INACTIVE_ARG = "--manga-popouts-inactive";
 
 /**
  * Whether tool windows must open without taking focus: true under smoke walks (`--manga-smoke`), hidden test runs
- * (`MANGA_WINDOW_HIDDEN=1`), the test channel (`channel === "test"`), or the test installation identities
+ * (`MANGA_WINDOW_HIDDEN=1`), quiet mode (`MANGA_QUIET=1`), the test channel (`channel === "test"`), or the test installation identities
  * (`MANGA Test` / `MANGA Dev Test`). Normal user sessions (`MANGA` / `MANGA Dev`) return false.
  */
 export function popoutsStayInactive(input: {
   smoke?: boolean;
   hideWindow?: boolean;
+  quiet?: boolean;
   testIdentity?: boolean;
   channel?: string;
 }): boolean {
-  return Boolean(input.smoke || input.hideWindow || input.testIdentity || input.channel === "test");
+  return Boolean(input.smoke || input.hideWindow || input.quiet || input.testIdentity || input.channel === "test");
 }
 
 /** The size a popout opens at the first time, and the least it can be made. */

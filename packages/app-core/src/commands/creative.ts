@@ -8,12 +8,13 @@ import { importProjectPackage, previewProjectPackage, writeProjectPackage } from
 import { listRoughcutCandidates, type RoughcutCandidatesInput } from "../creative/roughcut-candidates.ts";
 import { writeExportFile } from "../creative/export-file.ts";
 import { readShell } from "../reading-service.ts";
+import { isOfflinePrivacyLockError } from "../net/offline-lock.ts";
 import type { MangaProductApp, CreativeReg } from "../product-app.ts";
 import { webSearch } from "../providers/web-search.ts";
 import { classifyCloudFetchUrl, fetchWithDeepSeek, hasAvailableFetchService } from "../providers/web-fetch.ts";
 
 /** What these commands use of the application. */
-export type CreativeHost = Pick<MangaProductApp, "acquisition" | "acquisitionSources" | "agentAccess" | "assertWritable" | "closed" | "drafts" | "embeds" | "grantOf" | "grants" | "mindmaps" | "notify" | "pluginRuntime" | "plugins" | "projects" | "proposals" | "providers" | "requireModule" | "research" | "resolvePath" | "resolvePathFor" | "roughcuts" | "runtime" | "semantic" | "store" | "uiFacets" | "vault" | "whiteboards">;
+export type CreativeHost = Pick<MangaProductApp, "acquisition" | "acquisitionSources" | "agentAccess" | "assertWritable" | "closed" | "drafts" | "embeds" | "grantOf" | "grants" | "mindmaps" | "notify" | "offlineLock" | "pluginRuntime" | "plugins" | "projects" | "proposals" | "providers" | "requireModule" | "research" | "resolvePath" | "resolvePathFor" | "roughcuts" | "runtime" | "semantic" | "store" | "uiFacets" | "vault" | "whiteboards">;
 
 export function projectsModule(app: CreativeHost): MangaModule {
   const moduleId = "manga.projects";
@@ -596,7 +597,7 @@ export function researchModule(app: CreativeHost): MangaModule {
               return { ...saved, source: "deepseek_fetch" as const, ...(fetched.site ? { site: fetched.site } : {}), ...(fetched.siteIcon ? { siteIcon: fetched.siteIcon } : {}) };
             }
           } catch (error) {
-            if (signal.aborted || (error instanceof MangaError && (error.code === "CANCELLED" || error.code === "VALIDATION_ERROR"))) throw error;
+            if (isOfflinePrivacyLockError(error) || signal.aborted || (error instanceof MangaError && (error.code === "CANCELLED" || error.code === "VALIDATION_ERROR"))) throw error;
             // Fall back cleanly to the local Readability fetcher (where NetworkBroker enforces allowPrivate / DNS checks).
           }
         }

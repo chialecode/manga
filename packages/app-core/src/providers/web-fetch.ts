@@ -61,10 +61,12 @@ export function hasAvailableFetchService(app: WebFetchHost): boolean {
  */
 export async function fetchWithDeepSeek(
   app: WebFetchHost,
-  input: { url: string; connectionId?: string; runId?: string; task?: string },
+  input: { url: string; connectionId?: string; runId?: string; task?: string; lookup?: (host: string) => Promise<string[]> },
   signal: AbortSignal,
 ): Promise<WebFetchResult> {
   const target = classifyCloudFetchUrl(input.url);
+  // Enforce transport-layer offline privacy lock BEFORE DNS lookup or provider access (0 DNS queries, 0 bytes).
+  app.offlineLock?.assertAllowed(target.url.toString(), "web-fetch");
   if (target.privateOrLocal) {
     throw new MangaError("PATH_ESCAPE", "that address leads to this computer or its local network, which a cloud fetch service cannot fetch", {
       details: { reason: "private", host: target.host },
@@ -73,7 +75,7 @@ export async function fetchWithDeepSeek(
   if (!net.isIP(target.host)) {
     let addresses: string[] = [];
     try {
-      addresses = await defaultLookup(target.host);
+      addresses = await (input.lookup ?? defaultLookup)(target.host);
     } catch {
       // Unresolvable locally may still be reachable via the cloud provider or system proxy.
       addresses = [];

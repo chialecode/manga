@@ -14,6 +14,7 @@ import { readAgentSettings, readConversationChoice } from "../agent-settings.ts"
 import { failureOf } from "../model-probe.ts";
 import type { MangaProductApp } from "../product-app.ts";
 import { readCredential, saveCredential } from "../credentials.ts";
+import { createOfflineGuardedFetch, isOfflinePrivacyLockError } from "../net/offline-lock.ts";
 import {
   dialectOf,
   narrowProfileByProvider,
@@ -102,9 +103,15 @@ export async function discoverModels(app: ProvidersHost, envelope: CommandEnvelo
   if (entry.file.discovery !== "openai-models") return { ok: true as const, verified: false, models: catalog };
   const tracked = app.providers.track(entry.ref, signal);
   try {
+    const modelsUrl = joinApiPath(entry.baseUrl, "/models");
+    app.offlineLock.assertAllowed(modelsUrl, "provider-discovery");
     await app.providers.checkAddress(entry, entry.baseUrl);
-    const response = await fetch(joinApiPath(entry.baseUrl, "/models"), { headers: { authorization: `Bearer ${key}`, accept: "application/json" }, redirect: "error", signal: AbortSignal.any([tracked.signal, AbortSignal.timeout(15_000)]) })
-      .catch((error) => { throw networkError(error, signal); });
+    const fetchIt = createOfflineGuardedFetch((url, init) => fetch(url, init as RequestInit), app.offlineLock);
+    const response = await fetchIt(modelsUrl, { headers: { authorization: `Bearer ${key}`, accept: "application/json" }, redirect: "error", signal: AbortSignal.any([tracked.signal, AbortSignal.timeout(15_000)]) })
+      .catch((error) => {
+        if (isOfflinePrivacyLockError(error)) throw error;
+        throw networkError(error, signal);
+      });
     if (!response.ok) throw mapHttpError(response.status, await response.text().catch(() => ""));
     const body = await response.json().catch(() => ({})) as { data?: unknown };
     const listed = Array.isArray(body.data) ? body.data.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object" && typeof (item as { id?: unknown }).id === "string") : [];
@@ -131,6 +138,7 @@ export async function discoverModels(app: ProvidersHost, envelope: CommandEnvelo
     for (const model of catalog) if (!models.some((item) => item.id === model.id)) models.push({ ...model, listed: false, suggested: false });
     return { ok: true as const, verified: true, models };
   } catch (error) {
+    if (isOfflinePrivacyLockError(error)) throw error;
     if (signal.aborted) throw new MangaError("CANCELLED", "request cancelled", { retryable: true });
     if (error instanceof MangaError && error.code === "PROVIDER_UNAVAILABLE" && (error.details as { reason?: string } | undefined)?.reason === "plugin_disabled") throw error;
     return { ok: false as const, verified: false, failure: failureOf(error), models: catalog };
@@ -452,6 +460,7 @@ export async function providerBalance(
     }
     const tracked = app.providers.track(entry.ref, signal);
     try {
+      app.offlineLock.assertAllowed(entry.baseUrl, "provider-balance");
       await app.providers.checkAddress(entry, entry.baseUrl);
       const balance = await fetchDeepSeekBalance({
         baseUrl: entry.baseUrl,
@@ -466,6 +475,7 @@ export async function providerBalance(
         balances: balance.balances,
       });
     } catch (error) {
+      if (isOfflinePrivacyLockError(error)) throw error;
       if (signal.aborted) throw new MangaError("CANCELLED", "request cancelled", { retryable: true });
       if (input.accountId && error instanceof MangaError && (error.details as { reason?: string } | undefined)?.reason === "plugin_disabled") throw error;
       results.push({

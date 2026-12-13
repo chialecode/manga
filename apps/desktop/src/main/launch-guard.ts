@@ -279,6 +279,7 @@ export type BootstrapStartOutcome =
 export function evaluateBootstrapStart(input: {
   packaged: boolean;
   resourcesPath: string;
+  portableSearchDir?: string;
   argv?: readonly string[];
   env?: NodeJS.ProcessEnv;
   now?: Date;
@@ -300,7 +301,7 @@ export function evaluateBootstrapStart(input: {
   if (!version) {
     return { mode: "full", guarded: null, attemptFile: null, failOnPurpose: false };
   }
-  const paths = guardPaths(appRootOf(info, env));
+  const paths = guardPaths(appRootOf(info, env, { portableSearchDir: input.portableSearchDir, packaged: input.packaged }));
   let decision: LaunchDecision;
   try {
     decision = beginLaunch(paths, version, input.now);

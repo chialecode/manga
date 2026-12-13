@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, Tray } from "electron";
 import fs from "node:fs";
 import path from "node:path";
-import { MangaProductApp, ElectronSafeStorageVault, FIRST_PARTY_KEYS, resolveLaunchLayout, persistPointer, readBuildInfo, readBuildInfoIfPresent } from "@manga/app-core";
+import { MangaProductApp, ElectronSafeStorageVault, FIRST_PARTY_KEYS, OfflinePrivacyLock, resolveLaunchLayout, persistPointer, readBuildInfo, readBuildInfoIfPresent } from "@manga/app-core";
 import { createId, MangaError } from "@manga/contracts";
 import { parseWindowAction, productWindow, windowControlsDrawn, type WindowState } from "./window-options.ts";
 import { resolveAppIconPath, resolveRendererUrl } from "./window-assets.ts";
@@ -19,6 +19,7 @@ import { utilitySpawner } from "./plugin-process.ts";
 import { AsrService } from "./asr-service.ts";
 import { launchSucceeded } from "./launch-guard.ts";
 import { appRootOf, channelInfoOf, lightDirsOf } from "./launch-paths.ts";
+import { shouldHideWindow, shouldMuteAudio, shouldSuppressDialogs } from "./quiet-mode.ts";
 import { askLightToQuit, LIGHT_QUIT_WAIT_MS } from "./light-runtime.ts";
 import { startUpdateInstaller } from "./detached-installer.ts";
 import { createQuitForUpdateController, signalQuitForUpdateAndExit } from "./quit-for-update.ts";
@@ -45,6 +46,8 @@ if (smoke) {
   app.commandLine.appendSwitch("disable-renderer-backgrounding");
   app.commandLine.appendSwitch("disable-background-timer-throttling");
   app.commandLine.appendSwitch("mute-audio");
+} else if (shouldMuteAudio({ smoke })) {
+  app.commandLine.appendSwitch("mute-audio");
 }
 // The recording and dictation smoke/bench phases use Chromium's fake capture device for a synthetic speech clip.
 if (smoke && process.env.MANGA_SMOKE_AUDIO && (process.env.MANGA_SMOKE_PHASE === "voice" || process.env.MANGA_SMOKE_PHASE === "dictation" || process.env.MANGA_SMOKE_PHASE === "bench-dictation" || process.env.MANGA_SMOKE_PHASE === "deepseek")) {
@@ -69,10 +72,12 @@ function systemFolder(name: "documents" | "downloads", variable: string): string
   try { return app.getPath(name); } catch { return undefined; }
 }
 
+const portableSearchDir = app.isPackaged ? path.dirname(process.execPath) : undefined;
 const channelInfo = channelInfoOf({ resourcesPath: process.resourcesPath, packaged: app.isPackaged });
 const layout = resolveLaunchLayout({
   packaged: app.isPackaged,
   profileRoot: process.env.MANGA_PROFILE_ROOT,
+  portableSearchDir,
   channel: channelInfo.channel,
   testIdentity: channelInfo.testIdentity,
   documentsDir: systemFolder("documents", "MANGA_DOCUMENTS_DIR"),
@@ -111,7 +116,7 @@ let appService: MangaProductApp | undefined;
 const asrService = new AsrService({ resourcesPath: process.resourcesPath });
 let ownerGrant: string | undefined;
 const actor = { kind: "user" as const, id: "desktop-user" };
-const hideWindow = smoke || process.env.MANGA_WINDOW_HIDDEN === "1";
+const hideWindow = shouldHideWindow({ smoke });
 const inactivePopouts = popoutsStayInactive({
   smoke,
   hideWindow,
@@ -221,7 +226,7 @@ if (layout.writable) {
 }
 
 function lightRuntimeDir(): string {
-  return lightDirsOf(appRootOf(channelInfo)).runtime;
+  return lightDirsOf(appRootOf(channelInfo, process.env, { portableSearchDir, packaged: app.isPackaged })).runtime;
 }
 
 function lightOpenRunning(error: unknown): boolean {
@@ -291,6 +296,7 @@ function assertCaller(event: Electron.IpcMainInvokeEvent): void {
 
 async function bootService(): Promise<void> {
   if (!layout.writable) return;
+  const offlineLock = new OfflinePrivacyLock();
   appService = new MangaProductApp({
     layout,
     channel: layout.channel,
@@ -304,7 +310,8 @@ async function bootService(): Promise<void> {
     resourcesPath: process.resourcesPath,
     localAsr: asrService,
     ...(smoke && process.env.MANGA_SMOKE_ALLOW_LOOPBACK_MODEL === "1" ? { asrModels: { allowLoopbackHttp: true } } : {}),
-    netFetch: createNetFetch(net),
+    offlineLock,
+    netFetch: createNetFetch(net, { offlineLock }),
     plugins: {
       spawn: utilitySpawner,
       bundledDir: app.isPackaged ? path.join(process.resourcesPath, "plugins") : process.env.MANGA_PLUGINS_DIR || path.join(process.resourcesPath, "plugins"),
@@ -395,7 +402,11 @@ if (!quitForUpdateFlag) void app.whenReady().then(async () => {
     if (smoke) {
       fs.mkdirSync(layout.partitions.logs, { recursive: true });
       fs.writeFileSync(path.join(layout.partitions.logs, `smoke-${process.env.MANGA_SMOKE_PHASE ?? "initial"}.json`), `${JSON.stringify({ status: "failed", error: message, missingAssets: missing }, null, 2)}\n`);
-    } else dialog.showErrorBox("MANGA", message);
+    } else if (!shouldSuppressDialogs({ smoke })) {
+      dialog.showErrorBox("MANGA", message);
+    } else {
+      console.error(message);
+    }
     app.exit(1);
     return;
   }
@@ -598,7 +609,9 @@ if (!quitForUpdateFlag) void app.whenReady().then(async () => {
         if (!closing.isDestroyed()) {
           if (!hideWindow) closing.setSkipTaskbar(false);
           closing.setEnabled(true);
-          await dialog.showMessageBox(closing, { type: "error", title: "无法准备更新", message: error instanceof Error ? error.message : "更新前保存或备份失败，已保留当前版本" });
+          if (!shouldSuppressDialogs({ smoke })) {
+            await dialog.showMessageBox(closing, { type: "error", title: "无法准备更新", message: error instanceof Error ? error.message : "更新前保存或备份失败，已保留当前版本" });
+          }
         }
       }
     })();

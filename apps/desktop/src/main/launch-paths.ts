@@ -11,8 +11,45 @@ import path from "node:path";
 export type LaunchChannel = "release" | "development" | "test";
 export type ChannelInfo = { channel: LaunchChannel; testIdentity: boolean };
 
+export const PORTABLE_MARKER_FILE = ".manga-portable";
+
 const CHANNELS: readonly LaunchChannel[] = ["release", "development", "test"];
 const APP_FOLDER: Record<LaunchChannel, string> = { release: "manga", development: "manga-dev", test: "manga-test" };
+
+function isReparsePathNode(target: string): boolean {
+  const resolved = path.resolve(target);
+  if (!fs.existsSync(resolved)) return false;
+  for (let current = resolved; ; current = path.dirname(current)) {
+    try {
+      if (fs.lstatSync(current).isSymbolicLink()) return true;
+    } catch {
+      return true;
+    }
+    if (path.dirname(current) === current) return false;
+  }
+}
+
+/** Node-only mirror of `detectPortableRoot`: returns `<searchDir>/data` when `<searchDir>/.manga-portable` is a regular non-symlink file and `data` (if present) is a real non-symlink directory. */
+export function detectPortableAppRoot(searchDir?: string): string | null {
+  if (!searchDir) return null;
+  const resolvedDir = path.resolve(searchDir);
+  if (isReparsePathNode(resolvedDir)) return null;
+  const marker = path.join(resolvedDir, PORTABLE_MARKER_FILE);
+  try {
+    const stat = fs.lstatSync(marker);
+    if (stat.isSymbolicLink() || !stat.isFile()) return null;
+  } catch {
+    return null;
+  }
+  const dataDir = path.join(resolvedDir, "data");
+  try {
+    const dataStat = fs.lstatSync(dataDir);
+    if (dataStat.isSymbolicLink() || !dataStat.isDirectory()) return null;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return null;
+  }
+  return dataDir;
+}
 
 /** The channel a package was built for (`resources/channel.json`), unless the environment names one; an unpackaged start is a development build. */
 export function channelInfoOf(input: { resourcesPath: string; packaged: boolean; env?: NodeJS.ProcessEnv }): ChannelInfo {
@@ -36,9 +73,24 @@ export function localAppData(env: NodeJS.ProcessEnv = process.env): string {
   return env.LOCALAPPDATA ? path.resolve(env.LOCALAPPDATA) : path.join(os.homedir(), "AppData", "Local");
 }
 
-/** The application data root of a channel: what the full application calls `appRoot`. */
-export function appRootOf(info: ChannelInfo, env: NodeJS.ProcessEnv = process.env): string {
+export type AppRootOptions = {
+  portableSearchDir?: string;
+  sourceSandboxRoot?: string;
+  packaged?: boolean;
+  cwd?: string;
+};
+
+/** The application data root of a channel: matches `resolveLaunchLayout`'s 4-tier priority (`MANGA_PROFILE_ROOT` > `.manga-portable` > isolated sandbox > `%LOCALAPPDATA%`). */
+export function appRootOf(info: ChannelInfo, env: NodeJS.ProcessEnv = process.env, options: AppRootOptions = {}): string {
   if (env.MANGA_PROFILE_ROOT) return path.resolve(env.MANGA_PROFILE_ROOT);
+  if (info.channel !== "test") {
+    const portable = detectPortableAppRoot(options.portableSearchDir);
+    if (portable) return portable;
+    if (!options.packaged) {
+      if (options.sourceSandboxRoot) return path.resolve(options.sourceSandboxRoot);
+      if (env.MANGA_ISOLATED === "1") return path.join(path.resolve(options.cwd ?? process.cwd()), ".manga-isolated");
+    }
+  }
   const base = APP_FOLDER[info.channel];
   return path.join(localAppData(env), info.testIdentity && info.channel !== "test" ? `${base}-test` : base);
 }

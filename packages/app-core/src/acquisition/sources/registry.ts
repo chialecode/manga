@@ -11,6 +11,7 @@ import {
 } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import { defaultLookup, isLocalHostname, isPrivateAddress, normalizeHostname } from "../../net/address.ts";
+import { OfflinePrivacyLock } from "../../net/offline-lock.ts";
 import type { PluginService } from "../../plugins/service.ts";
 import { extractFacets } from "./facets.ts";
 import { parseHtmlTableResponse } from "./html-table.ts";
@@ -71,6 +72,8 @@ export type AcquisitionSourceRegistryOptions = {
   timeoutMs?: number;
   /** Optional programmatic/executable source adapters sharing the same host contract. */
   extraSources?: readonly AcquisitionSource[];
+  /** Transport-layer 0-Byte offline privacy lock; enforced before DNS lookup or outbound HTTP fetch. */
+  offlineLock?: OfflinePrivacyLock;
 };
 
 type StoredSourceConfigs = Record<string, { customBaseUrl?: string }>;
@@ -360,6 +363,8 @@ export class AcquisitionSourceRegistry {
     if (url.username || url.password) {
       throw new MangaError("VALIDATION_ERROR", "an address with credentials is not fetched", { details: { reason: "credentials" } });
     }
+    // Enforce transport-layer offline privacy lock BEFORE host/DNS resolution (0 DNS queries, 0 bytes).
+    (this.o.offlineLock ?? new OfflinePrivacyLock()).assertAllowed(url.toString(), "acquisition-source");
     const test = this.o.testOrigin ? new URL(this.o.testOrigin) : undefined;
     const isTest = Boolean(test && url.host === test.host);
     const hostname = url.hostname.toLowerCase();

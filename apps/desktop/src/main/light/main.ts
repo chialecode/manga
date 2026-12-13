@@ -6,6 +6,7 @@ import {
   type LightOpened, type LightPosition,
 } from "@manga/app-core/light";
 import { appRootOf, channelInfoOf, lightDirsOf, packagedVersion } from "../launch-paths.ts";
+import { isMangaQuiet, shouldMuteAudio, shouldSuppressDialogs } from "../quiet-mode.ts";
 import { answerQuitRequest, clearLightInstance, readQuitRequest, writeLightInstance } from "../light-runtime.ts";
 import { isAppPage, permissionAllowed } from "../permissions.ts";
 import { parseWindowAction, productWindow, windowControlsDrawn } from "../window-options.ts";
@@ -22,16 +23,20 @@ declare const LIGHT_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
 declare const LIGHT_WINDOW_VITE_NAME: string;
 
 const smoke = process.argv.includes("--manga-smoke");
+const quietMode = isMangaQuiet();
 if (smoke) {
   // The same as the full application's smoke windows: a covered window keeps painting, and nothing is heard.
   app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
   app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
   app.commandLine.appendSwitch("disable-renderer-backgrounding");
   app.commandLine.appendSwitch("mute-audio");
+} else if (shouldMuteAudio({ smoke })) {
+  app.commandLine.appendSwitch("mute-audio");
 }
 
+const portableSearchDir = app.isPackaged ? path.dirname(process.execPath) : undefined;
 const channel = channelInfoOf({ resourcesPath: process.resourcesPath, packaged: app.isPackaged });
-const appRoot = appRootOf(channel);
+const appRoot = appRootOf(channel, process.env, { portableSearchDir, packaged: app.isPackaged });
 const dirs = lightDirsOf(appRoot);
 const version = packagedVersion(process.resourcesPath) ?? app.getVersion();
 
@@ -233,7 +238,15 @@ function createWindow(file: string | null): LightWindow {
   window.on("moved", remember);
   window.on("maximize", remember);
   window.on("unmaximize", remember);
-  window.once("ready-to-show", () => { if (!smoke || process.env.MANGA_LIGHT_SHOW === "1") window.show(); else window.showInactive(); });
+  window.once("ready-to-show", () => {
+    if (quietMode) {
+      window.webContents.setAudioMuted(true);
+    } else if (!smoke || process.env.MANGA_LIGHT_SHOW === "1") {
+      window.show();
+    } else {
+      window.showInactive();
+    }
+  });
   // Hold normal window close briefly so any pending <500ms page-turn/seek position is flushed to positions.json before app.quit().
   window.on("close", (event) => {
     if (
@@ -299,6 +312,7 @@ function registerIpc(): void {
   ipcMain.handle("light:state", (event) => stateOf(entryOf(event)));
   ipcMain.handle("light:open-dialog", async (event) => {
     const entry = entryOf(event);
+    if (shouldSuppressDialogs({ smoke })) return stateOf(entry);
     const all = [...LIGHT_VIDEO_EXTENSIONS, ...LIGHT_COMIC_EXTENSIONS, ...LIGHT_EXTRA_EXTENSIONS, ...LIGHT_IMAGE_EXTENSIONS].map((ext) => ext.slice(1));
     const result = await dialog.showOpenDialog(entry.window, { properties: ["openFile"], filters: [{ name: "视频、漫画与图片", extensions: all }] });
     if (!result.canceled && result.filePaths[0]) await openIn(entry, result.filePaths[0]);

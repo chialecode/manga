@@ -1,6 +1,34 @@
 import type { ClientRequest, ClientRequestConstructorOptions, IncomingMessage } from "electron";
+import { MangaError } from "@manga/contracts";
 
 type FetchInit = { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal; redirect?: "follow" | "manual" | "error" };
+
+export type NetFetchGuard = {
+  assertAllowed(url: string, channel?: string): void;
+};
+
+export type CreateNetFetchOptions = {
+  /** Optional transport-layer offline lock. When omitted, respects `MANGA_OFFLINE_LOCK=1` from `env`. */
+  offlineLock?: NetFetchGuard;
+  env?: NodeJS.ProcessEnv;
+};
+
+function envOfflineLocked(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = env.MANGA_OFFLINE_LOCK?.trim().toLowerCase();
+  return raw === "1" || raw === "true" || raw === "yes" || raw === "on";
+}
+
+function assertElectronNetAllowed(url: string, options?: CreateNetFetchOptions): void {
+  if (options?.offlineLock) {
+    options.offlineLock.assertAllowed(url, "electron-net");
+    return;
+  }
+  if (envOfflineLocked(options?.env)) {
+    throw new MangaError("FORBIDDEN", "outbound network access is blocked by offline privacy lock", {
+      details: { reason: "offline-privacy-lock", channel: "electron-net" },
+    });
+  }
+}
 
 /** The parts of Electron's `net` this adapter uses; a test passes a fake. */
 export type NetLike = {
@@ -32,8 +60,13 @@ function headersOf(raw: IncomingMessage["headers"]): Headers {
  * 3xx, so a client that checks every redirect target itself would see each redirect as an unreachable network. Such a request
  * goes through `net.request`, which reports the redirect; it is answered as a plain 3xx with its `Location`, and nothing is followed.
  */
-export function createNetFetch(net: NetLike): (url: string, init?: FetchInit) => Promise<Response> {
+export function createNetFetch(net: NetLike, options?: CreateNetFetchOptions): (url: string, init?: FetchInit) => Promise<Response> {
   return (url, init = {}) => {
+    try {
+      assertElectronNetAllowed(url, options);
+    } catch (error) {
+      return Promise.reject(error);
+    }
     if (init.redirect !== "manual") return net.fetch(url, init as RequestInit);
     return new Promise<Response>((resolve, reject) => {
       const signal = init.signal;

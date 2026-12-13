@@ -18,7 +18,8 @@
 | `node scripts/check-docs.mjs` | 仅运行 Gen-2 文档布局、链接、锚点、需求追踪与代码-文档新鲜度检查 |
 | `node scripts/check-publication.mjs` | 扫描工作区与 Git 暂存区的路径、密钥、私有文件与同级 `.git` 仓库泄漏 |
 | `node scripts/check-workflows.mjs` | 静态校验 `.github/workflows/{ci,release}.yml` 与 `.github/actions-policy.json` |
-| `node scripts/deps.mjs [--audit]` | 依赖版本与可升级盘点（当前 `minimumReleaseAge: 0`，无等待期）；`--audit` 执行漏洞与豁免审计 |
+| `node scripts/deps.mjs [--audit\|--check-notices]` | 依赖版本与可升级盘点（当前 `minimumReleaseAge: 0`，无等待期）；`--audit` 执行漏洞与豁免审计；`--check-notices` 校验运行期依赖与 `THIRD-PARTY-NOTICES.txt` 一致性及许可证策略 |
+| `node scripts/generate-icons.mjs [--check]` | 从 `icon.svg`/`icon-dev.svg` 生成多尺寸 PNG/ICO；`--check` 离线校验提交产物与矢量母版一致 |
 
 ## 2. 桌面可执行文件启动参数
 
@@ -39,6 +40,7 @@
 | 正式版 `MANGA` | `%LOCALAPPDATA%\Programs\manga` | `%LOCALAPPDATA%\manga` | `<文档>\manga` | `<下载>\manga` |
 | 开发版 `MANGA Dev` | `%LOCALAPPDATA%\Programs\manga-dev` | `%LOCALAPPDATA%\manga-dev` | `<文档>\manga-dev` | `<下载>\manga-dev` |
 | 隔离开发模式（`pnpm dev --isolated`） | 源码运行 | `dist/desktop/development/profile` | `dist/desktop/development/documents` | `dist/desktop/development/downloads` |
+| 便携模式（可执行文件旁放常规空文件 `.manga-portable`） | 任意目录（拒绝符号链接/重解析点） | `<可执行文件目录>\data`（含全部分区与 `launcher\pointer.json`，绕过 `%LOCALAPPDATA%` 与旧版迁移） | `<可执行文件目录>\data` | `<可执行文件目录>\data\downloads` |
 | 轻量窗口（`--manga-light`） | 同所属通道 | `<应用数据根>\light\` | 不写入 | 不写入 |
 
 ## 4. 常用环境变量
@@ -48,7 +50,9 @@
 | 变量 | 用途 |
 | --- | --- |
 | `MANGA_CHANNEL` | 指定运行通道：`release`、`development` 或 `test` |
-| `MANGA_PROFILE_ROOT` | 覆盖应用数据根目录（数据库、缓存、日志、运行时、备份） |
+| `MANGA_PROFILE_ROOT` | 覆盖应用数据根目录（数据库、缓存、日志、运行时、备份）；最高优先级，高于 `.manga-portable` |
+| `MANGA_ISOLATED=1` | 非打包运行时启用源码目录沙箱 `<cwd>\.manga-isolated`（第 3 级优先级，位于 `.manga-portable` 与 `%LOCALAPPDATA%` 之间） |
+| `MANGA_OFFLINE_LOCK=1` | 传输层 0-Byte 离线隐私锁：在 DNS 解析与出站 `fetch`/`net` 之前拦截全部外部网络请求 |
 | `MANGA_POINTER_FILE` | 覆盖启动定位指针 `pointer.json` 路径 |
 | `MANGA_DOCUMENTS_DIR` | 覆盖用户文档基础目录 |
 | `MANGA_DOWNLOADS_DIR` | 覆盖用户下载基础目录 |
@@ -64,6 +68,7 @@
 
 | 变量 | 用途 |
 | --- | --- |
+| `MANGA_QUIET=1` | 统一静默运行开关（测试/CI）：隐藏窗口不抢焦点、静音音频、非活跃 popout 并抑制原生弹窗 |
 | `MANGA_MEDIA_PREREQUISITES=absent` | 声明环境无 Windows 媒体前置（Linux CI 使用，标记相关用例为跳过） |
 | `MANGA_LARGE_FILES=1` | 开启大文件回归用例（如 10 MiB TXT 与 30 MiB EPUB） |
 | `MANGA_PRE_PUSH_FULL=1` | 强制 `pre-push` 钩子运行完整 `node scripts/verify.mjs` 而非仅受影响测试 |

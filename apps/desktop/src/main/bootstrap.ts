@@ -2,6 +2,7 @@ import { app, dialog, shell } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import { startRollbackInstaller } from "./detached-installer.ts";
+import { shouldSuppressDialogs } from "./quiet-mode.ts";
 import {
   commitVerifiedRollback,
   evaluateBootstrapStart,
@@ -33,6 +34,8 @@ async function ask(start: GuardedBootstrapStart, decision: Extract<LaunchDecisio
   const scripted = start.testIdentity ? process.env.MANGA_TEST_LAUNCH_ANSWER : undefined;
   if (scripted === "back" || scripted === "retry" || scripted === "download") {
     answer = scripted;
+  } else if (shouldSuppressDialogs()) {
+    answer = "retry";
   } else {
     await app.whenReady();
     const { response } = await dialog.showMessageBox({ type: "warning", title: "MANGA", message: text.message, detail: text.detail, buttons: text.buttons, defaultId: previous ? 1 : 0, cancelId: previous ? 1 : 0, noLink: true });
@@ -82,6 +85,7 @@ async function ask(start: GuardedBootstrapStart, decision: Extract<LaunchDecisio
 const outcome = evaluateBootstrapStart({
   packaged: app.isPackaged,
   resourcesPath: process.resourcesPath,
+  portableSearchDir: app.isPackaged ? path.dirname(process.execPath) : undefined,
   argv: process.argv,
   env: process.env,
 });

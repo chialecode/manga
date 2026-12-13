@@ -13,6 +13,7 @@ import type { PolishLlmClient } from "../voice/polish/index.ts";
 import type { LlmPort } from "../voice/ports.ts";
 import { promptLimitFor, readRecordingSettings } from "../voice/settings.ts";
 import { embedTexts } from "../semantic/http.ts";
+import { createOfflineGuardedFetch } from "../net/offline-lock.ts";
 import type { EmbeddingPort } from "../semantic/ports.ts";
 import type { MangaProductApp } from "../product-app.ts";
 import { type ConnectionRow, mimeForAudio } from "../product-helpers.ts";
@@ -158,7 +159,8 @@ export function embeddingPort(app: VoiceHost): EmbeddingPort {
     embed: async (connection, request) => {
       const opened = await openConnection(app, connection.id, "embedding", request.signal);
       try {
-        return await embedTexts(opened.row.base_url, opened.apiKey, { model: opened.row.model_id, inputs: request.inputs, signal: opened.signal ?? request.signal, timeoutMs: opened.row.timeout_ms });
+        const fetchImpl = createOfflineGuardedFetch((url, init) => fetch(url, init as RequestInit), app.offlineLock);
+        return await embedTexts(opened.row.base_url, opened.apiKey, { model: opened.row.model_id, inputs: request.inputs, signal: opened.signal ?? request.signal, timeoutMs: opened.row.timeout_ms, fetchImpl });
       } catch (error) {
         const abortedByProvider = providerAbortReason(opened.providerSignal);
         if (abortedByProvider) throw abortedByProvider;
@@ -513,6 +515,7 @@ export type TranscribeFileHost = Pick<
   | "listModules"
   | "media"
   | "notify"
+  | "offlineLock"
   | "pendingRecoveryJobs"
   | "publicLayout"
   | "queryLog"

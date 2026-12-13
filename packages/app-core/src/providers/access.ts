@@ -1,13 +1,18 @@
 import { MangaError } from "@manga/contracts";
 import { readCredential, type CredentialHost } from "../credentials.ts";
+import type { OfflinePrivacyLock } from "../net/offline-lock.ts";
 import type { ConnectionRow } from "../product-helpers.ts";
 import type { ProviderEntry, ProviderRegistry } from "./registry.ts";
 
 /** What the access check uses of the application. */
-export type ProviderAccessHost = CredentialHost & { readonly providers: ProviderRegistry };
+export type ProviderAccessHost = CredentialHost & {
+  readonly providers: ProviderRegistry;
+  readonly offlineLock?: OfflinePrivacyLock;
+};
 
 /** The provider a connection was added from, or undefined for one added by hand. Throws `PROVIDER_UNAVAILABLE` when its plugin is not usable now. */
 export async function providerOf(app: ProviderAccessHost, row: Pick<ConnectionRow, "base_url"> & { account_id?: string | null }): Promise<ProviderEntry | undefined> {
+  app.offlineLock?.assertAllowed(row.base_url, "provider");
   if (!row.account_id) return undefined;
   const account = app.store.sqlite.prepare("SELECT provider_ref FROM provider_accounts WHERE id = ?").get(row.account_id) as { provider_ref: string } | undefined;
   if (!account) throw new MangaError("NOT_FOUND", "the connection's account is missing");
@@ -26,6 +31,8 @@ export async function connectionAccess(
   signal?: AbortSignal,
   verifiedProvider?: ProviderEntry,
 ): Promise<{ apiKey: string | undefined; provider: ProviderEntry | undefined; signal: AbortSignal | undefined; release: () => void }> {
+  // Enforce transport-layer offline privacy lock BEFORE DNS lookup or credential read.
+  app.offlineLock?.assertAllowed(row.base_url, "connection");
   const provider = verifiedProvider ?? await providerOf(app, row);
   const apiKey = row.credential_ref ? await readCredential(app, row.credential_ref) : undefined;
   if (!provider) return { apiKey, provider, signal, release: () => undefined };

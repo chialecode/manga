@@ -1,0 +1,21 @@
+{
+  "format": "manga.release-signing-keys.v1",
+  "updateKeys": [
+    {
+      "label": "MANGA Release Update",
+      "algorithm": "ed25519",
+      "publicKey": "/QcvJ88lzHM5/JLVgAfn12mVRJrWBwR0vJVXwkyQY1Y=",
+      "spkiDerBase64": "MCowBQYDK2VwAyEA/QcvJ88lzHM5/JLVgAfn12mVRJrWBwR0vJVXwkyQY1Y=",
+      "keyId": "ee0cd7a5711bfa6f"
+    }
+  ],
+  "firstPartyPluginKeys": [
+    {
+      "label": "MANGA（第一方）",
+      "algorithm": "ed25519",
+      "publicKey": "UjoO3KoK7oWmsA1xWmjAnJDlxuLz/bqcLG2AYlYuUXk=",
+      "spkiDerBase64": "MCowBQYDK2VwAyEAUjoO3KoK7oWmsA1xWmjAnJDlxuLz/bqcLG2AYlYuUXk=",
+      "keyId": "f3152a43b0612674"
+    }
+  ]
+}

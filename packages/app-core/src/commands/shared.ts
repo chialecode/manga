@@ -12,6 +12,7 @@ export type CoreCommandHost = Pick<
   | "layout"
   | "listModules"
   | "notify"
+  | "offlineLock"
   | "pendingRecoveryJobs"
   | "providers"
   | "publicLayout"

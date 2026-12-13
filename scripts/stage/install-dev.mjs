@@ -16,8 +16,12 @@ import { currentStage, loadGate, packagedFingerprintKeys, repoRoot, runDir, stag
 import { readBuildInfoIfPresent, readGitShortCommit } from "./version-lib.mjs";
 import { isProcessAlive, readUninstallRegistryEntries } from "./win-process.mjs";
 import { askLightToQuit, LIGHT_QUIT_WAIT_MS } from "../../apps/desktop/src/main/light-runtime.ts";
+import { sanitizeTerminalJson, sanitizeTerminalText } from "../terminal-sanitize.mjs";
 
 export { isProcessAlive };
+
+/** Win32 `ERROR_ACCESS_DENIED` returned by `CreateProcessW` when a restricted Job Object forbids `CREATE_BREAKAWAY_FROM_JOB`. */
+export const WIN32_ERROR_ACCESS_DENIED = 5;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -53,7 +57,7 @@ export function quoteWindowsArg(arg) {
 // to start the app: it is then explorer's child, in no job of this command even when the job forbids breaking away, and it has the shell's
 // environment instead of `env`. The helper waits up to 15 s for the new process of that executable (preferring a child of %SystemRoot%\explorer.exe
 // whose parent is not the same executable).
-const LAUNCH_OUTSIDE_JOB_SCRIPT = [
+export const LAUNCH_OUTSIDE_JOB_SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
   "$exe = $env:MANGA_LAUNCH_EXE; $line = $env:MANGA_LAUNCH_LINE; $dir = $env:MANGA_LAUNCH_DIR; $params = [string]$env:MANGA_LAUNCH_PARAMS; $viaShell = $env:MANGA_LAUNCH_VIA_SHELL -eq '1'",
   "Remove-Item Env:MANGA_LAUNCH_EXE, Env:MANGA_LAUNCH_LINE, Env:MANGA_LAUNCH_DIR, Env:MANGA_LAUNCH_PARAMS, Env:MANGA_LAUNCH_VIA_SHELL -ErrorAction SilentlyContinue",
@@ -164,23 +168,47 @@ export function resolveDesktopShellLaunch(input) {
 }
 
 /**
+ * Uniform Job Object breakaway fallback contract (P0-4):
+ * Attempt detached launch with `CREATE_BREAKAWAY_FROM_JOB`; ONLY when Win32 returns
+ * `ERROR_ACCESS_DENIED` (5) fall back to launching without breakaway (reporting `inJob: true`).
+ * Any other Win32 error fails closed without silently retrying.
+ */
+export function runBreakawayLaunchWithFallback({ tryBreakaway, tryPlain }) {
+  const first = tryBreakaway();
+  if (first.ok) {
+    return { pid: first.pid, inJob: first.inJob === true, viaShell: false, fellBackFromAccessDenied: false };
+  }
+  if (first.win32Error !== WIN32_ERROR_ACCESS_DENIED) {
+    throw new Error(`CreateProcessW failed with Win32 error ${String(first.win32Error ?? "unknown")}`);
+  }
+  const second = tryPlain();
+  if (!second.ok) {
+    throw new Error(`CreateProcessW fallback failed with Win32 error ${String(second.win32Error ?? "unknown")}`);
+  }
+  return { pid: second.pid, inJob: second.inJob !== false, viaShell: false, fellBackFromAccessDenied: true };
+}
+
+/**
  * Starts `exe args` detached and, when allowed, outside the job object this command runs in, so the app keeps running after the command ends.
  * With `viaDesktopShell` and this command inside a job, the desktop shell starts it first (it then has the shell's environment, not `env`).
  * Returns `{ pid, inJob, viaShell }`; `inJob: true` means the app could not leave the job and may end with the command (A-135).
  */
-export function launchOutsideJob(exe, args, env, { viaDesktopShell = false } = {}) {
-  if (process.platform !== "win32") throw new Error("launching outside the job is Windows only");
+export function launchOutsideJob(exe, args, env, { viaDesktopShell = false, execHelper, platform = process.platform } = {}) {
+  if (platform !== "win32") throw new Error("launching outside the job is Windows only");
   const line = [exe, ...args].map(quoteWindowsArg).join(" ");
   const params = args.map(quoteWindowsArg).join(" ");
-  const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Sta", "-ExecutionPolicy", "Bypass", "-Command", LAUNCH_OUTSIDE_JOB_SCRIPT], {
-    env: { ...env, MANGA_LAUNCH_EXE: exe, MANGA_LAUNCH_LINE: line, MANGA_LAUNCH_DIR: path.dirname(exe), MANGA_LAUNCH_PARAMS: params, MANGA_LAUNCH_VIA_SHELL: viaDesktopShell ? "1" : "0" },
-    encoding: "utf8",
-    windowsHide: true,
-    timeout: 60_000,
-  });
+  const helperEnv = { ...env, MANGA_LAUNCH_EXE: exe, MANGA_LAUNCH_LINE: line, MANGA_LAUNCH_DIR: path.dirname(exe), MANGA_LAUNCH_PARAMS: params, MANGA_LAUNCH_VIA_SHELL: viaDesktopShell ? "1" : "0" };
+  const result = execHelper
+    ? execHelper({ script: LAUNCH_OUTSIDE_JOB_SCRIPT, env: helperEnv })
+    : spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Sta", "-ExecutionPolicy", "Bypass", "-Command", LAUNCH_OUTSIDE_JOB_SCRIPT], {
+        env: helperEnv,
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 60_000,
+      });
   const parsed = (() => { try { return JSON.parse(String(result.stdout ?? "").trim()); } catch { return null; } })();
   if (result.status !== 0 || !Number.isInteger(parsed?.pid)) {
-    throw new Error(`could not start the development app (${String(result.stderr ?? "").trim().split("\n")[0] || `exit ${String(result.status)}`})`);
+    throw new Error(`could not start the development app (${sanitizeTerminalText(String(result.stderr ?? "").trim().split("\n")[0] || `exit ${String(result.status)}`, { preserveNewlines: false })})`);
   }
   if (parsed.viaShell === true) {
     const resolved = resolveDesktopShellLaunch(parsed);
@@ -879,10 +907,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (!build.ok) console.log("[install-dev] building the development installer failed; see the output above");
   const result = await runInstallDev();
   const { relaunchedPid: _pid, abortedPidStillAlive: _alive, ...publicSummary } = result;
-  console.log(JSON.stringify({ check: "stage-install-dev", ...publicSummary }));
-  if (result.guidance) console.log(`[install-dev] ${result.guidance}`);
+  console.log(sanitizeTerminalJson({ check: "stage-install-dev", ...publicSummary }));
+  if (result.guidance) console.log(`[install-dev] ${sanitizeTerminalText(result.guidance)}`);
   if (result.inJob) {
-    console.log(`[install-dev] ${result.productName} ${String(result.newVersion)} started inside this command's job object and may end with the command; open it once from the Start menu`);
+    console.log(`[install-dev] ${sanitizeTerminalText(result.productName)} ${sanitizeTerminalText(String(result.newVersion))} started inside this command's job object and may end with the command; open it once from the Start menu`);
   }
   if (result.status === "failed" || result.status === "aborted") {
     process.exitCode = 1;

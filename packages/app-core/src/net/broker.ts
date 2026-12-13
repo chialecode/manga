@@ -2,6 +2,7 @@ import net from "node:net";
 import { MangaError } from "@manga/contracts";
 import type { FetchLike } from "../metadata/bangumi.ts";
 import { defaultLookup, isLocalHostname, isPrivateAddress, normalizeHostname } from "./address.ts";
+import { createOfflineGuardedFetch, isOfflinePrivacyLockError, OfflinePrivacyLock } from "./offline-lock.ts";
 
 export { isPrivateAddress } from "./address.ts";
 
@@ -12,6 +13,8 @@ export type BrokerOptions = {
   lookup?: (host: string) => Promise<string[]>;
   /** Hosts that may be private or local: only what the person set up themselves, and test servers. Empty by default. */
   allowPrivate?: (host: string) => boolean;
+  /** Transport-layer 0-byte offline privacy lock; defaults to respecting `MANGA_OFFLINE_LOCK=1`. */
+  offlineLock?: OfflinePrivacyLock;
   timeoutMs?: number;
   maxBytes?: number;
   maxRedirects?: number;
@@ -32,9 +35,11 @@ const TEXT_TYPES = ["text/html", "application/xhtml+xml", "text/plain"];
  */
 export class NetworkBroker {
   private readonly options: BrokerOptions;
+  private readonly offlineLock: OfflinePrivacyLock;
 
   constructor(options: BrokerOptions = {}) {
     this.options = options;
+    this.offlineLock = options.offlineLock ?? new OfflinePrivacyLock();
   }
 
   /** Throws unless this address may be requested. */
@@ -45,6 +50,8 @@ export class NetworkBroker {
     if (url.username || url.password) throw new MangaError("VALIDATION_ERROR", "an address with a login in it is not fetched", { details: { reason: "credentials" } });
     const host = normalizeHostname(url.hostname);
     if (!host) throw new MangaError("VALIDATION_ERROR", "that address has no host", { details: { reason: "url" } });
+    // Enforce transport-layer offline privacy lock BEFORE allowPrivate or DNS lookup (0 bytes, 0 DNS queries).
+    this.offlineLock.assertAllowed(url.toString(), "broker-check");
     if (this.options.allowPrivate?.(host)) return url;
     const denied = () => new MangaError("PATH_ESCAPE", "that address leads to this computer or its local network, which a page cannot be fetched from", { details: { reason: "private", host } });
     if (net.isIP(host)) { if (isPrivateAddress(host)) throw denied(); return url; }
@@ -59,7 +66,8 @@ export class NetworkBroker {
   }
 
   async fetchText(raw: string, signal?: AbortSignal): Promise<FetchedText> {
-    const fetchIt = this.options.fetch ?? ((url, init) => fetch(url, init as RequestInit));
+    const rawFetch = this.options.fetch ?? ((url, init) => fetch(url, init as RequestInit));
+    const fetchIt = createOfflineGuardedFetch(rawFetch, this.offlineLock);
     const maxBytes = this.options.maxBytes ?? DEFAULT_MAX_BYTES;
     const limit = this.options.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
     const timeout = AbortSignal.timeout(this.options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
@@ -74,6 +82,7 @@ export class NetworkBroker {
           headers: { accept: "text/html,application/xhtml+xml,text/plain;q=0.8", "user-agent": this.options.userAgent ?? "MANGA/1.0 (local reader)", "accept-language": "zh-CN,zh;q=0.9,en;q=0.6" },
         });
       } catch (error) {
+        if (isOfflinePrivacyLockError(error)) throw error;
         if (signal?.aborted) throw new MangaError("CANCELLED", "the fetch was cancelled");
         const timedOut = (error as { name?: string }).name === "TimeoutError" || timeout.aborted;
         throw new MangaError("PROVIDER_UNAVAILABLE", timedOut ? "the page took too long to answer" : "the page could not be reached", { retryable: true, details: { reason: timedOut ? "timeout" : "network" } });

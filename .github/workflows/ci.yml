@@ -101,4 +101,5 @@ jobs:
         if: steps.scope.outputs.docs_only != 'true'
         env:
           MANGA_MEDIA_PREREQUISITES: absent
+          MANGA_QUIET: "1"
         run: node scripts/verify.mjs

@@ -233,7 +233,8 @@ export class FfmpegService {
     const { allowFailure, redactPaths, signal: callerSignal, ...rest } = options;
     const signal = this.boundSignal(callerSignal);
     return this.lane.run(async () => {
-      const run = await runTool(tools[tool], args, { ...rest, signal, redact: redactPaths });
+      const useWindowsJob = rest.windowsJob ?? (tool === "ffmpeg" && (rest.timeoutMs ?? 120_000) >= 10_000);
+      const run = await runTool(tools[tool], args, { ...rest, windowsJob: useWindowsJob, signal, redact: redactPaths });
       if (run.killed === "cancelled") throw new MangaError("CANCELLED", "media task was cancelled");
       if (run.killed === "timeout") throw new MangaError("PROVIDER_UNAVAILABLE", "media task timed out", { retryable: true });
       if (run.killed === "output-limit") throw new MangaError("UNSUPPORTED_FORMAT", "media tool produced more output than allowed");

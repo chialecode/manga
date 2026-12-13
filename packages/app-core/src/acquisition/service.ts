@@ -8,6 +8,7 @@ import {
 } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import type { ScanService } from "../library-scan/service.ts";
+import { isOfflinePrivacyLockError, OfflinePrivacyLock } from "../net/offline-lock.ts";
 import type {
   AcquisitionDhtStats, AcquisitionEngine, AcquisitionEngineEvent, AcquisitionEngineStateInfo,
   AcquisitionPeerCounts, AcquisitionPeerDetail,
@@ -46,6 +47,8 @@ export type AcquisitionOptions = {
   notify: NoticeEmitter<"acquisition.changed" | "acquisition.done" | "acquisition.seedStopped" | "acquisition.engineError" | "acquisition.settingsChanged">;
   /** The network the engine may use. The default reaches the public DHT; tests keep it to the loopback address. */
   network?: AcquisitionNetwork;
+  /** Transport-layer 0-Byte offline privacy lock; blocks starting/enqueuing BitTorrent transfers when enabled. */
+  offlineLock?: OfflinePrivacyLock;
   freeBytes?: (dir: string) => number | null;
   /** Always copy instead of linking a published file, as happens across volumes; for tests that have one volume. */
   forceCopy?: boolean;
@@ -141,6 +144,7 @@ const infoHashOf = (magnet: string): string | null => {
 
 export class AcquisitionService {
   private readonly o: AcquisitionOptions;
+  private readonly offlineLock: OfflinePrivacyLock;
   private readonly live = new Map<string, Live>();
   /** Jobs the engine is working on right now (including seeding ones). */
   private readonly active = new Set<string>();
@@ -152,6 +156,7 @@ export class AcquisitionService {
 
   constructor(options: AcquisitionOptions) {
     this.o = options;
+    this.offlineLock = options.offlineLock ?? new OfflinePrivacyLock();
     fs.mkdirSync(options.stagingRoot, { recursive: true });
     if (options.legacyStagingRoot) moveLegacyStaging(options.legacyStagingRoot, options.stagingRoot);
     this.migrateEngineRows();
@@ -510,7 +515,7 @@ export class AcquisitionService {
 
   /** Promotes queued downloads into active slots up to `settings.maxActiveDownloads`. */
   private async pumpQueue(): Promise<void> {
-    if (this.disposed || this.pumpingQueue || !this.o.engine.isAvailable()) return;
+    if (this.disposed || this.pumpingQueue || this.offlineLock.isEnabled() || !this.o.engine.isAvailable()) return;
     this.pumpingQueue = true;
     try {
       const limit = this.getSettings().maxActiveDownloads;
@@ -641,7 +646,7 @@ export class AcquisitionService {
   }
 
   private async engineUp(): Promise<void> {
-    if (!this.o.engine.isAvailable()) return;
+    if (this.offlineLock.isEnabled() || !this.o.engine.isAvailable()) return;
     const info = await this.ensureEngine();
     if (this.disposed) return;
     const engineId = this.o.engine.id;
@@ -658,6 +663,7 @@ export class AcquisitionService {
 
   /** The engine, set up and ready; refuses with the reason when the application has none (its files are missing). */
   private async engine(): Promise<{ engineId: string; info: EngineInfo }> {
+    this.offlineLock.assertNetworkAllowed("acquisition");
     const view = this.engineView();
     if (!view.running) throw new MangaError("PROVIDER_UNAVAILABLE", "the built-in download engine is missing", { details: { reason: view.reason ?? "no-engine" } });
     return { engineId: view.engineId, info: await this.ensureEngine() };
@@ -716,6 +722,7 @@ export class AcquisitionService {
       // Counted as the engine's before it is handed over: the engine may report the file list of a torrent file before its answer arrives.
       this.active.add(id);
       try { added = await this.o.engine.add({ jobId: id, ...source, dir: this.dataDir(id), stateDir, selected: null }); } catch (error) {
+        if (isOfflinePrivacyLockError(error)) throw error;
         const message = String((error as Error).message);
         if (/\bv2\b|BEP ?52|btmh/i.test(message)) throw new MangaError("UNSUPPORTED_FORMAT", "this torrent is BitTorrent v2-only, which the built-in engine cannot fetch", { details: { reason: "bt-v2" } });
         if (error instanceof MangaError && error.code === "PROVIDER_UNAVAILABLE") throw error;

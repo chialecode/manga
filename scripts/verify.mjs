@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import { findUncommentedSmokeSleeps } from './stage/lib.mjs';
+import { sanitizeTerminalJson } from './terminal-sanitize.mjs';
 
 // One offline entry point shared by developers, the optional hook and CI.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -101,6 +102,7 @@ const scriptTests = docsOnly
       'scripts/check-docs.test.mjs',
       'scripts/ci-scope.test.mjs',
       'scripts/pre-push.test.mjs',
+      'scripts/terminal-sanitize.test.mjs',
     ]
   : [
       'scripts/check-publication.test.mjs',
@@ -108,6 +110,9 @@ const scriptTests = docsOnly
       'scripts/ci-scope.test.mjs',
       'scripts/stage-report.test.mjs',
       'scripts/pre-push.test.mjs',
+      'scripts/terminal-sanitize.test.mjs',
+      'scripts/deps.test.mjs',
+      'scripts/stage/breakaway-fallback.test.mjs',
     ];
 
 const hasWorkspace = fs.existsSync(path.join(root, 'pnpm-workspace.yaml'));
@@ -129,11 +134,14 @@ const staticChecks = [
 
 if (hasWorkspace && !docsOnly) {
   staticChecks.push({ command: process.execPath, args: ['scripts/check-deps.mjs'] });
+  staticChecks.push({ command: process.execPath, args: ['scripts/deps.mjs', '--check-notices'] });
   if (!fs.existsSync(path.join(root, 'node_modules'))) {
     console.error('FAILED application typecheck: node_modules missing; run pnpm install');
     failed = true;
   } else if (fs.existsSync(tscJs)) {
     workspaceToolsReady = true;
+    staticChecks.push({ command: process.execPath, args: ['scripts/generate-icons.mjs', '--check'] });
+    scriptTests.push('scripts/generate-icons.test.mjs');
     staticChecks.push({ command: process.execPath, args: [tscJs, '--noEmit', '-p', 'tsconfig.json'] });
     if (fs.existsSync(path.join(root, 'apps/desktop/tsconfig.json'))) {
       staticChecks.push({ command: process.execPath, args: [tscJs, '--noEmit', '-p', 'apps/desktop/tsconfig.json'] });
@@ -186,7 +194,7 @@ if (hasWorkspace && !docsOnly && workspaceToolsReady) {
   }
 }
 
-console.log(JSON.stringify({
+console.log(sanitizeTerminalJson({
   status: failed ? 'failed' : 'passed',
   check: 'repository-quality',
   ...(docsOnly ? { mode: 'docs-only' } : {}),

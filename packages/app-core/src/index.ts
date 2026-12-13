@@ -2,7 +2,15 @@ export { MangaProductApp, type ProductAppOptions } from "./product-app.ts";
 export { createAgentStreamCoalescer, type AgentStreamCoalescer, type LiveRunExtras } from "./ops/live-extras.ts";
 export type { SpeechStreamSession } from "./providers/speech.ts";
 export { AGENT_COMMANDS, AGENT_OPT_IN_COMMANDS, NOTE_CONTENT_COMMANDS, OWNER_COMMANDS } from "./commands/access.ts";
-export { resolveLaunchLayout, persistPointer, defaultPointerPath, channelFolderName, type LaunchRequest } from "./locations.ts";
+export { PORTABLE_MARKER_FILE, detectPortableRoot, resolveLaunchLayout, persistPointer, defaultPointerPath, channelFolderName, type LaunchRequest } from "./locations.ts";
+export {
+  OFFLINE_PRIVACY_LOCK_ENV,
+  OfflinePrivacyLock,
+  createOfflineGuardedFetch,
+  isOfflinePrivacyLockEnv,
+  isOfflinePrivacyLockError,
+  type OfflinePrivacyLockOptions,
+} from "./net/offline-lock.ts";
 export { TestVault, UnavailableVault, ElectronSafeStorageVault, type CredentialVault } from "./credentials.ts";
 export { GrantRegistry } from "./grants.ts";
 export { findWorkspaceRoot } from "./shared/utils.ts";
@@ -70,6 +78,8 @@ export {
   RELEASE_UPDATE_PUBLIC_KEYS,
   UPDATE_SIGNATURE_FORMAT,
   ReleaseInstallerSignatureSchema,
+  ReleaseSigningKeyEntrySchema,
+  ReleaseSigningKeysManifestSchema,
   assertReleaseInstallerVerified,
   buildBlockMap,
   checkAppUpdateConfig,
@@ -84,11 +94,14 @@ export {
   sha512FileBase64,
   signReleaseInstaller,
   updateSigningMessage,
+  verifyPublicKeyParity,
   verifyReleaseInstaller,
   type BlockMapData,
   type DifferentialOperation,
   type LatestManifest,
+  type PublicKeyParityEntry,
   type ReleaseInstallerSignature,
+  type ReleaseSigningKeysManifest,
   type VerifiedUpdateReceipt,
   type VerifyReleaseInstallerResult,
 } from "./update/signature.ts";

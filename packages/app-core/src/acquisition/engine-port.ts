@@ -183,6 +183,8 @@ export type RqbitEngineOptions = {
   pollMs?: number;
   /** Timeout in milliseconds for resolving magnet metadata before failing with `METADATA_TIMEOUT` (default: 90_000). */
   metadataTimeoutMs?: number;
+  /** Transport-layer 0-Byte offline privacy lock; blocks spawning `rqbit` and opening BitTorrent sockets when enabled. */
+  offlineLock?: { isEnabled(): boolean; assertNetworkAllowed(channel?: string): void };
 };
 
 export interface AcquisitionEngine {

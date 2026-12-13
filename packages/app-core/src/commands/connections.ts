@@ -7,6 +7,7 @@ import { failureOf, modelLimitsOf, parseLastTest } from "../model-probe.ts";
 import { PROBE_PICTURE_SIDE, type ModelPurposeName, type ConnectionRow } from "../product-helpers.ts";
 import { currentRuntime } from "./settings.ts";
 import { saveCredential } from "../credentials.ts";
+import { createOfflineGuardedFetch, isOfflinePrivacyLockError } from "../net/offline-lock.ts";
 import { connectionAccess, providerAbortReason } from "../providers/access.ts";
 import { dialectOf, narrowProfileByProvider, providerCatalogModel } from "../providers/registry.ts";
 import { recordServiceUse } from "../providers/usage.ts";
@@ -174,6 +175,7 @@ export async function probeConnection(app: ConnectionsHost, envelope: CommandEnv
   try {
     access = await connectionAccess(app, row, signal);
   } catch (error) {
+    if (isOfflinePrivacyLockError(error)) throw error;
     if (signal.aborted) throw new MangaError("CANCELLED", "request cancelled", { retryable: true });
     return save({ at, ok: false, latencyMs: 0, failure: failureOf(error) });
   }
@@ -245,7 +247,7 @@ export async function probeConnection(app: ConnectionsHost, envelope: CommandEnv
       if (runSignal.aborted) throw error;
     }
     // What the service says about the model, if it says anything.
-    const detected = await modelLimitsOf(row.base_url, apiKey, row.model_id, runSignal, Math.min(timeoutMs, 10_000));
+    const detected = await modelLimitsOf(row.base_url, apiKey, row.model_id, runSignal, Math.min(timeoutMs, 10_000), app.offlineLock);
     let next = profile;
     if (detected.contextWindow && profile.source.contextWindow !== "user") next = applyProfile(next, { contextWindow: detected.contextWindow }, "detected");
     if (detected.maxOutput && profile.source.maxOutput !== "user" && detected.maxOutput < next.contextWindow) next = applyProfile(next, { maxOutput: detected.maxOutput }, "detected");
@@ -328,13 +330,15 @@ export async function testConnection(app: ConnectionsHost, envelope: CommandEnve
     }
     if (input.capability === "embedding") {
       const combined = AbortSignal.any([runSignal, AbortSignal.timeout(timeoutMs)]);
-      const response = await fetch(joinApiPath(row.base_url, "/embeddings"), {
+      const fetchIt = createOfflineGuardedFetch((url, init) => fetch(url, init as RequestInit), app.offlineLock);
+      const response = await fetchIt(joinApiPath(row.base_url, "/embeddings"), {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
         body: JSON.stringify({ model: row.model_id, input: "ping" }),
         redirect: "error",
         signal: combined,
       }).catch((error) => {
+        if (isOfflinePrivacyLockError(error)) throw error;
         const abortedByProvider = providerAbortReason(opened.providerSignal);
         if (abortedByProvider) throw abortedByProvider;
         if (signal.aborted || combined.aborted) throw new MangaError("CANCELLED", "request cancelled", { retryable: true });
