@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { checkGateCases, fullNameLikeJsonReporter, validateGateCases } from "./check-gate-cases.mjs";
+import { checkGateCases, fullNameLikeJsonReporter, normalizeRel, validateGateCases } from "./check-gate-cases.mjs";
 
 const scratchDirs = [];
 function makeScratch(prefix) {
@@ -235,4 +235,52 @@ test("checkGateCases reports unreadable gate config and broken test files cleanl
   const broken = await checkGateCases({ root: dir, configFile: "vitest.config.mjs", gatePath: "gate.json", selfTests: [] });
   assert.equal(broken.ok, false);
   assert.ok(broken.errors.some((err) => err.includes("vitest collect failed in tests/broken.test.mjs")));
+});
+
+test("normalizeRel and checkGateCases handle aliased or symlinked root paths consistently", async () => {
+  const base = makeScratch("manga-gate-cases-alias-");
+  const realRoot = path.join(base, "real-workspace-long-name");
+  const aliasRoot = path.join(base, "alias");
+  writeFixture(realRoot, "vitest.config.mjs", `export default { test: { include: ["tests/**/*.test.mjs"], environment: "node" } };\n`);
+  writeFixture(realRoot, "tests/dynamic.test.mjs", [
+    'import { describe, expect, it } from "vitest";',
+    'describe.each(["a", "b"])("alias suite %s", (tag) => {',
+    '  it("collects through alias", () => { expect(tag).toBeTruthy(); });',
+    '});',
+  ].join("\n") + "\n");
+  writeFixture(realRoot, "gate.json", `${JSON.stringify({
+    cases: [
+      { id: "AT-ALIAS", kind: "AT", tests: ["^alias suite a collects through alias$", "^alias suite b collects through alias$"] },
+    ],
+  }, null, 2)}\n`);
+
+  fs.symlinkSync(realRoot, aliasRoot, process.platform === "win32" ? "junction" : "dir");
+  try {
+    assert.equal(
+      normalizeRel(aliasRoot, path.join(realRoot, "tests", "dynamic.test.mjs")),
+      "tests/dynamic.test.mjs",
+    );
+    assert.equal(
+      normalizeRel(realRoot, path.join(aliasRoot, "tests", "dynamic.test.mjs")),
+      "tests/dynamic.test.mjs",
+    );
+    assert.equal(
+      normalizeRel(aliasRoot, path.join(realRoot, "tests", "nonexistent.test.mjs")),
+      "tests/nonexistent.test.mjs",
+    );
+
+    const passing = await checkGateCases({ root: aliasRoot, configFile: "vitest.config.mjs", gatePath: "gate.json", selfTests: [] });
+    assert.equal(passing.ok, true, JSON.stringify(passing.errors));
+    assert.equal(passing.usedFallback, false);
+
+    writeFixture(realRoot, "tests/broken.test.mjs", `import { it } from "vitest";\nit("broken", () => {\n`);
+    const broken = await checkGateCases({ root: aliasRoot, configFile: "vitest.config.mjs", gatePath: "gate.json", selfTests: [] });
+    assert.equal(broken.ok, false);
+    assert.ok(
+      broken.errors.some((err) => err.includes("vitest collect failed in tests/broken.test.mjs")),
+      JSON.stringify(broken.errors),
+    );
+  } finally {
+    fs.rmSync(aliasRoot, { recursive: true, force: true });
+  }
 });

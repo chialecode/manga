@@ -3,7 +3,18 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { STAGE_SELF_TESTS } from "./stage/test.mjs";
 
-const defaultRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+function canonicalizePath(targetPath) {
+  const resolved = path.resolve(targetPath);
+  try {
+    return fs.realpathSync.native(resolved);
+  } catch {
+    const parent = path.dirname(resolved);
+    if (parent === resolved) return resolved;
+    return path.join(canonicalizePath(parent), path.basename(resolved));
+  }
+}
+
+const defaultRoot = canonicalizePath(path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."));
 
 /**
  * Compute a Vitest test's full name the exact way Vitest's JSON reporter does
@@ -53,8 +64,10 @@ function hasNestedTestSpan(tests) {
   return false;
 }
 
-function normalizeRel(root, filePath) {
-  return path.relative(root, filePath).replaceAll("\\", "/");
+export function normalizeRel(root, filePath) {
+  const canonicalRoot = canonicalizePath(root);
+  const absFile = path.isAbsolute(filePath) ? filePath : path.resolve(canonicalRoot, filePath);
+  return path.relative(canonicalRoot, canonicalizePath(absFile)).replaceAll("\\", "/");
 }
 
 function formatError(err) {
@@ -241,7 +254,7 @@ export async function checkGateCases({
   gatePath = "scripts/stage/gate.json",
   selfTests = STAGE_SELF_TESTS,
 } = {}) {
-  const resolvedRoot = path.resolve(root);
+  const resolvedRoot = canonicalizePath(root);
   const resolvedGate = path.resolve(resolvedRoot, gatePath);
   const resolvedConfig = path.resolve(resolvedRoot, configFile);
 
@@ -373,7 +386,7 @@ export async function checkGateCases({
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && canonicalizePath(process.argv[1]) === canonicalizePath(fileURLToPath(import.meta.url))) {
   const result = await checkGateCases();
   if (!result.ok) {
     for (const err of result.errors) console.error(`FAILED gate cases: ${err}`);
