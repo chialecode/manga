@@ -45,14 +45,13 @@ describe.skipIf(mediaPrerequisitesAbsent)("downloads through the built-in BitTor
     expect((await ctx.app.acquisitionEngine.status()).jobs).toEqual([]);
   }, 90_000);
 
-  it("takes a torrent file the person chose, as well as a magnet link", async () => {
+  it("takes a torrent file the person chose, and auto-starts single-file torrents by default (autoStartSingleFile)", async () => {
     const s = await swarm();
     const ctx = await start();
     const { dir, pathId } = await addLibrary(ctx);
     const seeded = await seedBooks(s, "t2", [BOOKS[0]!]);
     const job = ok<{ jobId: string }>(await run(ctx, "acquisition.add", { pathHandle: ctx.app.registerPath("file", seeded.torrentFile), pathId, subdir: "下载" }));
-    await waitState(ctx, job.jobId, ["choosing"]);
-    await select(ctx, job.jobId, [0]);
+    // Single-file torrent auto-starts immediately without stopping at choosing.
     expect(await waitState(ctx, job.jobId, ["done", "failed"], 60_000)).toMatchObject({ state: "done" });
     expect(walk(dir)).toEqual(["下载/季卷/第1话.txt"]);
     expect(fails(await run(ctx, "acquisition.add", { pathHandle: ctx.app.registerPath("file", seeded.torrentFile), pathId })).details?.reason).toBe("duplicate");
@@ -61,6 +60,7 @@ describe.skipIf(mediaPrerequisitesAbsent)("downloads through the built-in BitTor
   it("continues a transfer that was cut off by the application ending, from what is on disk", async () => {
     const s = await swarm();
     const first = await start();
+    ok(await run(first, "acquisition.updateSettings", { autoStartSingleFile: false }));
     const { dir, pathId } = await addLibrary(first);
     const big = [{ path: "大卷.bin", bytes: 4 * 1024 * 1024 }];
     const seeded = await s.seed({ id: "t3", root: tmpDir(), name: "大卷.bin", files: big, pieceLength: 64 * 1024 });
@@ -81,6 +81,7 @@ describe.skipIf(mediaPrerequisitesAbsent)("downloads through the built-in BitTor
   it("holds a transfer while the download module is off, stops the engine, and carries on when it is back; what was imported stays (AT-42)", async () => {
     const s = await swarm();
     const ctx = await start();
+    ok(await run(ctx, "acquisition.updateSettings", { autoStartSingleFile: false }));
     const { dir, pathId } = await addLibrary(ctx);
     const small = await seedBooks(s, "t4a", [BOOKS[0]!]);
     const one = await addMagnet(ctx, pathId, small);
@@ -110,6 +111,7 @@ describe.skipIf(mediaPrerequisitesAbsent)("downloads through the built-in BitTor
   it("fails a job whose source serves a piece that does not match the torrent's hash, and publishes nothing", async () => {
     const s = await swarm();
     const ctx = await start();
+    ok(await run(ctx, "acquisition.updateSettings", { autoStartSingleFile: false }));
     const { dir, pathId } = await addLibrary(ctx);
     const seeded = await s.seed({ id: "t5", root: tmpDir(), name: "坏卷.bin", files: [{ path: "坏卷.bin", bytes: 256 * 1024 }], pieceLength: 32 * 1024, corrupt: { file: "坏卷.bin", offset: 100 * 1024 } });
     const jobId = await addMagnet(ctx, pathId, seeded);
@@ -147,6 +149,7 @@ describe.skipIf(mediaPrerequisitesAbsent)("downloads through the built-in BitTor
 
   it("cannot be made to write outside its folder by a torrent that names a file there", async () => {
     const ctx = await start();
+    ok(await run(ctx, "acquisition.updateSettings", { autoStartSingleFile: false }));
     const { dir, pathId } = await addLibrary(ctx);
     const outside = path.join(path.dirname(ctx.app.acquisition.stagingOf("x")), "evil.txt");
     const info = { name: "x", "piece length": 16384, pieces: crypto.createHash("sha1").update("abc").digest(), files: [{ length: 3, path: ["..", "..", "evil.txt"] }] };

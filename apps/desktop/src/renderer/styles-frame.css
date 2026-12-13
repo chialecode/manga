@@ -281,6 +281,20 @@
 .sidebar-note-toggle { display: flex; align-items: center; gap: 6px; flex: 1 1 0; min-width: 0; padding: 5px 6px; border-radius: 8px; font-size: 12.5px; font-weight: 500; color: var(--color-text); text-align: left; }
 .sidebar-note-toggle > svg { flex: none; color: var(--color-subtle); }
 .sidebar-note-count { flex: none; margin-left: auto; font-size: 11px; color: var(--color-subtle); }
+.sidebar-downloads-nav { display: flex; flex-direction: column; gap: 4px; }
+.sidebar-dl-list { margin: 2px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 1px; }
+.sidebar-dl-filter { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border-radius: 7px; font-size: 12.5px; color: var(--color-subtle); text-align: left; }
+.sidebar-dl-filter > svg { flex: none; }
+.sidebar-dl-filter > .truncate { flex: 1 1 auto; min-width: 0; }
+.sidebar-dl-filter:hover { background: var(--color-muted); color: var(--color-text); }
+.sidebar-dl-filter[aria-current="true"] { background: var(--color-accent-soft); color: var(--color-accent); font-weight: 600; }
+.sidebar-dl-count { flex: none; min-width: 20px; padding: 0 6px; height: 18px; line-height: 18px; text-align: center; border-radius: 999px; font-size: 11px; font-variant-numeric: tabular-nums; background: var(--color-pill); color: var(--color-on-pill); }
+.sidebar-dl-filter[aria-current="true"] .sidebar-dl-count { background: var(--color-surface); color: var(--color-accent); }
+.sidebar-dl-footer { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px 2px 12px; border-top: 1px solid var(--color-border); }
+.sidebar-dl-speed { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--color-border); background: var(--color-surface); font-size: 12px; color: var(--color-subtle); text-align: left; }
+.sidebar-dl-speed:hover { border-color: var(--color-accent); color: var(--color-text); }
+.sidebar-dl-settings { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border-radius: 7px; font-size: 12.5px; color: var(--color-text); text-align: left; }
+.sidebar-dl-settings:hover { background: var(--color-muted); color: var(--color-accent); }
 .sidebar-row-note { flex: none; font-size: 11px; color: var(--color-subtle); opacity: .9; }
 .sidebar-more-row { display: flex; gap: 4px; margin: 0 0 2px 4px; }
 .sidebar-more { padding: 3px 8px 3px 11px; font-size: 12px; color: var(--color-subtle); border-radius: 6px; }

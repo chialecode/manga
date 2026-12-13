@@ -164,7 +164,7 @@ export function redactRqbitText(text: string): string {
   return text
     .replace(/magnet:\?[^\s"'<>]+/gi, "magnet:[redacted]")
     .replace(/([?&](?:passkey|auth|token|key|secret)=)[^&\s"'<>]+/gi, "$1[redacted]")
-    .replace(/(socks5h?:\/\/)([^:@\s/]+:[^@\s/]+)@/gi, "$1[redacted]@");
+    .replace(/(socks5h?:\/\/)[^/?#\s@]+@/gi, "$1[redacted]@");
 }
 
 export class RqbitHttpError extends Error {

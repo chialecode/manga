@@ -373,6 +373,15 @@ export function registerMainIpcHandlers(input: {
     if (payload.commandId === "update.restartToUpdate" && result.status !== "ok") {
       input.onUpdateRestartFailed();
     }
+    if (payload.commandId === "acquisition.revealEntry" && result.status === "ok") {
+      const revealed = result.value as { path?: string; exists?: boolean } | undefined;
+      if (typeof revealed?.path === "string" && revealed.exists !== false && !input.smoke) {
+        const kind = await revealResolvedPath(revealed.path);
+        return { ...result, value: { revealed: kind !== "missing", kind } };
+      }
+      const present = Boolean(revealed?.exists && revealed?.path);
+      return { ...result, value: { revealed: present, kind: present ? "file" : "missing" } };
+    }
     return result;
   });
 

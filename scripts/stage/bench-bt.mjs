@@ -44,6 +44,7 @@ export async function runBtBench({ bytes }) {
   const swarm = await startSwarm();
   const rig = await boot({ engine: "builtin" });
   try {
+    ok(await run(rig, "acquisition.updateSettings", { autoStartSingleFile: false }));
     const { dir, pathId } = await addLibrary(rig);
     const seeded = await swarm.seed({ id: "bench-bt", root: tmpDir(), name: "大包.bin", files: [{ path: "大包.bin", bytes }], pieceLength: PIECE_BYTES });
     const added = ok(await run(rig, "acquisition.add", { magnet: seeded.magnet, pathId, subdir: "下载" })).jobId;

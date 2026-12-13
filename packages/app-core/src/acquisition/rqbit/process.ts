@@ -86,11 +86,17 @@ export function validateSocksUrl(raw: string | null | undefined): string | null 
   if (!VALID_SOCKS_RE.test(trimmed)) {
     throw new Error("invalid SOCKS5 proxy URL: must start with socks5:// or socks5h://");
   }
+  if (trimmed.includes("@")) {
+    throw new Error("invalid SOCKS5 proxy URL: embedded credentials are not supported");
+  }
   let parsed: URL;
   try {
     parsed = new URL(trimmed);
   } catch {
     throw new Error("invalid SOCKS5 proxy URL");
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("invalid SOCKS5 proxy URL: embedded credentials are not supported");
   }
   if ((parsed.protocol !== "socks5:" && parsed.protocol !== "socks5h:") || !parsed.hostname || !parsed.port) {
     throw new Error("invalid SOCKS5 proxy URL: host and port are required");

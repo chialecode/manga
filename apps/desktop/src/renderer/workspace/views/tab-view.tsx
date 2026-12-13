@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ACQUISITION_STATUS_FILTERS, type AcquisitionStatusFilter } from "@manga/contracts";
 import { DownloadsPage } from "../../pages/downloads/downloads-page.tsx";
 import { isKnownKind } from "../model.ts";
 import { useServices } from "../services.tsx";
@@ -13,9 +14,28 @@ import { ConversationTab } from "./talk-tabs.tsx";
 
 function DownloadsTab() {
   const s = useServices();
+  const env = useTabEnv();
+  const target = env.model?.target ?? {};
+  const filter: AcquisitionStatusFilter = typeof target.filter === "string" && (ACQUISITION_STATUS_FILTERS as readonly string[]).includes(target.filter)
+    ? (target.filter as AcquisitionStatusFilter)
+    : "all";
+  const workId = typeof target.workId === "string" && target.workId ? target.workId : null;
+  const focusJobId = typeof target.jobId === "string" && target.jobId ? target.jobId : null;
   return (
     <div className="page-host" data-testid="page-downloads-host">
-      <DownloadsPage t={s.t} onOpenSettings={s.open.settings} onError={(message) => s.setError(message)} onNotice={s.setNotice} onLibraryChanged={s.bump} />
+      <DownloadsPage
+        t={s.t}
+        filter={filter}
+        workId={workId}
+        focusJobId={focusJobId}
+        onFilterChange={(next) => s.open.downloads(next)}
+        onOpenSettings={(page) => s.open.settings(page)}
+        onOpenResource={(input) => void s.open.resource(input)}
+        onOpenWork={(id, options) => s.open.work(id, options)}
+        onError={(message) => s.setError(message)}
+        onNotice={s.setNotice}
+        onLibraryChanged={s.bump}
+      />
     </div>
   );
 }

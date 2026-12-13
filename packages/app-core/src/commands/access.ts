@@ -39,7 +39,7 @@ export const OWNER_COMMANDS = [
   "embed.list", "embed.upsert", "embed.remove", "embed.refresh", "embed.backlinks",
   "semantic.status", "semantic.configure", "semantic.rebuild", "semantic.cancel", "semantic.update", "semantic.clear", "semantic.search",
   "plugin.list", "plugin.bundled", "plugin.inspect", "plugin.install", "plugin.enable", "plugin.disable", "plugin.rollback", "plugin.uninstall", "plugin.exportData", "plugin.deleteData", "plugin.trust.list", "plugin.trust.add", "plugin.trust.remove",
-  "acquisition.list", "acquisition.get", "acquisition.add", "acquisition.select", "acquisition.pause", "acquisition.resume", "acquisition.cancel", "acquisition.remove", "acquisition.retryPublish", "acquisition.retryImport", "acquisition.restart", "acquisition.setSeeding",
+  "acquisition.list", "acquisition.get", "acquisition.add", "acquisition.addBatch", "acquisition.select", "acquisition.updateFiles", "acquisition.pause", "acquisition.resume", "acquisition.cancel", "acquisition.remove", "acquisition.retryPublish", "acquisition.retryImport", "acquisition.restart", "acquisition.setSeeding", "acquisition.inspect", "acquisition.getSettings", "acquisition.updateSettings", "acquisition.revealEntry",
   "research.search", "webpage.fetch", "webpage.list", "webpage.get", "webpage.delete", "excerpt.create", "excerpt.list", "excerpt.get", "excerpt.update", "excerpt.delete", "excerpt.follow",
   "proposal.apply", "proposal.reject", "proposal.list",
   "update.status", "update.check", "update.restartToUpdate", "update.settings.get", "update.settings.set", "update.unskip",

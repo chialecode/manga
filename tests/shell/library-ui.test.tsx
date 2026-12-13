@@ -430,7 +430,8 @@ describe("downloads are published into a library path (AT-79)", () => {
     fireEvent.change(screen.getByTestId("downloads-default-kind"), { target: { value: "comic" } });
     fireEvent.click(screen.getByTestId("downloads-default-use"));
     await waitFor(() => expect(screen.queryByTestId("downloads-add-no-path")).toBeNull());
-    const select = screen.getByTestId("downloads-add-path") as HTMLSelectElement;
+    fireEvent.click(screen.getByTestId("downloads-add"));
+    const select = (await screen.findByTestId("downloads-add-path")) as HTMLSelectElement;
     const paths = rig.app.store.sqlite.prepare("SELECT id, path, media_kind AS kind FROM library_paths").all() as Array<{ id: string; path: string; kind: string }>;
     expect(paths).toHaveLength(1);
     expect(paths[0]).toMatchObject({ kind: "comic" });

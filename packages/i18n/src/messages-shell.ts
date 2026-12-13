@@ -132,7 +132,7 @@ export const zhCNShell = {
   "sidebar.manage.mindmap": "导图管理",
   "sidebar.manage.draft": "文稿管理",
   "sidebar.manage.roughcut": "粗剪管理",
-  "sidebar.manage.downloads": "下载管理",
+  "sidebar.manage.downloads": "全部任务",
   "sidebar.entry.library": "资源总览",
   "sidebar.entry.projects": "项目总览",
   "sidebar.new.whiteboard": "新建白板",

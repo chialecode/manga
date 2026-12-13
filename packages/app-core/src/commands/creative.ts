@@ -1,6 +1,7 @@
 /** The project and creative modules: projects, canvases, drafts, research, the semantic index, plugins, acquisition and rough cuts. */
 import { MangaError, type CommandEnvelope, type DraftChangedNotice, type EmbedKind, type PluginPermission, type RoughcutChangedNotice, type RoughcutExportOptions, type WhiteboardChangedNotice } from "@manga/contracts";
 import { defineModule, type MangaModule } from "@manga/plugin-sdk";
+import { DEFAULT_PUBLIC_TRACKERS } from "../acquisition/rqbit/trackers.ts";
 import type { CreativeHooks } from "../creative/library-section.ts";
 import { DraftService } from "../creative/drafts.ts";
 import { importProjectPackage, previewProjectPackage, writeProjectPackage } from "../creative/project-package.ts";
@@ -436,10 +437,42 @@ export function acquisitionModule(app: CreativeHost): MangaModule {
       reg("acquisition.list", () => app.acquisition.list(), { write: false });
       reg("acquisition.get", (envelope) => app.acquisition.get(input<{ jobId: string }>(envelope).jobId), { write: false });
       reg("acquisition.add", (envelope) => {
-        const value = input<{ magnet?: string; pathHandle?: string; pathId: string; subdir?: string; budget?: Budget }>(envelope);
-        return app.acquisition.add({ magnet: value.magnet, torrentFile: value.pathHandle ? app.resolvePathFor(value.pathHandle, ["file", "import"]) : undefined, pathId: value.pathId, subdir: value.subdir, budget: value.budget });
+        const value = input<{
+          magnet?: string;
+          pathHandle?: string;
+          pathId: string;
+          subdir?: string;
+          budget?: Budget;
+          workId?: string;
+          sourceId?: string;
+          externalRef?: string;
+          externalUrl?: string;
+        }>(envelope);
+        return app.acquisition.add({
+          magnet: value.magnet,
+          torrentFile: value.pathHandle ? app.resolvePathFor(value.pathHandle, ["file", "import"]) : undefined,
+          pathId: value.pathId,
+          subdir: value.subdir,
+          budget: value.budget,
+          workId: value.workId,
+          sourceId: value.sourceId,
+          externalRef: value.externalRef,
+          externalUrl: value.externalUrl,
+        });
+      });
+      reg("acquisition.addBatch", (envelope) => {
+        const value = input<{
+          magnets: string[];
+          pathId: string;
+          subdir?: string;
+          budget?: Budget;
+          workId?: string;
+          sourceId?: string;
+        }>(envelope);
+        return app.acquisition.addBatch(value);
       });
       reg("acquisition.select", (envelope) => { const value = input<{ jobId: string; indexes: number[]; budget?: Budget }>(envelope); return app.acquisition.select(value.jobId, value.indexes, value.budget); });
+      reg("acquisition.updateFiles", (envelope) => { const value = input<{ jobId: string; indexes: number[] }>(envelope); return app.acquisition.updateFiles(value.jobId, value.indexes); });
       reg("acquisition.pause", (envelope) => app.acquisition.pause(input<{ jobId: string }>(envelope).jobId));
       reg("acquisition.resume", (envelope) => app.acquisition.resume(input<{ jobId: string }>(envelope).jobId));
       reg("acquisition.cancel", (envelope) => app.acquisition.cancel(input<{ jobId: string }>(envelope).jobId));
@@ -448,6 +481,13 @@ export function acquisitionModule(app: CreativeHost): MangaModule {
       reg("acquisition.retryImport", (envelope) => app.acquisition.retryImport(input<{ jobId: string }>(envelope).jobId));
       reg("acquisition.restart", (envelope) => app.acquisition.restart(input<{ jobId: string }>(envelope).jobId));
       reg("acquisition.setSeeding", (envelope) => { const value = input<{ jobId: string; enabled: boolean; ratio?: number; upKbps?: number }>(envelope); return app.acquisition.setSeeding(value.jobId, value.enabled, value.ratio, value.upKbps); });
+      reg("acquisition.inspect", (envelope) => app.acquisition.inspect(input<{ jobId: string }>(envelope).jobId), { write: false });
+      reg("acquisition.getSettings", () => ({ settings: app.acquisition.getSettings(), builtInTrackerCount: DEFAULT_PUBLIC_TRACKERS.length }), { write: false });
+      reg("acquisition.updateSettings", (envelope) => app.acquisition.updateSettings(input(envelope)));
+      reg("acquisition.revealEntry", (envelope) => {
+        const value = input<{ jobId: string; entryIndex?: number }>(envelope);
+        return app.acquisition.revealEntry(value.jobId, value.entryIndex);
+      }, { write: false });
     },
   });
 }

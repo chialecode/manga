@@ -1,10 +1,11 @@
 import {
   MangaError, OBJECT_KINDS, contextKey, itemTypeOfView, sidebarShown,
-  type CommandEnvelope, type ContextId, type ConversationSidebarFilter, type FindGroup, type FindItem, type FindType, type NoteSidebarFilter,
+  type CommandEnvelope, type ContextId, type ConversationSidebarFilter, type DownloadSidebarSummary, type FindGroup, type FindItem, type FindType, type NoteSidebarFilter,
   type ObjectListKind, type ObjectRow, type RailView, type SidebarGroup, type SidebarItem, type SidebarItemType,
   type SidebarOwner, type SidebarPlace, type SidebarProgress, type SidebarSection, type SidebarView,
 } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
+import { readAcquisitionSettings } from "./acquisition/settings.ts";
 import { checkOpenable, inLibrarySql } from "./library-locations.ts";
 import { formatResourceDisplayName } from "./domain/resource-label.ts";
 import { resolveWorkFamily } from "./domain/virtual-entry.ts";
@@ -558,6 +559,40 @@ export class SidebarService {
     return { type: "download", total: items.length, items: items.slice(offset, offset + limit), loaded: true, nextCursor: next };
   }
 
+  private downloadSummary(): DownloadSidebarSummary {
+    const rows = this.all<{ state: string; seeding: number }>("SELECT state, seeding FROM acquisition_jobs");
+    const counts = { all: rows.length, active: 0, queued: 0, paused: 0, seeding: 0, done: 0, problem: 0 };
+    for (const row of rows) {
+      if (row.state === "queued") counts.queued += 1;
+      else if (row.state === "paused") counts.paused += 1;
+      else if (row.state === "done") {
+        counts.done += 1;
+        if (row.seeding === 1) counts.seeding += 1;
+      } else if (row.state === "failed" || row.state === "cancelled") counts.problem += 1;
+      else counts.active += 1;
+    }
+    const workRows = this.all<{ workId: string; title: string | null; mediaKind: string | null; count: number }>(
+      `SELECT j.work_id AS workId, COALESCE(w.title, MAX(j.name)) AS title, w.media_kind AS mediaKind, COUNT(*) AS count
+       FROM acquisition_jobs j
+       LEFT JOIN works w ON w.id = j.work_id
+       WHERE j.work_id IS NOT NULL AND j.work_id <> ''
+       GROUP BY j.work_id
+       ORDER BY MAX(j.updated_at) DESC
+       LIMIT 20`,
+    );
+    const settings = readAcquisitionSettings(this.store.sqlite);
+    return {
+      counts,
+      works: workRows.map((row) => ({
+        workId: row.workId,
+        title: String(row.title || row.workId),
+        mediaKind: row.mediaKind ?? null,
+        count: Number(row.count) || 0,
+      })),
+      speedLimits: { downKbps: settings.downKbps, upKbps: settings.upKbps },
+    };
+  }
+
   /** Hide a work (`work:<id>`) or standalone resource (`resource:<id>`) in "最近" until a newer action happens there (A-129). */
   dismissRecent(key: string, envelope?: CommandEnvelope): { key: string; dismissedAt: string; previousDismissedAt: string | null } {
     const colon = key.indexOf(":");
@@ -605,7 +640,15 @@ export class SidebarService {
   /** The sidebar of one view (`workspace.sidebar`, A-157). */
   sidebar(input: { view: RailView; perGroup?: number; open?: ContextId[]; contextId?: ContextId; noteFilter?: NoteSidebarFilter; conversationFilter?: ConversationSidebarFilter }): SidebarView {
     const perGroup = input.perGroup ?? sidebarShown(input.view);
-    if (input.view === "downloads") return { view: input.view, groups: [], conversations: null, downloads: this.downloads(undefined, perGroup) };
+    if (input.view === "downloads") {
+      return {
+        view: input.view,
+        groups: [],
+        conversations: null,
+        downloads: this.downloads(undefined, perGroup),
+        downloadSummary: this.downloadSummary(),
+      };
+    }
     const scan = new Scan(this.store);
     if (input.view === "note") {
       const buckets = this.noteBuckets(scan, input.noteFilter ?? "all", input.contextId ?? null);

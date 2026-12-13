@@ -206,14 +206,14 @@ export type DockScope = {
   draftKey: string;
 };
 
-/** Derives the right dock's contextual scope for any focused tab (null only when no tab exists). */
+/** Derives the right dock's contextual scope for any focused tab (null when no tab exists, or on full-width Downloads tabs). */
 export function dockScopeOfTab(
   tab: WorkspaceTab | undefined,
   contextId: string | null,
   facts: SurfaceFacts = {},
   conversationScope?: { scope?: ConversationScope | null; label?: string | null },
 ): DockScope | null {
-  if (!tab) return null;
+  if (!tab || tab.kind === "downloads") return null;
   if (tab.kind === "conversation") {
     const sessionId = str(tab.target.sessionId) || null;
     const scope: ConversationScope = conversationScope?.scope ?? (contextId ? { kind: "project", id: contextId } : { kind: "global" });

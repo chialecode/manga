@@ -1,4 +1,4 @@
-import type { AcquisitionJobView } from "./acquisition.ts";
+import type { AcquisitionJobView, AcquisitionSettings } from "./acquisition.ts";
 import { AGENT_STREAM_NOTICE_TOPIC, type AgentStreamEvent } from "./agent.ts";
 import type { DictationSessionSnapshot, DictionarySuggestionStatus, LocalAsrModelState } from "./dictation.ts";
 import type { DraftChangedNotice, WhiteboardChangedNotice } from "./inputs-canvas.ts";
@@ -216,6 +216,10 @@ export type AcquisitionEngineErrorNotice = {
   engineId: string;
 };
 
+export type AcquisitionSettingsChangedNotice = {
+  settings: AcquisitionSettings;
+};
+
 /**
  * Topic-to-payload map for main-process notices pushed over `manga:notice`.
  * Declared as an interface so feature branches (such as upcoming `acquisition.*` payloads) can extend or specialize entries cleanly.
@@ -263,6 +267,7 @@ export interface NoticePayloadMap {
   "acquisition.done": AcquisitionDoneNotice;
   "acquisition.seedStopped": AcquisitionSeedStoppedNotice;
   "acquisition.engineError": AcquisitionEngineErrorNotice;
+  "acquisition.settingsChanged": AcquisitionSettingsChangedNotice;
 }
 
 export type KnownNoticeTopic = keyof NoticePayloadMap;

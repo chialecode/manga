@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import {
-  Bot, Boxes, Cpu, Gauge, HardDrive, Keyboard, Library, MessageSquareText, Mic, Palette, Puzzle, RefreshCw, ScrollText, Search, SlidersHorizontal, Sparkles, X, Zap, BookOpen, Globe,
+  Bot, Boxes, Cpu, Download, Gauge, HardDrive, Keyboard, Library, MessageSquareText, Mic, Palette, Puzzle, RefreshCw, ScrollText, Search, SlidersHorizontal, Sparkles, X, Zap, BookOpen, Globe,
   type LucideIcon,
 } from "lucide-react";
 import type { MessageKey, Translator } from "@manga/i18n";
@@ -17,6 +17,7 @@ export const SETTINGS_ICON: Record<SettingsPageId, LucideIcon> = {
   semantic: Sparkles,
   sources: Globe,
   danmaku: MessageSquareText,
+  downloads: Download,
   storage: HardDrive,
   plugins: Puzzle,
   modules: Boxes,

@@ -133,6 +133,10 @@ describe("agent surface binding", () => {
     expect(convDock.chatHidden).toBe(true);
     expect(convDock.activeConversationSessionId).toBe("ses-1");
     expect(convDock.activeObjectTitle).toBeNull();
+
+    // Downloads tabs render full-width with no right dock.
+    expect(dockScopeOfTab(tab("downloads", {}, "下载"), "prj_1", { projectName: "合集解说" })).toBeNull();
+    expect(dockScopeOfTab(tab("downloads", { filter: "active" }, "下载"), null)).toBeNull();
   });
 
   it("keeps the conversations of two contexts apart: no session or draft key is shared between 最近 and a project", () => {

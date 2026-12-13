@@ -78,8 +78,8 @@ function seedV20(dir: string): string {
 
 describe("schema v21 migration (standalone video_clips)", () => {
   it("keeps PRODUCT_SCHEMA_VERSION and BUILD_SCHEMA_VERSION in sync at 21", () => {
-    expect(PRODUCT_SCHEMA_VERSION).toBe(21);
-    expect(BUILD_SCHEMA_VERSION).toBe(21);
+    expect(PRODUCT_SCHEMA_VERSION).toBe(22);
+    expect(BUILD_SCHEMA_VERSION).toBe(22);
   });
 
   it("backs up v20 with sensitive tables scrubbed, creates video_clips and indexes, preserves existing data, enforces constraints, and is idempotent", () => {
@@ -90,13 +90,13 @@ describe("schema v21 migration (standalone video_clips)", () => {
     try {
       expect(store.migration).toMatchObject({
         from: 20,
-        to: 21,
+        to: 22,
         videoClips: {
           createdTable: true,
           createdIndexes: 3,
         },
       });
-      expect(store.getMeta("schemaVersion")).toBe("21");
+      expect(store.getMeta("schemaVersion")).toBe("22");
 
       // Pre-migration backup exists at v20 with sensitive tables scrubbed and no video_clips table.
       const backupPath = path.join(dir, "manga.sqlite.premigrate-v20");
@@ -175,7 +175,7 @@ describe("schema v21 migration (standalone video_clips)", () => {
     const again = new DrizzleStore({ profileDir: dir, hostId: "reopen-v21" });
     try {
       expect(again.migration).toBeNull();
-      expect(again.getMeta("schemaVersion")).toBe("21");
+      expect(again.getMeta("schemaVersion")).toBe("22");
       expect(again.sqlite.prepare("SELECT id, in_ms, out_ms FROM video_clips WHERE id = 'vclip_1'").get()).toEqual({
         id: "vclip_1",
         in_ms: 10_000,
@@ -200,8 +200,8 @@ describe("schema v21 migration (standalone video_clips)", () => {
     }
     const recovered = new DrizzleStore({ profileDir: crashDir, hostId: "recover-v21" });
     try {
-      expect(recovered.migration).toMatchObject({ from: 20, to: 21, videoClips: { createdTable: true, createdIndexes: 3 } });
-      expect(recovered.getMeta("schemaVersion")).toBe("21");
+      expect(recovered.migration).toMatchObject({ from: 20, to: 22, videoClips: { createdTable: true, createdIndexes: 3 } });
+      expect(recovered.getMeta("schemaVersion")).toBe("22");
       expect(tablesOf(recovered.sqlite)).toContain("video_clips");
     } finally {
       recovered.close();
@@ -211,7 +211,7 @@ describe("schema v21 migration (standalone video_clips)", () => {
     const failDir = tempDir("rollback");
     seedV20(failDir);
     const db = new Database(path.join(failDir, "manga.sqlite"));
-    db.exec("CREATE TRIGGER fail_v21 BEFORE UPDATE ON schema_meta WHEN NEW.key = 'schemaVersion' AND NEW.value = '21' BEGIN SELECT RAISE(ABORT, 'simulated v21 failure'); END;");
+    db.exec("CREATE TRIGGER fail_v21 BEFORE UPDATE ON schema_meta WHEN NEW.key = 'schemaVersion' AND NEW.value = '22' BEGIN SELECT RAISE(ABORT, 'simulated v21 failure'); END;");
     db.close();
     expect(() => new DrizzleStore({ profileDir: failDir, hostId: "fail-v21" })).toThrow(/simulated v21 failure/);
     const afterFail = new Database(path.join(failDir, "manga.sqlite"));
@@ -224,7 +224,7 @@ describe("schema v21 migration (standalone video_clips)", () => {
     }
     const retried = new DrizzleStore({ profileDir: failDir, hostId: "retry-v21" });
     try {
-      expect(retried.getMeta("schemaVersion")).toBe("21");
+      expect(retried.getMeta("schemaVersion")).toBe("22");
       expect(tablesOf(retried.sqlite)).toContain("video_clips");
     } finally {
       retried.close();
@@ -236,7 +236,7 @@ describe("schema v21 migration (standalone video_clips)", () => {
     const migrated = new DrizzleStore({ profileDir: failDir, hostId: "shape-v21" });
     try {
       expect(fresh.migration).toBeNull();
-      expect(fresh.getMeta("schemaVersion")).toBe("21");
+      expect(fresh.getMeta("schemaVersion")).toBe("22");
       expect(fresh.sqlite.prepare("SELECT COUNT(*) AS n FROM video_clips").get()).toEqual({ n: 0 });
       expect(tablesOf(fresh.sqlite)).toEqual(tablesOf(migrated.sqlite));
       expect(columnsOf(fresh.sqlite, "video_clips")).toEqual(columnsOf(migrated.sqlite, "video_clips"));

@@ -11,6 +11,7 @@ import {
   type AcquisitionDoneNotice,
   type AcquisitionEngineErrorNotice,
   type AcquisitionSeedStoppedNotice,
+  type AcquisitionSettingsChangedNotice,
   type AgentStreamEvent,
   type AppNotice,
   type AsrModelChangedNotice,
@@ -102,6 +103,7 @@ describe("typed notice payload contracts", () => {
     expectTypeOf<NoticePayload<"acquisition.done">>().toEqualTypeOf<AcquisitionDoneNotice>();
     expectTypeOf<NoticePayload<"acquisition.seedStopped">>().toEqualTypeOf<AcquisitionSeedStoppedNotice>();
     expectTypeOf<NoticePayload<"acquisition.engineError">>().toEqualTypeOf<AcquisitionEngineErrorNotice>();
+    expectTypeOf<NoticePayload<"acquisition.settingsChanged">>().toEqualTypeOf<AcquisitionSettingsChangedNotice>();
     expectTypeOf<NoticePayload<"acquisition.futureEvent">>().toEqualTypeOf<Record<string, unknown>>();
     expectTypeOf<NoticePayload<"custom.unregistered">>().toEqualTypeOf<Record<string, unknown>>();
     expectTypeOf<NoticePayloadMap["update.changed"]>().toEqualTypeOf<UpdateStatus>();
