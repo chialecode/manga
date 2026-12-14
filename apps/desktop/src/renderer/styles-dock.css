@@ -10,7 +10,7 @@
   min-width: 0;
   width: 100%;
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 /* Scope header */
@@ -28,8 +28,9 @@
   align-items: center;
   gap: 5px;
   min-width: 0;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-snug);
   color: var(--color-subtle);
 }
 .dock-scope-badge svg { flex-shrink: 0; color: var(--color-accent); }
@@ -44,7 +45,7 @@
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-subtle);
-  font-size: 11.5px;
+  font-size: var(--text-caption);
   white-space: nowrap;
 }
 .dock-add-project-btn:hover { border-color: var(--color-accent); color: var(--color-accent); background: var(--color-accent-soft); }
@@ -74,12 +75,12 @@
   border-radius: 7px;
   background: transparent;
   color: var(--color-text);
-  font-size: 12.5px;
+  font-size: var(--text-body);
   text-align: left;
   min-width: 0;
 }
 .dock-project-option:hover { background: var(--color-accent-soft); color: var(--color-accent); }
-.dock-popover-empty { margin: 0; padding: 6px 8px; font-size: 12px; }
+.dock-popover-empty { margin: 0; padding: 6px 8px; font-size: var(--text-caption); }
 
 /* Flat equal-footing peer tabs directly under the scope header: zero horizontal overflow from 320px to 640px */
 .dock-tabs {
@@ -109,8 +110,9 @@
   border-radius: 7px;
   background: transparent;
   color: var(--color-subtle);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--text-caption);
+  font-weight: var(--font-weight-regular);
+  line-height: var(--leading-snug);
   white-space: nowrap;
   overflow: hidden;
   transition: background-color 120ms ease, color 120ms ease;
@@ -119,7 +121,7 @@
 .dock-tab.is-active {
   background: var(--color-surface);
   color: var(--color-accent);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   box-shadow: var(--shadow-control);
 }
 .dock-tab-icon {
@@ -134,14 +136,15 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 15px;
-  height: 15px;
+  min-width: 16px;
+  height: 16px;
   padding: 0 4px;
   border-radius: 999px;
   background: var(--color-pill);
   color: var(--color-on-pill);
-  font-size: 10px;
-  font-weight: 600;
+  font-size: var(--text-micro);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-none);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
@@ -296,14 +299,14 @@
   border: 1px solid var(--color-focus);
   background: var(--color-surface);
   color: var(--color-text);
-  font-size: 12.5px;
+  font-size: var(--text-body);
 }
-.dock-delete-reassure { margin: 0; font-size: 13px; line-height: 1.6; color: var(--color-subtle); }
-.dock-mini-btn { padding: 3px 8px; font-size: 11.5px; border-radius: 7px; display: inline-flex; align-items: center; gap: 4px; }
+.dock-delete-reassure { margin: 0; font-size: var(--text-body); line-height: var(--leading-normal); color: var(--color-subtle); }
+.dock-mini-btn { padding: 3px 8px; font-size: var(--text-caption); border-radius: 7px; display: inline-flex; align-items: center; gap: 4px; }
 .dock-danger-icon:hover { color: var(--color-danger-text); background: var(--color-danger-soft); }
 .dock-topic-move-picker { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 8px 6px; border-top: 1px solid var(--color-border); }
 .dock-note-composer.is-project-hint { gap: 6px; }
-.dock-note-project-hint { margin: 0; font-size: 12px; line-height: 1.5; }
+.dock-note-project-hint { margin: 0; font-size: var(--text-caption); line-height: var(--leading-normal); }
 
 /* The conversation's `@` reference chips above the input box */
 .dock-context-strip {
@@ -331,8 +334,9 @@
   border-radius: 999px;
   background: var(--color-accent-soft);
   color: var(--color-accent);
-  font-size: 11.5px;
-  font-weight: 500;
+  font-size: var(--text-micro);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-tight);
   min-width: 0;
 }
 .dock-ref-chip.is-unavailable {
@@ -368,8 +372,8 @@
   gap: 6px;
   padding: 6px 10px;
   border-bottom: 1px solid var(--color-border);
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--font-weight-semibold);
   color: var(--color-subtle);
 }
 .dock-mention-query { color: var(--color-accent); font-family: var(--font-mono); }
@@ -381,7 +385,7 @@
   border: 1px solid var(--color-border);
   background: var(--color-sidebar);
   color: var(--color-text);
-  font-size: 12.5px;
+  font-size: var(--text-body);
   outline: none;
 }
 .dock-mention-search:focus { border-color: var(--color-focus); }
@@ -406,16 +410,16 @@
 .dock-mention-icon { flex-shrink: 0; display: inline-flex; color: var(--color-subtle); }
 .dock-mention-item.is-selected .dock-mention-icon { color: var(--color-accent); }
 .dock-mention-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
-.dock-mention-label { font-size: 12.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dock-mention-meta { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--color-subtle); min-width: 0; }
+.dock-mention-label { font-size: var(--text-body); font-weight: var(--font-weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-mention-meta { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-micro); line-height: var(--leading-tight); color: var(--color-subtle); min-width: 0; }
 .dock-mention-kind { padding: 0 5px; border-radius: 6px; background: var(--color-pill); color: var(--color-on-pill); flex-shrink: 0; }
 .dock-mention-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dock-mention-cross { color: var(--color-subtle); font-style: italic; flex-shrink: 0; }
-.dock-mention-empty { margin: 0; padding: 12px 10px; text-align: center; font-size: 12px; }
+.dock-mention-empty { margin: 0; padding: 12px 10px; text-align: center; font-size: var(--text-caption); }
 
 /* Asset tabs shared toolbar row (scope filter + multi-select toggle) */
 .dock-asset-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex-shrink: 0; min-width: 0; }
-.dock-scope-filter { flex-shrink: 0; max-width: 100%; padding: 3px 6px; font-size: 11.5px; }
+.dock-scope-filter { flex-shrink: 0; max-width: 100%; padding: 3px 6px; font-size: var(--text-caption); }
 
 /* The unified list of 全部: one line per thing, the kind pill (the sidebar's, A-103) at the row's end */
 .dock-all-list { list-style: none; margin: 0; gap: 2px; }
@@ -436,10 +440,10 @@
 }
 .dock-all-icon { display: inline-flex; flex-shrink: 0; color: var(--color-subtle); }
 .dock-all-main { display: flex; flex-direction: column; gap: 1px; flex: 1 1 auto; min-width: 0; }
-.dock-all-title { font-size: 12.5px; font-weight: 500; }
-.dock-all-meta { font-size: 11px; color: var(--color-subtle); font-variant-numeric: tabular-nums; }
+.dock-all-title { font-size: var(--text-body); font-weight: var(--font-weight-medium); line-height: var(--leading-snug); }
+.dock-all-meta { font-size: var(--text-micro); line-height: var(--leading-tight); color: var(--color-subtle); font-variant-numeric: tabular-nums; }
 .dock-all-row.is-current .dock-all-title, .dock-all-row.is-current .dock-all-icon { color: var(--color-accent); }
-.dock-all-row.is-current .dock-all-title { font-weight: 600; }
+.dock-all-row.is-current .dock-all-title { font-weight: var(--font-weight-semibold); }
 .dock-all-cite, .dock-all-cite-gap { flex-shrink: 0; width: 24px; height: 24px; margin-right: 4px; }
 .dock-all-cite.is-cited { color: var(--color-accent); background: var(--color-accent-soft); }
 
@@ -457,7 +461,7 @@
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-subtle);
-  font-size: 11.5px;
+  font-size: var(--text-caption);
   white-space: nowrap;
 }
 .dock-filter-chip:hover { color: var(--color-text); border-color: var(--color-accent); }
@@ -465,7 +469,7 @@
   background: var(--color-accent-soft);
   border-color: var(--color-accent);
   color: var(--color-accent);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .dock-search-wrap {
   display: flex;
@@ -486,7 +490,7 @@
   outline: 0;
   background: transparent;
   color: var(--color-text);
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 .dock-state-select {
   padding: 4px 8px;
@@ -494,7 +498,7 @@
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-text);
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 .dock-scroll-list {
   display: flex;
@@ -505,7 +509,7 @@
   overflow-y: auto;
   padding: 2px 1px 6px;
 }
-.dock-empty { margin: 0; padding: 24px 10px; text-align: center; font-size: 12.5px; line-height: 1.6; }
+.dock-empty { margin: 0; padding: 24px 10px; text-align: center; font-size: var(--text-caption); line-height: var(--leading-normal); }
 .dock-empty-box { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 28px 14px; text-align: center; }
 
 .dock-card {
@@ -523,12 +527,12 @@
 /* The card a 全部 row stood for, marked for a moment after the row was clicked. */
 .dock-card[data-focused="true"] { border-color: var(--color-accent); box-shadow: 0 0 0 2px var(--color-accent-soft); }
 .dock-card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
-.dock-card-title { font-size: 12.5px; font-weight: 600; color: var(--color-text); min-width: 0; }
-.dock-card-time { font-size: 11px; color: var(--color-subtle); font-variant-numeric: tabular-nums; flex-shrink: 0; }
-.dock-card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; font-size: 11.5px; color: var(--color-subtle); min-width: 0; }
-.dock-card-origin { font-size: 11px; color: var(--color-subtle); min-width: 0; }
+.dock-card-title { font-size: var(--text-body); font-weight: var(--font-weight-semibold); line-height: var(--leading-snug); color: var(--color-text); min-width: 0; }
+.dock-card-time { font-size: var(--text-micro); line-height: var(--leading-none); color: var(--color-subtle); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.dock-card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; font-size: var(--text-caption); color: var(--color-subtle); min-width: 0; }
+.dock-card-origin { font-size: var(--text-micro); color: var(--color-subtle); min-width: 0; }
 .dock-source-btn { display: inline-flex; align-items: center; gap: 3px; }
-.dock-card-text { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--color-text); white-space: pre-wrap; }
+.dock-card-text { margin: 0; font-size: var(--text-body); line-height: var(--leading-relaxed); color: var(--color-text); white-space: pre-wrap; }
 .dock-card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding-top: 2px; }
 .dock-card-btn {
   display: inline-flex;
@@ -539,15 +543,15 @@
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-subtle);
-  font-size: 11.5px;
+  font-size: var(--text-caption);
   white-space: nowrap;
 }
 .dock-card-btn:hover:not(:disabled) { border-color: var(--color-accent); color: var(--color-accent); background: var(--color-accent-soft); }
-.dock-card-btn.is-cited { border-color: var(--color-accent); color: var(--color-accent); background: var(--color-accent-soft); font-weight: 600; }
+.dock-card-btn.is-cited { border-color: var(--color-accent); color: var(--color-accent); background: var(--color-accent-soft); font-weight: var(--font-weight-semibold); }
 .dock-card-icon { width: 24px; height: 24px; color: var(--color-subtle); }
 .dock-card-icon:hover { background: var(--color-muted); color: var(--color-text); }
 .dock-voice-title-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; }
-.dock-card-duration { font-size: 11px; color: var(--color-subtle); font-variant-numeric: tabular-nums; }
+.dock-card-duration { font-size: var(--text-micro); line-height: var(--leading-none); color: var(--color-subtle); font-variant-numeric: tabular-nums; }
 
 /* Dedicated bottom bars per asset tab */
 .dock-bottom-bar {
@@ -563,7 +567,7 @@
 /* Quick-note bottom composer */
 .dock-note-anchor-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 /* "加入粗剪" beside a marked stretch's tag (A-147): as small as the tag, in the accent so it reads as an action, not another tag. */
-.dock-note-roughcut { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--color-accent); font-size: 12px; cursor: pointer; }
+.dock-note-roughcut { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--color-accent); font-size: var(--text-caption); cursor: pointer; }
 .dock-note-roughcut:hover { background: var(--color-accent-soft); }
 .dock-note-roughcut:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .dock-anchor-pill {
@@ -574,7 +578,9 @@
   border-radius: 999px;
   background: var(--color-muted);
   color: var(--color-subtle);
-  font-size: 11px;
+  font-size: var(--text-micro);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-tight);
 }
 .dock-note-input-box {
   display: flex;
@@ -596,20 +602,20 @@
   outline: 0;
   background: transparent;
   color: var(--color-text);
-  font-size: 13px;
-  line-height: 1.55;
+  font-size: var(--text-body);
+  line-height: var(--leading-relaxed);
 }
 .dock-note-textarea::placeholder { color: var(--color-subtle); }
 .dock-note-input-actions { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.dock-note-hint { font-size: 11px; min-width: 0; }
+.dock-note-hint { font-size: var(--text-caption); min-width: 0; }
 /* The bottom bars' icon buttons share the composer's 28 px family (dictation, recording, screenshot). */
 .dock-bar-icon { width: 28px; height: 28px; border-radius: 8px; flex-shrink: 0; }
 .dock-bar-icon.is-recording { color: var(--color-danger-text); background: var(--color-danger-soft); }
 
 /* Voice tab bottom recorder control bar */
-.dock-voice-recorder-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; min-width: 0; }
-.dock-voice-target { color: var(--color-text); font-weight: 500; min-width: 0; }
-.dock-voice-retention { flex-shrink: 0; font-size: 11px; }
+.dock-voice-recorder-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--text-caption); min-width: 0; }
+.dock-voice-target { color: var(--color-text); font-weight: var(--font-weight-medium); min-width: 0; }
+.dock-voice-retention { flex-shrink: 0; font-size: var(--text-micro); }
 .dock-voice-meter {
   height: 4px;
   border-radius: 999px;
@@ -633,8 +639,8 @@
   border: 1px solid var(--color-accent);
   background: var(--color-accent);
   color: var(--color-primary-foreground);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--text-body);
+  font-weight: var(--font-weight-semibold);
 }
 .dock-voice-record-btn:hover { filter: brightness(1.06); }
 .dock-voice-record-btn.is-recording {
@@ -680,26 +686,28 @@
   position: absolute;
   right: 4px;
   bottom: 4px;
-  padding: 1px 5px;
+  padding: 2px 5px;
   border-radius: 5px;
   background: var(--color-player-shade);
   color: var(--color-on-player);
-  font-size: 10px;
+  font-size: var(--text-micro);
+  line-height: var(--leading-none);
   font-variant-numeric: tabular-nums;
 }
 .dock-shot-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 auto; }
 .dock-shot-subtitle {
   margin: 0;
-  font-size: 11.5px;
+  font-size: var(--text-caption);
+  line-height: var(--leading-normal);
   color: var(--color-subtle);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.dock-shot-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 11.5px; color: var(--color-danger-text); }
+.dock-shot-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: var(--text-caption); color: var(--color-danger-text); }
 .dock-screenshot-take-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; }
-.dock-screenshot-hint { margin: 0; font-size: 11.5px; text-align: center; }
+.dock-screenshot-hint { margin: 0; font-size: var(--text-caption); text-align: center; }
 
 /* Dock tag filter bar & inline one-click tag strip / popover (A-154) */
 .dock-tag-filter-bar {
@@ -710,7 +718,7 @@
   flex-shrink: 0;
   min-width: 0;
 }
-.dock-tag-filter-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 2px 8px; }
+.dock-tag-filter-chip { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-micro); font-weight: var(--font-weight-medium); line-height: var(--leading-none); padding: 3px 8px; }
 .dock-all-tags {
   display: flex;
   flex-wrap: wrap;
@@ -718,12 +726,13 @@
   margin-top: 2px;
 }
 .dock-all-tag {
-  font-size: 10.5px;
+  font-size: var(--text-micro);
+  font-weight: var(--font-weight-medium);
   color: var(--color-accent);
   background: var(--color-accent-soft);
-  padding: 0 5px;
+  padding: 1px 5px;
   border-radius: 999px;
-  line-height: 1.5;
+  line-height: var(--leading-tight);
 }
 .dock-tag-strip {
   display: flex;
@@ -737,13 +746,14 @@
   align-items: center;
   gap: 2px;
   max-width: 100%;
-  padding: 1px 4px 1px 6px;
+  padding: 2px 4px 2px 6px;
   border-radius: 999px;
   border: 1px solid var(--color-border);
   background: var(--color-muted);
   color: var(--color-text);
-  font-size: 11px;
-  line-height: 1.4;
+  font-size: var(--text-micro);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-none);
 }
 .dock-tag-pill-label {
   display: inline-flex;
@@ -780,13 +790,14 @@ button.dock-tag-pill-label:hover { color: var(--color-accent); }
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 1px 7px;
+  padding: 2px 7px;
   border-radius: 999px;
   border: 1px dashed var(--color-border);
   background: transparent;
   color: var(--color-subtle);
-  font-size: 11px;
-  line-height: 1.45;
+  font-size: var(--text-micro);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-tight);
   cursor: pointer;
 }
 .dock-tag-add-btn:hover { border-color: var(--color-accent); color: var(--color-accent); background: var(--color-accent-soft); }
@@ -819,7 +830,7 @@ button.dock-tag-pill-label:hover { color: var(--color-accent); }
   border: 1px solid var(--color-border);
   background: var(--color-bg);
   color: var(--color-text);
-  font-size: 12px;
+  font-size: var(--text-caption);
   outline: 0;
 }
 .dock-tag-input:focus { border-color: var(--color-focus); }
@@ -833,13 +844,13 @@ button.dock-tag-pill-label:hover { color: var(--color-accent); }
   border: 1px solid var(--color-accent);
   background: var(--color-accent-soft);
   color: var(--color-accent);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--text-caption);
+  font-weight: var(--font-weight-medium);
   text-align: left;
   cursor: pointer;
 }
 .dock-tag-recent-section { display: flex; flex-direction: column; gap: 4px; }
-.dock-tag-recent-label { font-size: 10.5px; color: var(--color-subtle); }
+.dock-tag-recent-label { font-size: var(--text-micro); font-weight: var(--font-weight-semibold); letter-spacing: var(--tracking-eyebrow); color: var(--color-subtle); }
 .dock-tag-recent-chips { display: flex; flex-wrap: wrap; gap: 4px; max-height: 132px; overflow-y: auto; }
 .dock-tag-pick-chip {
   display: inline-flex;
@@ -850,7 +861,9 @@ button.dock-tag-pill-label:hover { color: var(--color-accent); }
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-text);
-  font-size: 11.5px;
+  font-size: var(--text-micro);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-tight);
   cursor: pointer;
 }
 .dock-tag-pick-chip:hover { border-color: var(--color-accent); color: var(--color-accent); }
@@ -858,9 +871,9 @@ button.dock-tag-pill-label:hover { color: var(--color-accent); }
   border-color: var(--color-accent);
   background: var(--color-accent-soft);
   color: var(--color-accent);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
-.dock-tag-empty { margin: 0; font-size: 11.5px; line-height: 1.45; }
+.dock-tag-empty { margin: 0; font-size: var(--text-caption); line-height: var(--leading-normal); }
 
 /* ---- dock multi-select & batch action bar (A-154, #194) ---- */
 .dock-batch-toggle {
@@ -898,10 +911,10 @@ button.dock-tag-pill-label:hover { color: var(--color-accent); }
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 11.5px;
+  font-size: var(--text-caption);
 }
-.dock-batch-count { font-weight: 600; color: var(--color-text); }
-.dock-batch-link { font-size: 11.5px; padding: 0 2px; }
+.dock-batch-count { font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; color: var(--color-text); }
+.dock-batch-link { font-size: var(--text-caption); padding: 0 2px; }
 .dock-batch-actions {
   display: flex;
   flex-wrap: wrap;
@@ -913,7 +926,7 @@ button.dock-tag-pill-label:hover { color: var(--color-accent); }
   align-items: center;
   gap: 4px;
   padding: 4px 8px;
-  font-size: 12px;
+  font-size: var(--text-caption);
   min-height: 26px;
 }
 .dock-batch-popover {
@@ -941,15 +954,15 @@ button.dock-tag-pill-label:hover { color: var(--color-accent); }
   gap: 8px;
 }
 .mindmap-insert-label {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--text-caption);
+  font-weight: var(--font-weight-semibold);
   color: var(--color-subtle);
 }
 .mindmap-insert-new-toggle {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: 12px;
+  font-size: var(--text-caption);
 }
 .mindmap-insert-select,
 .mindmap-insert-input {
@@ -961,7 +974,7 @@ button.dock-tag-pill-label:hover { color: var(--color-accent); }
   border-radius: 6px;
   background: var(--color-surface);
   color: var(--color-text);
-  font-size: 12.5px;
+  font-size: var(--text-body);
 }
 .mindmap-insert-select:focus,
 .mindmap-insert-input:focus { border-color: var(--color-focus); outline: 0; }
@@ -992,7 +1005,7 @@ button.dock-tag-pill-label:hover { color: var(--color-accent); }
   border-radius: 6px;
   background: transparent;
   color: var(--color-text);
-  font-size: 12.5px;
+  font-size: var(--text-body);
   text-align: left;
   cursor: pointer;
 }
@@ -1001,7 +1014,7 @@ button.dock-tag-pill-label:hover { color: var(--color-accent); }
   border-color: var(--color-accent);
   background: var(--color-accent-soft);
   color: var(--color-accent);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 .mindmap-insert-node-check {
   display: inline-flex;
@@ -1016,7 +1029,8 @@ button.dock-tag-pill-label:hover { color: var(--color-accent); }
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  font-size: 11px;
+  font-size: var(--text-micro);
+  font-variant-numeric: tabular-nums;
   color: var(--color-subtle);
   flex-shrink: 0;
 }

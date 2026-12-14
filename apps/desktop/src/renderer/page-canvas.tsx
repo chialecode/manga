@@ -7,11 +7,11 @@ const PAGE_FONTS: Record<string, string> = {
 };
 
 export function ReadingImage(props: { asset?: ReadingAsset; src?: string; measure: number; offset?: number; pending: string; failed: string }) {
-  if (!props.asset) return <span className="text-sm text-[var(--color-subtle)]" data-testid="reading-image-failed">{props.failed}</span>;
+  if (!props.asset) return <span className="text-body text-[var(--color-subtle)]" data-testid="reading-image-failed">{props.failed}</span>;
   if (!props.asset.mediaType.startsWith("image/")) {
-    return <span className="text-sm text-[var(--color-subtle)]" data-testid={`reading-image-failed-${props.asset.id}`}>{props.failed}</span>;
+    return <span className="text-body text-[var(--color-subtle)]" data-testid={`reading-image-failed-${props.asset.id}`}>{props.failed}</span>;
   }
-  if (!props.src) return <span className="text-sm text-[var(--color-subtle)]" data-testid={`reading-image-pending-${props.asset.id}`}>{props.pending.replace("{count}", "1")}</span>;
+  if (!props.src) return <span className="text-body text-[var(--color-subtle)]" data-testid={`reading-image-pending-${props.asset.id}`}>{props.pending.replace("{count}", "1")}</span>;
   return <img src={props.src} alt="" style={{ maxWidth: props.measure }} data-testid={`reading-image-${props.asset.id}`} data-offset={props.offset ?? undefined} />;
 }
 
@@ -60,7 +60,7 @@ export function PageCanvas(props: { render: PageRender; assets: Record<string, s
           );
         })}
       </svg>
-      {props.render.truncated ? <p className="text-xs text-[var(--color-subtle)] p-1" data-testid="reading-page-truncated">{props.truncatedLabel}</p> : null}
+      {props.render.truncated ? <p className="text-caption text-[var(--color-subtle)] p-1" data-testid="reading-page-truncated">{props.truncatedLabel}</p> : null}
     </div>
   );
 }

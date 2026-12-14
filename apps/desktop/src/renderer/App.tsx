@@ -431,9 +431,9 @@ export function App() {
   if (!host.writable) {
     return (
       <main className="p-8 max-w-xl">
-        <h1 className="text-xl mb-2">{t("setup.title")}</h1>
-        <p className="text-[var(--color-subtle)] mb-4">{t("status.offline")}</p>
-        <button className="bg-[var(--color-accent)] text-white px-3 py-2 rounded" onClick={() => void window.manga.chooseDirectory()}>{t("setup.continue")}</button>
+        <h1 className="text-page font-semibold leading-tight tracking-tight mb-2">{t("setup.title")}</h1>
+        <p className="text-body text-[var(--color-subtle)] mb-4">{t("status.offline")}</p>
+        <button className="text-body font-medium bg-[var(--color-accent)] text-white px-3 py-2 rounded" onClick={() => void window.manga.chooseDirectory()}>{t("setup.continue")}</button>
       </main>
     );
   }

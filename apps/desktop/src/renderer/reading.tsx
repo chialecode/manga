@@ -574,8 +574,8 @@ export function ReadingPane(props: {
                   <Input name="q" className="w-full" aria-label={props.labels.search} placeholder={props.labels.search} data-testid="reading-search" autoFocus />
                 </form>
                 {(props.hits?.length ?? 0) > 0 ? (
-                  <section className="text-sm mt-2" data-testid="reading-hits">
-                    <h2 className="font-medium">{props.labels.hits}</h2>
+                  <section className="text-body mt-2" data-testid="reading-hits">
+                    <h2 className="font-semibold">{props.labels.hits}</h2>
                     <ul>
                       {props.hits.map((hit, index) => (
                         <li key={hit.fragmentId ?? `${index}-${hit.text.slice(0, 12)}`} className="flex gap-2 items-center">
@@ -585,11 +585,11 @@ export function ReadingPane(props: {
                       ))}
                     </ul>
                   </section>
-                ) : props.searched ? <p className="text-sm mt-2" data-testid="reading-hit-none">{props.labels.hitNone}</p> : null}
+                ) : props.searched ? <p className="text-body mt-2" data-testid="reading-hit-none">{props.labels.hitNone}</p> : null}
               </div>
             ) : null}
             {panel === "bookmarks" ? (
-              <section className="text-sm" data-testid="reading-bookmarks">
+              <section className="text-body" data-testid="reading-bookmarks">
                 {props.bookmarks.length === 0 ? <p className="detail-muted">{props.labels.bookmarkNone}</p> : null}
                 <ul className="flex flex-col gap-1">
                   {props.bookmarks.map((bookmark) => (

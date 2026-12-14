@@ -7,6 +7,36 @@ import "../../styles-settings-data.css";
 
 type T = Translator["t"];
 
+/** Renders a localized string with only the embedded code/hash token in monospace so CJK labels keep UI sans metrics. */
+export function LabeledCodeText(props: { text: string; code: string; codeClassName: string; labelClassName?: string }) {
+  const { text, code, codeClassName, labelClassName } = props;
+  if (!code) return <span className={labelClassName}>{text}</span>;
+  const idx = text.indexOf(code);
+  if (idx < 0) return <code className={codeClassName}>{text}</code>;
+  const before = text.slice(0, idx);
+  const after = text.slice(idx + code.length);
+  return (
+    <>
+      {before ? <span className={labelClassName}>{before}</span> : null}
+      <code className={codeClassName}>{code}</code>
+      {after ? <span className={labelClassName}>{after}</span> : null}
+    </>
+  );
+}
+
+/** Splits a localized label+value string at the value start so the label stays subtle and the value takes primary ink. */
+function LabeledValueText(props: { text: string; valueStart: string; labelClassName: string; valueClassName: string }) {
+  const { text, valueStart, labelClassName, valueClassName } = props;
+  const idx = valueStart ? text.indexOf(valueStart) : -1;
+  if (idx <= 0) return <span className={valueClassName}>{text}</span>;
+  return (
+    <>
+      <span className={labelClassName}>{text.slice(0, idx)}</span>
+      <span className={valueClassName}>{text.slice(idx)}</span>
+    </>
+  );
+}
+
 /** The words for one permission: what it is called and what it lets the plugin do. */
 export function PermissionName(props: { t: T; permission: PluginPermission }) {
   return <>{props.t(`plugins.permission.${props.permission}` as MessageKey)}</>;
@@ -58,16 +88,53 @@ export function InstallDialog(props: {
       }
     >
       <div className="plugin-dialog" data-testid="plugin-install-body" data-action={inspection.action} data-trust={inspection.trust}>
-        <h4 data-testid="plugin-install-name">{t("plugins.dialog.what", { name: inspection.manifest.name, version: inspection.manifest.version })}</h4>
-        {inspection.manifest.description ? <p className="detail-muted">{inspection.manifest.description}</p> : null}
-        <p data-testid="plugin-install-publisher">{t("plugins.dialog.publisher", { name: inspection.manifest.publisher.name, id: inspection.manifest.publisher.id })}</p>
-        <p className="plugin-trust-line" data-testid="plugin-install-trust">
-          <span className={dialogTrustClass(inspection.trust)}>{t(`plugins.trust.${inspection.trust}` as MessageKey)}</span>
-          <span className="detail-muted">{t("plugins.dialog.signedBy", { keyId: inspection.keyId })}</span>
-        </p>
-        {inspection.fingerprint ? <p className="detail-muted plugin-fingerprint" data-testid="plugin-install-fingerprint">{t("plugins.dialog.fingerprint", { fingerprint: inspection.fingerprint })}</p> : null}
-        <p className="detail-muted">{t(inspection.executable ? "plugins.runs" : "plugins.declaresOnly")}</p>
-        {upgrade && inspection.installedVersion ? <p data-testid="plugin-install-from">{t("plugins.dialog.fromVersion", { version: inspection.installedVersion, next: inspection.manifest.version })}</p> : <p className="detail-muted">{t("plugins.dialog.fresh")}</p>}
+        <div className="plugin-install-card">
+          <div className="plugin-install-head">
+            <h4 className="plugin-dialog-name" data-testid="plugin-install-name">{t("plugins.dialog.what", { name: inspection.manifest.name, version: inspection.manifest.version })}</h4>
+            {inspection.manifest.description ? <p className="plugin-dialog-desc">{inspection.manifest.description}</p> : null}
+          </div>
+          <div className="plugin-install-meta">
+            <p className="plugin-meta-line" data-testid="plugin-install-publisher">
+              <LabeledValueText
+                text={t("plugins.dialog.publisher", { name: inspection.manifest.publisher.name, id: inspection.manifest.publisher.id })}
+                valueStart={inspection.manifest.publisher.name}
+                labelClassName="plugin-meta-label"
+                valueClassName="plugin-meta-value"
+              />
+            </p>
+            <p className="plugin-trust-line" data-testid="plugin-install-trust">
+              <span className={dialogTrustClass(inspection.trust)}>{t(`plugins.trust.${inspection.trust}` as MessageKey)}</span>
+              <span className="plugin-meta-inline">
+                <LabeledCodeText
+                  text={t("plugins.dialog.signedBy", { keyId: inspection.keyId })}
+                  code={inspection.keyId}
+                  labelClassName="plugin-meta-label"
+                  codeClassName="plugin-code-value"
+                />
+              </span>
+            </p>
+            {inspection.fingerprint ? (
+              <p className="plugin-meta-line" data-testid="plugin-install-fingerprint">
+                <LabeledCodeText
+                  text={t("plugins.dialog.fingerprint", { fingerprint: inspection.fingerprint })}
+                  code={inspection.fingerprint}
+                  labelClassName="plugin-meta-label"
+                  codeClassName="plugin-fingerprint"
+                />
+              </p>
+            ) : null}
+            <div className="plugin-install-facts">
+              <span>{t(inspection.executable ? "plugins.runs" : "plugins.declaresOnly")}</span>
+              {upgrade && inspection.installedVersion ? (
+                <span className="plugin-install-upgrade" data-testid="plugin-install-from">
+                  {t("plugins.dialog.fromVersion", { version: inspection.installedVersion, next: inspection.manifest.version })}
+                </span>
+              ) : (
+                <span>{t("plugins.dialog.fresh")}</span>
+              )}
+            </div>
+          </div>
+        </div>
 
         {refused ? (
           <div className="settings-callout settings-callout-danger" role="alert" data-testid="plugin-install-refused" data-reason={refused.reason}>
@@ -78,32 +145,32 @@ export function InstallDialog(props: {
             </div>
           </div>
         ) : (
-          <>
-            <h5>{t("plugins.dialog.confirmTitle")}</h5>
-            {wanted.length === 0 ? <p className="detail-muted" data-testid="plugin-install-nopermissions">{t("plugins.dialog.confirmNone")}</p> : (
+          <div className="plugin-dialog-section">
+            <h5 className="plugin-dialog-section-title">{t("plugins.dialog.confirmTitle")}</h5>
+            {wanted.length === 0 ? <p className="plugin-dialog-note detail-muted" data-testid="plugin-install-nopermissions">{t("plugins.dialog.confirmNone")}</p> : (
               <ul className="plugin-permissions" data-testid="plugin-install-permissions">
                 {PLUGIN_PERMISSIONS.filter((permission) => wanted.includes(permission)).map((permission) => {
                   const added = upgrade && inspection.newPermissions.includes(permission);
                   const checked = confirmed.has(permission);
                   return (
                     <li key={permission} className="sd-dialog-perm-item" data-permission={permission} data-new={added ? "yes" : "no"} data-checked={checked ? "yes" : "no"}>
-                      <label>
+                      <label className="sd-dialog-perm-label">
                         <input type="checkbox" data-testid={`plugin-confirm-${permission}`} checked={checked} onChange={(event) => toggle(permission, event.target.checked)} />
                         <span>{t("plugins.dialog.confirm", { permission: t(`plugins.permission.${permission}` as MessageKey) })}</span>
                         {added ? <span className="chip chip-warn">{t("plugins.dialog.newPermission")}</span> : null}
                       </label>
-                      <span className="detail-muted">{t(`plugins.permission.${permission}Hint` as MessageKey)}</span>
+                      <span className="sd-dialog-perm-hint detail-muted">{t(`plugins.permission.${permission}Hint` as MessageKey)}</span>
                     </li>
                   );
                 })}
               </ul>
             )}
-            {inspection.manifest.facets.includes("acquisition") ? <p className="detail-muted">{t("plugins.opens.acquisition")}</p> : null}
+            {inspection.manifest.facets.includes("acquisition") ? <p className="plugin-dialog-note detail-muted">{t("plugins.opens.acquisition")}</p> : null}
             <label className="plugin-enable-after">
               <input type="checkbox" data-testid="plugin-install-enable" checked={enable} onChange={(event) => setEnable(event.target.checked)} />
               <span>{t("plugins.dialog.enableAfter")}</span>
             </label>
-          </>
+          </div>
         )}
       </div>
     </Modal>
@@ -127,13 +194,15 @@ export function UninstallDialog(props: { t: T; plugin: PluginView; busy: boolean
         </>
       }
     >
-      <p>{t("plugins.dialog.uninstallBody")}</p>
-      {props.hasData ? (
-        <fieldset className="sd-dialog-data-choice" data-testid="plugin-uninstall-data">
-          <label><input type="radio" name="plugin-data" data-testid="plugin-uninstall-keep" checked={!drop} onChange={() => setDrop(false)} /> <span>{t("plugins.dialog.keepData")}</span></label>
-          <label><input type="radio" name="plugin-data" data-testid="plugin-uninstall-drop" checked={drop} onChange={() => setDrop(true)} /> <span>{t("plugins.dialog.dropData")}</span></label>
-        </fieldset>
-      ) : null}
+      <div className="plugin-dialog">
+        <p className="plugin-dialog-lead">{t("plugins.dialog.uninstallBody")}</p>
+        {props.hasData ? (
+          <fieldset className="sd-dialog-data-choice" data-testid="plugin-uninstall-data">
+            <label><input type="radio" name="plugin-data" data-testid="plugin-uninstall-keep" checked={!drop} onChange={() => setDrop(false)} /> <span>{t("plugins.dialog.keepData")}</span></label>
+            <label><input type="radio" name="plugin-data" data-testid="plugin-uninstall-drop" checked={drop} onChange={() => setDrop(true)} /> <span>{t("plugins.dialog.dropData")}</span></label>
+          </fieldset>
+        ) : null}
+      </div>
     </Modal>
   );
 }
@@ -154,7 +223,9 @@ export function DeleteDataDialog(props: { t: T; name: string; busy: boolean; onC
         </>
       }
     >
-      <p>{t("plugins.dialog.deleteDataBody")}</p>
+      <div className="plugin-dialog">
+        <p className="plugin-dialog-lead">{t("plugins.dialog.deleteDataBody")}</p>
+      </div>
     </Modal>
   );
 }
@@ -178,16 +249,20 @@ export function AddKeyDialog(props: { t: T; busy: boolean; onCancel: () => void;
         </>
       }
     >
-      <p className="detail-muted">{t("plugins.keys.dialogBody")}</p>
-      <label className="sd-dialog-field">
-        <span>{t("plugins.keys.label")}</span>
-        <input data-testid="plugin-key-label" autoFocus value={label} maxLength={80} onChange={(event) => setLabel(event.target.value)} />
-      </label>
-      <p className="detail-muted">{t("plugins.keys.labelHint")}</p>
-      <label className="sd-dialog-field">
-        <span>{t("plugins.keys.publicKey")}</span>
-        <textarea data-testid="plugin-key-public" rows={3} spellCheck={false} value={publicKey} onChange={(event) => setPublicKey(event.target.value)} />
-      </label>
+      <div className="plugin-dialog">
+        <p className="plugin-dialog-note detail-muted">{t("plugins.keys.dialogBody")}</p>
+        <div className="sd-dialog-field-group">
+          <label className="sd-dialog-field">
+            <span>{t("plugins.keys.label")}</span>
+            <input data-testid="plugin-key-label" autoFocus value={label} maxLength={80} onChange={(event) => setLabel(event.target.value)} />
+          </label>
+          <p className="plugin-dialog-note detail-muted">{t("plugins.keys.labelHint")}</p>
+        </div>
+        <label className="sd-dialog-field">
+          <span>{t("plugins.keys.publicKey")}</span>
+          <textarea data-testid="plugin-key-public" rows={3} spellCheck={false} value={publicKey} onChange={(event) => setPublicKey(event.target.value)} />
+        </label>
+      </div>
     </Modal>
   );
 }
@@ -208,8 +283,17 @@ export function RemoveKeyDialog(props: { t: T; trusted: TrustedKeyView; busy: bo
         </>
       }
     >
-      <p>{t("plugins.keys.removeBody", { label: props.trusted.label })}</p>
-      <p className="sd-key-fingerprint">{t("plugins.keys.fingerprint", { fingerprint: props.trusted.fingerprint })}</p>
+      <div className="plugin-dialog">
+        <p className="plugin-dialog-lead">{t("plugins.keys.removeBody", { label: props.trusted.label })}</p>
+        <p className="plugin-key-box plugin-meta-line">
+          <LabeledCodeText
+            text={t("plugins.keys.fingerprint", { fingerprint: props.trusted.fingerprint })}
+            code={props.trusted.fingerprint}
+            labelClassName="plugin-meta-label"
+            codeClassName="plugin-fingerprint"
+          />
+        </p>
+      </div>
     </Modal>
   );
 }

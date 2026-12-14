@@ -419,7 +419,7 @@ export function PdfPageView(props: {
 
   return (
     <div className="mx-auto mb-2" data-testid="reading-page-render" data-pdf-epoch={epoch} data-pdf-width={width} ref={frame}>
-      <div className="flex gap-2 items-center mb-1 text-sm">
+      <div className="flex gap-2 items-center mb-1 text-caption">
         <button type="button" className="border px-2 py-0.5 rounded" data-testid="reading-zoom-out" onClick={() => setZoom((value) => Math.max(0.5, Math.round((value - 0.25) * 100) / 100))}>{props.zoomLabels.out}</button>
         <button type="button" className="border px-2 py-0.5 rounded" data-testid="reading-zoom-in" onClick={() => setZoom((value) => Math.min(4, Math.round((value + 0.25) * 100) / 100))}>{props.zoomLabels.in}</button>
         <button type="button" className="border px-2 py-0.5 rounded" data-testid="reading-zoom-fit" onClick={() => setZoom(1)}>{props.zoomLabels.fit}</button>

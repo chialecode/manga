@@ -60,7 +60,7 @@ export function TitleActions(props: {
           <button
             ref={notesAnchor}
             type="button"
-            className="underline text-xs"
+            className="underline text-caption"
             data-testid="update-just-updated-notes"
             aria-expanded={Boolean(update?.notesOpen)}
             onClick={() => update?.setNotesOpen(!update.notesOpen)}
@@ -69,7 +69,7 @@ export function TitleActions(props: {
           </button>
           <button
             type="button"
-            className="text-xs opacity-75 hover:opacity-100"
+            className="text-caption opacity-75 hover:opacity-100"
             data-testid="update-just-updated-dismiss"
             aria-label={t("common.close")}
             onClick={() => void update?.dismissJustUpdated()}
@@ -84,7 +84,7 @@ export function TitleActions(props: {
           <span aria-hidden="true">·</span>
           <button
             type="button"
-            className="font-medium underline text-xs"
+            className="font-medium underline text-caption"
             data-testid="update-restart-button"
             onClick={() => void update?.requestRestart()}
           >
@@ -94,7 +94,7 @@ export function TitleActions(props: {
           <button
             ref={notesAnchor}
             type="button"
-            className="underline text-xs"
+            className="underline text-caption"
             data-testid="update-notes-button"
             aria-expanded={Boolean(update?.notesOpen)}
             onClick={() => update?.setNotesOpen(!update.notesOpen)}
@@ -104,7 +104,7 @@ export function TitleActions(props: {
           <span aria-hidden="true">·</span>
           <button
             type="button"
-            className="text-xs opacity-80 hover:opacity-100"
+            className="text-caption opacity-80 hover:opacity-100"
             data-testid="update-later-button"
             onClick={() => update?.snooze()}
           >
@@ -121,7 +121,7 @@ export function TitleActions(props: {
           role="region"
           label={t("update.notes")}
           testId="update-notes-popover"
-          className="max-w-sm rounded border border-[var(--color-border)] bg-[var(--color-surface,white)] p-3 text-xs shadow-md"
+          className="max-w-sm rounded border border-[var(--color-border)] bg-[var(--color-surface,white)] p-3 text-caption shadow-md"
         >
           <div className="flex items-center justify-between font-medium mb-1">
             <span>{t("update.notes")}</span>

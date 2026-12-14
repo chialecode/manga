@@ -4,15 +4,39 @@
 .plugin-row + .plugin-row { margin-top: 8px; }
 .plugin-row p { margin: 0; overflow-wrap: anywhere; }
 .plugin-row-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.plugin-row-head h4 { margin: 0; font-size: 15px; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.plugin-row-head h4 { margin: 0; font-size: var(--text-subhead); font-weight: var(--font-weight-semibold); line-height: var(--leading-snug); flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .plugin-row[data-state="failed"], .plugin-row[data-state="untrusted"], .plugin-row[data-state="incompatible"] { border-color: var(--color-danger); }
 .plugin-row-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 4px; }
-.plugin-dialog { display: flex; flex-direction: column; gap: 8px; }
+
+/* Plugin dialogs: strict 3-tier hierarchy (16px modal title / 13px body & controls / 12px metadata & hints + 11px pills). */
+.plugin-dialog { display: flex; flex-direction: column; gap: 14px; font-size: var(--text-body); line-height: var(--leading-normal); color: var(--color-text); }
 .plugin-dialog h4, .plugin-dialog h5, .plugin-dialog p { margin: 0; overflow-wrap: anywhere; }
+.plugin-dialog-lead { font-size: var(--text-body); font-weight: var(--font-weight-regular); line-height: var(--leading-normal); color: var(--color-text); }
+.plugin-dialog-note { font-size: var(--text-caption); font-weight: var(--font-weight-regular); line-height: var(--leading-normal); color: var(--color-subtle); }
+
+.plugin-install-card { border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-sidebar); overflow: hidden; }
+.plugin-install-head { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; background: var(--color-surface); border-bottom: 1px solid var(--color-border); }
+.plugin-dialog-name { font-size: var(--text-body); font-weight: var(--font-weight-semibold); line-height: var(--leading-snug); color: var(--color-text); font-variant-numeric: tabular-nums; }
+.plugin-dialog-desc { font-size: var(--text-caption); font-weight: var(--font-weight-regular); line-height: var(--leading-normal); color: var(--color-subtle); }
+
+.plugin-install-meta { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; font-size: var(--text-caption); font-weight: var(--font-weight-regular); line-height: var(--leading-normal); color: var(--color-subtle); }
+.plugin-meta-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; }
+.plugin-meta-inline { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; min-width: 0; }
+.plugin-meta-label { font-family: var(--font-sans); font-weight: var(--font-weight-regular); color: var(--color-subtle); }
+.plugin-meta-value { font-weight: var(--font-weight-medium); color: var(--color-text); }
 .plugin-trust-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.plugin-fingerprint { font-family: var(--font-mono); }
+.plugin-code-value { font-family: var(--font-mono); font-size: var(--text-code); font-variant-ligatures: none; color: var(--color-text); overflow-wrap: anywhere; }
+.plugin-fingerprint { font-family: var(--font-mono); font-size: var(--text-code); font-variant-ligatures: none; color: var(--color-subtle); overflow-wrap: anywhere; }
+.plugin-install-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-top: 6px; margin-top: 2px; border-top: 1px solid var(--color-border); color: var(--color-subtle); }
+.plugin-install-upgrade { color: var(--color-text); font-weight: var(--font-weight-medium); font-variant-numeric: tabular-nums; }
+
+.plugin-dialog-section { display: flex; flex-direction: column; gap: 8px; }
+.plugin-dialog-section-title { font-size: var(--text-body); font-weight: var(--font-weight-semibold); line-height: var(--leading-snug); color: var(--color-text); }
 .plugin-permissions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.plugin-permissions li { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 10px; }
-.plugin-permissions li[data-new="yes"] { border-color: var(--color-accent); }
-.plugin-permissions label, .plugin-enable-after, .plugin-data-choice label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.plugin-permissions li { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 10px; }
+.plugin-permissions label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--text-body); font-weight: var(--font-weight-medium); line-height: var(--leading-snug); color: var(--color-text); cursor: pointer; }
+.plugin-permissions input[type="checkbox"], .plugin-enable-after input[type="checkbox"] { width: 14px; height: 14px; margin: 0; flex-shrink: 0; }
+.plugin-enable-after { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--text-body); font-weight: var(--font-weight-regular); line-height: var(--leading-normal); color: var(--color-text); cursor: pointer; margin-top: 2px; }
 .plugin-data-choice { display: flex; flex-direction: column; gap: 6px; border: 0; padding: 0; margin: 8px 0 0; }
+.plugin-data-choice label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--text-body); line-height: var(--leading-normal); color: var(--color-text); }
+.plugin-key-box { padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-sidebar); font-size: var(--text-caption); line-height: var(--leading-normal); }

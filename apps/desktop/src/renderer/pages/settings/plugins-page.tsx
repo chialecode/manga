@@ -7,7 +7,7 @@ import {
   bytesLabel, canEnable, pluginReasonKey,
   type BundledPluginView, type PluginInspectionView, type PluginLeftoverView, type PluginListView, type PluginPermission, type PluginStateView, type PluginTrustView, type PluginView, type TrustedKeyView,
 } from "../../lib/plugin-model.ts";
-import { AddKeyDialog, DeleteDataDialog, InstallDialog, PermissionName, RemoveKeyDialog, UninstallDialog } from "./plugin-dialogs.tsx";
+import { AddKeyDialog, DeleteDataDialog, InstallDialog, LabeledCodeText, PermissionName, RemoveKeyDialog, UninstallDialog } from "./plugin-dialogs.tsx";
 import { SettingsEmpty, SettingsPage, SettingsRow, SettingsSection } from "./rows.tsx";
 import "../../styles-settings-data.css";
 
@@ -260,8 +260,12 @@ export function PluginsPage(props: {
                 <span className="settings-row-name">{key.label}</span>
                 <span className={key.trust === "user" ? "chip chip-neutral" : "chip chip-accent"}>{t(key.trust === "user" ? "plugins.keys.user" : "plugins.keys.firstParty")}</span>
               </div>
-              <span className="sd-key-fingerprint">
-                {t("plugins.keys.fingerprint", { fingerprint: key.fingerprint })}
+              <span className="sd-key-meta">
+                <LabeledCodeText
+                  text={t("plugins.keys.fingerprint", { fingerprint: key.fingerprint })}
+                  code={key.fingerprint}
+                  codeClassName="sd-key-fingerprint"
+                />
                 {key.addedAt ? ` · ${t("plugins.keys.addedAt", { date: props.formatDate(key.addedAt) })}` : ""}
               </span>
             </div>
