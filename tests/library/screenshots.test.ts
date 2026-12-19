@@ -2,8 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
+import { PackagePreviewSchema } from "@manga/contracts";
 import { embedPngText, pngSize, readPngText } from "@manga/app-core";
-import { startApp } from "../helpers/app.ts";
+import { startApp, tempProfile } from "../helpers/app.ts";
 import { picture } from "../helpers/fake-bangumi.ts";
 import { seedComic, seedVideo } from "../helpers/media-seed.ts";
 
@@ -22,6 +23,142 @@ const ok = <T = Record<string, any>>(result: Awaited<ReturnType<typeof run>>): T
 type Shot = { id: string; title: string; fileId: string; workId: string; resourceId: string; mediaKind: string; positionMs: number | null; frame: number | null; pageId: string | null; pageLabel: string | null; spread: boolean; region: Record<string, number> | null; width: number; height: number; format: string; subtitleText: string | null; meta: Record<string, any>; available: boolean };
 
 const png = async (width: number, height: number, color: "red" | "blue" = "red") => (await picture(color, [width, height], "png")).toString("base64");
+
+describe("screenshots and notes in a library package", () => {
+  it("restores the original PNG, note mirror and project sources and respects conflict choices", async () => {
+    const source = await startApp();
+    const target = await startApp();
+    try {
+      const { resourceId } = seedVideo(source.app, { title: "样例 01" });
+      const shot = ok(await run(source, "screenshot.save", { resourceId, data: await png(32, 18), video: { positionMs: 1250 }, tags: ["镜头"] })).screenshot as Shot;
+      const original = fs.readFileSync(source.app.screenshots.pathOf(shot.id));
+      const projectId = ok(await run(source, "project.create", { name: "样例" })).id;
+      ok(await run(source, "project.addMaterial", { projectId, kind: "screenshot", targetId: shot.id }));
+      const note = ok(await run(source, "notes.create", { resourceId, title: "记录", text: "笔记正文" }));
+      ok(await run(source, "notes.replace", { objectId: note.objectId, expectedRevision: note.revision, blocks: [
+        { id: "body", type: "paragraph", text: "笔记正文" },
+        { id: "picture", type: "screenshot", text: "", attrs: { screenshotId: shot.id } },
+      ] }));
+      const dir = tempProfile();
+      ok(await run(source, "library.exportPackage", { pathHandle: source.app.registerPath("export", dir) }));
+      const handle = () => target.app.registerPath("directory", dir);
+      const preview = () => run(target, "package.preview", { pathHandle: handle() });
+      expect(PackagePreviewSchema.parse(ok(await preview())).counts).toMatchObject({ screenshots: 1, notes: 1, matchingResources: 0 });
+      const apply = (strategy: string) => run(target, "package.importResolved", { pathHandle: handle(), strategy });
+      ok(await apply("replace"));
+      target.app.noteFiles.flush();
+      const files = target.app.workFolders.filesOfResource(resourceId);
+      const mirror = files.find((file) => file.kind === "note" && file.refId === note.objectId)!;
+      expect(fs.readFileSync(target.app.workFolders.pathOf(mirror.id)!, "utf8")).toContain("笔记正文");
+      const first = target.app.screenshots.pathOf(shot.id);
+      expect(fs.readFileSync(first)).toEqual(original);
+      expect(target.app.screenshots.get(shot.id)).toMatchObject({ resourceId, tags: ["镜头"], positionMs: 1250, available: true });
+      expect(ok(await preview()).conflicts).toContainEqual(expect.objectContaining({ kind: "screenshot", id: shot.id }));
+      ok(await apply("skip"));
+      ok(await apply("replace"));
+      expect(target.app.screenshots.pathOf(shot.id)).toBe(first);
+      expect(target.app.workFolders.filesOfResource(resourceId).filter((file) => file.kind === "screenshot")).toHaveLength(1);
+      ok(await apply("duplicate"));
+      const shots = target.app.screenshots.list().items;
+      expect(shots).toHaveLength(2);
+      const copy = shots.find((item) => item.id !== shot.id)!;
+      expect(copy.resourceId).not.toBe(resourceId);
+      expect(fs.readFileSync(target.app.screenshots.pathOf(copy.id))).toEqual(original);
+      expect(target.app.store.sqlite.prepare("SELECT COUNT(DISTINCT target_id) AS n FROM project_materials WHERE kind = 'screenshot'").get()).toEqual({ n: 2 });
+      ok(await run(target, "screenshot.delete", { screenshotId: shot.id }));
+      target.app.noteFiles.flush();
+      const copyNote = target.app.workFolders.filesOfResource(copy.resourceId, "note")[0]!;
+      expect(fs.readFileSync(target.app.workFolders.pathOf(copyNote.id)!, "utf8")).toContain("![");
+      for (const sql of ["SELECT payload_json FROM content_objects WHERE id = ?", "SELECT payload_json FROM object_revisions WHERE object_id = ? ORDER BY revision DESC LIMIT 1"]) {
+        const version = target.app.store.sqlite.prepare(sql).get(copyNote.refId) as { payload_json: string };
+        expect(JSON.parse(version.payload_json).blocks[1].attrs.screenshotId).toBe(copy.id);
+      }
+      expect(fs.readdirSync(target.app.store.attachmentsDir).filter((file) => file.endsWith(".png"))).toEqual([]);
+    } finally { source.app.close(); target.app.close(); }
+  });
+
+  it("keeps screenshots when the source has left the library and distinguishes an already missing PNG", async () => {
+    const source = await startApp();
+    const target = await startApp();
+    try {
+      const { resourceId } = seedVideo(source.app, { title: "已移除" });
+      const save = async (positionMs: number) => ok(await run(source, "screenshot.save", { resourceId, data: await png(16, 9), video: { positionMs } })).screenshot as Shot;
+      const kept = await save(800);
+      const missing = await save(900);
+      fs.unlinkSync(source.app.screenshots.pathOf(missing.id));
+      source.app.store.sqlite.exec("DELETE FROM resource_revisions; DELETE FROM resources; UPDATE screenshots SET work_id = NULL; UPDATE work_files SET work_id = NULL");
+      const dir = tempProfile();
+      ok(await run(source, "library.exportPackage", { pathHandle: source.app.registerPath("export", dir) }));
+      expect(ok(await run(target, "package.preview", { pathHandle: target.app.registerPath("directory", dir) })).counts.unavailableScreenshots).toBe(1);
+      ok(await run(target, "library.importPackage", { pathHandle: target.app.registerPath("directory", dir) }));
+      expect(target.app.screenshots.get(kept.id)).toMatchObject({ workId: null, available: true, positionMs: 800 });
+      expect(target.app.screenshots.get(missing.id)).toMatchObject({ available: false, positionMs: 900 });
+      const original = target.app.screenshots.pathOf(kept.id);
+      expect(original).toContain("未分类");
+      ok(await run(target, "package.importResolved", { pathHandle: target.app.registerPath("directory", dir), strategy: "replace" }));
+      expect(target.app.screenshots.pathOf(kept.id)).toBe(original);
+    } finally { source.app.close(); target.app.close(); }
+  });
+
+  it("pins the local screenshot source when a metadata-only replacement duplicates its resource", async () => {
+    const source = await startApp();
+    const target = await startApp();
+    try {
+      const { resourceId } = seedVideo(source.app, { title: "保留原图" });
+      const shot = ok(await run(source, "screenshot.save", { resourceId, data: await png(16, 9), video: { positionMs: 200 } })).screenshot as Shot;
+      const first = tempProfile();
+      ok(await run(source, "library.exportPackage", { pathHandle: source.app.registerPath("export", first) }));
+      ok(await run(target, "library.importPackage", { pathHandle: target.app.registerPath("directory", first) }));
+      fs.unlinkSync(source.app.screenshots.pathOf(shot.id));
+      const second = tempProfile();
+      ok(await run(source, "library.exportPackage", { pathHandle: source.app.registerPath("export", second) }));
+      ok(await run(target, "package.importResolved", {
+        pathHandle: target.app.registerPath("directory", second), strategy: "replace",
+        decisions: [{ kind: "resource", id: resourceId, action: "duplicate" }, { kind: "resource_revision", id: source.app.screenshots.get(shot.id)!.resourceRevisionId, action: "replace" }],
+      }));
+      expect(target.app.screenshots.get(shot.id)).toMatchObject({ resourceId, available: true });
+      ok(await run(target, "library.exportPackage", { pathHandle: target.app.registerPath("export", tempProfile()) }));
+    } finally { source.app.close(); target.app.close(); }
+  });
+
+  it("flags media already scanned under a different id before any writes", async () => {
+    const source = await startApp();
+    const target = await startApp();
+    try {
+      seedVideo(source.app, { title: "重复扫描" });
+      const existing = seedVideo(target.app, { title: "重复扫描" });
+      const dir = tempProfile();
+      ok(await run(source, "library.exportPackage", { pathHandle: source.app.registerPath("export", dir) }));
+      const preview = ok(await run(target, "package.preview", { pathHandle: target.app.registerPath("directory", dir) }));
+      expect(preview).toMatchObject({ conflicts: [], counts: { matchingResources: 1 } });
+      expect(target.app.store.sqlite.prepare("SELECT id FROM resources").all()).toEqual([{ id: existing.resourceId }]);
+    } finally { source.app.close(); target.app.close(); }
+  });
+
+  it("rejects a missing screenshot or mismatched dimensions without creating a folder or committing partial rows", async () => {
+    const source = await startApp();
+    const target = await startApp();
+    try {
+      const { resourceId } = seedVideo(source.app, { title: "样例 02" });
+      for (const positionMs of [500, 700]) ok(await run(source, "screenshot.save", { resourceId, data: await png(16, 9), video: { positionMs } }));
+      const dir = tempProfile();
+      ok(await run(source, "library.exportPackage", { pathHandle: source.app.registerPath("export", dir) }));
+      const file = path.join(dir, "manifest.json");
+      const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+      const apply = () => run(target, "library.importPackage", { pathHandle: target.app.registerPath("directory", dir) });
+      manifest.screenshots[1].width++;
+      fs.writeFileSync(file, JSON.stringify(manifest));
+      expect((await apply()).status).not.toBe("ok");
+      manifest.screenshots[1].width--;
+      fs.writeFileSync(file, JSON.stringify(manifest));
+      fs.unlinkSync(path.join(dir, "attachments", manifest.screenshots[1].attachment));
+      expect((await apply()).status).not.toBe("ok");
+      expect(target.app.screenshots.list().total).toBe(0);
+      expect(target.app.workFolders.list()).toEqual([]);
+      expect(target.app.store.sqlite.prepare("SELECT COUNT(*) AS n FROM resources").get()).toEqual({ n: 0 });
+    } finally { source.app.close(); target.app.close(); }
+  });
+});
 
 describe("screenshots are saved at the size of the source with what is known about them (AT-91)", () => {
   it("saves a video frame as it is, in the folder of its work, with the time, frame, subtitle and tracks", async () => {

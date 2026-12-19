@@ -49,6 +49,7 @@ export function usePackage(deps: { i18n: Translator; setError: (message?: string
     } catch (error) {
       setExporting(false);
       if (error instanceof CommandError && error.code === "CANCELLED") setNotice(i18n.t("settings.packageExportCancelled"));
+      else if (error instanceof CommandError && (error.details as { reason?: string } | undefined)?.reason === "manifest-too-large") setError(i18n.t("settings.packageTooLarge"));
       else setError(messageOf(error));
       return;
     }

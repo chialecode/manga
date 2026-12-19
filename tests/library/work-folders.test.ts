@@ -236,6 +236,12 @@ describe("what the person makes goes by entry, and to 未分类 by file (AT-102)
       const to = path.join(newDir, "moved.png");
       ctx.app.store.sqlite.prepare("UPDATE work_files SET file_name = 'moved.png' WHERE id = ?").run(put.fileId);
       ctx.app.store.sqlite.prepare("INSERT INTO file_moves(id, kind, from_path, to_path, state, created_at) VALUES ('mv-x','work-move',?,?,'pending',?)").run(put.path, to, new Date().toISOString());
+      // Same size does not establish ownership. Both files survive, and the original remains readable.
+      fs.writeFileSync(to, "y");
+      expect(wf.resumeMoves()).toEqual({ done: 0, pending: 1 });
+      expect(fs.readFileSync(to, "utf8")).toBe("y");
+      expect(wf.pathOf(put.fileId)).toBe(put.path);
+      fs.unlinkSync(to);
       // Until it is finished the file is found where it still is.
       expect(wf.pathOf(put.fileId)).toBe(put.path);
       expect(wf.resumeMoves()).toEqual({ done: 1, pending: 0 });
@@ -431,6 +437,12 @@ describe("recordings in a package (AT-92)", () => {
         const file = target.app.workFolders.pathOf(row.fileId!)!;
         expect(path.relative(target.app.store.worksDir, file).split(path.sep).slice(0, 3)).toEqual(["未分类", "[甲] 样例动画", "录音"]);
         expect(fs.readFileSync(file, "utf8")).toBe("opus bytes");
+        fs.writeFileSync(file, "edit bytes");
+        ok(await run(target, "package.importResolved", { pathHandle: target.app.registerPath("directory", dir), strategy: "replace" }));
+        const restored = target.app.workFolders.files(a.workId, "recording");
+        expect(restored).toHaveLength(1);
+        expect(fs.readFileSync(target.app.workFolders.pathOf(restored[0]!.id)!, "utf8")).toBe("opus bytes");
+        expect(fs.readFileSync(file, "utf8")).toBe("edit bytes");
         expect(fs.readdirSync(target.app.store.attachmentsDir).filter((name) => name.endsWith(".webm"))).toEqual([]);
       } finally { fs.rmSync(dir, { recursive: true, force: true }); }
     } finally { source.app.close(); target.app.close(); }

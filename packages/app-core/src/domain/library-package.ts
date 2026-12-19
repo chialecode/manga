@@ -4,8 +4,9 @@ import path from "node:path";
 import { LibraryPackageManifestSchema, MangaError, PackageAttachmentNameSchema, createId, type LibraryPackageManifest, type PackageConflict, type PackageImportStrategy, type PackageRowKind } from "@manga/contracts";
 import { backfillV18VirtualColumns, type DrizzleStore } from "@manga/storage-drizzle";
 import { applyCreative, checkCreative, collectCreative, creativeIsEmpty, type CreativeHooks, type CreativeSection } from "../creative/library-section.ts";
-import { placeInLibrary } from "../library-locations.ts";
+import { placeInLibrary, resolveLocation } from "../library-locations.ts";
 import { sha256File, writeFileAtomic } from "../shared/utils.ts";
+import { pngSize } from "../screenshots.ts";
 import { WorkFolders } from "../work-folders.ts";
 import { PACKAGE_COPIED_MANIFEST, recoverOrRollback } from "./location-recovery.ts";
 
@@ -46,6 +47,11 @@ function checkedFile(root: string, relative: string): string {
   return target;
 }
 
+// An illustrated book may switch from comic to novel while retaining the same source revision.
+function screenshotSourceMatches(medium: string, kind: string | undefined): boolean {
+  return medium === kind || (medium === "comic" && kind === "novel");
+}
+
 function validateReferences(manifest: LibraryPackageManifest): void {
   const attachments = new Set(manifest.attachments.map((item) => item.id));
   const revisions = new Map(manifest.revisions.map((item) => [item.id, item.resource_id]));
@@ -78,15 +84,32 @@ function validateReferences(manifest: LibraryPackageManifest): void {
   for (const item of [...manifest.anchors, ...manifest.progress]) {
     if (revisions.get(item.resource_revision_id) !== item.resource_id) throw new MangaError("VALIDATION_ERROR", "package resource revision mismatch");
   }
+  const shots = manifest.screenshots ?? [];
+  unique(shots, "screenshot");
+  const pictures = new Set<string>();
+  const kinds = new Map(manifest.resources.map((row) => [row.id, row.kind]));
+  for (const shot of shots) {
+    if (shot.detached ? resources.has(shot.resource_id) || revisions.has(shot.resource_revision_id)
+      : revisions.get(shot.resource_revision_id) !== shot.resource_id || !screenshotSourceMatches(shot.media_kind, kinds.get(shot.resource_id))) {
+      throw new MangaError("VALIDATION_ERROR", "package screenshot source mismatch");
+    }
+    if (!shot.attachment) continue;
+    if (!attachments.has(shot.attachment) || pictures.has(shot.attachment)) throw new MangaError("VALIDATION_ERROR", "invalid screenshot attachment");
+    pictures.add(shot.attachment);
+  }
+  // A screenshot leaves the attachment area after commit. Other records cannot share that copy.
+  for (const name of [...(manifest.covers ?? []).map((row) => row.file_name), ...(manifest.assets ?? []).map((row) => row.attachment)]) {
+    if (pictures.has(name)) throw new MangaError("VALIDATION_ERROR", "shared screenshot attachment");
+  }
   for (const item of manifest.objects) {
     const ids = JSON.parse(item.attachment_ids_json) as unknown;
     if (!Array.isArray(ids)) throw new MangaError("VALIDATION_ERROR", "package attachment list must be an array");
     for (const id of ids) PackageAttachmentNameSchema.parse(id);
-    if (ids.some((id) => !attachments.has(String(id)))) throw new MangaError("VALIDATION_ERROR", "package object attachment missing");
+    if (ids.some((id) => !attachments.has(String(id)) || pictures.has(String(id)))) throw new MangaError("VALIDATION_ERROR", "package object attachment missing");
   }
   for (const item of manifest.captures) {
     for (const name of [item.attachment_id, item.staging_name, item.opus_name]) {
-      if (name && !attachments.has(name)) throw new MangaError("VALIDATION_ERROR", "package capture attachment missing");
+      if (name && (!attachments.has(name) || pictures.has(name))) throw new MangaError("VALIDATION_ERROR", "package capture attachment missing");
     }
   }
   const sessions = new Set(manifest.captures.map((item) => item.id));
@@ -268,7 +291,10 @@ function* exportSteps(store: DrizzleStore, destDir: string, options: PackageExpo
     const source = folders.pathOf(row.audio_file_id);
     const { audio_file_id: _file, ...rest } = row;
     if (!source) return { ...rest, opus_name: null, audio_state: "cleaned" };
-    const name = `rec-${row.id}${path.extname(source) || ".webm"}`;
+    const ext = path.extname(source) || ".webm";
+    const preferred = "rec-" + row.id + ext;
+    const name = PackageAttachmentNameSchema.safeParse(preferred).success && !fs.existsSync(path.join(attachmentsDir, preferred))
+      ? preferred : createId("rec") + ext;
     const dest = path.join(attachmentsDir, name);
     fs.copyFileSync(source, dest, fs.constants.COPYFILE_EXCL);
     const bytes = fs.statSync(dest).size;
@@ -278,6 +304,26 @@ function* exportSteps(store: DrizzleStore, destDir: string, options: PackageExpo
     return { ...rest, opus_name: name };
   });
   yield;
+  const screenshots = [];
+  const shotRows = query("SELECT s.*, r.id IS NULL AS detached FROM screenshots s LEFT JOIN resources r ON r.id = s.resource_id") as Array<{ file_id: string; work_id: string | null; detached: number }>;
+  for (const row of shotRows) {
+    yield;
+    const { file_id, work_id: _work, detached, ...fields } = row;
+    const shot = { ...fields, detached: Boolean(detached) };
+    const source = folders.pathOf(file_id);
+    if (!source) {
+      screenshots.push({ ...shot, attachment: null });
+      continue;
+    }
+    const attachment = createId("shot") + ".png";
+    const dest = path.join(attachmentsDir, attachment);
+    fs.copyFileSync(checkedFile(store.worksDir, path.relative(store.worksDir, source)), dest, fs.constants.COPYFILE_EXCL);
+    const bytes = fs.statSync(dest).size;
+    total += bytes;
+    if (total > MAX_PACKAGE_BYTES) throw new MangaError("VALIDATION_ERROR", "package attachments exceed budget");
+    attachments.push({ id: attachment, hash: sha256File(dest), relativePath: "attachments/" + attachment, bytes });
+    screenshots.push({ ...shot, attachment });
+  }
   const creative = collectCreative(store);
   const manifest = LibraryPackageManifestSchema.parse({
     format: FORMAT,
@@ -293,6 +339,7 @@ function* exportSteps(store: DrizzleStore, destDir: string, options: PackageExpo
     // The positions of "最近"; the ones kept inside a project travel with the project (creative section), so they come back under the project's own id.
     progress: query("SELECT * FROM progress WHERE context_id = ''"),
     captures: captureRows,
+    ...(screenshots.length ? { screenshots } : {}),
     metadataSnapshots: query("SELECT * FROM metadata_snapshots"),
     metadataOverrides: query("SELECT * FROM metadata_overrides"),
     metadataCandidates: query("SELECT * FROM metadata_candidates"),
@@ -327,7 +374,9 @@ function* exportSteps(store: DrizzleStore, destDir: string, options: PackageExpo
     attachments,
   });
   validateReferences(manifest);
-  fs.writeFileSync(path.join(destDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`, { flag: "wx" });
+  const serialized = JSON.stringify(manifest, null, 2) + "\n";
+  if (Buffer.byteLength(serialized) > MAX_MANIFEST_BYTES) throw new MangaError("VALIDATION_ERROR", "package manifest exceeds budget", { details: { reason: "manifest-too-large" } });
+  fs.writeFileSync(path.join(destDir, "manifest.json"), serialized, { flag: "wx" });
   return manifest;
 }
 
@@ -400,6 +449,7 @@ export type PackageImportOptions = {
   decisions?: PackageImportDecision[];
   /** What the creative part of the package needs from the application; a package that holds projects cannot be imported without it. */
   creative?: Omit<CreativeHooks, "mapTarget">;
+  queueNote?: (objectId: string) => void;
 };
 
 /** Which rows in the target library already use an id the package also wants. */
@@ -414,6 +464,7 @@ export function planPackageImport(store: DrizzleStore, manifest: LibraryPackageM
   for (const row of manifest.objects) check("object", row.id, row.title, "SELECT id FROM content_objects WHERE id = ?", "note id already exists");
   for (const row of manifest.anchors) check("anchor", row.id, row.id, "SELECT id FROM anchors WHERE id = ?", "anchor id already exists");
   for (const row of manifest.refs) check("ref", row.id, row.id, "SELECT id FROM refs WHERE id = ?", "reference id already exists");
+  for (const row of manifest.screenshots ?? []) check("screenshot", row.id, row.title, "SELECT id FROM screenshots WHERE id = ?", "screenshot id already exists");
   for (const row of manifest.captures) check("capture", row.id, row.id, "SELECT id FROM capture_sessions WHERE id = ?", "capture id already exists");
   for (const row of manifest.progress) {
     if (has("SELECT resource_id FROM progress WHERE context_id = ? AND resource_id = ? AND resource_revision_id = ?", row.context_id ?? "", row.resource_id, row.resource_revision_id)) {
@@ -436,7 +487,7 @@ export function planPackageImport(store: DrizzleStore, manifest: LibraryPackageM
     const project = (item as { project?: { id?: unknown; name?: unknown } }).project;
     if (typeof project?.id === "string") check("project", project.id, String(project.name ?? project.id), "SELECT id FROM projects WHERE id = ?", "project id already exists");
   }
-  const presentTables = ["projects", "excerpt_pages", "works", "resources", "resource_revisions", "content_objects", "anchors", "refs", "progress", "file_locations", "bookmarks", "capture_sessions", "video_clips", "covers", "work_links", "metadata_snapshots"];
+  const presentTables = ["projects", "excerpt_pages", "works", "resources", "resource_revisions", "content_objects", "anchors", "refs", "progress", "file_locations", "bookmarks", "capture_sessions", "screenshots", "video_clips", "covers", "work_links", "metadata_snapshots"];
   const attachmentsPresent = fs.existsSync(store.attachmentsDir) ? fs.readdirSync(store.attachmentsDir).some((name) => !name.startsWith(".import-")) : false;
   // A profile that only holds progress, locations or bookmarks is not empty either.
   const empty = !presentTables.some((table) => Number((store.sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n) > 0) && !attachmentsPresent;
@@ -446,6 +497,17 @@ export function planPackageImport(store: DrizzleStore, manifest: LibraryPackageM
     : [];
   const objectIds = new Set(manifest.objects.map((row) => row.id));
   const anchorIds = new Set(manifest.anchors.map((row) => row.id));
+  // A rescan before import gives the very same media fresh ids. Never silently merge by title or fingerprint.
+  const localFingerprints = new Map<string, Set<string>>();
+  for (const row of store.sqlite.prepare("SELECT resource_id, fingerprint FROM resource_revisions").iterate() as Iterable<{ resource_id: string; fingerprint: string }>) {
+    const ids = localFingerprints.get(row.fingerprint) ?? new Set<string>();
+    ids.add(row.resource_id);
+    localFingerprints.set(row.fingerprint, ids);
+  }
+  const matchingResources = new Set(manifest.revisions.filter((row) => {
+    const ids = localFingerprints.get(row.fingerprint);
+    return ids && !ids.has(row.resource_id);
+  }).map((row) => row.resource_id));
   const orphanRefs = manifest.refs.filter((row) => !objectIds.has(row.from_object_id) || (row.to_kind === "anchor" && !anchorIds.has(row.to_id))).length;
   return {
     format: FORMAT as "manga-library-package-v1",
@@ -455,6 +517,11 @@ export function planPackageImport(store: DrizzleStore, manifest: LibraryPackageM
       resources: manifest.resources.length,
       revisions: manifest.revisions.length,
       objects: manifest.objects.length,
+      notes: manifest.objects.filter((row) => row.type === "notes.document" && !row.deleted_at).length,
+      recordings: manifest.captures.length,
+      screenshots: manifest.screenshots?.length ?? 0,
+      matchingResources: matchingResources.size,
+      unavailableScreenshots: manifest.screenshots?.filter((row) => !row.attachment).length ?? 0,
       anchors: manifest.anchors.length,
       refs: manifest.refs.length,
       progress: manifest.progress.length,
@@ -475,7 +542,7 @@ export function previewLibraryPackage(store: DrizzleStore, sourceDir: string): R
   return planPackageImport(store, manifest, sourceDir);
 }
 
-export function importLibraryPackage(store: DrizzleStore, sourceDir: string, options: { crashAt?: string; receipt?: { key: string; commandId: string }; creative?: PackageImportOptions["creative"] } = {}): LibraryPackageManifest {
+export function importLibraryPackage(store: DrizzleStore, sourceDir: string, options: Omit<PackageImportOptions, "strategy" | "decisions"> = {}): LibraryPackageManifest {
   // A plain import keeps the historical empty-profile guarantee.
   const preview = previewLibraryPackage(store, sourceDir);
   if (!preview.empty) throw new MangaError("PUBLISH_CONFLICT", "import requires an empty profile; use the conflict preview instead");
@@ -510,6 +577,10 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
   const jobId = createId("pkg");
   // Media the application keeps for the user goes to its own library path, not next to the recordings (A-80).
   const managedNames = new Set((manifest.fileLocations ?? []).filter((row) => row.hosted === 1).map((row) => path.basename(row.relative_path)));
+  const shotNames = new Set(manifest.screenshots?.flatMap((row) => row.attachment ? [row.attachment] : []));
+  for (const name of shotNames) {
+    if (managedNames.has(name)) throw new MangaError("VALIDATION_ERROR", "shared screenshot attachment");
+  }
   const staging = path.join(store.attachmentsDir, `.import-${jobId}`);
   fs.mkdirSync(staging, { recursive: true });
   store.sqlite.prepare("INSERT INTO recovery_jobs(id, kind, stage, status, staging_path, payload_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)").run(
@@ -550,6 +621,7 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
     const refIds = remap(manifest.refs.map((row) => row.id), (id) => hasRow(store, "refs", id), actionOr, "ref");
     const bookmarkIds = remap((manifest.bookmarks ?? []).map((row) => row.id), (id) => hasRow(store, "bookmarks", id), actionOr, "bookmark");
     const clipIds = remap((manifest.videoClips ?? []).map((row) => row.id), (id) => hasRow(store, "video_clips", id), actionOr, "clip");
+    const screenshotIds = remap((manifest.screenshots ?? []).map((row) => row.id), (id) => hasRow(store, "screenshots", id), actionOr, "screenshot");
     const captureIds = remap(manifest.captures.map((row) => row.id), (id) => hasRow(store, "capture_sessions", id), actionOr, "capture");
     // A local reference this import does not rewrite keeps naming its anchor, so an anchor write that would
     // overwrite that row must not move the source behind the ref: refs of kept objects, of copies whose
@@ -587,6 +659,10 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
       }
       pinnedRevisionOwners.set(revision, resource);
     };
+    const localShots = store.sqlite.prepare("SELECT id, resource_id, resource_revision_id FROM screenshots").all() as Array<{ id: string; resource_id: string; resource_revision_id: string }>;
+    // Metadata alone never displaces a local PNG, so its original revision must remain pinned too.
+    const replacingShots = new Set(manifest.screenshots?.filter((row) => row.attachment && actionOr("screenshot", row.id) === "replace").map((row) => row.id));
+    for (const shot of localShots) if (!replacingShots.has(shot.id)) pinRevisionOwner(shot.resource_revision_id, shot.resource_id);
     const localAnchorOwner = (id: string) =>
       store.sqlite.prepare("SELECT resource_id AS resource, resource_revision_id AS revision FROM anchors WHERE id = ?").get(id) as { resource: string; revision: string } | undefined;
     for (const anchorId of protectedAnchors) {
@@ -713,8 +789,8 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
       const object = manifest.objects.find((item) => item.id === objectId);
       if (!object) continue;
       const bodies = [
-        JSON.parse(rewriteNoteAnchors(object.payload_json, anchorPlan)) as { blocks?: Array<{ id?: string | null; anchorId?: string }> },
-        ...manifest.objectRevisions.filter((item) => item.object_id === objectId).map((item) => JSON.parse(rewriteNoteAnchors(item.payload_json, anchorPlan)) as { blocks?: Array<{ id?: string | null; anchorId?: string }> }),
+        JSON.parse(rewriteNoteReferences(object.payload_json, anchorPlan, screenshotIds)) as { blocks?: Array<{ id?: string | null; anchorId?: string }> },
+        ...manifest.objectRevisions.filter((item) => item.object_id === objectId).map((item) => JSON.parse(rewriteNoteReferences(item.payload_json, anchorPlan, screenshotIds)) as { blocks?: Array<{ id?: string | null; anchorId?: string }> }),
       ];
       for (const refId of kept) {
         const local = store.sqlite.prepare("SELECT from_block_id AS block, to_id AS tid FROM refs WHERE id = ?").get(refId) as { block: string | null; tid: string };
@@ -761,15 +837,22 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
         else run(`INSERT INTO ${columns}`, resourceIds.get(row.id), workId, row.kind, row.title, row.aliases_json, row.created_at, ...ordinal);
       }
       for (const row of manifest.removedWorks ?? []) run("INSERT OR IGNORE INTO removed_works(id, title, media_kind, removed_at) VALUES (?,?,?,?)", row.id, row.title, row.media_kind, row.removed_at);
+      const keptLocations = new Set<string>();
       for (const row of manifest.revisions) {
         if (!writtenRevisions.has(row.id)) continue;
         const resourceId = finalRevisionOwner.get(row.id) ?? row.resource_id;
         const revisionId = revisionIds.get(row.id)!;
         if (replacedRevisions.has(row.id)) {
-          // The replaced payload's index, locations and media belong to the old text; they are rebuilt from the package below.
+          // Rebuild the index and media. A verified local source stays connected across an in-place restore.
           run("DELETE FROM search_idx WHERE fragment_id IN (SELECT id FROM text_fragments WHERE resource_revision_id = ? AND object_id IS NULL)", row.id);
           run("DELETE FROM text_fragments WHERE resource_revision_id = ? AND object_id IS NULL", row.id);
-          run("DELETE FROM file_locations WHERE resource_revision_id = ?", row.id);
+          const location = resolveLocation(store, row.id);
+          if (location?.available && !location.managed && location.path && fs.existsSync(location.path)
+            && store.sqlite.prepare("SELECT 1 FROM resource_revisions WHERE id = ? AND resource_id = ? AND fingerprint = ?").get(row.id, resourceId, row.fingerprint)) {
+            keptLocations.add(row.id);
+          } else {
+            run("DELETE FROM file_locations WHERE resource_revision_id = ?", row.id);
+          }
           run("DELETE FROM resource_assets WHERE resource_revision_id = ?", row.id);
           run("DELETE FROM resource_revisions WHERE id = ?", row.id);
         }
@@ -780,7 +863,7 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
         if (action === "skip" && hasRow(store, "content_objects", row.id)) { skippedObject.add(row.id); continue; }
         const scope = remapScope(row.scope_json, resourceIds);
         const tags = row.tags_json ?? "[]";
-        const payload = noteObjectIds.has(row.id) ? rewriteNoteAnchors(row.payload_json, anchorPlan) : row.payload_json;
+        const payload = noteObjectIds.has(row.id) ? rewriteNoteReferences(row.payload_json, anchorPlan, screenshotIds) : row.payload_json;
         if (action === "replace" && hasRow(store, "content_objects", row.id)) {
           // A replaced note takes the package's history, references and index; the old ones would
           // contradict it. Rows an explicit skip decided to keep are excluded: deleting and re-deriving
@@ -801,7 +884,7 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
       for (const row of manifest.objectRevisions) {
         if (skippedObject.has(row.object_id)) continue;
         const objectId = objectIds.get(row.object_id) ?? row.object_id;
-        const payload = noteObjectIds.has(row.object_id) ? rewriteNoteAnchors(row.payload_json, anchorPlan) : row.payload_json;
+        const payload = noteObjectIds.has(row.object_id) ? rewriteNoteReferences(row.payload_json, anchorPlan, screenshotIds) : row.payload_json;
         run("INSERT OR REPLACE INTO object_revisions(object_id, revision, payload_json, created_at) VALUES (?,?,?,?)", objectId, row.revision, payload, row.created_at);
       }
       for (const row of manifest.anchors) {
@@ -1100,7 +1183,7 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
       for (const row of manifest.fileLocations ?? []) {
         const packageResource = packageResourceOf(manifest, row.resource_revision_id);
         // Locations describe the package's copy of a revision, so a kept local revision does not gain them.
-        if (skippedResource.has(packageResource) || !writtenRevisions.has(row.resource_revision_id)) continue;
+        if (keptLocations.has(row.resource_revision_id) || skippedResource.has(packageResource) || !writtenRevisions.has(row.resource_revision_id)) continue;
         const revisionId = revisionIds.get(row.resource_revision_id) ?? row.resource_revision_id;
         const locationId = hasRow(store, "file_locations", row.id) ? createId("loc") : row.id;
         if (row.hosted === 1) {
@@ -1175,10 +1258,64 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
           }
         }
       }
+      // Folder ownership depends on the resolved resource, location and entry link.
+      const folders = new WorkFolders(store);
+      const pendingShots = new Set<string>();
+      // A removed source may have multiple pictures. Keep them together without adopting a live local id.
+      const detachedResources = new Map<string, string>();
+      const detachedRevisions = new Map<string, string>();
+      const fingerprints = new Map(manifest.revisions.map((row) => [row.id, row.fingerprint]));
+      for (const shot of manifest.screenshots ?? []) {
+        const action = actionOr("screenshot", shot.id);
+        const existing = store.sqlite.prepare("SELECT file_id, resource_id, resource_revision_id, work_id FROM screenshots WHERE id = ?").get(shot.id) as
+          { file_id: string; resource_id: string; resource_revision_id: string; work_id: string | null } | undefined;
+        if (existing && action === "skip") continue;
+        const id = screenshotIds.get(shot.id)!;
+        const replacing = existing && action === "replace" ? existing : undefined;
+        if (shot.detached) {
+          const priorSource = replacing && !hasRow(store, "resources", replacing.resource_id) && !hasRow(store, "resource_revisions", replacing.resource_revision_id) ? replacing : undefined;
+          if (!detachedResources.has(shot.resource_id)) detachedResources.set(shot.resource_id, priorSource?.resource_id ?? createId("res"));
+          if (!detachedRevisions.has(shot.resource_revision_id)) detachedRevisions.set(shot.resource_revision_id, priorSource?.resource_revision_id ?? createId("rev"));
+        }
+        const revisionId = detachedRevisions.get(shot.resource_revision_id) ?? revisionIds.get(shot.resource_revision_id);
+        const resourceId = detachedResources.get(shot.resource_id) ?? revisionOwnerResource(shot.resource_revision_id, shot.resource_id);
+        const resource = store.sqlite.prepare("SELECT r.work_id, r.kind, v.fingerprint FROM resources r JOIN resource_revisions v ON v.resource_id = r.id WHERE r.id = ? AND v.id = ?")
+          .get(resourceId, revisionId ?? null) as { work_id: string | null; kind: string; fingerprint: string } | undefined;
+        if (!shot.detached && (!resource || !screenshotSourceMatches(shot.media_kind, resource.kind) || resource.fingerprint !== fingerprints.get(shot.resource_revision_id))) {
+          throw new MangaError("PUBLISH_CONFLICT", "screenshot source was not imported");
+        }
+        const { attachment, detached, ...fields } = shot;
+        const workId = resource?.work_id ?? null;
+        const prior = replacing && folders.pathOf(replacing.file_id);
+        let fileId: string;
+        if (!attachment) {
+          // A picture already absent at export can only restore its description. Keep a working local original.
+          if (prior) continue;
+          fileId = createId("wfile");
+        } else {
+          if (missingMedia.has(attachment)) throw new MangaError("VALIDATION_ERROR", "screenshot missing from package");
+          const staged = path.join(staging, attachment);
+          const png = fs.readFileSync(staged);
+          const size = pngSize(png);
+          if (size.width !== shot.width || size.height !== shot.height) throw new MangaError("VALIDATION_ERROR", "screenshot dimensions changed");
+          if (prior && replacing.resource_id === resourceId && replacing.work_id === workId && sha256File(prior) === sha256File(staged)) {
+            fileId = replacing.file_id;
+          } else {
+            pendingShots.add(attachment);
+            fileId = folders.planScreenshot(resourceId, id, shot.title, path.join(store.attachmentsDir, attachment), png.length, detached ? shot.media_kind : undefined);
+          }
+        }
+        // Replacing a record leaves the person's previous PNG on disk.
+        if (replacing && replacing.file_id !== fileId) run("DELETE FROM work_files WHERE id = ? AND ref_kind = 'screenshot' AND ref_id = ?", replacing.file_id, id);
+        const row = { ...fields, id, resource_id: resourceId, resource_revision_id: revisionId, work_id: workId, file_id: fileId };
+        // Keys come exclusively from the strict screenshot schema and the two local columns above.
+        const columns = Object.keys(row);
+        run("INSERT OR REPLACE INTO screenshots(" + columns.join(",") + ") VALUES (" + columns.map(() => "?").join(",") + ")", ...Object.values(row));
+      }
       // Projects come last: everything they refer to is in the library by now, under the ids this import gave it.
       if (creative && !creativeIsEmpty(creative)) {
         if (!options.creative) throw new MangaError("VALIDATION_ERROR", "this package holds projects and the application gave no way to import them", { details: { reason: "creative" } });
-        const targets: Record<string, Map<string, string>> = { work: workIds, resource: resourceIds, revision: revisionIds, note: objectIds, anchor: anchorIds, recording: captureIds, clip: clipIds };
+        const targets: Record<string, Map<string, string>> = { work: workIds, resource: resourceIds, revision: revisionIds, note: objectIds, anchor: anchorIds, recording: captureIds, screenshot: screenshotIds, clip: clipIds };
         applyCreative(store, creative, { ...options.creative, mapTarget: (kind, id) => targets[kind]?.get(id) ?? id }, (projectId) => actionOr("project", projectId), strategy);
       }
       // Publish durable files before the DB commit so committed rows never refer to missing copies.
@@ -1187,10 +1324,11 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
         if (missingMedia.has(attachment.id)) continue;
         // Pictures of the images table were read into it above; they are not kept as files as well.
         if (attachment.id.startsWith(IMAGE_ATTACHMENT_PREFIX)) continue;
+        if (shotNames.has(attachment.id) && !pendingShots.has(attachment.id)) continue;
         const home = managedNames.has(attachment.id) ? store.managedLibraryDir : store.attachmentsDir;
         const target = path.join(home, attachment.id);
         if (fs.existsSync(target)) {
-          if (sha256File(target) === attachment.hash) continue;
+          if (!pendingShots.has(attachment.id) && sha256File(target) === attachment.hash) continue;
           throw new MangaError("PUBLISH_CONFLICT", `attachment already exists with different content: ${attachment.id}`);
         }
         fs.mkdirSync(home, { recursive: true });
@@ -1234,8 +1372,11 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
       try { store.sqlite.exec("ROLLBACK"); } catch { /* ignore */ }
       throw error;
     }
+    if (shotNames.size) new WorkFolders(store).resumeMoves();
+    for (const id of noteObjectIds) if (!skippedObject.has(id)) options.queueNote?.(objectIds.get(id) ?? id);
     return manifest;
   } catch (error) {
+    if (committed) throw error;
     store.sqlite.prepare("UPDATE recovery_jobs SET status = 'failed', updated_at = ? WHERE id = ?").run(new Date().toISOString(), jobId);
     throw error;
   } finally {
@@ -1299,10 +1440,10 @@ function remap(ids: string[], exists: (id: string) => boolean, actionFor: (kind:
 }
 
 /**
- * Rewrite known note-block anchor ids so the payload, its history and the reference row name the same anchor.
+ * Rewrite known note-block screenshot and anchor ids so the payload, its history and the reference row name the same anchor.
  * Unknown attrs and non-note payloads are left untouched.
  */
-function rewriteNoteAnchors(payloadJson: string, anchors: Map<string, string>): string {
+function rewriteNoteReferences(payloadJson: string, anchors: Map<string, string>, screenshots: Map<string, string>): string {
   let payload: unknown;
   try { payload = JSON.parse(payloadJson); } catch { return payloadJson; }
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return payloadJson;
@@ -1311,7 +1452,14 @@ function rewriteNoteAnchors(payloadJson: string, anchors: Map<string, string>): 
   let changed = false;
   for (const block of blocks) {
     if (!block || typeof block !== "object" || Array.isArray(block)) continue;
-    const row = block as { anchorId?: unknown };
+    const row = block as { anchorId?: unknown; attrs?: { screenshotId?: unknown } };
+    if (typeof row.attrs?.screenshotId === "string") {
+      const target = screenshots.get(row.attrs.screenshotId);
+      if (target && target !== row.attrs.screenshotId) {
+        row.attrs.screenshotId = target;
+        changed = true;
+      }
+    }
     if (typeof row.anchorId !== "string") continue;
     const mapped = anchors.get(row.anchorId);
     if (!mapped) {

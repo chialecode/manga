@@ -15,7 +15,7 @@ type T = Translator["t"];
 
 const KNOWN_PARTITIONS = new Set(["data", "backups", "logs", "cache", "runtime", "works", "projects", "attachments", "resources", "exports", "downloads"]);
 const KNOWN_CHANNELS = new Set(["release", "development", "test"]);
-const CONFLICT_KINDS = new Set(["work", "resource", "object", "anchor", "ref", "capture", "progress", "resource_revision", "bookmark", "project"]);
+const CONFLICT_KINDS = new Set(["work", "resource", "object", "anchor", "ref", "capture", "screenshot", "progress", "resource_revision", "bookmark", "project"]);
 
 const partitionLabel = (t: T, partition: string) => (
   KNOWN_PARTITIONS.has(partition) ? t(`general.partition.${partition}` as MessageKey) : t("general.partition.other")
@@ -39,12 +39,15 @@ function PackagePreviewPanel(props: { t: T; pkg: PackageFlow }) {
       <div className="sd-pkg-head">
         <h4>{t("settings.packagePreview")}</h4>
         <p className="sd-pkg-summary" data-testid="package-summary">
-          {t("settings.packageSummary", { works: preview.counts.works ?? 0, objects: preview.counts.objects ?? 0, attachments: preview.counts.attachments ?? 0 })}
+          {t("settings.packageSummary", { works: preview.counts.works ?? 0, notes: preview.counts.notes ?? 0, recordings: preview.counts.recordings ?? 0, screenshots: preview.counts.screenshots ?? 0, attachments: preview.counts.attachments ?? 0 })}
         </p>
       </div>
       <div className={`settings-callout ${preview.empty ? "settings-callout-success" : "settings-callout-warn"}`}>
         <span>{preview.empty ? t("settings.packageEmpty") : t("settings.packageConflicts", { count: preview.conflicts.length })}</span>
       </div>
+      {preview.counts.matchingResources ? (
+        <p className="settings-callout settings-callout-warn">{t("settings.packageMatchingResources", { count: preview.counts.matchingResources })}</p>
+      ) : null}
       {preview.conflicts.length ? (
         <ul className="sd-pkg-conflicts" data-testid="package-conflicts">
           {preview.conflicts.map((conflict) => (
@@ -68,6 +71,9 @@ function PackagePreviewPanel(props: { t: T; pkg: PackageFlow }) {
             </li>
           ))}
         </ul>
+      ) : null}
+      {preview.counts.unavailableScreenshots ? (
+        <p className="settings-callout settings-callout-warn">{t("settings.packageUnavailableScreenshots", { count: preview.counts.unavailableScreenshots })}</p>
       ) : null}
       {preview.missingAttachments.length ? (
         <div className="settings-callout settings-callout-warn" data-testid="package-missing">

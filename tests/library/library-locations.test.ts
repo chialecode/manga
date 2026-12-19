@@ -340,6 +340,11 @@ describe("a library package and the library paths of the machine (AT-93)", () =>
     expect(manifest.fileLocations.map((row) => row.relative_path).sort()).toEqual([expect.stringMatching(/^rev_.*\.bin$/), "戊系列/第1话.txt"].sort());
     expect(JSON.stringify(manifest.fileLocations)).not.toContain(root.replaceAll("\\", "\\\\"));
 
+    const external = source.app.store.sqlite.prepare("SELECT v.resource_id AS id FROM resource_revisions v JOIN file_locations f ON f.resource_revision_id = v.id WHERE f.hosted = 0").get() as { id: string };
+    ok(await run(source, "package.importResolved", { pathHandle: source.app.registerPath("import", pack), strategy: "replace" }));
+    expect(locationsOf(source).find((row) => row.hosted === 0)).toMatchObject({ lib: pathId, available: 1 });
+    expect(() => assertOpenable(source.app.store, external.id)).not.toThrow();
+
     const target = await boot();
     ok(await run(target, "library.importPackage", { pathHandle: target.app.registerPath("import", pack) }));
     const rows = locationsOf(target);

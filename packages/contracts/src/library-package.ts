@@ -70,6 +70,17 @@ export const LibraryPackageManifestSchema = z.object({
   refs: z.array(rows.refs.strict()).max(250000),
   progress: z.array(rows.progress.strict()).max(250000),
   captures: z.array(rows.captures.strict()).max(250000),
+  /** Original PNGs travel with their source coordinates. File and folder ids belong to the receiving library. */
+  screenshots: z.array(z.object({
+    id, title: z.string(), attachment: z.string().regex(/^shot_[a-f0-9-]{36}[.]png$/).nullable(),
+    resource_id: id, resource_revision_id: id, detached: z.boolean().optional(),
+    media_kind: z.enum(["video", "comic"]), position_ms: z.number().nullable(), frame: z.number().nullable(),
+    page_id: z.string().nullable(), page_label: z.string().nullable(), spread: z.union([z.literal(0), z.literal(1)]).nullable(),
+    region_json: json.nullable(), width: z.number().int().positive(), height: z.number().int().positive(), format: z.literal("png"),
+    subtitle_text: z.string().nullable(), meta_json: json, tags_json: json, captured_at: z.string(),
+    unit_kind: z.string().nullable(), unit_type: z.string().nullable(), unit_number: z.number().nullable(), unit_label: z.string().nullable(),
+    source_duration_ms: z.number().nullable(), source_page_index: z.number().nullable(), source_page_count: z.number().nullable(), source_page_hash: z.string().nullable(),
+  }).strict()).max(4096).optional(),
   metadataSnapshots: z.array(rows.metadataSnapshots.strict()).max(250000),
   metadataOverrides: z.array(rows.metadataOverrides.strict()).max(250000),
   metadataCandidates: z.array(rows.metadataCandidates.strict()).max(250000),
@@ -215,7 +226,7 @@ export type LibraryPackageManifest = z.infer<typeof LibraryPackageManifestSchema
 export const PackageImportStrategySchema = z.enum(["skip", "replace", "duplicate"]);
 export type PackageImportStrategy = z.infer<typeof PackageImportStrategySchema>;
 
-export const PACKAGE_ROW_KINDS = ["work", "resource", "resource_revision", "object", "anchor", "ref", "progress", "capture", "bookmark", "clip", "project"] as const;
+export const PACKAGE_ROW_KINDS = ["work", "resource", "resource_revision", "object", "anchor", "ref", "progress", "capture", "bookmark", "clip", "screenshot", "project"] as const;
 export type PackageRowKind = (typeof PACKAGE_ROW_KINDS)[number];
 
 export const PackageConflictSchema = z.object({
@@ -234,6 +245,11 @@ export const PackagePreviewSchema = z.object({
     resources: z.number().int().nonnegative(),
     revisions: z.number().int().nonnegative(),
     objects: z.number().int().nonnegative(),
+    notes: z.number().int().nonnegative().optional(),
+    recordings: z.number().int().nonnegative().optional(),
+    screenshots: z.number().int().nonnegative().optional(),
+    unavailableScreenshots: z.number().int().nonnegative().optional(),
+    matchingResources: z.number().int().nonnegative().optional(),
     anchors: z.number().int().nonnegative(),
     refs: z.number().int().nonnegative(),
     progress: z.number().int().nonnegative(),

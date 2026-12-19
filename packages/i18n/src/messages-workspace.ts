@@ -593,6 +593,7 @@ export const zhCNWorkspace = {
   "package.conflict.kind.anchor": "引文",
   "package.conflict.kind.ref": "引用",
   "package.conflict.kind.capture": "录音",
+  "package.conflict.kind.screenshot": "截图",
   "package.conflict.kind.progress": "阅读进度",
   "package.conflict.kind.resource_revision": "资源版本",
   "package.conflict.kind.bookmark": "书签",
@@ -870,7 +871,7 @@ export const zhCNWorkspace = {
   // ---- settings: storage, models ----
   "storage.hint": "资源位置、备份与导出、迁移和清点都在这里。",
   "storage.backup": "备份与导出",
-  "storage.backupHint": "导出的库包包含作品、笔记、进度和资料，可在另一台电脑上导入。",
+  "storage.backupHint": "导出到空文件夹，迁移时复制整个文件夹。资料包包含作品、笔记、进度、保留的录音和截图。外部媒体需另行迁移，导入后再添加资源库位置。",
   "storage.includeCovers": "包含封面",
   "storage.includeCoversHint": "默认包含；库包会更大，但换电脑后封面完整。",
   "storage.export": "导出库包",

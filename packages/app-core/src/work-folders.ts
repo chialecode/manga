@@ -4,6 +4,7 @@ import { MangaError, createId } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import { bangumiEntrySql } from "./works-versions.ts";
 import { libraryRoots, relativeWithin, resolveResourceLocations } from "./library-locations.ts";
+import { sha256File } from "./shared/utils.ts";
 import { displayTitle } from "./works-service.ts";
 
 /**
@@ -199,10 +200,10 @@ export class WorkFolders {
     return this.store.sqlite.prepare("SELECT * FROM work_folders WHERE owner_kind = ? AND owner_id = ? AND media_kind = ?").get(owner.kind, owner.id, owner.mediaKind) as FolderRow | undefined;
   }
 
-  private ensure(owner: Owner): WorkFolder {
+  private ensure(owner: Owner, createDirectory = true): WorkFolder {
     const found = this.lookup(owner);
     if (found) {
-      fs.mkdirSync(this.absolute(folderOf(found)), { recursive: true });
+      if (createDirectory) fs.mkdirSync(this.absolute(folderOf(found)), { recursive: true });
       return folderOf(found);
     }
     this.assertApart();
@@ -211,7 +212,7 @@ export class WorkFolders {
       title: owner.title, created_at: new Date().toISOString(),
     };
     this.store.sqlite.prepare("INSERT INTO work_folders(id, owner_kind, owner_id, media_kind, rel_dir, title, created_at) VALUES (?,?,?,?,?,?,?)").run(row.id, row.owner_kind, row.owner_id, row.media_kind, row.rel_dir, row.title, row.created_at);
-    fs.mkdirSync(this.absolute(folderOf(row)), { recursive: true });
+    if (createDirectory) fs.mkdirSync(this.absolute(folderOf(row)), { recursive: true });
     return folderOf(row);
   }
 
@@ -319,9 +320,9 @@ export class WorkFolders {
     const folder = this.folder(file.folderId);
     if (!folder) return null;
     const target = path.join(this.absolute(folder), file.subDir, file.fileName);
-    if (fs.existsSync(target)) return target;
     const pending = this.store.sqlite.prepare("SELECT from_path FROM file_moves WHERE state = 'pending' AND kind = 'work-move' AND to_path = ?").get(target) as { from_path: string } | undefined;
-    return pending && fs.existsSync(pending.from_path) ? pending.from_path : null;
+    if (pending && fs.existsSync(pending.from_path)) return pending.from_path;
+    return fs.existsSync(target) ? target : null;
   }
 
   /** A name in `dir` that nothing has: `name`, or `name (2)` and so on. */
@@ -376,6 +377,25 @@ export class WorkFolders {
     const dir = path.join(this.absolute(folder), SUB_DIR[kind]);
     fs.mkdirSync(dir, { recursive: true });
     return { dir, folder, label: `${folder.relDir}/${SUB_DIR[kind]}` };
+  }
+
+  /** Reserve a screenshot in the package transaction. Only the committed move creates its directory. */
+  planScreenshot(resourceId: string, shotId: string, title: string, source: string, bytes: number, detachedMedium?: string): string {
+    const owner: Owner = detachedMedium
+      ? { kind: "resource", id: resourceId, mediaKind: detachedMedium, title, top: UNSORTED_DIR, parent: null, workId: null }
+      : this.ownerOf({ resourceId });
+    const folder = this.ensure(owner, false);
+    const dir = path.join(this.absolute(folder), SUB_DIR.screenshot);
+    const names = this.store.sqlite.prepare("SELECT file_name FROM work_files WHERE folder_id = ? AND sub_dir = ?")
+      .all(folder.id, SUB_DIR.screenshot) as Array<{ file_name: string }>;
+    const fileName = this.uniqueName(dir, safeName(title) + ".png", new Set(names.map((row) => row.file_name.toLowerCase())));
+    const fileId = createId("wfile");
+    const now = new Date().toISOString();
+    this.store.sqlite.prepare("INSERT INTO work_files(id, folder_id, work_id, resource_id, kind, sub_dir, file_name, ref_kind, ref_id, bytes, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+      .run(fileId, folder.id, owner.workId, resourceId, "screenshot", SUB_DIR.screenshot, fileName, "screenshot", shotId, bytes, now);
+    this.store.sqlite.prepare("INSERT INTO file_moves(id, kind, from_path, to_path, state, created_at) VALUES (?, 'work-move', ?, ?, 'pending', ?)")
+      .run(createId("move"), source, path.join(dir, fileName), now);
+    return fileId;
   }
 
   /** Writes down a file that is already in `dirFor(target, kind).dir`. */
@@ -577,7 +597,7 @@ export class WorkFolders {
         if (kind === "folder-rename") this.removeEmptyParent(from);
       } else if (source && target && kind === "work-move") {
         // Both exist: the move was finished by another route; the same bytes are a leftover, different bytes are kept apart.
-        if (fs.statSync(from).size === fs.statSync(to).size) fs.rmSync(from, { force: true });
+        if (fs.statSync(from).size === fs.statSync(to).size && sha256File(from) === sha256File(to)) fs.rmSync(from, { force: true });
         else throw new Error("a different file is already at the new place");
       } else if (!source && !target) throw new Error("the file is not at either place");
       this.store.sqlite.prepare("UPDATE file_moves SET state = 'done', done_at = ?, error = NULL WHERE id = ?").run(new Date().toISOString(), journal);
@@ -631,22 +651,28 @@ export class WorkFolders {
       const journal = createId("mv");
       try {
         if (!fs.existsSync(source)) throw new Error("the recording is not in the attachments");
-        // A stop after the copy and before the row was switched leaves the copy recorded: it is taken over when its size is the original's, replaced when it is not.
+        // A prior copy may be incomplete, belong to a different source, or have been edited in place.
         const left = this.store.sqlite.prepare("SELECT id FROM work_files WHERE ref_kind = 'capture' AND ref_id = ? AND kind = 'recording' ORDER BY created_at, rowid LIMIT 1").get(row.id) as { id: string } | undefined;
         const leftPath = left ? this.pathOf(left.id) : null;
-        const reusable = Boolean(left && leftPath && fs.statSync(leftPath).size === fs.statSync(source).size);
-        if (left && !reusable) this.remove(left.id);
+        const prior = left && this.file(left.id);
         const target: FileTarget = { workId: hasWork ? row.workId : null, resourceId: hasResource ? row.resourceId : null };
+        const owner = this.ownerOf(target);
+        const reusable = prior && prior.folderId === this.lookup(owner)?.id && prior.workId === owner.workId && prior.resourceId === target.resourceId
+          && leftPath && fs.statSync(leftPath).size === fs.statSync(source).size && sha256File(leftPath) === sha256File(source);
         const label = hasWork
           ? (this.store.sqlite.prepare("SELECT w.title AS title FROM works w WHERE w.id = ?").get(row.workId) as { title: string }).title
           : (this.store.sqlite.prepare("SELECT title FROM resources WHERE id = ?").get(row.resourceId) as { title: string }).title;
         const stamp = row.createdAt.replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
         const put = reusable
           ? { fileId: left!.id, path: leftPath! }
-          : this.put(target, { kind: "recording", fileName: `${label} 录音 ${stamp}${path.extname(row.opus) || ".webm"}`, sourcePath: source, copy: options.keepOriginal, refKind: "capture", refId: row.id });
-        if (!options.keepOriginal && fs.existsSync(source) && put.path !== source) fs.rmSync(source, { force: true });
-        this.store.sqlite.prepare("INSERT INTO file_moves(id, kind, from_path, to_path, state, created_at, done_at) VALUES (?,?,?,?,'done',?,?)").run(journal, options.keepOriginal ? "recording-copy" : "recording-move", source, put.path, new Date().toISOString(), new Date().toISOString());
-        this.store.sqlite.prepare("UPDATE capture_sessions SET audio_file_id = ?, opus_name = NULL WHERE id = ?").run(put.fileId, row.id);
+          : this.put(target, { kind: "recording", fileName: `${label} 录音 ${stamp}${path.extname(row.opus) || ".webm"}`, sourcePath: source, copy: true, refKind: "capture", refId: row.id });
+        if (!reusable && sha256File(source) !== sha256File(put.path)) throw new Error("recording copy verification failed");
+        this.store.sqlite.transaction(() => {
+          this.store.sqlite.prepare("UPDATE capture_sessions SET audio_file_id = ?, opus_name = NULL WHERE id = ?").run(put.fileId, row.id);
+          if (left && !reusable) this.remove(left.id, { deleteFile: false });
+          this.store.sqlite.prepare("INSERT INTO file_moves(id, kind, from_path, to_path, state, created_at, done_at) VALUES (?,?,?,?,'done',?,?)").run(journal, options.keepOriginal ? "recording-copy" : "recording-move", source, put.path, new Date().toISOString(), new Date().toISOString());
+        })();
+        if (!options.keepOriginal && put.path !== source) fs.rmSync(source, { force: true });
         copied += 1;
       } catch (error) {
         pending += 1;

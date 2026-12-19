@@ -29,7 +29,7 @@ import { indexExternalRoot } from "./inventory.ts";
 import type { AgentCommandHost } from "./shared.ts";
 
 /** What these commands use of the application. */
-export type LibraryHost = AgentCommandHost & Pick<MangaProductApp, "acquisition" | "drafts" | "embeds" | "exportAbort" | "mindmaps" | "parseWorkerPath" | "pluginRuntime" | "plugins" | "research" | "roughcuts" | "scan" | "screenshotForTask" | "screenshotVisible" | "search" | "semantic" | "sessionList" | "settleImportedRecordings" | "sidebar" | "wantParseWorker" | "whiteboards" | "workspace" | "workspaces">;
+export type LibraryHost = AgentCommandHost & Pick<MangaProductApp, "acquisition" | "drafts" | "embeds" | "exportAbort" | "mindmaps" | "parseWorkerPath" | "pluginRuntime" | "plugins" | "research" | "roughcuts" | "scan" | "screenshotForTask" | "screenshotVisible" | "search" | "semantic" | "sessionList" | "settleImportedRecordings" | "noteFiles" | "sidebar" | "wantParseWorker" | "whiteboards" | "workspace" | "workspaces">;
 
 export function libraryModule(app: LibraryHost): MangaModule {
   return defineModule({
@@ -308,7 +308,7 @@ export function libraryModule(app: LibraryHost): MangaModule {
         app.assertWritable();
         const input = envelope.input as { pathHandle?: string; sourceDir?: string };
         if (!input.pathHandle || input.sourceDir) throw new MangaError("FORBIDDEN", "import requires a host path handle");
-        const imported = importLibraryPackage(app.store, app.resolvePath(input.pathHandle), { crashAt: app.store.crashAt, receipt: { key: envelope.idempotencyKey, commandId: envelope.commandId }, creative: creativePackageHooks(app) });
+        const imported = importLibraryPackage(app.store, app.resolvePath(input.pathHandle), { crashAt: app.store.crashAt, receipt: { key: envelope.idempotencyKey, commandId: envelope.commandId }, queueNote: (id) => app.noteFiles.queue(id), creative: creativePackageHooks(app) });
         app.settleImportedRecordings();
         return imported;
       });
@@ -326,7 +326,7 @@ export function libraryModule(app: LibraryHost): MangaModule {
           receipt: { key: envelope.idempotencyKey, commandId: envelope.commandId },
           strategy: input.strategy ?? "duplicate",
           decisions: (input.decisions ?? []) as never,
-          creative: creativePackageHooks(app),
+          queueNote: (id) => app.noteFiles.queue(id), creative: creativePackageHooks(app),
         });
         app.settleImportedRecordings();
         return imported;
