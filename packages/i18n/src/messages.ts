@@ -25,7 +25,7 @@ export const defaultLocale: Locale = "zh-CN";
 
 const zhCNBase = {
   "app.channel.release": "正式版",
-  "app.channel.development": "开发版",
+  "app.channel.development": "源码运行",
   "app.channel.test": "测试通道",
   "nav.settings": "设置",
   "status.empty": "还没有内容",

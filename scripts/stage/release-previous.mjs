@@ -1,3 +1,4 @@
+import { WINDOWS_EXE } from "../../packages/app-core/src/identity.ts";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
@@ -78,7 +79,7 @@ export async function loadPreviousRelease({
   const verified = verifyReleasePublishArtifacts({ dir: artifacts, version, publicKeyBase64 });
   const appDir = await extractFn(path.join(artifacts, installer), path.join(destination, "extracted"));
   const build = JSON.parse(fs.readFileSync(path.join(appDir, "resources/build.json"), "utf8"));
-  if (build.version !== version || build.channel !== "release" || build.schemaVersion !== verified.schemaVersion || !fs.existsSync(path.join(appDir, "manga.exe"))) {
+  if (build.version !== version || build.channel !== "release" || build.schemaVersion !== verified.schemaVersion || !fs.existsSync(path.join(appDir, WINDOWS_EXE))) {
     throw new Error("previous release package version/channel differs from its signed manifest");
   }
   return { appDir, version, schemaVersion: build.schemaVersion, evidence: {

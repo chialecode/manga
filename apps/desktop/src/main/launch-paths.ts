@@ -2,19 +2,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-/**
- * Where a start of the packaged application keeps its own things, worked out with Node alone (A-128). The bootstrap entry (`main.cjs`) and light
- * open's main process (`light-main.cjs`) use it instead of `@manga/app-core`, which would bring the library database with it. The answers are the
- * same as `resolveLaunchLayout` gives the full application: `%LOCALAPPDATA%\manga` for a release, `manga-dev` for a development build,
- * `manga-test` for the test channel, `-test` after either for a test identity, and `MANGA_PROFILE_ROOT` instead of all of them when a test names one.
- */
+import { channelFolderName, normalizeBrandDirectory } from "@manga/app-core/identity";
+
+/** Bootstrap and light open resolve the same application root without opening the library. */
 export type LaunchChannel = "release" | "development" | "test";
 export type ChannelInfo = { channel: LaunchChannel; testIdentity: boolean };
 
 export const PORTABLE_MARKER_FILE = ".manga-portable";
 
 const CHANNELS: readonly LaunchChannel[] = ["release", "development", "test"];
-const APP_FOLDER: Record<LaunchChannel, string> = { release: "manga", development: "manga-dev", test: "manga-test" };
 
 function isReparsePathNode(target: string): boolean {
   const resolved = path.resolve(target);
@@ -86,13 +82,14 @@ export function appRootOf(info: ChannelInfo, env: NodeJS.ProcessEnv = process.en
   if (info.channel !== "test") {
     const portable = detectPortableAppRoot(options.portableSearchDir);
     if (portable) return portable;
-    if (!options.packaged) {
+    if (!options.packaged || info.channel === "development") {
       if (options.sourceSandboxRoot) return path.resolve(options.sourceSandboxRoot);
-      if (env.MANGA_ISOLATED === "1") return path.join(path.resolve(options.cwd ?? process.cwd()), ".manga-isolated");
+      if (env.MANGA_ISOLATED === "1" || (info.channel === "development" && !info.testIdentity)) return path.join(path.resolve(options.cwd ?? process.cwd()), ".manga-isolated");
     }
   }
-  const base = APP_FOLDER[info.channel];
-  return path.join(localAppData(env), info.testIdentity && info.channel !== "test" ? `${base}-test` : base);
+  const parent = localAppData(env);
+  if (!info.testIdentity && info.channel === "release") normalizeBrandDirectory(parent);
+  return path.join(parent, channelFolderName(info.channel, info.testIdentity));
 }
 
 /** Light open's whole footprint: its Chromium profile and running marker, its positions, its play copies and its logs. */

@@ -51,6 +51,39 @@ function writeJsonAtomic(file: string, body: unknown): void {
   writeFileAtomic(file, `${JSON.stringify(body, null, 2)}\n`);
 }
 
+type UpdateTarget = { version: string; schemaVersion: number | null; backup: string | null };
+
+export function retainInstaller(cacheDir: string, build: BuildInfo, database: string | null, target: UpdateTarget, now = Date.now(), guardCache = cacheDir): boolean {
+  const previousDir = path.join(guardCache, PREVIOUS_DIR);
+  try {
+    const cached = path.join(cacheDir, "installer.exe");
+    const record = JSON.parse(fs.readFileSync(path.join(cacheDir, CACHED_INSTALLER_RECORD), "utf8")) as { version?: string; sha512Hex?: string };
+    if (record.version !== build.version || typeof record.sha512Hex !== "string" || !fs.existsSync(cached)) return false;
+    const sha512Hex = sha512File(cached, "hex");
+    if (sha512Hex !== record.sha512Hex.toLowerCase()) return false;
+    fs.rmSync(previousDir, { recursive: true, force: true });
+    fs.mkdirSync(previousDir, { recursive: true });
+    const file = `installer-${build.version.replace(/[^A-Za-z0-9._-]/g, "_")}.exe`;
+    fs.copyFileSync(cached, path.join(previousDir, `${file}.part`));
+    fs.renameSync(path.join(previousDir, `${file}.part`), path.join(previousDir, file));
+    writeJsonAtomic(path.join(previousDir, "previous.json"), {
+      version: build.version,
+      sha512Hex,
+      file,
+      schemaVersion: build.schemaVersion,
+      targetVersion: target.version,
+      targetSchemaVersion: target.schemaVersion,
+      database,
+      backup: target.backup,
+      keptAt: new Date(now).toISOString(),
+    });
+    return true;
+  } catch {
+    try { fs.rmSync(previousDir, { recursive: true, force: true }); } catch { /* nothing kept */ }
+    return false;
+  }
+}
+
 export const DEFAULT_GITHUB_FEED_URL = "https://github.com/release-owner/manga/releases/latest/download";
 
 /** The desktop supplies electron-updater; the service owns settings, trust, saving and recovery. */
@@ -289,35 +322,8 @@ export class UpdateService {
    * time. Only an installer recorded as this version, whose bytes are still the recorded ones, is kept; without one the update goes on as before
    * and a failed start offers the download page instead.
    */
-  keepPreviousInstaller(target: { version: string; schemaVersion: number | null; backup: string | null }): boolean {
-    const previousDir = path.join(this.cacheDir, PREVIOUS_DIR);
-    try {
-      const cached = path.join(this.cacheDir, "installer.exe");
-      const record = JSON.parse(fs.readFileSync(path.join(this.cacheDir, CACHED_INSTALLER_RECORD), "utf8")) as { version?: string; sha512Hex?: string };
-      if (record.version !== this.buildInfo.version || typeof record.sha512Hex !== "string" || !fs.existsSync(cached)) return false;
-      const sha512Hex = sha512File(cached, "hex");
-      if (sha512Hex !== record.sha512Hex.toLowerCase()) return false;
-      fs.rmSync(previousDir, { recursive: true, force: true });
-      fs.mkdirSync(previousDir, { recursive: true });
-      const file = `installer-${this.buildInfo.version.replace(/[^A-Za-z0-9._-]/g, "_")}.exe`;
-      fs.copyFileSync(cached, path.join(previousDir, `${file}.part`));
-      fs.renameSync(path.join(previousDir, `${file}.part`), path.join(previousDir, file));
-      writeJsonAtomic(path.join(previousDir, "previous.json"), {
-        version: this.buildInfo.version,
-        sha512Hex,
-        file,
-        schemaVersion: this.buildInfo.schemaVersion,
-        targetVersion: target.version,
-        targetSchemaVersion: target.schemaVersion,
-        database: this.databaseFile(),
-        backup: target.backup,
-        keptAt: new Date(this.now()).toISOString(),
-      });
-      return true;
-    } catch {
-      try { fs.rmSync(previousDir, { recursive: true, force: true }); } catch { /* nothing kept */ }
-      return false;
-    }
+  keepPreviousInstaller(target: UpdateTarget): boolean {
+    return retainInstaller(this.cacheDir, this.buildInfo, this.databaseFile(), target, this.now());
   }
 
   private databaseFile(): string | null {

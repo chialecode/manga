@@ -13,12 +13,6 @@ export const ICON_TARGETS = [
     png: "apps/desktop/assets/icon.png",
     ico: "apps/desktop/assets/icon.ico",
   },
-  {
-    channel: "development",
-    svg: "apps/desktop/assets/icon-dev.svg",
-    png: "apps/desktop/assets/icon-dev.png",
-    ico: "apps/desktop/assets/icon-dev.ico",
-  },
 ];
 
 async function decodeRawRgba(pngBuffer) {

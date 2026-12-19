@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { clearRuntimeWindowState, followMainWindow, RUNTIME_WINDOW_FILE, writeRuntimeWindowState } from "../../apps/desktop/src/main/window-state.ts";
-import { readRuntimeWindowState, RUNTIME_WINDOW_FILE as INSTALLER_FILE } from "../../scripts/stage/install-dev.mjs";
+import { readRuntimeWindowState, RUNTIME_WINDOW_FILE as INSTALLER_FILE } from "../../scripts/stage/install-local.mjs";
 
 const dirs: string[] = [];
 const tempDir = () => {

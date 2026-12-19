@@ -8,7 +8,7 @@ import type { AiRuntimeId } from "@manga/model-protocol";
 import { readShell, writeShell } from "../reading-service.ts";
 import { comparablePath, pathsOverlap } from "../domain/file-ownership.ts";
 import { recoverOrRollback } from "../domain/library-package.ts";
-import { APP_PARTITIONS, assertSafeMigrationTarget, copyOwnedFile, directoryStats, fingerprintTree, listCopyFiles, lowercaseMangaPath, persistPointer, persistPointerAt, writeRelocationMarker } from "../locations.ts";
+import { APP_PARTITIONS, assertSafeMigrationTarget, copyOwnedFile, directoryStats, fingerprintTree, listCopyFiles, persistPointer, persistPointerAt, writeRelocationMarker } from "../locations.ts";
 import { readAgentSettings, writeAgentSettings } from "../agent-settings.ts";
 import { buildAgentToolCatalog } from "../agent-tools.ts";
 import { readMediaSettings, readRecordingSettings, writeMediaSettings, writeRecordingSettings } from "../voice/settings.ts";
@@ -214,8 +214,8 @@ function legacyRecord(app: SettingsHost): LegacyRecord | null {
   const raw = app.store.getMeta("legacyLocation");
   if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw) as LegacyRecord;
-    return { ...parsed, root: lowercaseMangaPath(parsed.root, [app.layout.documentsRoot]) };
+    // Cleanup must use the recorded destination, even when two directories differ only in case.
+    return JSON.parse(raw) as LegacyRecord;
   } catch {
     return null;
   }

@@ -8,10 +8,8 @@ import {
   MangaProductApp,
   TestVault,
   VERSION_LINE,
-  computeDevVersion,
   computeNextReleaseVersion,
   createBuildInfo,
-  formatUtcBuildTimestamp,
   readBuildInfo,
   readBuildInfoIfPresent,
   readGitShortCommit,
@@ -20,7 +18,6 @@ import {
   writeBuildInfo,
 } from "@manga/app-core";
 import { PRODUCT_SCHEMA_VERSION } from "@manga/storage-drizzle";
-import semver from "semver";
 
 const tempDirs: string[] = [];
 const makeTemp = () => {
@@ -49,27 +46,12 @@ describe("versioning rules and build.json metadata (AT-157)", () => {
     expect(computeNextReleaseVersion(["v0.1.3", "v0.2.5", "v1.0.0", "v0.1.9-dev.202611081530"])).toBe("0.1.4");
   });
 
-  it("formats development versions as <nextRelease>-dev.<YYYYMMDDHHmm> in UTC without a leading zero and orders monotonically", () => {
-    const t1 = new Date("2026-11-08T05:07:09Z");
-    const t2 = new Date("2026-11-08T15:30:45Z");
-    const t3 = new Date("2026-11-09T00:01:00Z");
-    expect(formatUtcBuildTimestamp(t1)).toBe("202611080507");
-    expect(formatUtcBuildTimestamp(t2)).toBe("202611081530");
-    expect(formatUtcBuildTimestamp(t1)).toMatch(/^[1-9]\d{11}$/);
-
-    const v1 = computeDevVersion(["v0.1.1"], t1);
-    const v2 = computeDevVersion(["v0.1.1"], t2);
-    const v3 = computeDevVersion(["v0.1.2"], t3);
-    expect(v1).toBe("0.1.2-dev.202611080507");
-    expect(v2).toBe("0.1.2-dev.202611081530");
-    expect(v3).toBe("0.1.3-dev.202611090001");
-    expect(semver.lt(v1, v2)).toBe(true);
-    expect(semver.lt(v2, v3)).toBe(true);
+  it("resolves the same 0.1.x version for packaging and source checks", () => {
     expect(resolveBuildVersion("release", { tags: ["v0.1.2"] })).toBe("0.1.3");
-    expect(resolveBuildVersion("development", { tags: ["v0.1.2"], date: t2 })).toBe("0.1.3-dev.202611081530");
+    expect(resolveBuildVersion("development", { tags: ["v0.1.2"] })).toBe("0.1.3");
   });
 
-  it("keeps apps/desktop/package.json at the 0.1.0 version line and matches the storage schema version", () => {
+  it("keeps apps/desktop/package.json on the 0.1.x release line and matches the storage schema version", () => {
     const pkg = JSON.parse(fs.readFileSync(path.resolve("apps/desktop/package.json"), "utf8")) as {
       version: string;
       description: string;
@@ -77,7 +59,7 @@ describe("versioning rules and build.json metadata (AT-157)", () => {
       homepage: string;
       copyright: string;
     };
-    expect(pkg.version).toBe("0.1.0");
+    expect(pkg.version).toMatch(/^0\.1\.[1-9]\d*$/);
     expect(VERSION_LINE).toBe("0.1.0");
     expect(BUILD_SCHEMA_VERSION).toBe(PRODUCT_SCHEMA_VERSION);
     expect(pkg.description).toBe("二次元阅读观看、记录与辅助创作工作台");

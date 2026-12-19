@@ -1,3 +1,4 @@
+import { BRAND, WINDOWS_EXE } from "../../packages/app-core/src/identity.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -14,18 +15,13 @@ import {
   removeTestInstallations,
   snapshotRealInstallations,
 } from "./installer-lib.mjs";
-import { readBuildInfoIfPresent, resolveBuildVersion } from "./version-lib.mjs";
+import { readBuildInfoIfPresent } from "./version-lib.mjs";
 import { runPackagedUpdateRehearsal } from "./update-rehearsal.mjs";
 import { rehearseRollback } from "./rollback-rehearsal.mjs";
 import { readUninstallRegistryEntries } from "./win-process.mjs";
 
 /**
- * A real installation, upgrade rehearsal (`0.1.1` -> `0.1.2`), and removal of both channels on this machine using isolated test installation identities
- * (`MANGA Test` / `app.manga.desktop.test` / `manga-test` and `MANGA Dev Test` / `app.manga.desktop.dev.test` / `manga-dev-test`,
- * AT-150, AT-162), run on its own (`node scripts/stage.mjs installer`).
- *
- * Real installations (`MANGA` and `MANGA Dev`) are never refused or touched: a snapshot is taken before and after, and `compareRealInstallations`
- * must report zero changes.
+ * Install, upgrade and remove MANGA Test. Compare the real installation before and after the rehearsal.
  */
 if (process.platform !== "win32") throw new Error("the installer targets Windows x64");
 const stage = currentStage();
@@ -35,13 +31,11 @@ const fingerprints = stageFingerprints(root, config);
 const built = (() => { try { return JSON.parse(fs.readFileSync(latestDesktopPackage, "utf8")); } catch { return null; } })();
 const stalePackage = packagedFingerprintKeys(config).filter((key) => built?.[key] !== fingerprints[key]);
 if (stalePackage.length) throw new Error(`the packaged application was not built from the current ${stalePackage.join(", ")}; run node scripts/stage.mjs package first`);
-const appDir = path.join(desktopPackageDir, fs.readdirSync(desktopPackageDir).find((name) => name.startsWith("manga")) ?? "");
-if (!fs.existsSync(path.join(appDir, "manga.exe"))) throw new Error("no packaged application; run node scripts/stage.mjs package first");
+const appDir = path.join(desktopPackageDir, fs.readdirSync(desktopPackageDir).find((name) => name.startsWith(BRAND + "-")) ?? "");
+if (!fs.readdirSync(appDir).includes(WINDOWS_EXE)) throw new Error("no packaged application; run node scripts/stage.mjs package first");
 
 const releaseVersionA = "0.1.1";
 const releaseVersionB = "0.1.2";
-const devVersion = resolveBuildVersion("development", { tags: [], date: new Date() });
-const versions = { release: releaseVersionA, development: devVersion };
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "manga-installer-"));
 const places = {
@@ -65,11 +59,11 @@ function powershell(command) {
   if (result.status !== 0) throw new Error("could not inspect the test installation state");
   return (result.stdout ?? "").trim();
 }
-/** The uninstall entries of the two test-identity products (`MANGA Test` and `MANGA Dev Test`) in the current user's registry. */
+/** Only the isolated test identity belongs to this rehearsal. */
 function uninstallEntries() {
-  return readUninstallRegistryEntries({ filterNames: ["MANGA Test", "MANGA Dev Test"], throwOnError: true, timeoutMs: 20_000 });
+  return readUninstallRegistryEntries({ filterNames: ["MANGA Test"], throwOnError: true, timeoutMs: 20_000 });
 }
-/** Remove any leftover test-identity (`MANGA Test`, `MANGA Dev Test`) registry entries and shortcuts from an interrupted run. Never touches real installations. */
+/** Clean up interrupted test installations. */
 async function removeTestLeftovers() {
   await removeTestInstallations();
 }
@@ -82,8 +76,7 @@ const shortcuts = (channel) => [
 const roamingNames = () => fs.readdirSync(process.env.APPDATA ?? "").filter((name) => /^manga/i.test(name)).sort();
 const installDir = (channel) => path.join(places.programs, TEST_CHANNEL_INSTALL[channel].dirName);
 const exeOf = (channel) => path.join(installDir(channel), `${TEST_CHANNEL_INSTALL[channel].executableName}.exe`);
-// The installed copy shows its channel's icon (the development one has the "DEV" badge): resources/icon.ico, which the windows use, is the channel's
-// file, and the executable holds the channel's largest frame (resedit writes the frames' bytes as they are).
+// The executable must contain the largest frame of the installed icon.
 function showsChannelIcon(channel) {
   const ico = fs.readFileSync(channelIcons(channel).ico);
   let largest = Buffer.alloc(0);
@@ -96,7 +89,7 @@ function showsChannelIcon(channel) {
   return largest.length > 0 && fs.existsSync(resourcesIcon) && fs.readFileSync(resourcesIcon).equals(ico) && fs.readFileSync(exeOf(channel)).includes(largest);
 }
 const isolatedEnv = () => {
-  const env = { ...process.env, LOCALAPPDATA: places.local, MANGA_DOCUMENTS_DIR: places.documents, MANGA_DOWNLOADS_DIR: places.downloads, MANGA_WINDOW_HIDDEN: "1" };
+  const env = { ...process.env, LOCALAPPDATA: places.local, MANGA_DOCUMENTS_DIR: places.documents, MANGA_DOWNLOADS_DIR: places.downloads, MANGA_WINDOW_HIDDEN: "1", MANGA_UPDATE_INITIAL_DELAY_MS: "86400000" };
   for (const name of ["MANGA_PROFILE_ROOT", "MANGA_POINTER_FILE", "MANGA_CHANNEL", "NODE_ENV", "ELECTRON_RUN_AS_NODE"]) delete env[name];
   return env;
 };
@@ -134,37 +127,24 @@ try {
   await removeTestLeftovers();
   step(
     "test identities clean before run",
-    uninstallEntries().length === 0 && ["release", "development"].every((channel) => shortcuts(channel).every((file) => !fs.existsSync(file))),
+    uninstallEntries().length === 0 && shortcuts("release").every((file) => !fs.existsSync(file)),
   );
-  const installers = {};
-  const preparedInstallers = {};
-  const keys = {};
-  // The four test-identity installers are independent (own work folder each), so electron-builder makes them at the same time: the two
-  // channels, the release upgrade (`0.1.2`) and the next development build of the packaged updater rehearsal.
   // Reuse cached store-compressed test-identity installers built from the same packaged directory digest (e.g. 0.1.1 built in `stage package`).
   const testInstallerCache = path.join(path.dirname(desktopPackageDir), "test-installers");
   const appDigest = built?.appDigest ?? null;
-  const [releaseMade, developmentMade, upgradeInstaller, developmentNext] = await Promise.all([
-    buildInstaller({ appDir, channel: "release", workDir: path.join(places.work, "release"), version: versions.release, testIdentity: true, cacheDir: testInstallerCache, appDigest }),
-    buildInstaller({ appDir, channel: "development", workDir: path.join(places.work, "development"), version: versions.development, testIdentity: true, cacheDir: testInstallerCache, appDigest }),
+  const [releaseMade, upgradeInstaller] = await Promise.all([
+    buildInstaller({ appDir, channel: "release", workDir: path.join(places.work, "release"), version: releaseVersionA, testIdentity: true, cacheDir: testInstallerCache, appDigest }),
     buildInstaller({ appDir, channel: "release", workDir: path.join(places.work, "release-upgrade"), version: releaseVersionB, testIdentity: true, cacheDir: testInstallerCache, appDigest }),
-    buildInstaller({
-      appDir, channel: "development", workDir: path.join(places.work, "development-upgrade"),
-      version: resolveBuildVersion("development", { tags: [], date: new Date(Date.parse(startedAt) + 60_000) }), testIdentity: true, cacheDir: testInstallerCache, appDigest,
-    }),
   ]);
-  for (const [channel, made] of [["release", releaseMade], ["development", developmentMade]]) {
-    installers[channel] = made.installer;
-    preparedInstallers[channel === "release" ? "releasePrevious" : "developmentPrevious"] = made;
-    step(`${channel}: installer built and configured`, true, {
-      version: made.version,
-      megabytes: Math.round(made.bytes / 1024 / 1024),
-      seconds: Math.round(made.ms / 1000),
-    });
-  }
-  // Both channels side by side in places.programs using test identities.
-  for (const channel of ["release", "development"]) {
-    const result = install(installers[channel], channel);
+  const channel = "release";
+  const preparedInstallers = { releasePrevious: releaseMade, releaseNext: upgradeInstaller };
+  step("release: installer built and configured", true, {
+    version: releaseMade.version,
+    megabytes: Math.round(releaseMade.bytes / 1024 / 1024),
+    seconds: Math.round(releaseMade.ms / 1000),
+  });
+  {
+    const result = install(releaseMade.installer, channel);
     const entry = uninstallEntries().find((item) => item.DisplayName === TEST_CHANNEL_INSTALL[channel].productName);
     // The entry is named for the identity and holds the folder itself (A-139), not only through its uninstaller's path.
     const uninstallKey = TEST_CHANNEL_INSTALL[channel].uninstallKey;
@@ -177,7 +157,7 @@ try {
         && entry.Key === uninstallKey
         && Boolean(writtenLocation) && path.resolve(String(writtenLocation)) === path.resolve(installDir(channel))
         && path.resolve(String(entry.InstallLocation)) === path.resolve(installDir(channel))
-        && entry.DisplayVersion === versions[channel]
+        && entry.DisplayVersion === releaseVersionA
         && entry.Publisher === "MANGA",
       { key: entry?.Key ?? null, installLocation: writtenLocation, version: entry?.DisplayVersion ?? null, publisher: entry?.Publisher ?? null, seconds: Math.round(result.ms / 1000) },
     );
@@ -191,12 +171,11 @@ try {
     step(`${channel}: "Open with" registered for ${openWith.values.filter((value) => value.key.endsWith("OpenWithProgids")).length} types, extension defaults untouched`,
       wrong.length === 0 && openWith.extensionDefaults === extensionDefaultsBefore,
       { values: openWith.values.length, wrong: wrong.slice(0, 3).map((value) => `${value.key}|${value.name}`) });
-    keys[channel] = entry?.Key;
   }
-  step("both channels installed at once", uninstallEntries().length === 2);
-  // A first start of each puts its data under LOCALAPPDATA\<dirName> and files under Documents\<dirName>, and makes nothing in the Downloads folder
+  step("single test identity installed", uninstallEntries().length === 1);
+  // First launch creates data and documents, with downloads created on demand.
   // (Downloads\<dirName> appears when something is first saved there; download staging is in the application's cache).
-  for (const channel of ["release", "development"]) {
+  {
     const dirName = TEST_CHANNEL_INSTALL[channel].dirName;
     const result = spawnSync(exeOf(channel), ["--manga-smoke"], { env: { ...isolatedEnv(), MANGA_SMOKE_PHASE: "initial" }, timeout: 120_000, windowsHide: true });
     const appRoot = path.join(places.local, dirName);
@@ -242,7 +221,6 @@ try {
   // install the `0.1.2` test-identity release installer over the running `0.1.1` copy without naming a folder,
   // and verify the running copy closes, the folder and existing data are preserved, and the installed version is `0.1.2`.
   // The `0.1.2` installer was made with the others at the start.
-  preparedInstallers.releaseNext = upgradeInstaller;
   const running = spawn(exeOf("release"), [], { env: isolatedEnv(), detached: false, windowsHide: true, stdio: "ignore" });
   const runtimeFile = path.join(places.local, TEST_CHANNEL_INSTALL.release.dirName, "runtime", "running-instance.json");
   for (let waited = 0; waited < 8000; waited += 200) {
@@ -282,25 +260,6 @@ try {
       { startMenuMtimeUnchanged: mtimeAfter === releaseStartMenuMtimeBefore });
   }
   {
-    // Development (Start menu present, desktop removed): a silent over-installation creates the desktop shortcut again and leaves the existing Start menu shortcut untouched (exact mtime preserved).
-    const [startMenuLink, desktopLink] = shortcuts("development");
-    const devStamp = new Date(Date.now() - 60_000);
-    fs.utimesSync(startMenuLink, devStamp, devStamp);
-    const devStartMenuMtimeBefore = fs.statSync(startMenuLink).mtimeMs;
-    fs.rmSync(desktopLink, { force: true });
-    const devKeep = install(installers.development, "development");
-    const devStartMenuMtimeAfter = fs.existsSync(startMenuLink) ? fs.statSync(startMenuLink).mtimeMs : null;
-    step("development: silent over-install created the desktop shortcut and left the existing Start menu shortcut untouched",
-      devKeep.status === 0 && fs.existsSync(desktopLink) && fs.existsSync(startMenuLink) && devStartMenuMtimeAfter === devStartMenuMtimeBefore,
-      { startMenuMtimeUnchanged: devStartMenuMtimeAfter === devStartMenuMtimeBefore });
-
-    // Development (both shortcuts removed): a silent over-installation creates the desktop shortcut again and does not recreate the removed Start menu shortcut.
-    for (const file of shortcuts("development")) fs.rmSync(file, { force: true });
-    const devAgain = install(installers.development, "development");
-    step("development: silent over-install made the desktop shortcut again and no Start menu shortcut",
-      devAgain.status === 0 && fs.existsSync(desktopLink) && !fs.existsSync(startMenuLink));
-  }
-  {
     const openWithAfterUpgrade = readOpenWithState("release", { testIdentity: true, exePath: exeOf("release") });
     const wrongAfterUpgrade = openWithAfterUpgrade.values.filter((value) => value.actual !== value.expected);
     step(
@@ -315,7 +274,7 @@ try {
   // The way back after an update that does not start (update-rollback): 0.1.2 fails on purpose, the third start asks, "再试一次" stays and
   // "回到 0.1.1" reinstalls 0.1.1 with the library from before the update.
   const rollback = await rehearseRollback({
-    exe: exeOf("release"), installDir: installDir("release"), appRoot: releaseAppRoot, previousInstaller: installers.release,
+    exe: exeOf("release"), installDir: installDir("release"), appRoot: releaseAppRoot, previousInstaller: releaseMade.installer,
     previousVersion: releaseVersionA, nextVersion: releaseVersionB, env: isolatedEnv(), schemaVersion: upgradedBuild?.schemaVersion ?? 15,
     evidenceDir: evidence,
   });
@@ -323,7 +282,7 @@ try {
   step("update-rollback", rollback.ok);
 
   // Removing each leaves the data and the person's files, and nothing of the installation.
-  for (const channel of ["development", "release"]) {
+  {
     const dirName = TEST_CHANNEL_INSTALL[channel].dirName;
     const removed = await uninstall(channel);
     const appRoot = path.join(places.local, dirName);
@@ -332,38 +291,26 @@ try {
       `${channel}: Start menu, desktop shortcut, uninstall entry and the per-user key gone`,
       shortcuts(channel).every((file) => !fs.existsSync(file))
         && !uninstallEntries().some((item) => item.DisplayName === TEST_CHANNEL_INSTALL[channel].productName)
-        && powershell(`Test-Path 'HKCU:\\Software\\${keys[channel]}'`) === "False",
+        && powershell(`Test-Path 'HKCU:\\Software\\${TEST_CHANNEL_INSTALL.release.uninstallKey}'`) === "False",
     );
     const openWith = readOpenWithState(channel, { testIdentity: true, exePath: exeOf(channel) });
     step(`${channel}: "Open with" registration removed, extension defaults untouched`,
       openWith.values.every((value) => value.actual === null) && Object.values(openWith.keys).every((present) => !present) && openWith.extensionDefaults === extensionDefaultsBefore,
       { left: openWith.values.filter((value) => value.actual !== null).length, keys: Object.values(openWith.keys).filter(Boolean).length });
-    if (channel === "development") {
-      const releaseOpenWith = readOpenWithState("release", { testIdentity: true, exePath: exeOf("release") });
-      const releaseWrong = releaseOpenWith.values.filter((value) => value.actual !== value.expected);
-      step(
-        "release: \"Open with\" registration unaffected by development uninstall, extension defaults untouched",
-        releaseWrong.length === 0
-          && Object.values(releaseOpenWith.keys).every(Boolean)
-          && releaseOpenWith.extensionDefaults === extensionDefaultsBefore,
-        { values: releaseOpenWith.values.length, wrong: releaseWrong.slice(0, 3).map((value) => `${value.key}|${value.name}`) },
-      );
-    }
     step(`${channel}: data and files kept`, fs.existsSync(path.join(appRoot, "data", "manga.sqlite")) && fs.existsSync(path.join(places.documents, dirName)));
   }
-  preparedInstallers.developmentNext = developmentNext;
   updateRehearsal = await runPackagedUpdateRehearsal({
     appDir, version: releaseVersionB, previousVersion: releaseVersionA,
-    includeDevelopment: true, preparedInstallers,
+    includeLocalInstall: true, preparedInstallers,
   });
   step("packaged electron-updater: full restart, differential quit, signature rejection and saved drafts", updateRehearsal.ok, { kind: updateRehearsal.kind, seconds: updateRehearsal.seconds });
-  step("real install-dev: saved draft, relaunch, release isolation and abandoned quit", updateRehearsal.development?.stayedAliveAfterWriteCompleted === true);
+  step("real install-local: saved draft, relaunch, test isolation and abandoned quit", updateRehearsal.localInstall?.stayedAliveAfterWriteCompleted === true);
 } catch (error) {
   failure = error instanceof Error ? error.message : String(error);
 } finally {
   // Whatever happened, nothing of this test-identity run stays installed.
   try { await removeTestLeftovers(); } catch (error) { failure ??= String(error); }
-  const leftovers = { entries: uninstallEntries().length, shortcuts: ["release", "development"].flatMap(shortcuts).filter((file) => fs.existsSync(file)).length };
+  const leftovers = { entries: uninstallEntries().length, shortcuts: shortcuts("release").filter((file) => fs.existsSync(file)).length };
   steps.push({ name: "clean afterwards", ok: leftovers.entries === 0 && leftovers.shortcuts === 0, ...leftovers });
   const realAfter = snapshotRealInstallations();
   const realDiff = compareRealInstallations(realBefore, realAfter);

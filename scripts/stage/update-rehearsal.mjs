@@ -7,7 +7,8 @@ import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { _electron, chromium } from "playwright-core";
-import { isProcessAlive, readRunningInstance, runInstallDev } from "./install-dev.mjs";
+import { cameByUpdate, guardPaths, verifiedPrevious } from "../../apps/desktop/src/main/launch-guard.ts";
+import { cacheInstalledPackage, isProcessAlive, readRunningInstance, runInstallLocal } from "./install-local.mjs";
 import { TEST_CHANNEL_INSTALL, buildInstaller, buildInstallerBlockMap, compareRealInstallations, removeTestInstallations, snapshotRealInstallations } from "./installer-lib.mjs";
 import { repoRoot } from "./lib.mjs";
 import { BUILD_SCHEMA_VERSION, formatLatestYaml, rawPublicKey, sha512BytesBase64, signReleaseInstaller } from "./version-lib.mjs";
@@ -98,7 +99,7 @@ function databaseHasText(file, text) {
  */
 export async function runPackagedUpdateRehearsal({
   appDir, previousAppDir = appDir, version, previousVersion = "0.1.0",
-  previousRelease = { kind: "current-source-seed" }, includeDevelopment = false,
+  previousRelease = { kind: "current-source-seed" }, includeLocalInstall = false,
   preparedInstallers = {}, snapshotOptions = {}, tamperMainInstaller = false,
 } = {}) {
   if (process.platform !== "win32") throw new Error("packaged update rehearsal requires Windows x64");
@@ -332,58 +333,60 @@ export async function runPackagedUpdateRehearsal({
     requireTrue(rejected.state === "error" && rejected.errorCode === "UPDATE_VERIFY_FAILED", "actual publisher hook accepted tampered data");
     requireTrue(!fs.existsSync(path.join(releasePlaces.local, "manga-test/cache/updater/pending", badName)), "rejected installer was retained");
 
-    let development = null;
-    if (includeDevelopment) {
-      const oldDevVersion = preparedInstallers.developmentPrevious?.version ?? "0.1.1-dev.202611010000";
-      const newDevVersion = preparedInstallers.developmentNext?.version ?? "0.1.1-dev.202611080000";
-      const devPrevious = preparedInstallers.developmentPrevious ?? await buildInstaller({ appDir, channel: "development", version: oldDevVersion, testIdentity: true, workDir: path.join(root, "build/dev-previous") });
-      const devNext = preparedInstallers.developmentNext ?? await buildInstaller({ appDir, channel: "development", version: newDevVersion, testIdentity: true, workDir: path.join(root, "build/dev-next") });
-      await install(devPrevious.installer, "development");
-      const dev = await launch(releasePlaces, "development");
-      const draft = await openDraft(dev, "开发版升级演练笔记", "开发版收到退出请求前尚未保存的合成内容");
-      const releasePid = releaseInstance.pid;
-      const releaseExeBefore = hash(exeOf("release"));
+    await stop(releaseInstance);
+    let localInstall = null;
+    if (includeLocalInstall) {
+      // Repeat the same upgrade through the local installer using a fresh synthetic library.
+      const localPlaces = placesFor("local-install");
+      await install(previous.installer, "release");
+      const localRoot = path.join(localPlaces.local, TEST_CHANNEL_INSTALL.release.dirName);
+      const guard = guardPaths(localRoot);
+      cacheInstalledPackage(guard.updaterCache, previous.installer, previous.version, hash(previous.installer, "sha512"));
+      const current = await launch(localPlaces, "release");
+      const draft = await openDraft(current, "本机升级演练笔记", "收到退出请求前尚未保存的合成内容");
       const port = await unusedPort();
-      dev.port = port;
+      current.port = port;
       const installStarted = Date.now();
-      const installed = await runInstallDev({ testIdentity: true, places: releasePlaces, installDir: installDir("development"), installerPath: devNext.installer,
-        newVersion: devNext.version, evidenceDir: null, env: { ...dev.env, CI: "", GITHUB_ACTIONS: "", MANGA_DEV_AUTO_INSTALL: "1" },
+      const installed = await runInstallLocal({ testIdentity: true, places: localPlaces, installDir: installDir("release"), installerPath: next.installer,
+        newVersion: next.version, evidenceDir: null, env: { ...current.env, CI: "", GITHUB_ACTIONS: "", MANGA_LOCAL_AUTO_INSTALL: "1" },
         relaunchEnv: { MANGA_SMOKE_PHASE: "update-driver", MANGA_WINDOW_HIDDEN: "1" }, relaunchArgs: ["--manga-smoke", `--remote-debugging-port=${port}`] });
-      requireTrue(installed.status === "passed" && installed.installed && installed.relaunched, "real install-dev did not install and relaunch");
-      const nextDev = await connect(releasePlaces, "development", port, dev.pid);
-      live.delete(dev);
-      try { await dev.handle.close(); } catch { /* old process exited */ }
-      const installDevMs = Date.now() - installStarted;
-      await verifyData(nextDev, draft, devNext.version);
-      requireTrue(isProcessAlive(releasePid) && hash(exeOf("release")) === releaseExeBefore && (await call(releaseInstance.page, "update.status")).version === version, "running release channel was changed by install-dev");
-      await stop(nextDev);
+      requireTrue(installed.status === "passed" && installed.installed && installed.relaunched, "real install-local did not install and relaunch: " + installed.reason);
+      const reopened = await connect(localPlaces, "release", port, current.pid);
+      live.delete(current);
+      try { await current.handle.close(); } catch { /* old process exited */ }
+      const installLocalMs = Date.now() - installStarted;
+      const backup = path.join(localRoot, "backups", "manga.sqlite.preupdate-v" + previous.version + ".sqlite");
+      await verifyData(reopened, draft, next.version, previous.version, backup);
+      const rollback = verifiedPrevious(guard);
+      requireTrue(cameByUpdate(guard, next.version) && rollback?.version === previous.version && rollback.backup === backup,
+        "local upgrade did not retain the previous installer and backup for launch recovery");
+      await stop(reopened);
 
       // A real process waits on a synthetic 60-second write. The actual 30-second installer
       // timeout must withdraw its request; releasing the write afterwards must not exit it.
-      const held = await launch(releasePlaces, "development", {}, ["--manga-hold-write-ms=60000"]);
+      const held = await launch(localPlaces, "release", {}, ["--manga-hold-write-ms=60000"]);
       await waitFor(() => readRunningInstance(held.runtime)?.blockingWrites === true, "blocking write barrier");
-      const aborted = await runInstallDev({ testIdentity: true, places: releasePlaces, installDir: installDir("development"), installerPath: devNext.installer,
-        newVersion: devNext.version, evidenceDir: null, env: { ...held.env, CI: "", GITHUB_ACTIONS: "", MANGA_DEV_AUTO_INSTALL: "1" } });
+      const aborted = await runInstallLocal({ testIdentity: true, places: localPlaces, installDir: installDir("release"), installerPath: next.installer,
+        newVersion: next.version, evidenceDir: null, env: { ...held.env, CI: "", GITHUB_ACTIONS: "", MANGA_LOCAL_AUTO_INSTALL: "1" } });
       requireTrue(aborted.status === "aborted" && !aborted.installed && isProcessAlive(held.pid), "long write was force-killed or installer ran");
       fs.writeFileSync(path.join(held.runtime, "release-blocking-write.json"), "release");
       await waitFor(() => readRunningInstance(held.runtime)?.blockingWrites === false && isProcessAlive(held.pid), "write completed without exiting after withdrawn request");
       requireTrue(!fs.existsSync(path.join(held.runtime, "quit-for-update.json")), "abandoned quit request was retained");
       await call(held.page, "workspace.get");
       await stop(held);
-      development = { kind: "electron-nsis", oldVersion: devPrevious.version, newVersion: devNext.version, draftWasUnsaved: true, draftPreserved: true,
-        installed: true, relaunched: true, releaseProcessKeptRunning: true, releaseExecutableUntouched: true, timeoutMs: 30_000,
-        timedOutWithoutForceKill: true, stayedAliveAfterWriteCompleted: true, installDevMs };
+      localInstall = { kind: "electron-nsis", oldVersion: previous.version, newVersion: next.version, draftWasUnsaved: true, draftPreserved: true,
+        installed: true, relaunched: true, timeoutMs: 30_000,
+        timedOutWithoutForceKill: true, stayedAliveAfterWriteCompleted: true, installLocalMs };
     }
-    await stop(releaseInstance);
     await removeTestInstallations();
     const realAfter = snapshotRealInstallations(snapshotOptions);
     requireTrue(compareRealInstallations(realBefore, realAfter).ok, "real installation snapshot changed");
     succeeded = true;
     return { ok: true, kind: "electron-nsis", artifactKind: "test-identity-repackage", previousRelease, previousVersion, upgradedVersion: version,
       appAsarSha256, previousAsarSha256, verifiedInstallerExecuted: true, dataIntact: true, backupCreated: true, tamperedRejected: true,
-      justUpdatedOnce: true, realInstallationsUntouched: true, cases, development,
+      justUpdatedOnce: true, realInstallationsUntouched: true, cases, localInstall,
       records: { downloadBytes: { fullBytes: cases[0].downloadBytes, differentialBytes: cases[1].downloadBytes, savedRatio: 1 - cases[1].downloadBytes / cases[0].downloadBytes },
-        restartToReadyMs: cases[0].readyMs, installDevMs: development?.installDevMs ?? null }, seconds: Number(((Date.now() - started) / 1000).toFixed(2)) };
+        restartToReadyMs: cases[0].readyMs, installLocalMs: localInstall?.installLocalMs ?? null }, seconds: Number(((Date.now() - started) / 1000).toFixed(2)) };
   } catch (error) {
     failure = error;
     throw error;

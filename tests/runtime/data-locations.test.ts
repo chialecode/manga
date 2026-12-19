@@ -33,8 +33,8 @@ const filesUnder = (dir: string): string[] => (fs.existsSync(dir) ? fs.readdirSy
 
 /** An old profile as versions before the split made it: everything under <Documents>\manga\<channel>, a work's note file written, a pointer beside it. */
 async function oldProfile(channel: "release" | "development" = "release", options: { root?: string; overrides?: Record<string, string> } = {}) {
-  const root = options.root ?? path.join(machine.documents, "manga", channel);
-  const pointerPath = path.join(machine.documents, "manga", channel, "launcher", "pointer.json");
+  const root = options.root ?? path.join(machine.documents, "MANGA", channel);
+  const pointerPath = path.join(machine.documents, "MANGA", channel, "launcher", "pointer.json");
   const app = new MangaProductApp({ profileRoot: root, channel, pointerPath, documentsDir: machine.documents, hostId: "old", vault: new TestVault("old-secret") });
   await app.start();
   const owner = app.issueOwnerGrant({ kind: "user", id: "u" });
@@ -50,8 +50,8 @@ async function oldProfile(channel: "release" | "development" = "release", option
 }
 
 describe("where a new installation keeps things (AT-148)", () => {
-  it("puts the application's data under LOCALAPPDATA and the person's files under the registered Documents and Downloads folders, per channel, all lowercase", () => {
-    for (const [channel, folder] of [["release", "manga"], ["development", "manga-dev"]] as const) {
+  it("puts the application's data under LOCALAPPDATA and the person's files under the registered Documents and Downloads folders, with uppercase brand folders", () => {
+    for (const [channel, folder] of [["release", "MANGA"]] as const) {
       const layout = resolveLaunchLayout(request(channel));
       expect(layout.appRoot).toBe(path.join(machine.local, folder));
       expect(layout.filesRoot).toBe(path.join(machine.documents, folder));
@@ -64,22 +64,60 @@ describe("where a new installation keeps things (AT-148)", () => {
     }
   });
 
-  it("renames an existing uppercase MANGA folder in Documents or Downloads to lowercase manga, and rewrites uppercase overrides", () => {
-    fs.mkdirSync(path.join(machine.documents, "MANGA", "release", "works"), { recursive: true });
-    fs.mkdirSync(path.join(machine.downloads, "MANGA"), { recursive: true });
+  it("normalizes actual lowercase directory entries and pointer paths in all three managed locations", () => {
+    fs.mkdirSync(path.join(machine.documents, "manga", "release", "works"), { recursive: true });
+    fs.mkdirSync(path.join(machine.downloads, "manga"), { recursive: true });
     const pointerPath = path.join(machine.local, "manga", "launcher", "pointer.json");
     fs.mkdirSync(path.dirname(pointerPath), { recursive: true });
     fs.writeFileSync(pointerPath, JSON.stringify({
       profileRoot: path.join(machine.local, "manga"),
       channel: "release",
       revision: 1,
-      partitions: { works: path.join(machine.documents, "MANGA", "release", "works"), downloads: path.join(machine.downloads, "MANGA") },
+      partitions: { works: path.join(machine.documents, "manga", "release", "works"), downloads: path.join(machine.downloads, "manga") },
     }));
     const layout = resolveLaunchLayout(request("release"));
-    expect(fs.readdirSync(machine.documents)).toEqual(["manga"]);
-    expect(fs.readdirSync(machine.downloads)).toEqual(["manga"]);
-    expect(layout.partitions.works).toBe(path.join(machine.documents, "manga", "release", "works"));
-    expect(layout.partitions.downloads).toBe(path.join(machine.downloads, "manga"));
+    expect(fs.readdirSync(machine.local)).toEqual(["MANGA"]);
+    expect(layout.defaultRoot).toBe(path.join(machine.local, "MANGA"));
+    expect(fs.readdirSync(machine.documents)).toEqual(["MANGA"]);
+    expect(fs.readdirSync(machine.downloads)).toEqual(["MANGA"]);
+    expect(layout.partitions.works).toBe(path.join(machine.documents, "MANGA", "release", "works"));
+    expect(layout.partitions.downloads).toBe(path.join(machine.downloads, "MANGA"));
+  });
+
+  it("keeps user-selected casing and isolates source runs from the installed application (AT-148)", () => {
+    const custom = path.join(machine.root, "custom", "manga");
+    const layout = resolveLaunchLayout({ ...request(), profileRoot: custom, pointerPath: path.join(custom, "launcher/pointer.json") });
+    expect(layout.defaultRoot).toBe(custom);
+    expect(fs.readdirSync(path.dirname(custom))).toEqual(["manga"]);
+    const source = resolveLaunchLayout({ ...request("development"), cwd: machine.root });
+    expect(source.defaultRoot).toBe(path.join(machine.root, ".manga-isolated"));
+    expect(source.pointerPath.startsWith(source.defaultRoot + path.sep)).toBe(true);
+    expect(fs.existsSync(path.join(machine.local, "MANGA"))).toBe(false);
+  });
+
+  it("keeps an explicit source root independent from the installed pointer and its data partition (AT-148)", async () => {
+    const pointer = path.join(machine.local, "MANGA", "launcher", "pointer.json");
+    const body = JSON.stringify({ partitions: { data: path.join(machine.root, "reserved") } });
+    fs.mkdirSync(path.dirname(pointer), { recursive: true });
+    fs.writeFileSync(pointer, body);
+    const profileRoot = path.join(machine.root, "scratch");
+    const app = new MangaProductApp({ ...request("development"), profileRoot, vault: new TestVault("s") });
+    await app.start();
+    try {
+      expect(app.layout.partitions.data).toBe(path.join(profileRoot, "data"));
+      expect(app.layout.pointerPath).toBe(path.join(profileRoot, "launcher", "pointer.json"));
+      expect(fs.readFileSync(pointer, "utf8")).toBe(body);
+      expect(fs.existsSync(path.join(machine.root, "reserved"))).toBe(false);
+    } finally { app.close(); }
+  });
+
+  it("can open the database when the registered Downloads location cannot be enumerated (AT-148)", () => {
+    const offline = path.join(machine.root, "unavailable");
+    fs.writeFileSync(offline, "not a directory");
+    process.env.MANGA_DIR_DOWNLOADS = path.join(machine.root, "saved");
+    const layout = resolveLaunchLayout({ ...request(), downloadsDir: offline });
+    expect(layout.partitions.downloads).toBe(process.env.MANGA_DIR_DOWNLOADS);
+    expect(fs.existsSync(layout.partitions.data)).toBe(true);
   });
 
   it("writes nothing to the roaming profile or the home folder, and the Documents folder may be on another drive", async () => {
@@ -91,16 +129,17 @@ describe("where a new installation keeps things (AT-148)", () => {
     app.close();
     expect(filesUnder(machine.roaming)).toEqual([]);
     expect(fs.readdirSync(machine.home).sort()).toEqual(["AppData"]);
-    expect(fs.readdirSync(path.join(machine.home, "AppData", "Local"))).toEqual(["manga"]);
-    expect(readPointer(path.join(machine.local, "manga", "launcher", "pointer.json"))).toMatchObject({ profileRoot: path.join(machine.local, "manga"), channel: "release" });
+    expect(fs.readdirSync(path.join(machine.home, "AppData", "Local"))).toEqual(["MANGA"]);
+    expect(readPointer(path.join(machine.local, "MANGA", "launcher", "pointer.json"))).toMatchObject({ profileRoot: path.join(machine.local, "MANGA"), channel: "release" });
     // The next start reads the same places through the pointer.
     const again = resolveLaunchLayout(request("release"));
     expect(again.partitions).toEqual(app.layout.partitions);
   });
 
   it("leaves the Downloads folder alone on a start and stages downloads in the application's cache, moving what an earlier version staged there", async () => {
-    for (const channel of ["release", "development"] as const) {
-      const folder = channel === "release" ? "manga" : "manga-dev";
+    {
+      const channel = "release";
+      const folder = "MANGA";
       const app = new MangaProductApp({ ...request(channel), hostId: "fresh", vault: new TestVault("s") });
       await app.start();
       expect(fs.existsSync(path.join(machine.local, folder, "cache", "acquisition"))).toBe(true);
@@ -114,7 +153,7 @@ describe("where a new installation keeps things (AT-148)", () => {
     const app = new MangaProductApp({ ...request("release"), hostId: "fresh", vault: new TestVault("s") });
     await app.start();
     app.close();
-    expect(fs.readFileSync(path.join(machine.local, "manga", "cache", "acquisition", "job-1", "data", "part.bin"), "utf8")).toBe("partial bytes");
+    expect(fs.readFileSync(path.join(machine.local, "MANGA", "cache", "acquisition", "job-1", "data", "part.bin"), "utf8")).toBe("partial bytes");
     expect(fs.readdirSync(machine.downloads)).toEqual([]);
   });
 
@@ -122,7 +161,7 @@ describe("where a new installation keeps things (AT-148)", () => {
     process.env.USERPROFILE = machine.home;
     process.env.HOME = machine.home;
     const layout = resolveLaunchLayout({ channel: "release", documentsDir: machine.documents, downloadsDir: machine.downloads });
-    expect(layout.appRoot).toBe(path.join(os.homedir(), "AppData", "Local", "manga"));
+    expect(layout.appRoot).toBe(path.join(os.homedir(), "AppData", "Local", "MANGA"));
     process.env.MANGA_DIR_WORKS = path.join(machine.root, "elsewhere", "works");
     expect(resolveLaunchLayout(request()).partitions.works).toBe(path.join(machine.root, "elsewhere", "works"));
     delete process.env.MANGA_DIR_WORKS;
@@ -132,10 +171,10 @@ describe("where a new installation keeps things (AT-148)", () => {
     expect(() => resolveLaunchLayout({ channel: "test", documentsDir: machine.documents })).toThrow(/isolated profile root/);
   });
 
-  it("isolates test installation identities under manga-test and manga-dev-test while keeping their release/development channel", async () => {
+  it("isolates the test installation under manga-test while keeping the release channel", async () => {
     // Even if a real legacy profile exists in Documents\manga\release, a test identity never touches or migrates it.
     const realOld = await oldProfile("release");
-    for (const [channel, folder] of [["release", "manga-test"], ["development", "manga-dev-test"]] as const) {
+    for (const [channel, folder] of [["release", "manga-test"]] as const) {
       const layout = resolveLaunchLayout({ ...request(channel), testIdentity: true });
       expect(layout.channel).toBe(channel);
       expect(layout.appRoot).toBe(path.join(machine.local, folder));
@@ -155,7 +194,7 @@ describe("moving a profile from where earlier versions kept it (AT-149)", () => 
     const old = await oldProfile("release");
     const before = filesUnder(old.root).filter((name) => !name.endsWith("-wal") && !name.endsWith("-shm")).sort();
     const layout = resolveLaunchLayout(request("release"));
-    const appRoot = path.join(machine.local, "manga");
+    const appRoot = path.join(machine.local, "MANGA");
     expect(layout.upgrade).toMatchObject({ state: "migrated", from: old.root, to: appRoot, marked: true });
     expect(layout.upgrade!.files).toBeGreaterThan(0);
     expect(layout.upgrade!.carried).toEqual(expect.arrayContaining(["works"]));
@@ -200,13 +239,35 @@ describe("moving a profile from where earlier versions kept it (AT-149)", () => 
     expect(resolveLaunchLayout(request("release")).upgrade).toBeUndefined();
   });
 
+  it("only cleans the exact recorded location when two case variants coexist (AT-149)", async () => {
+    const old = path.join(machine.documents, "manga", "release");
+    const other = path.join(machine.documents, "MANGA", "release");
+    const app = new MangaProductApp({ ...request(), vault: new TestVault("s") });
+    await app.start();
+    try {
+      fs.mkdirSync(path.join(old, "data"), { recursive: true });
+      fs.mkdirSync(path.join(other, "data"), { recursive: true });
+      const distinct = fs.realpathSync.native(old) !== fs.realpathSync.native(other);
+      const saved = path.join(distinct ? other : path.join(machine.documents, "MANGA", "other"), "data", "keep.txt");
+      fs.mkdirSync(path.dirname(saved), { recursive: true });
+      fs.writeFileSync(saved, "keep");
+      app.store.setMeta("legacyLocation", JSON.stringify({ root: old, carried: [], cleaned: false }));
+      const user = { kind: "user" as const, id: "u" };
+      const owner = app.issueOwnerGrant(user);
+      const result = await app.call(user, { commandId: "settings.cleanLegacyLocation", idempotencyKey: "clean", input: {} }, owner.handle);
+      expect(result.value).toMatchObject({ root: old, cleaned: true });
+      expect(fs.existsSync(path.join(old, "data"))).toBe(false);
+      expect(fs.readFileSync(saved, "utf8")).toBe("keep");
+    } finally { app.close(); }
+  });
+
   it("carries the overrides of the old pointer and moves a root the person had chosen", async () => {
     const custom = path.join(machine.root, "E", "MyManga");
     const kept = path.join(machine.root, "E", "Downloads-kept");
     fs.mkdirSync(kept, { recursive: true });
-    const old = await oldProfile("development", { root: custom, overrides: { downloads: kept } });
-    const layout = resolveLaunchLayout(request("development"));
-    expect(layout.upgrade).toMatchObject({ state: "migrated", from: custom, to: path.join(machine.local, "manga-dev") });
+    const old = await oldProfile("release", { root: custom, overrides: { downloads: kept } });
+    const layout = resolveLaunchLayout(request("release"));
+    expect(layout.upgrade).toMatchObject({ state: "migrated", from: custom, to: path.join(machine.local, "MANGA") });
     expect(layout.partitions.downloads).toBe(kept);
     expect(layout.partitions.works).toBe(path.join(custom, "works"));
     expect(readPointer(layout.pointerPath)?.partitions).toMatchObject({ downloads: kept, works: path.join(custom, "works") });
@@ -215,7 +276,7 @@ describe("moving a profile from where earlier versions kept it (AT-149)", () => 
 
   it("keeps the old place working when the copy fails or there is no room, writes no new pointer and tries again next time", async () => {
     const old = await oldProfile("release");
-    const appRoot = path.join(machine.local, "manga");
+    const appRoot = path.join(machine.local, "MANGA");
     // A link inside a partition, which a copy never follows, stands for a copy that fails half way (the data partition is copied first).
     fs.mkdirSync(path.join(old.root, "logs", "locked.log"), { recursive: true });
     fs.symlinkSync(path.join(old.root, "data"), path.join(old.root, "logs", "locked.log", "loop"), "junction");
@@ -239,7 +300,7 @@ describe("moving a profile from where earlier versions kept it (AT-149)", () => 
 
   it("is killed during the copy: the old place still works, and the next start clears the half copy and finishes", async () => {
     const old = await oldProfile("release");
-    const appRoot = path.join(machine.local, "manga");
+    const appRoot = path.join(machine.local, "MANGA");
     const child = spawnSync(process.execPath, ["--input-type=module", "-e", `import { resolveLaunchLayout } from '@manga/app-core'; resolveLaunchLayout(${JSON.stringify({ ...request("release"), crashAt: "upgrade-copy" })});`], { encoding: "utf8", windowsHide: true, timeout: 60_000, env: { ...process.env } });
     expect(child.status, child.stderr).toBe(99);
     expect(fs.existsSync(path.join(appRoot, UPGRADE_MARKER))).toBe(true);
@@ -255,7 +316,7 @@ describe("moving a profile from where earlier versions kept it (AT-149)", () => 
 
   it("does not overwrite a library already in the new place that no pointer names", async () => {
     const old = await oldProfile("release");
-    const appRoot = path.join(machine.local, "manga");
+    const appRoot = path.join(machine.local, "MANGA");
     fs.mkdirSync(path.join(appRoot, "data"), { recursive: true });
     new Database(path.join(appRoot, "data", "manga.sqlite")).close();
     const layout = resolveLaunchLayout(request("release"));
@@ -271,7 +332,7 @@ describe("moving a profile from where earlier versions kept it (AT-149)", () => 
       const layout = resolveLaunchLayout(request("release"));
       expect(layout.upgrade).toMatchObject({ state: "failed", reason: "no-space", files: 0 });
       expect(layout.defaultRoot).toBe(old.root);
-      expect(fs.existsSync(path.join(machine.local, "manga", "data"))).toBe(false);
+      expect(fs.existsSync(path.join(machine.local, "MANGA", "data"))).toBe(false);
     } finally {
       (fs as { statfsSync: unknown }).statfsSync = statfs;
     }

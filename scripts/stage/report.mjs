@@ -215,14 +215,11 @@ export function evaluateStageEvidence(dir, fingerprints, config) {
     }
     if (
       !hasPassedStep(/^release: "Open with" registered for \d+ types, extension defaults untouched$/)
-      || !hasPassedStep(/^development: "Open with" registered for \d+ types, extension defaults untouched$/)
       || !hasPassedStep('release: the registered "Open with" command starts light open on the file')
       || !hasPassedStep('release: "Open with" registration preserved after 0.1.1 -> 0.1.2 over-install, extension defaults untouched')
-      || !hasPassedStep('release: "Open with" registration unaffected by development uninstall, extension defaults untouched')
-      || !hasPassedStep('development: "Open with" registration removed, extension defaults untouched')
       || !hasPassedStep('release: "Open with" registration removed, extension defaults untouched')
     ) {
-      errors.push("installer.json: Open with registration, over-install, channel isolation or uninstall steps missing or failed");
+      errors.push("installer.json: Open with registration, over-install, or uninstall steps missing or failed");
     }
     const cases = rehearsal?.cases;
     if (!Array.isArray(cases) || cases.length !== 2 || new Set(cases.map((item) => item.mode)).size !== 2) {
@@ -235,10 +232,10 @@ export function evaluateStageEvidence(dir, fingerprints, config) {
         errors.push(`installer.json: ${mode} did not execute the verified installer and preserve unsaved work`);
       }
     }
-    const development = rehearsal?.development;
-    if (development?.kind !== "electron-nsis" || development.timeoutMs !== 30_000 || !positive(development.installDevMs)
-      || ["installed", "relaunched", "draftWasUnsaved", "draftPreserved", "releaseProcessKeptRunning", "releaseExecutableUntouched", "timedOutWithoutForceKill", "stayedAliveAfterWriteCompleted"].some((key) => development?.[key] !== true)) {
-      errors.push("installer.json: real install-dev save, relaunch or abandoned quit evidence incomplete");
+    const localInstall = rehearsal?.localInstall;
+    if (localInstall?.kind !== "electron-nsis" || localInstall.timeoutMs !== 30_000 || !positive(localInstall.installLocalMs)
+      || ["installed", "relaunched", "draftWasUnsaved", "draftPreserved", "timedOutWithoutForceKill", "stayedAliveAfterWriteCompleted"].some((key) => localInstall?.[key] !== true)) {
+      errors.push("installer.json: real install-local save, relaunch or abandoned quit evidence incomplete");
     }
     const records = bench?.records?.update;
     const measured = rehearsal?.records;
@@ -246,7 +243,7 @@ export function evaluateStageEvidence(dir, fingerprints, config) {
     const diff = Array.isArray(cases) ? cases.find((item) => item.mode === "quit") : null;
     if (records?.kind !== "electron-nsis" || records.sourceEvidence !== "installer.json" || !measured
       || !positive(records.restartToReadyMs) || records.restartToReadyMs !== full?.readyMs || measured.restartToReadyMs !== full?.readyMs
-      || records.installDevMs !== development?.installDevMs || measured.installDevMs !== development?.installDevMs
+      || records.installLocalMs !== localInstall?.installLocalMs || measured.installLocalMs !== localInstall?.installLocalMs
       || records.downloadBytes?.fullBytes !== full?.downloadBytes || records.downloadBytes?.differentialBytes !== diff?.downloadBytes
       || records.downloadBytes?.savedRatio !== 1 - diff?.downloadBytes / full?.downloadBytes
       || JSON.stringify(records.downloadBytes) !== JSON.stringify(measured.downloadBytes)) {

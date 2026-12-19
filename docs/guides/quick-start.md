@@ -32,16 +32,16 @@ node scripts/tools/fetch-rqbit.mjs          # rqbit v9.1.0（Apache-2.0，内置
 
 每个脚本都会核对 `scripts/tools/*.lock.json` 中锁定的发布标签、字节数与 SHA-256 哈希；下载物位于被 Git 忽略的 `dist/tools/` 下，不会污染仓库。
 
-## 3. 启动桌面应用（常规开发通道 vs 完全隔离）
+## 3. 安装正式版或从源码运行
 
 ```powershell
-pnpm dev                # 开发通道：数据存于 %LOCALAPPDATA%\manga-dev（与正式版 manga 物理隔离）
+pnpm dev                # 从源码调试，使用独立目录
 pnpm dev --isolated     # 完全隔离：全部数据、文档与下载写入仓库内 dist/desktop/development/
 ```
 
 启动脚本 `scripts/dev-desktop.mjs` 会先执行 `scripts/verify-electron-sqlite.mjs` 自动校验并准备与当前 Electron ABI 匹配的 `better-sqlite3` 原生绑定，无需手动执行 `rebuild`，也不会破坏供 Node / Vitest 使用的原生模块。
 
-> **重要**：开发通道 `MANGA Dev` 与正式版 `MANGA` 拥有独立的 `%LOCALAPPDATA%` 目录、文档/下载子目录、应用 ID 与系统托盘图标（开发版带琥珀色 `DEV` 角标），可安全并存。
+在 Windows x64 上交付时，维护者在验证后运行 `node scripts/stage.mjs install-local`，首次安装与后续更新共用当前用户的 MANGA。通过开始菜单打开应用，在“设置 › 更新”中核对版本与提交。原 MANGA Dev 的资料保留在原路径。
 
 ## 4. 首次配置建议
 

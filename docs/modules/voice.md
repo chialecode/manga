@@ -58,7 +58,7 @@ Feature `voice`；Facet `service`/`ui`；硬依赖 `manga.library`。识别支�
 ## 4. 生命周期与兼容
 
 - **模块停用与恢复：** 停用 `manga.voice` 时，正在进行的录音笔记先落盘再停止，正在进行的听写会话立即取消并释放内存缓冲，通知 `AsrService` 停止 `asr-host` 子进程释放原生内存，迟到的识别、纠错、润色或整理结果按代次（epoch）丢弃；已保存的录音、词库与历史数据完整保留。重新启用后恢复未完成的录音转录队列，本地已安装模型无需重下即可按需加载。
-- **备份、导出与迁移隔离：** Schema v15 → v16 在单事务内迁移词库表并回填类别与旧 `heard` 别名，升级前生成备份，中断可续、幂等、旧版本拒绝打开新库。升级前备份（`premigrate`）与更新前备份（`preupdate`）均清除 `agent_requests` 与 `dictation_history` 后执行 `VACUUM`；资料包（`.manga-bundle`）与项目包（`.manga-project.zip`）导出均不包含 `dictation_history`、`dictionary_suggestions` 与 `bangumi_details`（资料包词典条目在兼容旧版严格 schema 的同时可选携带 v16 类别、停用、屏蔽词与别名）。卸载应用按 `DATA-06` 保留 `%LOCALAPPDATA%\manga`（含 `models/`），用户可在设置中单独删除本地模型。
+- **备份、导出与迁移隔离：** Schema v15 → v16 在单事务内迁移词库表并回填类别与旧 `heard` 别名，升级前生成备份，中断可续、幂等、旧版本拒绝打开新库。升级前备份（`premigrate`）与更新前备份（`preupdate`）均清除 `agent_requests` 与 `dictation_history` 后执行 `VACUUM`；资料包（`.manga-bundle`）与项目包（`.manga-project.zip`）导出均不包含 `dictation_history`、`dictionary_suggestions` 与 `bangumi_details`（资料包词典条目在兼容旧版严格 schema 的同时可选携带 v16 类别、停用、屏蔽词与别名）。卸载应用按 `DATA-06` 保留 `%LOCALAPPDATA%\MANGA`（含 `models/`），用户可在设置中单独删除本地模型。
 
 ## 5. 验证与未决
 

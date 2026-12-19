@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import os from "node:os";
+import { APP_ID, BRAND, TEST_FOLDER, WINDOWS_EXE } from "../../packages/app-core/src/identity.ts";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -20,16 +21,10 @@ export const DEFAULT_ICON_SVG = path.join(repoRoot, "apps/desktop/assets/icon.sv
 export const DEFAULT_ICON_PNG = path.join(repoRoot, "apps/desktop/assets/icon.png");
 export const DEFAULT_ICON_ICO = path.join(repoRoot, "apps/desktop/assets/icon.ico");
 export const ICON_SIZES = [16, 24, 32, 48, 64, 128, 256];
-// The development channel's icon: the same mark on dark gray with an amber "DEV" badge, so MANGA Dev is told apart from MANGA at a glance.
-export const DEV_ICON_SVG = path.join(repoRoot, "apps/desktop/assets/icon-dev.svg");
-export const DEV_ICON_PNG = path.join(repoRoot, "apps/desktop/assets/icon-dev.png");
-export const DEV_ICON_ICO = path.join(repoRoot, "apps/desktop/assets/icon-dev.ico");
 
 /** The icon files of a channel: the executable, the installer, the uninstall entry, the shortcuts and the windows all show these. */
-export function channelIcons(channel) {
-  return channel === "development"
-    ? { svg: DEV_ICON_SVG, png: DEV_ICON_PNG, ico: DEV_ICON_ICO }
-    : { svg: DEFAULT_ICON_SVG, png: DEFAULT_ICON_PNG, ico: DEFAULT_ICON_ICO };
+export function channelIcons() {
+  return { svg: DEFAULT_ICON_SVG, png: DEFAULT_ICON_PNG, ico: DEFAULT_ICON_ICO };
 }
 
 export const INSTALLER_META = {
@@ -44,43 +39,26 @@ export const INSTALLER_META = {
 
 /**
  * The per-user installer (A-119): electron-builder's NSIS target over the directory Forge packaged (`--prepackaged`). No administrator rights,
- * the folder can be changed, the default is `%LOCALAPPDATA%\Programs\manga` (development: `manga-dev`), and uninstalling removes the program, its
- * shortcuts and its uninstall entry only: the data (A-118) and the person's files stay. The two channels differ in everything Windows tells apart, so
- * both can be installed at once. Test identities (`TEST_CHANNEL_INSTALL`) isolate automated installer and update runs from real installations.
+ * the folder can be changed, the default is `%LOCALAPPDATA%\Programs\MANGA`, and uninstalling removes the program, its
+ * shortcuts and its uninstall entry only. Data and personal files stay.
+ * Test identities isolate automated installer and update runs from real installations.
  * The uninstall entry is `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\<uninstallKey>`, named for the identity like the author's other
  * desktop apps (A-139; electron-builder's `nsis.guid`); the Electron `appId` (taskbar and notification identity) is a separate name.
  */
 export const CHANNEL_INSTALL = {
-  release: { appId: "app.manga.desktop", productName: "MANGA", executableName: "manga", dirName: "manga", shortcutName: "MANGA", uninstallKey: "app.desktop.manga" },
-  development: {
-    appId: "app.manga.desktop.dev",
-    productName: "MANGA Dev",
-    executableName: "manga-dev",
-    dirName: "manga-dev",
-    shortcutName: "MANGA Dev",
-    uninstallKey: "app.desktop.manga-dev",
-  },
+  release: { identity: APP_ID, appId: "app.manga.desktop", productName: BRAND, executableName: BRAND, dirName: BRAND, shortcutName: BRAND, uninstallKey: "app.desktop.manga" },
 };
 
 export const TEST_CHANNEL_INSTALL = {
   release: {
+    identity: TEST_FOLDER,
     appId: "app.manga.desktop.test",
     productName: "MANGA Test",
-    executableName: "manga-test",
-    dirName: "manga-test",
+    executableName: TEST_FOLDER,
+    dirName: TEST_FOLDER,
     shortcutName: "MANGA Test",
     uninstallKey: "app.desktop.manga-test",
     channel: "release",
-    testIdentity: true,
-  },
-  development: {
-    appId: "app.manga.desktop.dev.test",
-    productName: "MANGA Dev Test",
-    executableName: "manga-dev-test",
-    dirName: "manga-dev-test",
-    shortcutName: "MANGA Dev Test",
-    uninstallKey: "app.desktop.manga-dev-test",
-    channel: "development",
     testIdentity: true,
   },
 };
@@ -107,8 +85,8 @@ const OPEN_WITH_KIND = { video: "Video", comic: "Comic", image: "Image" };
 /** Names of one identity's registration: its ProgIDs, the key under Software\MANGA and the name in RegisteredApplications. */
 export function openWithIdentity(channel, { testIdentity = false } = {}) {
   const meta = installMeta(channel, { testIdentity });
-  const prefix = testIdentity ? (channel === "release" ? "MANGA.Test" : "MANGA.DevTest") : channel === "release" ? "MANGA" : "MANGA.Dev";
-  const channelKey = testIdentity ? (channel === "release" ? "Test" : "DevTest") : channel === "release" ? "Release" : "Dev";
+  const prefix = testIdentity ? "MANGA.Test" : "MANGA";
+  const channelKey = testIdentity ? "Test" : "Release";
   return {
     progIds: Object.fromEntries(Object.keys(OPEN_WITH_TYPES).map((kind) => [kind, `${prefix}.${OPEN_WITH_KIND[kind]}`])),
     exe: `${meta.executableName}.exe`,
@@ -301,8 +279,8 @@ export function averageDown(rgba, master, size) {
 }
 
 /**
- * Generate `icon.png` (512×512) and `icon.ico` (16..256 px) from `icon.svg`; pass the `DEV_ICON_*` paths for the
- * development icon. `sharp` renders the SVG once at 1024×1024 and every size is averaged down from that render.
+ * Generate a 512 px PNG and multi-resolution ICO from the master SVG.
+ * Render once at 1024 px and average down for each size.
  */
 export async function generateAppIcons({
   svgPath = DEFAULT_ICON_SVG,
@@ -375,7 +353,7 @@ export const UNINSTALL_LOCATION_NSIS = '  WriteRegStr SHELL_CONTEXT "${UNINSTALL
 export function installerInclude(channel, { testIdentity = false } = {}) {
   const { dirName } = installMeta(channel, { testIdentity });
   return [
-    `; The default folder is ${dirName}, not the product name (A-119). An earlier installation's folder and /D= win.`,
+    `; Default folder: ${dirName} (A-119). An earlier installation's folder and /D= win.`,
     "!macro customInit",
     `  ReadRegStr $R1 HKCU "\${INSTALL_REGISTRY_KEY}" InstallLocation`,
     "  !insertmacro GetDParameter $R0",
@@ -383,15 +361,30 @@ export function installerInclude(channel, { testIdentity = false } = {}) {
     `  \${AndIf} $R0 == ""`,
     `    StrCpy $INSTDIR "$LOCALAPPDATA\\Programs\\${dirName}"`,
     "  ${EndIf}",
+    // The old default may be stored in either case. Preserve every custom destination.
+    ...(testIdentity ? [] : [
+      '  ${If} $INSTDIR == "$LOCALAPPDATA\\Programs\\' + BRAND + '"',
+      '    StrCpy $INSTDIR "$LOCALAPPDATA\\Programs\\' + BRAND + '"',
+      '    ClearErrors',
+      '  ${EndIf}',
+    ]),
     "  !insertmacro MangaShortcutsInit",
     "!macroend",
     "",
-    ...shortcutsNsis(channel),
+    ...shortcutsNsis(),
     "",
     `; "Open with" (4.5): ProgIDs, OpenWithProgids values, Applications and Capabilities in HKCU; the extension keys' default values are never written.`,
     // The shortcuts' steps go first in electron-builder's two hooks, which the "Open with" lines define.
     ...openWithNsis(channel, { testIdentity }).flatMap((line) => {
-      if (line === "!macro customInstall") return [line, "  !insertmacro MangaShortcutsInstall", UNINSTALL_LOCATION_NSIS];
+      if (line === "!macro customInstall") {
+        const normalizeDefault = testIdentity ? [] : [
+          `  \${If} $INSTDIR == "$LOCALAPPDATA\\Programs\\${BRAND}"`,
+          `    System::Call 'kernel32::MoveFileW(w "$LOCALAPPDATA\\Programs\\${APP_ID}", w "$INSTDIR") i.r0'`,
+          "    ClearErrors",
+          "  ${EndIf}",
+        ];
+        return [line, "  !insertmacro MangaShortcutsInstall", UNINSTALL_LOCATION_NSIS, ...normalizeDefault];
+      }
       if (line === "!macro customUnInstall") return [line, "  !insertmacro MangaShortcutsUninstall"];
       return [line];
     }),
@@ -403,16 +396,16 @@ export function installerInclude(channel, { testIdentity = false } = {}) {
  * so electron-builder neither makes nor removes them):
  * - an interactive installation shows a page with both boxes, checked on a first installation and otherwise as the shortcuts are now; a box
  *   cleared removes that shortcut;
- * - a silent installation (`/S`, the updater's `--updated /S` and `install-dev`) makes both on a first installation; on an over-installation or
+ * - a silent installation (`/S`, the updater's `--updated /S` and `install-local`) makes both on a first installation; on an over-installation or
  *   update it leaves the Start menu shortcut untouched (never recreated if absent, never overwritten or deleted if still present; for release only,
- *   restored if a legacy uninstaller removed one that existed in `customInit`), while the development channel creates the desktop shortcut on every
- *   silent over-installation (`MANGA_DESKTOP_ON_UPDATE`) and the release channel leaves the desktop shortcut untouched too;
+ *   restored if a legacy uninstaller removed one that existed in customInit).
+ *   The same rule applies to the desktop shortcut.
  * - the uninstaller removes both, except when it runs for an over-installation or update (`--updated`, which electron-builder always passes to
  *   the old uninstaller).
  * Whether the shortcuts existed is read in `customInit`, before the old version's uninstaller runs. Variables and the page exist only in the
  * installer build (`customPageAfterChangeDir`, `customInit` and `customInstall` are not compiled into the uninstaller).
  */
-export function shortcutsNsis(channel) {
+export function shortcutsNsis() {
   const startMenu = '"$SMPROGRAMS\\${SHORTCUT_NAME}.lnk"';
   const desktop = '"$DESKTOP\\${SHORTCUT_NAME}.lnk"';
   const make = (link, indent = "    ") => [
@@ -423,7 +416,6 @@ export function shortcutsNsis(channel) {
   const remove = (link, indent = "    ") => [`${indent}WinShell::UninstShortcut ${link}`, `${indent}Delete ${link}`];
   const notify = (indent = "  ") => `${indent}System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'`;
   return [
-    ...(channel === "development" ? ["; The development channel creates the desktop shortcut on every silent over-installation, without touching the Start menu shortcut.", "!define MANGA_DESKTOP_ON_UPDATE", ""] : []),
     "!macro customPageAfterChangeDir",
     "  Var MangaFirstInstall",
     "  Var MangaHadStartMenu",
@@ -494,8 +486,7 @@ export function shortcutsNsis(channel) {
     "; In customInstall ($appExe is set):",
     "; - silent or updated (${Silent} / ${isUpdated}):",
     ';   - first install ($MangaFirstInstall == "1"): create both Start menu and desktop shortcuts;',
-    ';   - over-install ($MangaFirstInstall != "1"): never create, overwrite, or delete the Start menu shortcut when',
-    ";     absent or still present; development creates the desktop shortcut (MANGA_DESKTOP_ON_UPDATE), while release",
+    ";   - over-install preserves shortcut choices and",
     ";     leaves existing shortcuts untouched and only restores one a legacy uninstaller removed during this update.",
     "; - interactive wizard: create or remove each shortcut as the checkboxes specify.",
     "!macro MangaShortcutsInstall",
@@ -506,10 +497,6 @@ export function shortcutsNsis(channel) {
     ...make(desktop, "      "),
     notify("      "),
     "    ${else}",
-    "      !ifdef MANGA_DESKTOP_ON_UPDATE",
-    ...make(desktop, "        "),
-    notify("        "),
-    "      !else",
     '        ${if} $MangaHadStartMenu == "1"',
     `        \${andIfNot} \${FileExists} ${startMenu}`,
     ...make(startMenu, "          "),
@@ -520,7 +507,6 @@ export function shortcutsNsis(channel) {
     ...make(desktop, "          "),
     notify("          "),
     "        ${endIf}",
-    "      !endif",
     "    ${endIf}",
     "  ${else}",
     '    ${if} $MangaWantStartMenu == "1"',
@@ -548,7 +534,7 @@ export function shortcutsNsis(channel) {
 }
 
 /** The electron-builder configuration of one channel; `checkInstallerConfig` reads the same fields back. */
-export function installerConfig(channel, { output, include, version, testIdentity = false, icon = channelIcons(channel).ico }) {
+export function installerConfig(channel, { output, include, version, testIdentity = false, icon = channelIcons().ico }) {
   const meta = installMeta(channel, { testIdentity });
   return {
     appId: meta.appId,
@@ -590,7 +576,7 @@ export function installerConfig(channel, { output, include, version, testIdentit
       shortcutName: meta.shortcutName,
       uninstallDisplayName: meta.productName,
       include,
-      artifactName: `${meta.dirName}-setup-\${version}.\${ext}`,
+      artifactName: `${meta.identity}-setup-\${version}.\${ext}`,
     },
     ...(testIdentity ? { compression: "store" } : {}),
     publish: null,
@@ -619,7 +605,7 @@ export function checkInstallerConfig(channel, config, includeText, { testIdentit
   if (config.extraMetadata?.homepage !== INSTALLER_META.homepage) problems.push("missing homepage");
   if (!config.win?.icon || !config.nsis?.installerIcon || !config.nsis?.uninstallerIcon || !config.nsis?.installerHeaderIcon) {
     problems.push("missing icon");
-  } else if (![config.win.icon, config.nsis.installerIcon, config.nsis.uninstallerIcon, config.nsis.installerHeaderIcon].every((icon) => icon === channelIcons(channel).ico)) {
+  } else if (![config.win.icon, config.nsis.installerIcon, config.nsis.uninstallerIcon, config.nsis.installerHeaderIcon].every((icon) => icon === channelIcons().ico)) {
     problems.push("not the channel's icon");
   }
   if (config.nsis?.language !== INSTALLER_META.language || !Array.isArray(config.nsis?.installerLanguages) || !config.nsis.installerLanguages.includes("zh_CN")) {
@@ -628,7 +614,7 @@ export function checkInstallerConfig(channel, config, includeText, { testIdentit
   if (config.nsis?.runAfterFinish !== true) problems.push("runAfterFinish disabled");
   // The shortcuts follow the include's rules (shortcutsNsis), never electron-builder's, which would make both on every installation.
   if (config.nsis?.createDesktopShortcut !== false || config.nsis?.createStartMenuShortcut !== false
-    || !shortcutsNsis(channel).every((line) => includeText.includes(line))
+    || !shortcutsNsis().every((line) => includeText.includes(line))
     || !includeText.includes("  !insertmacro MangaShortcutsInit")
     || !includeText.includes("  !insertmacro MangaShortcutsInstall")
     || !includeText.includes("  !insertmacro MangaShortcutsUninstall")) {
@@ -672,7 +658,7 @@ export async function applyExecutableMetadata(exePath, {
     CompanyName: companyName,
     FileDescription: description,
     FileVersion: String(version ?? "0.1.0"),
-    InternalName: executableName,
+    InternalName: executableName.toLowerCase(),
     LegalCopyright: copyright,
     OriginalFilename: `${executableName}.exe`,
     ProductName: productName,
@@ -711,7 +697,7 @@ export async function buildInstaller({ appDir, channel, workDir, version, commit
     cwd: repoRoot,
   });
   const includeText = `\uFEFF${installerInclude(channel, { testIdentity })}`;
-  const expectedAppUpdate = channel === "release" ? appUpdateYaml() : undefined;
+  const expectedAppUpdate = appUpdateYaml();
   const include = path.join(workDir, `installer-${suffix}.nsh`);
   const output = path.join(workDir, `out-${suffix}`);
   const config = installerConfig(channel, { output, include, version: effectiveVersion, testIdentity });
@@ -756,21 +742,17 @@ export async function buildInstaller({ appDir, channel, workDir, version, commit
   fs.writeFileSync(path.join(resourcesDir, "channel.json"), `${JSON.stringify(channelPayload)}\n`);
   const buildInfo = writeBuildInfo(resourcesDir, nextBuildInfo);
   const appUpdatePath = path.join(resourcesDir, "app-update.yml");
-  if (expectedAppUpdate !== undefined) {
-    fs.writeFileSync(appUpdatePath, expectedAppUpdate);
-  } else {
-    fs.rmSync(appUpdatePath, { force: true });
-  }
+  fs.writeFileSync(appUpdatePath, expectedAppUpdate);
   const targetExe = path.join(staged, `${meta.executableName}.exe`);
-  if (meta.executableName !== "manga" && fs.existsSync(path.join(staged, "manga.exe"))) {
-    fs.renameSync(path.join(staged, "manga.exe"), targetExe);
+  if (meta.executableName !== BRAND && fs.existsSync(path.join(staged, WINDOWS_EXE))) {
+    fs.renameSync(path.join(staged, WINDOWS_EXE), targetExe);
   }
   // The windows take their icon from resources/ (the package holds the release one), the executable and the installer from the channel's file.
-  const icons = channelIcons(channel);
+  const icons = channelIcons();
   fs.copyFileSync(icons.ico, path.join(resourcesDir, "icon.ico"));
   fs.copyFileSync(icons.png, path.join(resourcesDir, "icon.png"));
   // The app checks its resources against assets.manifest.json at every start (sizes; hashes in the package test), so the swapped icons get
-  // their own size and hash there; otherwise the installed development build would call itself incomplete.
+  // matching hashes when repackaging a previous release for rehearsal.
   const manifestPath = path.join(resourcesDir, "assets.manifest.json");
   if (fs.existsSync(manifestPath)) {
     const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
@@ -945,7 +927,7 @@ export function isTestUninstallKey(key, meta) {
 }
 
 /** Remove only the two explicitly reserved test identities, including leftovers of interrupted checks. */
-export async function removeTestInstallations(channels = ["release", "development"]) {
+export async function removeTestInstallations(channels = ["release"]) {
   if (process.platform !== "win32") return;
   for (const channel of channels) {
     const meta = TEST_CHANNEL_INSTALL[channel];
@@ -991,11 +973,11 @@ function hashLocation(value) {
 }
 
 /**
- * Capture a snapshot of real installations (`MANGA` and `MANGA Dev`) without storing raw machine paths.
+ * Capture a snapshot of real installations (`MANGA`) without storing raw machine paths.
  * Tracks registry uninstall entry, executable presence/size/mtime/version, Start Menu & Desktop shortcuts, and `%LOCALAPPDATA%` data directories.
  */
 export function snapshotRealInstallations(options = {}) {
-  const channels = options.channels ?? ["release", "development"];
+  const channels = options.channels ?? ["release"];
   const localAppData = options.localAppDataDir ?? process.env.LOCALAPPDATA ?? path.join(os.homedir(), "AppData", "Local");
   const appDataRoaming = options.roamingAppDataDir ?? process.env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming");
   const startMenuDir = options.startMenuDir ?? path.join(appDataRoaming, "Microsoft", "Windows", "Start Menu", "Programs");

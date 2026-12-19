@@ -75,10 +75,10 @@ describe("the tool windows of the app window (A-149)", () => {
   });
 
   it("keeps popouts inactive under smoke, hidden test, test channel, and test identities while leaving normal user modes focused (#186)", () => {
-    // Normal MANGA and MANGA Dev sessions take focus as expected.
+    // Normal MANGA sessions take focus as expected.
     expect(popoutsStayInactive({ smoke: false, hideWindow: false, testIdentity: false, channel: "release" })).toBe(false);
     expect(popoutsStayInactive({ smoke: false, hideWindow: false, testIdentity: false, channel: "development" })).toBe(false);
-    // Test installation identities (MANGA Test / MANGA Dev Test).
+    // Test installation identities (MANGA Test).
     expect(popoutsStayInactive({ smoke: false, hideWindow: false, testIdentity: true, channel: "release" })).toBe(true);
     expect(popoutsStayInactive({ smoke: false, hideWindow: false, testIdentity: true, channel: "development" })).toBe(true);
     // Smoke walks (`--manga-smoke`), hidden test runs (`MANGA_WINDOW_HIDDEN=1`), and the test channel.

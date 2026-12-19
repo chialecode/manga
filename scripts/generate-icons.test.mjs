@@ -24,20 +24,20 @@ test("P1-4: live desktop icon PNG/ICO assets match their SVG masters", async () 
   const result = await checkAppIcons(repoRoot);
   assert.deepEqual(result.errors, []);
   assert.equal(result.ok, true);
-  assert.equal(result.checked.length, 2);
+  assert.equal(result.checked.length, 1);
 });
 
 test("P1-4: modifying an SVG master without regenerating PNG/ICO fails --check, and regenerateAppIcons repairs it", async () => {
   const dir = copyAssetsFixture();
   try {
-    const devSvg = path.join(dir, "apps/desktop/assets/icon-dev.svg");
-    const mutated = fs.readFileSync(devSvg, "utf8").replace("#F3A115", "#00CC66");
-    fs.writeFileSync(devSvg, mutated, "utf8");
+    const svg = path.join(dir, "apps/desktop/assets/icon.svg");
+    const mutated = fs.readFileSync(svg, "utf8").replace("</svg>", '<rect width="50%" height="50%" fill="#00CC66"/></svg>');
+    fs.writeFileSync(svg, mutated, "utf8");
 
     const drifted = await checkAppIcons(dir, { strictBytes: false });
     assert.equal(drifted.ok, false);
-    assert.ok(drifted.errors.some((e) => e.includes("icon-dev.png")));
-    assert.ok(drifted.errors.some((e) => e.includes("icon-dev.ico")));
+    assert.ok(drifted.errors.some((e) => e.includes("icon.png")));
+    assert.ok(drifted.errors.some((e) => e.includes("icon.ico")));
 
     await regenerateAppIcons(dir);
     const repaired = await checkAppIcons(dir, { strictBytes: true });

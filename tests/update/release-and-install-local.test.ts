@@ -7,7 +7,7 @@ import { MangaProductApp, TestVault, rawPublicKey, writeBuildInfo } from "@manga
 import { inspectPublication } from "../../scripts/check-publication.mjs";
 import { validateWorkflows } from "../../scripts/check-workflows.mjs";
 import { LOCK_FILES, checkLinksOnline, checkLockPins, isMonthEndAutobuild, isPinnedReleaseAsset, lockLinks } from "../../scripts/tools/check-tool-links.mjs";
-import { runInstallDev } from "../../scripts/stage/install-dev.mjs";
+import { runInstallLocal } from "../../scripts/stage/install-local.mjs";
 import { decideHeavyReleaseRun, decideWeeklyRelease } from "../../scripts/stage/release-decide.mjs";
 import { publishVerifiedRelease, verifyReleasePublishArtifacts } from "../../scripts/stage/release-publish-verify.mjs";
 import { runStageRelease } from "../../scripts/stage/release.mjs";
@@ -61,28 +61,28 @@ function makeEmptySnapshotOptions(root: string) {
   };
 }
 
-describe("Local development auto-update `stage install-dev` & `--quit-for-update` (AT-158)", () => {
-  it("skips when MANGA_DEV_AUTO_INSTALL=0 or on CI, installs the development channel the first time when it is not installed, always writing install-dev.json (AT-158, A-139)", async () => {
-    const temp = makeTempDir("manga-install-dev-skip-");
+describe("Local release auto-update `stage install-local` & `--quit-for-update` (AT-158)", () => {
+  it("skips when MANGA_LOCAL_AUTO_INSTALL=0 or on CI, installs the release channel the first time when it is not installed, always writing install-local.json (AT-158, A-139)", async () => {
+    const temp = makeTempDir("manga-install-local-skip-");
     const snapOpts = makeEmptySnapshotOptions(temp);
 
-    // 1. MANGA_DEV_AUTO_INSTALL=0
-    const outDisabled = path.join(temp, "disabled", "install-dev.json");
-    const resDisabled = await runInstallDev({
-      env: { ...process.env, MANGA_DEV_AUTO_INSTALL: "0", CI: "" },
+    // 1. MANGA_LOCAL_AUTO_INSTALL=0
+    const outDisabled = path.join(temp, "disabled", "install-local.json");
+    const resDisabled = await runInstallLocal({
+      testIdentity: true, env: { ...process.env, MANGA_LOCAL_AUTO_INSTALL: "0", CI: "" },
       outputFile: outDisabled,
       snapshotOptions: snapOpts,
     });
     expect(resDisabled.status).toBe("skipped");
     expect(resDisabled).toMatchObject({ skipped: true, reason: "disabled", installed: false });
-    expect(resDisabled.guidance).toContain("MANGA_DEV_AUTO_INSTALL=0");
+    expect(resDisabled.guidance).toContain("MANGA_LOCAL_AUTO_INSTALL=0");
     expect(resDisabled.releaseUntouched).toBe(true);
     expect(fs.existsSync(outDisabled)).toBe(true);
 
     // 2. CI=true
-    const outCi = path.join(temp, "ci", "install-dev.json");
-    const resCi = await runInstallDev({
-      env: { ...process.env, MANGA_DEV_AUTO_INSTALL: "1", CI: "true" },
+    const outCi = path.join(temp, "ci", "install-local.json");
+    const resCi = await runInstallLocal({
+      testIdentity: true, env: { ...process.env, MANGA_LOCAL_AUTO_INSTALL: "1", CI: "true" },
       outputFile: outCi,
       snapshotOptions: snapOpts,
     });
@@ -93,14 +93,14 @@ describe("Local development auto-update `stage install-dev` & `--quit-for-update
 
     // 3. Not installed: the first installation, silently into the default folder (A-139). The test identity and a synthetic installer only.
     const places = { programs: path.join(temp, "Programs"), local: path.join(temp, "local"), documents: path.join(temp, "documents"), downloads: path.join(temp, "downloads") };
-    const version = "0.1.2-dev.202611081530";
-    const installer = path.join(temp, `manga-dev-test-setup-${version}.exe`);
+    const version = "0.1.2";
+    const installer = path.join(temp, `manga-test-setup-${version}.exe`);
     fs.writeFileSync(installer, "fake-installer-binary");
-    const outNotInstalled = path.join(temp, "not-installed", "install-dev.json");
+    const outNotInstalled = path.join(temp, "not-installed", "install-local.json");
     const installerArgs: string[][] = [];
     let windowChecks = 0;
-    const resNotInstalled = await runInstallDev({
-      env: { ...process.env, MANGA_DEV_AUTO_INSTALL: "1", CI: "", GITHUB_ACTIONS: "" },
+    const resNotInstalled = await runInstallLocal({
+      env: { ...process.env, MANGA_LOCAL_AUTO_INSTALL: "1", CI: "", GITHUB_ACTIONS: "" },
       testIdentity: true,
       places,
       registryEntries: [],
@@ -112,15 +112,15 @@ describe("Local development auto-update `stage install-dev` & `--quit-for-update
       spawnInstallerFn: async (_installer: string, args: string[], targetDir: string) => {
         installerArgs.push(args);
         fs.mkdirSync(path.join(targetDir, "resources"), { recursive: true });
-        fs.writeFileSync(path.join(targetDir, "manga-dev-test.exe"), "dev-binary-first");
-        writeBuildInfo(path.join(targetDir, "resources"), { version, channel: "development", commit: "2222222", builtAt: "2026-11-08T15:30:00.000Z", schemaVersion: 14 });
+        fs.writeFileSync(path.join(targetDir, "manga-test.exe"), "dev-binary-first");
+        writeBuildInfo(path.join(targetDir, "resources"), { version, channel: "release", commit: "2222222", builtAt: "2026-11-08T15:30:00.000Z", schemaVersion: 14 });
         return { status: 0 };
       },
       outputFile: outNotInstalled,
       snapshotOptions: snapOpts,
     });
-    const defaultDir = path.join(places.programs, "manga-dev-test");
-    expect(resNotInstalled).toMatchObject({ status: "passed", installed: true, skipped: false, firstInstall: true, oldVersion: null, newVersion: version, installLocation: "<programs>\\manga-dev-test", reason: null, error: null });
+    const defaultDir = path.join(places.programs, "manga-test");
+    expect(resNotInstalled).toMatchObject({ status: "passed", installed: true, skipped: false, firstInstall: true, oldVersion: null, newVersion: version, installLocation: "<programs>\\manga-test", reason: null, error: null });
     expect(installerArgs).toEqual([["/S", `/D=${defaultDir}`]]);
     // Nothing to wait for before a first installation.
     expect(windowChecks).toBe(0);
@@ -130,13 +130,13 @@ describe("Local development auto-update `stage install-dev` & `--quit-for-update
     const receipt = JSON.parse(fs.readFileSync(outNotInstalled, "utf8"));
     for (const field of ["identity", "installed", "skipped", "reason", "error", "guidance", "firstInstall", "oldVersion", "newVersion", "installLocation", "wasRunning",
       "windowOpen", "deferred", "deferMs", "quitMs", "relaunched", "background", "inJob", "elapsedMs", "at"]) expect(receipt).toHaveProperty(field);
-    expect(receipt.identity).toBe("manga-dev-test");
+    expect(receipt.identity).toBe("manga-test");
     for (const key of Object.keys(receipt)) expect(key).toMatch(/^[a-z][A-Za-z0-9]*$/);
     for (const gone of ["previousVersion", "skipReason", "seconds"]) expect(receipt).not.toHaveProperty(gone);
   });
 
-  it("saves unsaved draft on --quit-for-update, updates development channel, relaunches it with draft intact, and leaves running release channel completely untouched (AT-158)", async () => {
-    const temp = makeTempDir("manga-install-dev-run-");
+  it("saves unsaved draft on --quit-for-update, updates release channel, relaunches it with draft intact, and keeps the real installation untouched (AT-158)", async () => {
+    const temp = makeTempDir("manga-install-local-run-");
     const snapOpts = makeEmptySnapshotOptions(temp);
     const places = {
       programs: path.join(temp, "Programs"),
@@ -146,89 +146,67 @@ describe("Local development auto-update `stage install-dev` & `--quit-for-update
     };
     for (const d of Object.values(places)) fs.mkdirSync(d, { recursive: true });
 
-    // Set up isolated `MANGA Test` (release) installation + running instance + SQLite data.
-    const relInstallDir = path.join(places.programs, "manga-test");
-    const relResourcesDir = path.join(relInstallDir, "resources");
-    fs.mkdirSync(relResourcesDir, { recursive: true });
-    fs.writeFileSync(path.join(relInstallDir, "manga-test.exe"), "release-binary-v0.1.1");
-    writeBuildInfo(relResourcesDir, {
+    // Set up isolated `MANGA Test` (release) installation + running MangaProductApp with unsaved note draft.
+    const localInstallDir = path.join(places.programs, "manga-test");
+    const localResourcesDir = path.join(localInstallDir, "resources");
+    fs.mkdirSync(localResourcesDir, { recursive: true });
+    fs.writeFileSync(path.join(localInstallDir, "manga-test.exe"), "dev-binary-old");
+    writeBuildInfo(localResourcesDir, {
       version: "0.1.1",
       channel: "release",
-      commit: "c79f49a",
-      builtAt: "2026-11-08T00:00:00.000Z",
-      schemaVersion: 14,
-    });
-    const relDataDir = path.join(places.local, "manga-test", "data");
-    const relRuntimeDir = path.join(places.local, "manga-test", "runtime");
-    fs.mkdirSync(relDataDir, { recursive: true });
-    fs.mkdirSync(relRuntimeDir, { recursive: true });
-    fs.writeFileSync(path.join(relDataDir, "manga.sqlite"), "release-sqlite-bytes");
-    fs.writeFileSync(
-      path.join(relRuntimeDir, "running-instance.json"),
-      JSON.stringify({ pid: process.pid, state: "ready", version: "0.1.1", channel: "release" }),
-    );
-
-    // Set up isolated `MANGA Dev Test` (development) installation + running MangaProductApp with unsaved note draft.
-    const devInstallDir = path.join(places.programs, "manga-dev-test");
-    const devResourcesDir = path.join(devInstallDir, "resources");
-    fs.mkdirSync(devResourcesDir, { recursive: true });
-    fs.writeFileSync(path.join(devInstallDir, "manga-dev-test.exe"), "dev-binary-old");
-    writeBuildInfo(devResourcesDir, {
-      version: "0.1.2-dev.202611081000",
-      channel: "development",
       commit: "1111111",
       builtAt: "2026-11-08T10:00:00.000Z",
       schemaVersion: 14,
     });
 
-    const devApp = new MangaProductApp({
-      profileRoot: path.join(places.local, "manga-dev-test"),
-      documentsDir: path.join(places.documents, "manga-dev-test"),
-      downloadsDir: path.join(places.downloads, "manga-dev-test"),
-      channel: "development",
+    const localApp = new MangaProductApp({
+      profileRoot: path.join(places.local, "manga-test"),
+      documentsDir: path.join(places.documents, "manga-test"),
+      downloadsDir: path.join(places.downloads, "manga-test"),
+      channel: "release",
       testIdentity: true,
-      resourcesPath: devResourcesDir,
+      resourcesPath: localResourcesDir,
       vault: new TestVault(),
       ffmpegTools: null,
       buildInfo: {
-        version: "0.1.2-dev.202611081000",
-        channel: "development",
+        version: "0.1.1",
+        channel: "release",
         commit: "1111111",
         builtAt: "2026-11-08T10:00:00.000Z",
         schemaVersion: 14,
       },
     });
-    cleanups.push(() => devApp.close());
-    await devApp.start();
+    cleanups.push(() => localApp.close());
+    await localApp.start();
 
-    const fakeNewInstaller = path.join(temp, "manga-dev-test-setup-0.1.2-dev.202611081530.exe");
+    const fakeNewInstaller = path.join(temp, "manga-test-setup-0.1.2.exe");
     fs.writeFileSync(fakeNewInstaller, "fake-installer-binary");
 
-    let devAlive = true;
+    let localAlive = true;
     let draftSavedBeforeExit = false;
-    const outputFile = path.join(temp, "evidence", "install-dev.json");
+    const outputFile = path.join(temp, "evidence", "install-local.json");
 
-    const result = await runInstallDev({
-      env: { ...process.env, MANGA_DEV_AUTO_INSTALL: "1", CI: "", GITHUB_ACTIONS: "" },
+    const result = await runInstallLocal({
+      env: { ...process.env, MANGA_LOCAL_AUTO_INSTALL: "1", CI: "", GITHUB_ACTIONS: "" },
       testIdentity: true,
       places,
-      installDir: devInstallDir,
+      installDir: localInstallDir,
       installerPath: fakeNewInstaller,
-      newVersion: "0.1.2-dev.202611081530",
+      newVersion: "0.1.2",
       runningPid: 424242,
       isWindowOpenFn: () => false,
-      isProcessAliveFn: (pid: number) => (pid === 424242 ? devAlive : pid === process.pid),
+      isProcessAliveFn: (pid: number) => (pid === 424242 ? localAlive : pid === process.pid),
       requestQuitFn: async () => {
         // Simulate renderer flushing unsaved note draft + main process prepareQuitForUpdate
         draftSavedBeforeExit = true;
-        await devApp.prepareQuitForUpdate();
-        devApp.close();
-        devAlive = false;
+        await localApp.prepareQuitForUpdate();
+        localApp.close();
+        localAlive = false;
       },
       spawnInstallerFn: async (_installer: string, _args: string[], targetDir: string) => {
         writeBuildInfo(path.join(targetDir, "resources"), {
-          version: "0.1.2-dev.202611081530",
-          channel: "development",
+          version: "0.1.2",
+          channel: "release",
           commit: "2222222",
           builtAt: "2026-11-08T15:30:00.000Z",
           schemaVersion: 14,
@@ -248,19 +226,19 @@ describe("Local development auto-update `stage install-dev` & `--quit-for-update
     expect(result.installed).toBe(true);
     expect(result.wasRunning).toBe(true);
     expect(result.relaunched).toBe(true);
-    expect(result.oldVersion).toBe("0.1.2-dev.202611081000");
+    expect(result.oldVersion).toBe("0.1.1");
     expect(result.firstInstall).toBe(false);
     expect(result.quitMs).toBeGreaterThanOrEqual(0);
-    expect(result.newVersion).toBe("0.1.2-dev.202611081530");
+    expect(result.newVersion).toBe("0.1.2");
     expect(result.draftPreserved).toBe(true);
     expect(result.releaseUntouched).toBe(true);
 
     const writtenJson = fs.readFileSync(outputFile, "utf8");
-    expect(inspectPublication("install-dev.json", Buffer.from(writtenJson)).findings).toEqual([]);
+    expect(inspectPublication("install-local.json", Buffer.from(writtenJson)).findings).toEqual([]);
   });
 
   it("does not force-kill and aborts the update when a 60-second non-cancellable write prevents exit within timeout (AT-158)", async () => {
-    const temp = makeTempDir("manga-install-dev-abort-");
+    const temp = makeTempDir("manga-install-local-abort-");
     const snapOpts = makeEmptySnapshotOptions(temp);
     const places = {
       programs: path.join(temp, "Programs"),
@@ -270,62 +248,62 @@ describe("Local development auto-update `stage install-dev` & `--quit-for-update
     };
     for (const d of Object.values(places)) fs.mkdirSync(d, { recursive: true });
 
-    const devInstallDir = path.join(places.programs, "manga-dev-test");
-    const devResourcesDir = path.join(devInstallDir, "resources");
-    fs.mkdirSync(devResourcesDir, { recursive: true });
-    fs.writeFileSync(path.join(devInstallDir, "manga-dev-test.exe"), "dev-binary-old");
-    writeBuildInfo(devResourcesDir, {
-      version: "0.1.2-dev.202611081000",
-      channel: "development",
+    const localInstallDir = path.join(places.programs, "manga-test");
+    const localResourcesDir = path.join(localInstallDir, "resources");
+    fs.mkdirSync(localResourcesDir, { recursive: true });
+    fs.writeFileSync(path.join(localInstallDir, "manga-test.exe"), "dev-binary-old");
+    writeBuildInfo(localResourcesDir, {
+      version: "0.1.1",
+      channel: "release",
       commit: "1111111",
       builtAt: "2026-11-08T10:00:00.000Z",
       schemaVersion: 14,
     });
 
-    const devApp = new MangaProductApp({
-      profileRoot: path.join(places.local, "manga-dev-test"),
-      documentsDir: path.join(places.documents, "manga-dev-test"),
-      downloadsDir: path.join(places.downloads, "manga-dev-test"),
-      channel: "development",
+    const localApp = new MangaProductApp({
+      profileRoot: path.join(places.local, "manga-test"),
+      documentsDir: path.join(places.documents, "manga-test"),
+      downloadsDir: path.join(places.downloads, "manga-test"),
+      channel: "release",
       testIdentity: true,
-      resourcesPath: devResourcesDir,
+      resourcesPath: localResourcesDir,
       vault: new TestVault(),
       ffmpegTools: null,
       holdWriteMs: 60_000,
       buildInfo: {
-        version: "0.1.2-dev.202611081000",
-        channel: "development",
+        version: "0.1.1",
+        channel: "release",
         commit: "1111111",
         builtAt: "2026-11-08T10:00:00.000Z",
         schemaVersion: 14,
       },
     });
-    cleanups.push(() => devApp.close());
-    await devApp.start();
-    expect(devApp.hasBlockingWrites()).toBe(true);
+    cleanups.push(() => localApp.close());
+    await localApp.start();
+    expect(localApp.hasBlockingWrites()).toBe(true);
 
-    const fakeNewInstaller = path.join(temp, "manga-dev-test-setup-0.1.2-dev.202611081530.exe");
+    const fakeNewInstaller = path.join(temp, "manga-test-setup-0.1.2.exe");
     fs.writeFileSync(fakeNewInstaller, "fake-installer-binary");
 
-    let devExited = false;
+    let localExited = false;
     let installerCalled = false;
-    const outputFile = path.join(temp, "evidence", "install-dev.json");
+    const outputFile = path.join(temp, "evidence", "install-local.json");
 
-    const result = await runInstallDev({
-      env: { ...process.env, MANGA_DEV_AUTO_INSTALL: "1", CI: "", GITHUB_ACTIONS: "" },
+    const result = await runInstallLocal({
+      env: { ...process.env, MANGA_LOCAL_AUTO_INSTALL: "1", CI: "", GITHUB_ACTIONS: "" },
       testIdentity: true,
       places,
-      installDir: devInstallDir,
+      installDir: localInstallDir,
       installerPath: fakeNewInstaller,
-      newVersion: "0.1.2-dev.202611081530",
+      newVersion: "0.1.2",
       quitTimeoutMs: 350,
       runningPid: 515151,
       isWindowOpenFn: () => false,
-      isProcessAliveFn: () => !devExited,
+      isProcessAliveFn: () => !localExited,
       requestQuitFn: () => {
         // Start prepareQuitForUpdate in background; it blocks on the 60s write barrier.
-        void devApp.prepareQuitForUpdate().then(() => {
-          devExited = true;
+        void localApp.prepareQuitForUpdate().then(() => {
+          localExited = true;
         });
       },
       spawnInstallerFn: async () => {
@@ -348,8 +326,8 @@ describe("Local development auto-update `stage install-dev` & `--quit-for-update
     expect(result.releaseUntouched).toBe(true);
 
     // Release the 60s write barrier and verify `prepareQuitForUpdate` now finishes cleanly.
-    devApp.releaseBlockingWrites();
-    await devApp.waitForBlockingWrites();
+    localApp.releaseBlockingWrites();
+    await localApp.waitForBlockingWrites();
   });
 });
 

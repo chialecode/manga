@@ -90,7 +90,7 @@ describe("update restart marker and startup window decision", () => {
     expect(fs.existsSync(path.join(runtimeDir, UPDATE_RESTART_MARKER_FILE))).toBe(false);
   });
 
-  it("matches the full startup truth table across release update restarts, dev-install --background, and TTL bounds", () => {
+  it("matches the full startup truth table across release update restarts, local-install --background, and TTL bounds", () => {
     const baseMs = Date.parse("2026-11-22T02:00:00.000Z");
     const markerAt = (reason: UpdateRestartMarker["reason"], windowOpen: boolean, offsetMs = 0): UpdateRestartMarker => ({
       reason,
@@ -152,36 +152,36 @@ describe("update restart marker and startup window decision", () => {
     expect(
       decideStartupWindow({
         args: args(true),
-        marker: markerAt("dev-install", true),
+        marker: markerAt("local-install", true),
         nowMs: baseMs + 10_000,
       }),
     ).toEqual({
       openWindow: false,
       consumedValidMarker: true,
-      restartReason: "dev-install",
+      restartReason: "local-install",
     });
     expect(
       decideStartupWindow({
         args: args(true),
-        marker: markerAt("dev-install", false),
+        marker: markerAt("local-install", false),
         nowMs: baseMs + 10_000,
       }),
     ).toEqual({
       openWindow: false,
       consumedValidMarker: true,
-      restartReason: "dev-install",
+      restartReason: "local-install",
     });
-    // Without --background (e.g., isolated test identity), dev-install restores the recorded window state.
+    // Without --background (e.g., isolated test identity), local-install restores the recorded window state.
     expect(
       decideStartupWindow({
         args: args(false),
-        marker: markerAt("dev-install", true),
+        marker: markerAt("local-install", true),
         nowMs: baseMs + 10_000,
       }),
     ).toEqual({
       openWindow: true,
       consumedValidMarker: true,
-      restartReason: "dev-install",
+      restartReason: "local-install",
     });
 
     // 4. Exact 5-minute TTL boundary stays valid; expired (> 5 min) or future-dated markers fall back to normal launch.
@@ -237,8 +237,8 @@ describe("update restart marker and startup window decision", () => {
     expect(mainSource).toContain("quitting: quitting || preparingUpdate");
     expect(mainSource).toContain("if (startInTray && !windowTray.parkInTray())");
 
-    // Dev quit-for-update captures windowOpen before teardown and records reason "dev-install".
+    // Dev quit-for-update captures windowOpen before teardown and records reason "local-install".
     expect(quitSource).toContain("isMainWindowOpen(");
-    expect(quitSource).toContain('reason: "dev-install"');
+    expect(quitSource).toContain('reason: "local-install"');
   });
 });

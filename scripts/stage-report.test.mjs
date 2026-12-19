@@ -53,7 +53,7 @@ function passing() {
     usedDifferential: mode === "quit", oldProcessExited: true, newProcessStarted: true, verifiedInstallerExecuted: true,
     draftWasUnsaved: true, draftPreserved: true, backupContainsSavedDraft: true, workspaceRestored: true,
   }));
-  const update = { downloadBytes: { fullBytes: 2048, differentialBytes: 512, savedRatio: 0.75 }, restartToReadyMs: 3000, installDevMs: 2000 };
+  const update = { downloadBytes: { fullBytes: 2048, differentialBytes: 512, savedRatio: 0.75 }, restartToReadyMs: 3000, installLocalMs: 2000 };
   const cases = config.cases.map((def) => ({
     caseId: def.id,
     kind: def.kind,
@@ -120,14 +120,11 @@ function passing() {
   });
   const installerSteps = [
     { name: 'release: "Open with" registered for 16 types, extension defaults untouched', ok: true },
-    { name: 'development: "Open with" registered for 16 types, extension defaults untouched', ok: true },
     { name: 'release: the registered "Open with" command starts light open on the file', ok: true },
     { name: 'release: "Open with" registration preserved after 0.1.1 -> 0.1.2 over-install, extension defaults untouched', ok: true },
     { name: "update-rollback: two failed starts ask; 再试一次 keeps the new version", ok: true },
     { name: "update-rollback: 回到 0.1.1 reinstalls it, puts the backup back, keeps the library in use, skips 0.1.2 and logs it", ok: true },
     { name: "update-rollback", ok: true },
-    { name: 'development: "Open with" registration removed, extension defaults untouched', ok: true },
-    { name: 'release: "Open with" registration unaffected by development uninstall, extension defaults untouched', ok: true },
     { name: 'release: "Open with" registration removed, extension defaults untouched', ok: true },
   ];
   write(dir, "installer.json", {
@@ -135,8 +132,8 @@ function passing() {
       kind: "electron-nsis", artifactKind: "test-identity-repackage", ok: true, verifiedInstallerExecuted: true,
       dataIntact: true, backupCreated: true, tamperedRejected: true, justUpdatedOnce: true, realInstallationsUntouched: true,
       appAsarSha256: "a".repeat(64), previousAsarSha256: "a".repeat(64), cases: updateCases, records: update,
-      development: { kind: "electron-nsis", timeoutMs: 30_000, installDevMs: 2000, installed: true, relaunched: true,
-        draftWasUnsaved: true, draftPreserved: true, releaseProcessKeptRunning: true, releaseExecutableUntouched: true,
+      localInstall: { kind: "electron-nsis", timeoutMs: 30_000, installLocalMs: 2000, installed: true, relaunched: true,
+        draftWasUnsaved: true, draftPreserved: true,
         timedOutWithoutForceKill: true, stayedAliveAfterWriteCompleted: true },
     },
   });
@@ -187,7 +184,7 @@ test("update evidence rejects service fixtures, a different executed installer, 
     (rehearsal) => { rehearsal.cases[0].verifiedInstallerExecuted = false; },
     (rehearsal) => { rehearsal.cases[1].backupContainsSavedDraft = false; },
     (rehearsal) => { rehearsal.cases[1].downloadBytes = rehearsal.cases[1].fullBytes; },
-    (rehearsal) => { rehearsal.development.stayedAliveAfterWriteCompleted = false; },
+    (rehearsal) => { rehearsal.localInstall.stayedAliveAfterWriteCompleted = false; },
   ]) {
     const dir = passing();
     const installer = read(dir, "installer.json");
@@ -623,11 +620,8 @@ test("report enforces packaged light open smoke, bench light raw samples/p95/rec
     /^update-rollback$/,
     /^update-rollback: 回到 /,
     /^release: "Open with" registered for /,
-    /^development: "Open with" registered for /,
     /starts light open on the file/,
     /0\.1\.1 -> 0\.1\.2 over-install/,
-    /unaffected by development uninstall/,
-    /^development: "Open with" registration removed/,
     /^release: "Open with" registration removed/,
   ].entries()) {
     const dir = passing();

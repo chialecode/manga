@@ -8,7 +8,7 @@ import path from "node:path";
  *
  * The person's own application places are moved under that root too (LOCALAPPDATA, APPDATA, Documents, Downloads): a test that opens the product on
  * the release or development channel with only a profile root would otherwise write that root into the real launcher pointer
- * (%LOCALAPPDATA%manga-devlauncherpointer.json), and the installed application would then open the test's temporary library.
+ * (%LOCALAPPDATA%\MANGA\launcher\pointer.json), and the installed application would then open the test's temporary library.
  */
 export const TEST_TMP_PREFIX = "manga-vitest-run-";
 export const TEST_TMP_ENV = "MANGA_TEST_TMP_ROOT";

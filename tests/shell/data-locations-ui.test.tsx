@@ -15,8 +15,8 @@ import { LOCATION_PARTITIONS } from "@manga/contracts";
 const i18n = createTranslator("zh-CN");
 afterEach(() => { cleanup(); });
 
-const app = "/x/Local/manga";
-const files = "/x/Docs/manga";
+const app = "/x/Local/MANGA";
+const files = "/x/Docs/MANGA";
 const host = (overrides: Record<string, string> = {}, channel: HostState["layout"]["channel"] = "release"): HostState => ({
   writable: true,
   vaultAvailable: true,
@@ -25,7 +25,7 @@ const host = (overrides: Record<string, string> = {}, channel: HostState["layout
     partitions: {
       data: `${app}/data`, backups: `${app}/backups`, logs: `${app}/logs`, cache: `${app}/cache`, runtime: `${app}/runtime`,
       works: overrides.works ?? `${files}/works`, projects: `${files}/projects`, attachments: `${files}/attachments`, resources: `${files}/resources`, exports: `${files}/exports`,
-      downloads: "/x/Downloads/manga",
+      downloads: "/x/Downloads/MANGA",
     },
   },
 });
@@ -80,7 +80,7 @@ describe("where the data lives, in 存储与备份 (AT-148, AT-149)", () => {
     expect(screen.getByTestId("general-channel").textContent).toBe("正式版");
     expect(within(screen.getByTestId("location-group-app")).getByTestId("location-path-data").textContent).toBe(`${app}/data`);
     expect(within(screen.getByTestId("location-group-files")).getByTestId("location-path-works").textContent).toBe(`${files}/works`);
-    expect(within(screen.getByTestId("location-group-downloads")).getByTestId("location-path-downloads").textContent).toBe("/x/Downloads/manga");
+    expect(within(screen.getByTestId("location-group-downloads")).getByTestId("location-path-downloads").textContent).toBe("/x/Downloads/MANGA");
     expect(screen.getByRole("group", { name: "应用数据" })).toBeTruthy();
     expect(screen.getByRole("group", { name: "你的文件" })).toBeTruthy();
     expect(screen.getByTestId("location-path-works").getAttribute("data-override")).toBeNull();
@@ -88,10 +88,10 @@ describe("where the data lives, in 存储与备份 (AT-148, AT-149)", () => {
   });
 
   it("marks a partition that stayed at the old place, and cleans the old place only after asking", async () => {
-    const { onCleanLegacy } = mountStorage({ legacyLocation: { root: "/x/Docs/manga/release", bytes: 50 * 1024 * 1024, cleaned: false } }, host({ works: "/x/Docs/manga/release/works" }));
-    expect(screen.getByTestId("location-path-works").textContent).toBe("/x/Docs/manga/release/works");
+    const { onCleanLegacy } = mountStorage({ legacyLocation: { root: "/x/Docs/MANGA/release", bytes: 50 * 1024 * 1024, cleaned: false } }, host({ works: "/x/Docs/MANGA/release/works" }));
+    expect(screen.getByTestId("location-path-works").textContent).toBe("/x/Docs/MANGA/release/works");
     expect(screen.getByTestId("location-path-works").getAttribute("data-override")).toBe("true");
-    expect(screen.getByTestId("general-legacy").textContent).toContain("/x/Docs/manga/release");
+    expect(screen.getByTestId("general-legacy").textContent).toContain("/x/Docs/MANGA/release");
     expect(screen.getByTestId("general-legacy").textContent).toContain("50 MB");
     fireEvent.click(screen.getByTestId("general-legacy-clean"));
     expect(onCleanLegacy).not.toHaveBeenCalled();
@@ -101,7 +101,7 @@ describe("where the data lives, in 存储与备份 (AT-148, AT-149)", () => {
   });
 
   it("offers nothing once the old place was cleaned", () => {
-    mountStorage({ legacyLocation: { root: "/x/Docs/manga/release", bytes: 0, cleaned: true } });
+    mountStorage({ legacyLocation: { root: "/x/Docs/MANGA/release", bytes: 0, cleaned: true } });
     expect(screen.queryByTestId("general-legacy")).toBeNull();
   });
 
@@ -113,7 +113,7 @@ describe("where the data lives, in 存储与备份 (AT-148, AT-149)", () => {
         copies: [{ partition: "works", bytes: 2 * 1024 * 1024, target: "/y/works" }],
       },
     });
-    expect(screen.getByTestId("general-channel").textContent).toBe("开发版");
+    expect(screen.getByTestId("general-channel").textContent).toBe("源码运行");
     const plan = screen.getByTestId("migration-plan");
     expect(plan.textContent).toContain("2.0 MB");
     expect(plan.textContent).not.toContain("2097152");

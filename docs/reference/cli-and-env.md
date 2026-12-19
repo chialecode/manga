@@ -7,19 +7,20 @@
 | 命令 | 说明 |
 | --- | --- |
 | `pnpm install --frozen-lockfile` | 按锁文件安装全部工作区依赖 |
-| `pnpm dev` | 自动校验 Electron SQLite ABI 后以开发通道（`manga-dev`）启动桌面应用 |
-| `pnpm dev --isolated` | 将全部 Profile、文档与下载隔离在 `dist/desktop/development/` 下运行 |
+| `pnpm dev` | 自动校验 Electron SQLite ABI 后在工作区沙箱中运行源码 |
+| `pnpm dev --isolated` | 与 `pnpm dev` 共用默认沙箱 |
 | `pnpm test:fast` | 运行核心快速 Vitest 项目（`unit-node`、`unit-isolated`、`media-parallel`、`media-serial`、`update`） |
 | `pnpm test` | 运行全部 Vitest 测试项目 |
 | `pnpm typecheck` | 执行根目录与 `apps/desktop` 的 `tsc --noEmit` 类型检查 |
 | `pnpm verify` | 统一离线检查入口（等价于 `node scripts/verify.mjs`）：语法、文档、公开卫生、工作流、工具锁、依赖边界、`knip`、类型与全量测试 |
 | `node scripts/quick-gate.mjs [--phases a,b] [--all-tests]` | 日常快速门禁：`verify --skip-tests` + 变更相关测试 + 可选点名打包烟测阶段 |
 | `node scripts/stage.mjs <gate\|test\|package\|installer\|bench\|report\|release>` | 整套发布级门禁与本地发布演练入口（详情见[质量门禁](../dev-rules/quality-gates.md)） |
+| `node scripts/stage.mjs install-local` | 在当前用户下首次安装或更新正式版，写入 `install-local.json` |
 | `node scripts/check-docs.mjs` | 仅运行 Gen-2 文档布局、链接、锚点、需求追踪与代码-文档新鲜度检查 |
 | `node scripts/check-publication.mjs` | 扫描工作区与 Git 暂存区的路径、密钥、私有文件与同级 `.git` 仓库泄漏 |
 | `node scripts/check-workflows.mjs` | 静态校验 `.github/workflows/{ci,release}.yml` 与 `.github/actions-policy.json` |
 | `node scripts/deps.mjs [--audit\|--check-notices]` | 依赖版本与可升级盘点（当前 `minimumReleaseAge: 0`，无等待期）；`--audit` 执行漏洞与豁免审计；`--check-notices` 校验运行期依赖与 `THIRD-PARTY-NOTICES.txt` 一致性及许可证策略 |
-| `node scripts/generate-icons.mjs [--check]` | 从 `icon.svg`/`icon-dev.svg` 生成多尺寸 PNG/ICO；`--check` 离线校验提交产物与矢量母版一致 |
+| `node scripts/generate-icons.mjs [--check]` | 从 `icon.svg` 生成多尺寸 PNG/ICO；`--check` 离线校验提交产物与矢量母版一致 |
 
 ## 2. 桌面可执行文件启动参数
 
@@ -33,13 +34,12 @@
 
 ## 3. 数据目录分区与通道隔离
 
-目录计算正本为 `packages/app-core/src/locations.ts`。各通道名称全小写，彼此互不读写：
+目录和标识由 `packages/app-core/src/identity.ts` 定义，分区由 `packages/app-core/src/locations.ts` 解析。正式版用户可见名称为 `MANGA`，技术标识为 `manga`，自动化安装演练使用独立的 `manga-test`。
 
 | 通道 | 安装目录（默认） | 应用数据（库/凭据/缓存/日志/备份） | 用户内容（笔记/截图/导出） | 下载目录（默认） |
 | --- | --- | --- | --- | --- |
-| 正式版 `MANGA` | `%LOCALAPPDATA%\Programs\manga` | `%LOCALAPPDATA%\manga` | `<文档>\manga` | `<下载>\manga` |
-| 开发版 `MANGA Dev` | `%LOCALAPPDATA%\Programs\manga-dev` | `%LOCALAPPDATA%\manga-dev` | `<文档>\manga-dev` | `<下载>\manga-dev` |
-| 隔离开发模式（`pnpm dev --isolated`） | 源码运行 | `dist/desktop/development/profile` | `dist/desktop/development/documents` | `dist/desktop/development/downloads` |
+| 正式版 `MANGA` | `%LOCALAPPDATA%\Programs\MANGA\MANGA.exe` | `%LOCALAPPDATA%\MANGA` | `<文档>\MANGA` | `<下载>\MANGA` |
+| 源码调试 `pnpm dev` | 源码运行 | `dist/desktop/development/profile` | `<沙箱资料根>/works` 等分区 | `<沙箱资料根>/downloads` |
 | 便携模式（可执行文件旁放常规空文件 `.manga-portable`） | 任意目录（拒绝符号链接/重解析点） | `<可执行文件目录>\data`（含全部分区与 `launcher\pointer.json`，绕过 `%LOCALAPPDATA%` 与旧版迁移） | `<可执行文件目录>\data` | `<可执行文件目录>\data\downloads` |
 | 轻量窗口（`--manga-light`） | 同所属通道 | `<应用数据根>\light\` | 不写入 | 不写入 |
 
@@ -72,7 +72,7 @@
 | `MANGA_MEDIA_PREREQUISITES=absent` | 声明环境无 Windows 媒体前置（Linux CI 使用，标记相关用例为跳过） |
 | `MANGA_LARGE_FILES=1` | 开启大文件回归用例（如 10 MiB TXT 与 30 MiB EPUB） |
 | `MANGA_PRE_PUSH_FULL=1` | 强制 `pre-push` 钩子运行完整 `node scripts/verify.mjs` 而非仅受影响测试 |
-| `MANGA_DEV_AUTO_INSTALL=0` | 禁用维护者在本地执行的 `stage install-dev` 自动覆盖安装 |
+| `MANGA_LOCAL_AUTO_INSTALL=0` | 禁用维护者在本地执行的 `stage install-local` 自动覆盖安装 |
 | `MANGA_PLUGIN_SIGNING_KEY` / `MANGA_UPDATE_SIGNING_KEY` | 指定第一方插件或正式版更新 Ed25519 私钥路径（绝不入库） |
 | `MANGA_TEST_LLM_*` / `MANGA_TEST_ASR_*` / `MANGA_TEST_EMBEDDING_*` | 本地真实模型短测配置（仅从被忽略的本地环境文件读取，详见[开发流程 4.1](../dev-rules/development-workflow.md#model-test-config)） |
 

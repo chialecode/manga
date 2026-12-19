@@ -1,3 +1,4 @@
+import { WINDOWS_EXE } from "../../packages/app-core/src/identity.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -17,7 +18,7 @@ function spawnTrackedApp(appPath, args, env, timeoutMs = 180_000) {
   const clean = { ...env };
   for (const name of Object.keys(clean)) if (name.toUpperCase() === "ELECTRON_RUN_AS_NODE") delete clean[name];
   const startedAt = Date.now();
-  const child = spawn(path.join(appPath, "manga.exe"), args, {
+  const child = spawn(path.join(appPath, WINDOWS_EXE), args, {
     env: { ...clean, MANGA_SMOKE_SPAWNED_AT: String(startedAt) },
     stdio: ["ignore", "ignore", "pipe"],
     windowsHide: true,
@@ -157,7 +158,7 @@ export async function observeLightOpen({ appPath, samplesRoot, evidenceDir }) {
       && !text.includes("第") && !named.some((part) => text.includes(part));
     rows.push({ name: "light-writes-only-its-folder", status: outside.length === 0 && keysOnly ? "passed" : "failed", detail: { outside, positions: Object.keys(remembered?.positions ?? {}).length, keysOnly } });
     // ---- light-multi: one light process with three windows, while the full application runs and keeps its own lock ----
-    full = spawn(path.join(appPath, "manga.exe"), [], { env: { ...env, MANGA_WINDOW_HIDDEN: "1" }, stdio: "ignore", windowsHide: true });
+    full = spawn(path.join(appPath, WINDOWS_EXE), [], { env: { ...env, MANGA_WINDOW_HIDDEN: "1" }, stdio: "ignore", windowsHide: true });
     const fullReady = await until(() => readJson(path.join(env.MANGA_PROFILE_ROOT, "runtime", "running-instance.json"))?.state === "ready", 90_000);
     const holder = runPhase(appPath, env, "light-multi", samples.first, { MANGA_SMOKE_WINDOWS: "3" });
     const instance = await until(() => readJson(path.join(lightRoot, "runtime", "light-instance.json")), 30_000);
@@ -242,26 +243,26 @@ export function checkLightBoundary(appPath) {
 }
 
 /**
- * `light-update`: a test identity's development build "installed" in a machine of its own, with a real light window open from the package
- * (it runs the same executable an install replaces). `install-dev` asks light open to keep its place and leave, then installs; a light open that
+ * `light-update`: a test identity's release build "installed" in a machine of its own, with a real light window open from the package
+ * (it runs the same executable an install replaces). `install-local` asks light open to keep its place and leave, then installs; a light open that
  * will not leave (the test identity's refusal switch) means nothing is installed and the reason is given.
  */
-export async function observeLightUpdate({ appPath, samplesRoot, runInstallDev }) {
+export async function observeLightUpdate({ appPath, samplesRoot, runInstallLocal }) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "manga-light-update-"));
   const places = { programs: path.join(home, "Programs"), local: path.join(home, "local"), documents: path.join(home, "documents"), downloads: path.join(home, "downloads") };
   for (const dir of Object.values(places)) fs.mkdirSync(dir, { recursive: true });
-  const installDir = path.join(places.programs, "manga-dev-test");
+  const installDir = path.join(places.programs, "manga-test");
   fs.mkdirSync(path.join(installDir, "resources"), { recursive: true });
-  fs.writeFileSync(path.join(installDir, "manga-dev-test.exe"), "synthetic development executable");
-  const build = (version) => fs.writeFileSync(path.join(installDir, "resources", "build.json"), `${JSON.stringify({ version, channel: "development", commit: "1111111", builtAt: "2026-11-09T00:00:00.000Z", schemaVersion: 14 })}\n`);
-  build("0.1.2-dev.202611090900");
-  const installer = path.join(home, "manga-dev-test-setup-0.1.2-dev.202611091000.exe");
+  fs.writeFileSync(path.join(installDir, "manga-test.exe"), "synthetic release executable");
+  const build = (version) => fs.writeFileSync(path.join(installDir, "resources", "build.json"), `${JSON.stringify({ version, channel: "release", commit: "1111111", builtAt: "2026-11-09T00:00:00.000Z", schemaVersion: 14 })}\n`);
+  build("0.1.1");
+  const installer = path.join(home, "manga-test-setup-0.1.2.exe");
   fs.writeFileSync(installer, "synthetic installer");
   const video = path.join(home, "files", "clip.mp4");
   fs.mkdirSync(path.dirname(video), { recursive: true });
   fs.copyFileSync(path.join(samplesRoot, "video", "h264-aac.mp4"), video);
-  const runtime = path.join(places.local, "manga-dev-test", "light", "runtime");
-  const env = { ...process.env, LOCALAPPDATA: places.local, MANGA_DOCUMENTS_DIR: places.documents, MANGA_DOWNLOADS_DIR: places.downloads, MANGA_CHANNEL: "development", MANGA_TEST_IDENTITY: "1" };
+  const runtime = path.join(places.local, "manga-test", "light", "runtime");
+  const env = { ...process.env, LOCALAPPDATA: places.local, MANGA_DOCUMENTS_DIR: places.documents, MANGA_DOWNLOADS_DIR: places.downloads, MANGA_CHANNEL: "release", MANGA_TEST_IDENTITY: "1" };
   for (const name of ["MANGA_PROFILE_ROOT", "MANGA_POINTER_FILE"]) delete env[name];
   const snapshotOptions = { registryEntries: [], localAppDataDir: path.join(home, "real-local"), roamingAppDataDir: path.join(home, "real-roaming"), desktopDir: path.join(home, "real-desktop"), programsDir: path.join(home, "real-programs"), registry: () => null };
   const open = async (extra = {}) => {
@@ -276,13 +277,13 @@ export async function observeLightUpdate({ appPath, samplesRoot, runInstallDev }
     // 1. Light open leaves (keeping its place), then the installer runs.
     const first = await open();
     let installs = 0;
-    const left = await runInstallDev({
-      env: { ...process.env, MANGA_DEV_AUTO_INSTALL: "1", CI: "", GITHUB_ACTIONS: "" }, testIdentity: true, places, installDir, installerPath: installer,
-      newVersion: "0.1.2-dev.202611091000", evidenceDir: null, registryEntries: [], runningProcessesFn: () => [], snapshotOptions,
-      spawnInstallerFn: async () => { installs += 1; build("0.1.2-dev.202611091000"); return { status: 0 }; },
+    const left = await runInstallLocal({
+      env: { ...process.env, MANGA_LOCAL_AUTO_INSTALL: "1", CI: "", GITHUB_ACTIONS: "" }, testIdentity: true, places, installDir, installerPath: installer,
+      newVersion: "0.1.2", evidenceDir: null, registryEntries: [], runningProcessesFn: () => [], snapshotOptions,
+      spawnInstallerFn: async () => { installs += 1; build("0.1.2"); return { status: 0 }; },
     });
     const exited = await first.run;
-    const positions = readJson(path.join(places.local, "manga-dev-test", "light", "positions.json"));
+    const positions = readJson(path.join(places.local, "manga-test", "light", "positions.json"));
     rows.push({
       name: "light-update-leaves-then-installs",
       status: first.pid && left.status === "passed" && left.installed && installs === 1 && exited.status === 0 && !alive(first.pid) && Object.keys(positions?.positions ?? {}).length === 1 ? "passed" : "failed",
@@ -290,14 +291,14 @@ export async function observeLightUpdate({ appPath, samplesRoot, runInstallDev }
     });
 
     // 2. A light open that will not leave: nothing is installed, and the reason says to close it.
-    build("0.1.2-dev.202611091000");
+    build("0.1.2");
     const stuck = await open({ MANGA_TEST_LIGHT_REFUSE_QUIT: "1" });
     refused = stuck;
     let refusedInstalls = 0;
     const started = Date.now();
-    const kept = await runInstallDev({
-      env: { ...process.env, MANGA_DEV_AUTO_INSTALL: "1", CI: "", GITHUB_ACTIONS: "" }, testIdentity: true, places, installDir, installerPath: installer,
-      newVersion: "0.1.2-dev.202611091100", evidenceDir: null, registryEntries: [], runningProcessesFn: () => [], snapshotOptions,
+    const kept = await runInstallLocal({
+      env: { ...process.env, MANGA_LOCAL_AUTO_INSTALL: "1", CI: "", GITHUB_ACTIONS: "" }, testIdentity: true, places, installDir, installerPath: installer,
+      newVersion: "0.1.2", evidenceDir: null, registryEntries: [], runningProcessesFn: () => [], snapshotOptions,
       spawnInstallerFn: async () => { refusedInstalls += 1; return { status: 0 }; },
     });
     rows.push({

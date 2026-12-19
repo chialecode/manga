@@ -37,23 +37,4 @@ export function computeNextReleaseVersion(tags: Iterable<string>): string {
   return `0.1.${highest + 1}`;
 }
 
-/**
- * Format a UTC date as a 12-digit `YYYYMMDDHHmm` timestamp with no leading zero.
- */
-export function formatUtcBuildTimestamp(date: Date = new Date()): string {
-  const year = date.getUTCFullYear();
-  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(date.getUTCDate()).padStart(2, "0");
-  const hours = String(date.getUTCHours()).padStart(2, "0");
-  const minutes = String(date.getUTCMinutes()).padStart(2, "0");
-  return `${year}${month}${day}${hours}${minutes}`;
-}
-
-/**
- * Compute a development version `<nextReleaseVersion>-dev.<YYYYMMDDHHmm>` (AT-157).
- */
-export function computeDevVersion(tags: Iterable<string>, date: Date = new Date()): string {
-  return `${computeNextReleaseVersion(tags)}-dev.${formatUtcBuildTimestamp(date)}`;
-}
-
 export type { Channel };

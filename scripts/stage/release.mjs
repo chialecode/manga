@@ -1,3 +1,4 @@
+import { BRAND, WINDOWS_EXE } from "../../packages/app-core/src/identity.ts";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -116,7 +117,7 @@ async function startLoopbackReleaseServer(initialFiles) {
 
 /**
  * Run a real packaged rehearsal, or the explicitly labelled service fixture used by script unit tests.
- * 1. Snapshot real installations (`MANGA` and `MANGA Dev`).
+ * 1. Snapshot real installations (`MANGA`).
  * 2. In a temporary directory with `testIdentity: true` (`MANGA Test`), install/prepare previous version `0.1.0` and create sample user data.
  * 3. Serve the new `version` release from a loopback fake release server; run `check` -> download -> Ed25519 verify -> `restartToUpdate` -> restart into `version`.
  * 4. Verify the upgraded version is `version`, `justUpdated` is populated, sample user data is intact, and pre-update backup exists.
@@ -449,12 +450,12 @@ export async function runStageRelease(options = {}) {
 
   const appDir = options.appDir ?? (() => {
     if (!fs.existsSync(desktopPackageDir)) return "";
-    const found = fs.readdirSync(desktopPackageDir).find((name) => name.startsWith("manga"));
+    const found = fs.readdirSync(desktopPackageDir).find((name) => name.startsWith(BRAND + "-"));
     return found ? path.join(desktopPackageDir, found) : "";
   })();
 
   if (!options.buildReleaseInstallerFn) {
-    if (!appDir || !fs.existsSync(path.join(appDir, "manga.exe"))) {
+    if (!appDir || !fs.existsSync(path.join(appDir, WINDOWS_EXE))) {
       throw new Error("no packaged desktop application found; run node scripts/stage.mjs package first");
     }
     const provenanceFile = path.join(appDir, "resources/build-provenance.json");

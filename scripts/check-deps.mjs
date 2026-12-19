@@ -98,7 +98,7 @@ export function checkTree(base = root) {
 
 /**
  * Light open (A-128): what the bootstrap entry, light open's main process and its page reach, followed import by import from each entry. The
- * bootstrap uses Node and Electron alone; light open's main process reaches the application only through `@manga/app-core/light`; its page only
+ * bootstrap uses Node and Electron alone; light open follows the Node-only identity module and `@manga/app-core/light`; its page only
  * the readers' hooks and controls, the base controls and the theme. None of them may reach the library database, plugins, the Agent or updates.
  */
 const LIGHT_FORBIDDEN_PACKAGES = [/^better-sqlite3$/, /^drizzle-orm/, /^@manga\/storage-drizzle/, /^electron-updater$/, /^sharp$/, /^@manga\/kernel/, /^@manga\/plugin-sdk/, /^@manga\/model-protocol/, /^@manga\/app-core$/, /^@napi-rs\/canvas/, /^sqlite-vec/, /^sherpa-onnx/];
@@ -139,7 +139,10 @@ export function checkLightClosure(base = root, entries = LIGHT_ENTRIES) {
       for (const match of text.matchAll(ANY_IMPORT)) {
         const spec = (match[1] ?? match[2] ?? match[3]).replace(/\?.*$/, "");
         if (spec.startsWith(".")) { queue.push(path.resolve(path.dirname(file), spec)); continue; }
-        if (spec === "@manga/app-core/light") { queue.push(path.join(base, "packages/app-core/src/light/index.ts")); continue; }
+        if (spec === "@manga/app-core/light" || spec === "@manga/app-core/identity") {
+          queue.push(resolveWorkspaceImport(base, file, spec));
+          continue;
+        }
         if (LIGHT_FORBIDDEN_PACKAGES.some((re) => re.test(spec))) { errors.push(`${entry}: ${relative} imports ${spec}`); continue; }
         // Inside app-core the package's own pure helpers are followed above; any other package the entry does not list is refused.
         if (!packages.some((re) => re.test(spec))) errors.push(`${entry}: ${relative} imports ${spec}, which is not allowed here`);

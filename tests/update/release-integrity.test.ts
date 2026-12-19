@@ -123,7 +123,7 @@ describe("Release integrity review (AT-161, AT-163)", () => {
     const extractFn = async (_installer: string, destination: string) => {
       extracted += 1;
       fs.mkdirSync(path.join(destination, "resources"), { recursive: true });
-      fs.writeFileSync(path.join(destination, "manga.exe"), "synthetic extracted executable");
+      fs.writeFileSync(path.join(destination, "MANGA.exe"), "synthetic extracted executable");
       fs.writeFileSync(path.join(destination, "resources/build.json"), JSON.stringify({ version: "0.1.2", channel: "release", schemaVersion: BUILD_SCHEMA_VERSION }));
       return destination;
     };

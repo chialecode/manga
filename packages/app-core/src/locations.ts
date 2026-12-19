@@ -1,3 +1,4 @@
+import { BRAND, channelFolderName, normalizeBrandDirectory } from "./identity.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -29,7 +30,7 @@ export const PORTABLE_MARKER_FILE = ".manga-portable";
 
 export type LaunchRequest = {
   channel?: Channel;
-  /** Whether the process is running as the isolated test installation identity (`MANGA Test` / `MANGA Dev Test`). */
+  /** Whether the process is running as the isolated test installation identity (`MANGA Test`). */
   testIdentity?: boolean;
   profileRoot?: string;
   pointerPath?: string;
@@ -53,41 +54,21 @@ export const APP_PARTITIONS = ["data", "cache", "logs", "backups", "runtime"] as
 /** What the person makes and looks for in the file manager: the Documents folder. Downloads go to the Downloads folder. */
 export const USER_PARTITIONS = ["works", "projects", "attachments", "resources", "exports"] as const satisfies readonly LocationPartition[];
 
-/** The folder names of each channel (A-118): all lowercase `manga`, with the release and the development build side by side. A test always names its own root. */
-const APP_FOLDER: Record<Channel, string> = { release: "manga", development: "manga-dev", test: "manga-test" };
-const FILES_FOLDER: Record<Channel, string> = { release: "manga", development: "manga-dev", test: "manga-test" };
+export { channelFolderName };
 
-export function channelFolderName(channel: Channel, testIdentity = false): string {
-  const base = APP_FOLDER[channel];
-  return testIdentity && channel !== "test" ? `${base}-test` : base;
-}
-
-/** If a channel folder in Documents or Downloads still has an uppercase `MANGA` directory entry on disk, rename it in place to lowercase. */
-function lowercaseOnDisk(dir: string): void {
-  const parent = path.dirname(dir);
-  const wanted = path.basename(dir).toLowerCase();
-  if (!fs.existsSync(parent)) return;
-  try {
-    const actual = fs.readdirSync(parent).find((entry) => entry.toLowerCase() === wanted);
-    if (actual && actual !== wanted) fs.renameSync(path.join(parent, actual), path.join(parent, wanted));
-  } catch {
-    // Best effort: an open handle in Explorer keeps the directory entry until the next start.
-  }
-}
-
-/** Rewrite an uppercase `MANGA` / `MANGA-dev` / `MANGA-test` folder segment under Documents or Downloads to lowercase `manga`. */
-export function lowercaseMangaPath(target: string, bases: readonly string[]): string {
+// Only the first segment under a system root is managed. Preserve all user-selected names below it.
+function brandPath(target: string, bases: readonly string[]): string {
   const resolved = path.resolve(target);
   for (const base of bases) {
-    const root = path.resolve(base);
-    const prefix = `${comparablePath(root)}${path.sep}`;
-    if (!comparablePath(resolved).startsWith(prefix)) continue;
-    const rest = resolved.slice(root.length + 1).split(path.sep);
-    if (rest[0] && /^MANGA(-dev(-test)?|-test)?$/.test(rest[0])) {
-      rest[0] = rest[0].toLowerCase();
-      lowercaseOnDisk(path.join(root, rest[0]));
-      return path.join(root, ...rest);
-    }
+    const [folder, ...rest] = path.relative(base, resolved).split(path.sep);
+    if (!folder || folder === BRAND || folder.toUpperCase() !== BRAND) continue;
+    const original = path.join(base, folder);
+    const target = path.join(base, BRAND);
+    try {
+      if (!fs.existsSync(target)) return resolved;
+      if (fs.existsSync(original) && fs.realpathSync.native(original) !== fs.realpathSync.native(target)) return resolved;
+      return path.join(target, ...rest);
+    } catch { return resolved; }
   }
   return resolved;
 }
@@ -120,9 +101,9 @@ export function defaultChannel(packaged = false): Channel {
 export const defaultAppRoot = (localAppData: string, channel: Channel, testIdentity = false): string =>
   path.join(localAppData, channelFolderName(channel, testIdentity));
 export const defaultFilesRoot = (documentsDir: string, channel: Channel, testIdentity = false): string =>
-  path.join(documentsDir, testIdentity && channel !== "test" ? `${FILES_FOLDER[channel]}-test` : FILES_FOLDER[channel]);
+  path.join(documentsDir, channelFolderName(channel, testIdentity));
 export const defaultDownloadsDir = (downloadsDir: string, channel: Channel, testIdentity = false): string =>
-  path.join(downloadsDir, testIdentity && channel !== "test" ? `${FILES_FOLDER[channel]}-test` : FILES_FOLDER[channel]);
+  path.join(downloadsDir, channelFolderName(channel, testIdentity));
 
 /** The launcher pointer: beside the application's own data. */
 export function defaultPointerPath(localAppData: string, channel: Channel, testIdentity = false): string {
@@ -130,7 +111,7 @@ export function defaultPointerPath(localAppData: string, channel: Channel, testI
 }
 
 /** Where versions before the split kept everything, and their pointer (A-16, replaced by A-118). */
-export const legacyProfileRoot = (documentsDir: string, channel: Channel): string => path.join(documentsDir, "manga", channel);
+export const legacyProfileRoot = (documentsDir: string, channel: Channel): string => path.join(documentsDir, BRAND, channel);
 export const legacyPointerPath = (documentsDir: string, channel: Channel): string => path.join(legacyProfileRoot(documentsDir, channel), "launcher", "pointer.json");
 
 export function inspectDirectory(dir: string): { writable: boolean; offline: boolean } {
@@ -216,7 +197,7 @@ function resolvePointerChain(file: string): { pointerPath: string; pointer: Poin
   return { pointerPath: currentPath, pointer: current };
 }
 
-function followPointer(file: string): PointerBody | undefined {
+export function followPointer(file: string): PointerBody | undefined {
   return resolvePointerChain(file).pointer;
 }
 
@@ -240,7 +221,7 @@ function freeBytes(dir: string): number | null {
 }
 
 /**
- * The move of a profile from where earlier versions kept it (`<Documents>\manga\<channel>`, or the root their pointer named) to the new places (A-118),
+ * The move of a profile from where earlier versions kept it (`<Documents>\MANGA\<channel>`, or the root their pointer named) to the new places (A-118),
  * before the database is opened. Only the application's own partitions are copied (`cache` is rebuilt); the person's files stay where they
  * are and the new pointer names them as overrides. Every file is compared with its source and the database checked before the new pointer is written;
  * then the old root is marked so an older version follows. Nothing old is deleted. Any failure removes what was copied and leaves the old place working.
@@ -248,10 +229,9 @@ function freeBytes(dir: string): number | null {
 export function upgradeLegacyLocation(options: { channel: Channel; documentsRoot: string; downloadsRoot?: string; appRoot: string; pointerPath: string; crashAt?: string }): LocationUpgradeResult | undefined {
   const { channel, documentsRoot, appRoot } = options;
   const bases = [documentsRoot, ...(options.downloadsRoot ? [options.downloadsRoot] : [])];
-  lowercaseOnDisk(path.join(documentsRoot, "manga"));
   const legacyPointer = followPointer(legacyPointerPath(documentsRoot, channel));
-  let from = legacyPointer?.profileRoot ? lowercaseMangaPath(legacyPointer.profileRoot, bases) : legacyProfileRoot(documentsRoot, channel);
-  try { from = lowercaseMangaPath(authoritativeRoot(from).root, bases); } catch { return undefined; }
+  let from = legacyPointer?.profileRoot ? brandPath(legacyPointer.profileRoot, bases) : legacyProfileRoot(documentsRoot, channel);
+  try { from = brandPath(authoritativeRoot(from).root, bases); } catch { return undefined; }
   if (!libraryExists(from) || pathsOverlap(from, appRoot)) return undefined;
   const legacyOverrides = legacyPointer?.partitions ?? {};
   const base = { from, to: appRoot, legacyPointerPath: legacyPointerPath(documentsRoot, channel) };
@@ -272,13 +252,13 @@ export function upgradeLegacyLocation(options: { channel: Channel; documentsRoot
   const copies: Array<{ name: LocationPartition; source: string; target: string }> = [];
   for (const name of APP_PARTITIONS) {
     // A partition the person moved themselves stays where they put it.
-    if (legacyOverrides[name]) { overrides[name] = lowercaseMangaPath(legacyOverrides[name]!, bases); continue; }
+    if (legacyOverrides[name]) { overrides[name] = brandPath(legacyOverrides[name]!, bases); continue; }
     if (name === "cache") continue;
     const source = path.join(from, name);
     if (fs.existsSync(source)) copies.push({ name, source, target: path.join(appRoot, name) });
   }
   for (const name of [...USER_PARTITIONS, "downloads"] as LocationPartition[]) {
-    const source = legacyOverrides[name] ? lowercaseMangaPath(legacyOverrides[name]!, bases) : path.join(from, name);
+    const source = legacyOverrides[name] ? brandPath(legacyOverrides[name]!, bases) : path.join(from, name);
     if (legacyOverrides[name] || fs.existsSync(source)) overrides[name] = source;
   }
   const carried = Object.keys(overrides) as LocationPartition[];
@@ -368,36 +348,33 @@ export function resolveLaunchLayout(request: LaunchRequest & { crashAt?: string 
   const documentsRoot = resolveDocumentsDir(request.documentsDir);
   const downloadsRoot = resolveDownloadsDir(request.downloadsDir);
   const localAppData = resolveLocalAppData(request.localAppDataDir);
-  const bases = [documentsRoot, downloadsRoot];
   // 4-tier profile root priority:
   // 1. Explicit override (`request.profileRoot` / `MANGA_PROFILE_ROOT`)
   // 2. Portable marker (`.manga-portable` beside executable -> `<dir>/data`, bypassing `%LOCALAPPDATA%`)
   // 3. Source-tree sandbox (`request.sourceSandboxRoot` or unpackaged `MANGA_ISOLATED=1`)
-  // 4. System channel default (`%LOCALAPPDATA%\manga*`, split with Documents & Downloads)
+  // 4. System channel default (`%LOCALAPPDATA%\MANGA`, split with Documents & Downloads)
   const explicitRoot = request.profileRoot ?? process.env.MANGA_PROFILE_ROOT;
   const portableSearchDir = request.portableSearchDir ?? (request.packaged ? path.dirname(process.execPath) : undefined);
   const portableRoot = !explicitRoot && channel !== "test" ? detectPortableRoot(portableSearchDir) : null;
-  const isolatedRoot = !explicitRoot && !portableRoot && channel !== "test" && !request.packaged
+  const isolatedRoot = !explicitRoot && !portableRoot && channel !== "test" && (!request.packaged || channel === "development")
     ? (request.sourceSandboxRoot
         ? path.resolve(request.sourceSandboxRoot)
-        : process.env.MANGA_ISOLATED === "1"
+        : process.env.MANGA_ISOLATED === "1" || (channel === "development" && !testIdentity)
           ? path.join(path.resolve(request.cwd ?? process.cwd()), ".manga-isolated")
           : null)
     : null;
-  const selfContainedRoot = portableRoot ?? isolatedRoot;
+  const selfContainedRoot = portableRoot ?? isolatedRoot ?? (channel === "development" ? explicitRoot : undefined);
   const pinnedRoot = explicitRoot ?? selfContainedRoot ?? undefined;
-  if (channel !== "test" && !selfContainedRoot) {
-    if (!testIdentity) lowercaseOnDisk(path.join(documentsRoot, "manga"));
-    lowercaseOnDisk(defaultFilesRoot(documentsRoot, channel, testIdentity));
-    lowercaseOnDisk(defaultDownloadsDir(downloadsRoot, channel, testIdentity));
-  }
+  const bases = channel === "release" && !testIdentity && !pinnedRoot && !request.pointerPath && !process.env.MANGA_POINTER_FILE
+    ? [localAppData, documentsRoot, downloadsRoot] : [];
+  for (const base of bases) normalizeBrandDirectory(base);
   const appRoot = defaultAppRoot(localAppData, channel, testIdentity);
   const explicitPointer = request.pointerPath ?? process.env.MANGA_POINTER_FILE;
   let pointerPath = explicitPointer
     ?? (selfContainedRoot ? path.join(selfContainedRoot, "launcher", "pointer.json") : defaultPointerPath(localAppData, channel, testIdentity));
   // The first start after the split: an old profile and no new pointer. Test identities and portable/isolated roots never touch the user's real legacy location.
   let upgrade: LocationUpgradeResult | undefined;
-  if (!pinnedRoot && !explicitPointer && channel !== "test" && !testIdentity && !fs.existsSync(pointerPath)) {
+  if (!pinnedRoot && !explicitPointer && channel === "release" && !testIdentity && !fs.existsSync(pointerPath)) {
     upgrade = upgradeLegacyLocation({ channel, documentsRoot, downloadsRoot, appRoot, pointerPath, crashAt: request.crashAt });
     // A failed move keeps the old place working for this start, through its own pointer; the next start tries again.
     if (upgrade?.state === "failed") pointerPath = upgrade.legacyPointerPath;
@@ -406,7 +383,7 @@ export function resolveLaunchLayout(request: LaunchRequest & { crashAt?: string 
   pointerPath = followed.pointerPath;
   const resolvedPointer = followed.pointer;
   let defaultRoot = pinnedRoot
-    ?? (resolvedPointer?.profileRoot ? lowercaseMangaPath(resolvedPointer.profileRoot, bases) : upgrade?.state === "failed" ? upgrade.from : appRoot);
+    ?? (resolvedPointer?.profileRoot ? brandPath(resolvedPointer.profileRoot, bases) : upgrade?.state === "failed" ? upgrade.from : appRoot);
   const admitted = authoritativeRoot(defaultRoot);
   defaultRoot = admitted.root;
   // The default application root splits the profile: the person's files go to the Documents folder and downloads to the Downloads folder. A root the
@@ -421,7 +398,7 @@ export function resolveLaunchLayout(request: LaunchRequest & { crashAt?: string 
   ])) as Record<LocationPartition, string>;
   for (const [name, value] of Object.entries(resolvedPointer?.partitions ?? {})) {
     if (value && (LOCATION_PARTITIONS as readonly string[]).includes(name)) {
-      partitions[name as LocationPartition] = lowercaseMangaPath(value, bases);
+      partitions[name as LocationPartition] = brandPath(value, bases);
       overrides[name as LocationPartition] = partitions[name as LocationPartition];
     }
   }

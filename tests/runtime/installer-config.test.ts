@@ -10,9 +10,6 @@ import {
   DEFAULT_ICON_ICO,
   DEFAULT_ICON_PNG,
   DEFAULT_ICON_SVG,
-  DEV_ICON_ICO,
-  DEV_ICON_PNG,
-  DEV_ICON_SVG,
   ICON_SIZES,
   INSTALLER_META,
   TEST_CHANNEL_INSTALL,
@@ -37,7 +34,7 @@ import {
 } from "../../scripts/stage/installer-lib.mjs";
 import { LIGHT_COMIC_EXTENSIONS, LIGHT_IMAGE_EXTENSIONS, LIGHT_VIDEO_EXTENSIONS } from "@manga/app-core/light";
 
-// AT-150 / AT-160 / AT-162: per user, no elevation, the folder can be changed and defaults to manga / manga-dev under
+// AT-150 / AT-160 / AT-162: per user, no elevation, the folder can be changed and defaults to MANGA under
 // %LOCALAPPDATA%\Programs, uninstalling keeps the data, Simplified Chinese UI, application icons, publisher/description/copyright metadata,
 // app-update.yml publisherName enforcement, test installation identities, and real-installation snapshots.
 
@@ -51,12 +48,12 @@ afterEach(() => {
   while (tempDirs.length) fs.rmSync(tempDirs.pop()!, { recursive: true, force: true });
 });
 
-const make = (channel: "release" | "development", testIdentity = false) =>
+const make = (channel: "release", testIdentity = false) =>
   installerConfig(channel, { output: "out", include: "x.nsh", version: "0.1.1", testIdentity });
 
 describe("the per-user installer's configuration (AT-150, AT-162)", () => {
-  it("is right for both channels and includes Chinese NSIS settings, publisher metadata and icons", () => {
-    for (const channel of ["release", "development"] as const) {
+  it("is right for the release and includes Chinese NSIS settings, publisher metadata and icons", () => {
+    for (const channel of ["release"] as const) {
       const config = make(channel);
       expect(checkInstallerConfig(channel, config, installerInclude(channel))).toEqual([]);
       expect(config.nsis).toMatchObject({
@@ -87,14 +84,13 @@ describe("the per-user installer's configuration (AT-150, AT-162)", () => {
       });
       expect(config.publish).toBeNull();
     }
-    expect(installerInclude("release")).toContain("$LOCALAPPDATA\\Programs\\manga\"");
-    expect(installerInclude("development")).toContain("$LOCALAPPDATA\\Programs\\manga-dev\"");
+    expect(installerInclude("release")).toContain("$LOCALAPPDATA\\Programs\\MANGA\"");
     // An earlier installation's folder and /D= win over the default.
     expect(installerInclude("release")).toMatch(/InstallLocation[\s\S]*GetDParameter[\s\S]*\$\{If\} \$R1 == ""[\s\S]*\$\{AndIf\} \$R0 == ""/);
   });
 
-  it("makes the shortcuts itself: both optional in the wizard, both on a silent first install, never touches Start menu on silent over-install, and only dev creates desktop again", () => {
-    for (const channel of ["release", "development"] as const) {
+  it("makes the shortcuts itself: both optional in the wizard, both on a silent first install, never touches Start menu on silent over-install, and respects desktop choices", () => {
+    for (const channel of ["release"] as const) {
       const config = make(channel);
       const include = installerInclude(channel);
       expect(config.nsis).toMatchObject({ createDesktopShortcut: false, createStartMenuShortcut: false });
@@ -122,15 +118,10 @@ describe("the per-user installer's configuration (AT-150, AT-162)", () => {
       expect(firstInstallBlock).toContain('CreateShortCut "$DESKTOP\\${SHORTCUT_NAME}.lnk"');
       // Silent/updated over-install:
       const overInstallBlock = /\r\n {4}\$\{else\}\r\n([\s\S]*?)\r\n {4}\$\{endIf\}$/.exec(silentBlock)?.[1] ?? "";
-      const devOverInstallBlock = /!ifdef MANGA_DESKTOP_ON_UPDATE\r\n([\s\S]*?)\r\n {6}!else\r\n/.exec(overInstallBlock)?.[1] ?? "";
-      const releaseOverInstallBlock = /\r\n {6}!else\r\n([\s\S]*?)\r\n {6}!endif$/.exec(overInstallBlock)?.[1] ?? "";
-      // Development over-install creates the desktop shortcut and never touches the Start menu shortcut.
-      expect(devOverInstallBlock).toContain('CreateShortCut "$DESKTOP\\${SHORTCUT_NAME}.lnk"');
-      expect(devOverInstallBlock).not.toContain("$SMPROGRAMS");
       // Release over-install leaves absent or still-present shortcuts untouched, only restoring one removed by a legacy uninstaller.
-      expect(releaseOverInstallBlock).toMatch(/\$\{if\} \$MangaHadStartMenu == "1"\r\n {8}\$\{andIfNot\} \$\{FileExists\} "\$SMPROGRAMS\\\$\{SHORTCUT_NAME\}\.lnk"/);
-      expect(releaseOverInstallBlock).toMatch(/\$\{if\} \$MangaHadDesktop == "1"\r\n {8}\$\{andIfNot\} \$\{FileExists\} "\$DESKTOP\\\$\{SHORTCUT_NAME\}\.lnk"/);
-      expect(include.includes("!define MANGA_DESKTOP_ON_UPDATE")).toBe(channel === "development");
+      expect(overInstallBlock).toMatch(/\$\{if\} \$MangaHadStartMenu == "1"\r\n {8}\$\{andIfNot\} \$\{FileExists\} "\$SMPROGRAMS\\\$\{SHORTCUT_NAME\}\.lnk"/);
+      expect(overInstallBlock).toMatch(/\$\{if\} \$MangaHadDesktop == "1"\r\n {8}\$\{andIfNot\} \$\{FileExists\} "\$DESKTOP\\\$\{SHORTCUT_NAME\}\.lnk"/);
+      expect(include).not.toContain("MANGA_DESKTOP_ON_UPDATE");
       // Interactive wizard still creates or removes each shortcut per checkbox selection.
       expect(interactiveBlock).toMatch(/\$\{if\} \$MangaWantStartMenu == "1"[\s\S]*CreateShortCut "\$SMPROGRAMS\\\$\{SHORTCUT_NAME\}\.lnk"[\s\S]*Delete "\$SMPROGRAMS\\\$\{SHORTCUT_NAME\}\.lnk"/);
       expect(interactiveBlock).toMatch(/\$\{if\} \$MangaWantDesktop == "1"[\s\S]*CreateShortCut "\$DESKTOP\\\$\{SHORTCUT_NAME\}\.lnk"[\s\S]*Delete "\$DESKTOP\\\$\{SHORTCUT_NAME\}\.lnk"/);
@@ -143,27 +134,24 @@ describe("the per-user installer's configuration (AT-150, AT-162)", () => {
       expect(checkInstallerConfig(channel, { ...config, nsis: { ...config.nsis, createDesktopShortcut: true } }, include)).toEqual(["shortcuts not the include's"]);
       expect(checkInstallerConfig(channel, config, include.replace("  !insertmacro MangaShortcutsInstall", ""))).toEqual(["shortcuts not the include's"]);
     }
-    // A release include does not make the development channel's desktop shortcut again.
-    const dev = make("development");
-    expect(checkInstallerConfig("development", dev, installerInclude("release"))).toContain("shortcuts not the include's");
   });
 
-  it("keeps the two channels apart in what Windows tells apart", () => {
+  it("only packages MANGA and its isolated test identity", () => {
+    expect(() => installMeta("development")).toThrow("unknown installer channel");
     const release = CHANNEL_INSTALL.release;
-    const development = CHANNEL_INSTALL.development;
-    for (const field of ["appId", "productName", "executableName", "dirName", "shortcutName", "uninstallKey"] as const) expect(release[field]).not.toBe(development[field]);
-    expect([release.shortcutName, development.shortcutName]).toEqual(["MANGA", "MANGA Dev"]);
+    expect(release).toMatchObject({ identity: "manga", productName: "MANGA", executableName: "MANGA", dirName: "MANGA" });
+    const isolated = TEST_CHANNEL_INSTALL.release;
+    for (const field of ["appId", "productName", "executableName", "dirName", "shortcutName", "uninstallKey"] as const) expect(release[field]).not.toBe(isolated[field]);
+    expect([release.shortcutName, isolated.shortcutName]).toEqual(["MANGA", "MANGA Test"]);
   });
 
   it("names the uninstall entry for the identity and writes the folder into it (A-139)", () => {
     const identities = [
       [CHANNEL_INSTALL.release, "app.desktop.manga"],
-      [CHANNEL_INSTALL.development, "app.desktop.manga-dev"],
       [TEST_CHANNEL_INSTALL.release, "app.desktop.manga-test"],
-      [TEST_CHANNEL_INSTALL.development, "app.desktop.manga-dev-test"],
     ] as const;
-    for (const [meta, key] of identities) expect([meta.uninstallKey, `app.desktop.${meta.dirName}`]).toEqual([key, key]);
-    for (const channel of ["release", "development"] as const) {
+    for (const [meta, key] of identities) expect([meta.uninstallKey, `app.desktop.${meta.identity}`]).toEqual([key, key]);
+    for (const channel of ["release"] as const) {
       for (const testIdentity of [false, true]) {
         const config = make(channel, testIdentity);
         // electron-builder names UNINSTALL_REGISTRY_KEY (and Software\<guid>) after nsis.guid; the Electron appId stays the taskbar identity.
@@ -180,10 +168,10 @@ describe("the per-user installer's configuration (AT-150, AT-162)", () => {
       expect(checkInstallerConfig(channel, config, include.replace(UNINSTALL_LOCATION_NSIS, ""))).toEqual(["uninstall entry without InstallLocation"]);
     }
     // Cleaning up a test install removes the test identity's own entry, or an older run's GUID entry, and nothing else.
-    const testDev = TEST_CHANNEL_INSTALL.development;
-    for (const key of [testDev.uninstallKey, "1ed31a6e-8dd9-52be-8f90-5052ea376f6f", "{1ED31A6E-8DD9-52BE-8F90-5052EA376F6F}"]) expect(isTestUninstallKey(key, testDev)).toBe(true);
-    for (const key of [CHANNEL_INSTALL.development.uninstallKey, CHANNEL_INSTALL.release.uninstallKey, TEST_CHANNEL_INSTALL.release.uninstallKey,
-      `${testDev.uninstallKey}' ; Remove-Item x`, "..", ""]) expect(isTestUninstallKey(key, testDev)).toBe(false);
+    const testMeta = TEST_CHANNEL_INSTALL.release;
+    for (const key of [testMeta.uninstallKey, "1ed31a6e-8dd9-52be-8f90-5052ea376f6f", "{1ED31A6E-8DD9-52BE-8F90-5052EA376F6F}"]) expect(isTestUninstallKey(key, testMeta)).toBe(true);
+    for (const key of [CHANNEL_INSTALL.release.uninstallKey, "app.desktop.manga-other-test",
+      `${testMeta.uninstallKey}' ; Remove-Item x`, "..", ""]) expect(isTestUninstallKey(key, testMeta)).toBe(false);
   });
 
   it("names what is wrong in a configuration that would not do", () => {
@@ -191,11 +179,10 @@ describe("the per-user installer's configuration (AT-150, AT-162)", () => {
     expect(checkInstallerConfig("release", { ...config, nsis: { ...config.nsis, perMachine: true } }, installerInclude("release"))).toEqual(["not per user"]);
     expect(checkInstallerConfig("release", { ...config, nsis: { ...config.nsis, deleteAppDataOnUninstall: true } }, installerInclude("release"))).toEqual(["uninstall deletes data"]);
     expect(checkInstallerConfig("release", { ...config, nsis: { ...config.nsis, oneClick: true, allowElevation: true } }, installerInclude("release"))).toEqual(["one-click", "asks for elevation"]);
-    expect(checkInstallerConfig("release", config, installerInclude("development"))).toEqual(["default folder", "\"Open with\" registration missing or different"]);
-    expect(checkInstallerConfig("development", config, installerInclude("development"))).toEqual(["appId app.manga.desktop", "productName MANGA", "uninstall key app.desktop.manga", "not the channel's icon"]);
+    expect(checkInstallerConfig("release", config, installerInclude("release", { testIdentity: true }))).toEqual(["default folder", "\"Open with\" registration missing or different"]);
     expect(checkInstallerConfig("release", { ...config, nsis: { ...config.nsis, language: "1033", installerLanguages: ["en_US"] } }, installerInclude("release"))).toEqual(["not Simplified Chinese (zh_CN / 2052)"]);
     expect(checkInstallerConfig("release", { ...config, win: { ...config.win, icon: "" } }, installerInclude("release"))).toEqual(["missing icon"]);
-    expect(checkInstallerConfig("release", { ...config, nsis: { ...config.nsis, installerIcon: DEV_ICON_ICO } }, installerInclude("release"))).toEqual(["not the channel's icon"]);
+    expect(checkInstallerConfig("release", { ...config, nsis: { ...config.nsis, installerIcon: "wrong.ico" } }, installerInclude("release"))).toEqual(["not the channel's icon"]);
     expect(checkInstallerConfig("release", { ...config, extraMetadata: { ...config.extraMetadata, author: { name: "" } } }, installerInclude("release"))).toEqual(["missing author"]);
   });
 
@@ -205,23 +192,23 @@ describe("the per-user installer's configuration (AT-150, AT-162)", () => {
     expect([...OPEN_WITH_TYPES.image].sort()).toEqual([...LIGHT_IMAGE_EXTENSIONS].sort());
     expect(OPEN_WITH_TYPES.video).toHaveLength(13);
     const ids = [
-      openWithIdentity("release"), openWithIdentity("development"),
-      openWithIdentity("release", { testIdentity: true }), openWithIdentity("development", { testIdentity: true }),
+      openWithIdentity("release"),
+      openWithIdentity("release", { testIdentity: true }),
     ];
-    expect(ids.map((id) => id.progIds.video)).toEqual(["MANGA.Video", "MANGA.Dev.Video", "MANGA.Test.Video", "MANGA.DevTest.Video"]);
-    expect(ids.map((id) => id.progIds.comic)).toEqual(["MANGA.Comic", "MANGA.Dev.Comic", "MANGA.Test.Comic", "MANGA.DevTest.Comic"]);
-    expect(ids.map((id) => id.progIds.image)).toEqual(["MANGA.Image", "MANGA.Dev.Image", "MANGA.Test.Image", "MANGA.DevTest.Image"]);
+    expect(ids.map((id) => id.progIds.video)).toEqual(["MANGA.Video", "MANGA.Test.Video"]);
+    expect(ids.map((id) => id.progIds.comic)).toEqual(["MANGA.Comic", "MANGA.Test.Comic"]);
+    expect(ids.map((id) => id.progIds.image)).toEqual(["MANGA.Image", "MANGA.Test.Image"]);
     // No identity shares a name with another, so a test identity never touches the real one it stands for.
     const names = (id: (typeof ids)[number]) => [...Object.values(id.progIds), id.exe, id.capabilitiesRoot, id.registeredName];
-    for (const [a, b] of [[0, 2], [1, 3], [0, 1], [2, 3]] as const) for (const name of names(ids[a]!)) expect(names(ids[b]!)).not.toContain(name);
+    for (const name of names(ids[0]!)) expect(names(ids[1]!)).not.toContain(name);
 
     const values = openWithValues("release");
     const command = values.find(([key]) => key === "Software\\Classes\\MANGA.Video\\shell\\open\\command");
-    expect(command?.[2]).toBe('"$INSTDIR\\manga.exe" --manga-light "%1"');
+    expect(command?.[2]).toBe('"$INSTDIR\\MANGA.exe" --manga-light "%1"');
     expect(values).toContainEqual(["Software\\Classes\\.mp4\\OpenWithProgids", "MANGA.Video", ""]);
     expect(values).toContainEqual(["Software\\Classes\\.cbz\\OpenWithProgids", "MANGA.Comic", ""]);
-    expect(values).toContainEqual(["Software\\Classes\\Applications\\manga.exe", "FriendlyAppName", "MANGA"]);
-    expect(values).toContainEqual(["Software\\Classes\\Applications\\manga.exe\\SupportedTypes", ".webp", ""]);
+    expect(values).toContainEqual(["Software\\Classes\\Applications\\MANGA.exe", "FriendlyAppName", "MANGA"]);
+    expect(values).toContainEqual(["Software\\Classes\\Applications\\MANGA.exe\\SupportedTypes", ".webp", ""]);
     expect(values).toContainEqual(["Software\\MANGA\\Release\\Capabilities\\FileAssociations", ".jpg", "MANGA.Image"]);
     expect(values).toContainEqual(["Software\\RegisteredApplications", "MANGA", "Software\\MANGA\\Release\\Capabilities"]);
     // No value is written on an extension key itself, and .zip is never registered.
@@ -255,8 +242,10 @@ describe("the per-user installer's configuration (AT-150, AT-162)", () => {
 
     const svgText = fs.readFileSync(DEFAULT_ICON_SVG, "utf8");
     expect(svgText).toContain("<svg");
-    expect(svgText).toContain("#3C4043");
-    expect(svgText).not.toContain("#F3A115");
+    expect(svgText).toContain("#FFFFFF");
+    expect(svgText).toContain("#FF86AB");
+    expect(svgText).toContain("#EC508B");
+    expect(svgText.match(/width="44" height="70" rx="22"/g)).toHaveLength(2);
 
     const pngBytes = fs.readFileSync(DEFAULT_ICON_PNG);
     expect(pngSize(pngBytes)).toEqual({ width: 512, height: 512 });
@@ -273,16 +262,8 @@ describe("the per-user installer's configuration (AT-150, AT-162)", () => {
     expect(parsedByResedit.icons).toHaveLength(ICON_SIZES.length);
   });
 
-  it("gives the development channel its own icon: the mark on dark gray with an amber \"DEV\" badge, in the same sizes (AT-162)", () => {
+  it("uses the same artwork for the installer and the application (AT-162)", () => {
     expect(channelIcons("release")).toEqual({ svg: DEFAULT_ICON_SVG, png: DEFAULT_ICON_PNG, ico: DEFAULT_ICON_ICO });
-    expect(channelIcons("development")).toEqual({ svg: DEV_ICON_SVG, png: DEV_ICON_PNG, ico: DEV_ICON_ICO });
-    const svgText = fs.readFileSync(DEV_ICON_SVG, "utf8");
-    expect(svgText).toContain("#3C4043");
-    expect(svgText).toContain("#F3A115");
-    expect(pngSize(fs.readFileSync(DEV_ICON_PNG))).toEqual({ width: 512, height: 512 });
-    const icoBytes = fs.readFileSync(DEV_ICON_ICO);
-    expect(inspectIco(icoBytes)).toEqual({ valid: true, count: ICON_SIZES.length, sizes: ICON_SIZES, problems: [] });
-    expect(icoBytes.equals(fs.readFileSync(DEFAULT_ICON_ICO))).toBe(false);
   });
 
   it("draws every icon size by averaging one 1024 px render, so small sizes keep the strokes' weight", () => {
@@ -349,8 +330,8 @@ describe("the per-user installer's configuration (AT-150, AT-162)", () => {
     expect(calls).toEqual([{ publishers: ["MANGA"], file: fakeInstallerFile }]);
   });
 
-  it("defines distinct test installation identities for both channels and detects any modification to real installations", () => {
-    for (const channel of ["release", "development"] as const) {
+  it("defines distinct test installation identities for the release and detects any modification to real installations", () => {
+    for (const channel of ["release"] as const) {
       const real = installMeta(channel, { testIdentity: false });
       const test = installMeta(channel, { testIdentity: true });
       expect(test).toBe(TEST_CHANNEL_INSTALL[channel]);
@@ -362,7 +343,6 @@ describe("the per-user installer's configuration (AT-150, AT-162)", () => {
       expect(installerInclude(channel, { testIdentity: true })).toContain(`$LOCALAPPDATA\\Programs\\${test.dirName}"`);
     }
     expect(TEST_CHANNEL_INSTALL.release.productName).toBe("MANGA Test");
-    expect(TEST_CHANNEL_INSTALL.development.productName).toBe("MANGA Dev Test");
 
     // Snapshot & compare real installations in an isolated directory layout.
     const root = makeTemp();
@@ -370,14 +350,14 @@ describe("the per-user installer's configuration (AT-150, AT-162)", () => {
     const programsDir = path.join(localAppDataDir, "Programs");
     const startMenuDir = path.join(root, "StartMenu");
     const desktopDir = path.join(root, "Desktop");
-    fs.mkdirSync(path.join(programsDir, "manga", "resources"), { recursive: true });
-    fs.writeFileSync(path.join(programsDir, "manga", "manga.exe"), "real-release-binary");
+    fs.mkdirSync(path.join(programsDir, "MANGA", "resources"), { recursive: true });
+    fs.writeFileSync(path.join(programsDir, "MANGA", "MANGA.exe"), "real-release-binary");
     fs.writeFileSync(
-      path.join(programsDir, "manga", "resources", "build.json"),
+      path.join(programsDir, "MANGA", "resources", "build.json"),
       JSON.stringify({ version: "0.1.1", channel: "release", commit: "1234567", builtAt: "2026-11-08T00:00:00.000Z", schemaVersion: 14 }),
     );
-    fs.mkdirSync(path.join(localAppDataDir, "manga", "data"), { recursive: true });
-    fs.writeFileSync(path.join(localAppDataDir, "manga", "data", "manga.sqlite"), "sqlite");
+    fs.mkdirSync(path.join(localAppDataDir, "MANGA", "data"), { recursive: true });
+    fs.writeFileSync(path.join(localAppDataDir, "MANGA", "data", "manga.sqlite"), "sqlite");
     fs.mkdirSync(startMenuDir, { recursive: true });
     fs.mkdirSync(desktopDir, { recursive: true });
     fs.writeFileSync(path.join(startMenuDir, "MANGA.lnk"), "lnk");
@@ -389,8 +369,8 @@ describe("the per-user installer's configuration (AT-150, AT-162)", () => {
         DisplayName: "MANGA",
         DisplayVersion: "0.1.1",
         Publisher: "MANGA",
-        InstallLocation: path.join(programsDir, "manga"),
-        UninstallString: `"${path.join(programsDir, "manga", "Uninstall MANGA.exe")}" /currentuser`,
+        InstallLocation: path.join(programsDir, "MANGA"),
+        UninstallString: `"${path.join(programsDir, "MANGA", "Uninstall MANGA.exe")}" /currentuser`,
       },
     ];
 
@@ -405,11 +385,10 @@ describe("the per-user installer's configuration (AT-150, AT-162)", () => {
     expect(before.release.executable).toMatchObject({ present: true, version: "0.1.1" });
     expect(before.release.shortcuts).toEqual({ startMenu: true, desktop: true });
     expect(before.release.dataDir).toEqual({ appDataExists: true, sqliteExists: true });
-    expect(before.development.uninstallEntry.present).toBe(false);
     expect(compareRealInstallations(before, before)).toEqual({ ok: true, changes: [] });
 
     // Modifying the real executable, shortcut, registry entry or data folder is detected and named.
-    fs.writeFileSync(path.join(programsDir, "manga", "manga.exe"), "tampered-real-release-binary");
+    fs.writeFileSync(path.join(programsDir, "MANGA", "MANGA.exe"), "tampered-real-release-binary");
     fs.rmSync(path.join(desktopDir, "MANGA.lnk"));
     const after = snapshotRealInstallations({
       localAppDataDir,

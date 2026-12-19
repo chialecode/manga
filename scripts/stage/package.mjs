@@ -1,8 +1,12 @@
+import { BRAND, TEST_FOLDER, WINDOWS_EXE } from "../../packages/app-core/src/identity.ts";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { spawn, spawnSync } from "node:child_process";
+import { PACKAGED_PLUGIN_ASSETS } from "../../apps/desktop/src/main/bundled-assets.ts";
+import { FIRST_PARTY_KEYS } from "../../packages/app-core/src/plugins/trust.ts";
+import { publicKeyFromBase64, readPluginPackage, signatureHolds } from "../../packages/app-core/src/plugins/package.ts";
 import { startSwarm } from "../../tests/helpers/bt-swarm.ts";
 import { FakeDandan } from "../../tests/helpers/fake-dandan.ts";
 import { seedV11 } from "../../tests/helpers/legacy-v11.ts";
@@ -16,16 +20,13 @@ import Database from "better-sqlite3";
 import sharp from "sharp";
 import * as resedit from "resedit";
 import { MangaProductApp, TestVault, pngSize } from "../../packages/app-core/src/index.ts";
-import { desktopPackageDir, devBuildRecord, latestDesktopPackage, pluginSigningKeyFile } from "../desktop-paths.ts";
+import { desktopPackageDir, localBuildRecord, latestDesktopPackage, pluginSigningKeyFile, updateSigningKeyFile } from "../desktop-paths.ts";
 import { validateWorkflows } from "../check-workflows.mjs";
 import {
   CHANNEL_INSTALL,
   DEFAULT_ICON_ICO,
   DEFAULT_ICON_PNG,
   DEFAULT_ICON_SVG,
-  DEV_ICON_ICO,
-  DEV_ICON_PNG,
-  DEV_ICON_SVG,
   ICON_SIZES,
   INSTALLER_META,
   TEST_CHANNEL_INSTALL,
@@ -37,10 +38,10 @@ import {
   inspectIco,
   removeTestInstallations, snapshotRealInstallations,
 } from "./installer-lib.mjs";
-import { runInstallDev } from "./install-dev.mjs";
+import { runInstallLocal } from "./install-local.mjs";
 import { decideWeeklyRelease } from "./release-decide.mjs";
 import { runStageRelease } from "./release.mjs";
-import { rawPublicKey, writeBuildInfo } from "./version-lib.mjs";
+import { assertReleaseInstallerVerified, rawPublicKey, readGitShortCommit, signReleaseInstaller, writeBuildInfo } from "./version-lib.mjs";
 import { watchGateTemp } from "./temp-dirs.mjs";
 import { checkLightBoundary, observeLightUpdate, observeLightOpen } from "./light-open.mjs";
 import { readUninstallRegistryEntries } from "./win-process.mjs";
@@ -57,7 +58,7 @@ if (sqlite.status !== 0) process.exit(sqlite.status ?? 1);
 // Iterating on one walk: MANGA_PACKAGE_PHASES=window-walk,workspace-restart runs only those phases (in the order of the gate) and writes no evidence;
 // MANGA_PACKAGE_REUSE_BUILD=1 also skips building the package again when nothing under src changed. Neither is used for the gate's run.
 const onlyPhases = process.env.MANGA_PACKAGE_PHASES ? process.env.MANGA_PACKAGE_PHASES.split(",").map((name) => name.trim()).filter(Boolean) : null;
-// `stage install-dev` builds what it installs (MANGA_PACKAGE_BUILD_ONLY=1): the package (reused when its inputs are unchanged) and the development
+// `stage install-local` builds what it installs (MANGA_PACKAGE_BUILD_ONLY=1): the package (reused when its inputs are unchanged) and the release
 // installer, with no walks, no gate and no evidence; the gate's results are left as they are.
 const buildOnly = process.env.MANGA_PACKAGE_BUILD_ONLY === "1";
 // The gate asks for consecutive full passes on the same inputs. A full run counts on from the result before it when that one passed on the
@@ -70,7 +71,7 @@ if (!onlyPhases && !buildOnly) {
 }
 const outDir = desktopPackageDir;
 let smokePluginPublicKey = process.env.MANGA_SMOKE_PLUGIN_PUBLIC_KEY?.trim() || "";
-const ephemeralPluginKey = process.env.MANGA_BUILD_CHANNEL !== "release"
+const ephemeralPluginKey = !buildOnly && process.env.MANGA_BUILD_CHANNEL !== "release"
   && !process.env.MANGA_PLUGIN_SIGNING_KEY
   && !fs.existsSync(pluginSigningKeyFile);
 // The gate's second and third runs (and a run again after a failure that changed nothing) package exactly the inputs the run before did. The build
@@ -83,6 +84,7 @@ const buildEnvDigest = () => {
   const keyFile = process.env.MANGA_PLUGIN_SIGNING_KEY || pluginSigningKeyFile;
   const envLocal = path.join(root, ".env.local");
   return sha256(JSON.stringify({
+    commit: readGitShortCommit(root),
     env: Object.entries(process.env).filter(([name]) => name.startsWith("MANGA_") && !name.startsWith("MANGA_PACKAGE_")).sort(([a], [b]) => a.localeCompare(b)),
     envLocal: fs.existsSync(envLocal) ? sha256(fs.readFileSync(envLocal)) : null,
     pluginKey: fs.existsSync(keyFile) ? sha256(fs.readFileSync(keyFile)) : null,
@@ -100,7 +102,7 @@ const directoryDigest = (dir) => {
   return hash.digest("hex");
 };
 const packagedApp = () => {
-  const name = fs.existsSync(outDir) ? fs.readdirSync(outDir).find((entry) => entry.startsWith("manga")) : undefined;
+  const name = fs.existsSync(outDir) ? fs.readdirSync(outDir).find((entry) => entry.startsWith(BRAND + "-")) : undefined;
   return name ? path.join(outDir, name) : null;
 };
 const reuseBuild = (() => {
@@ -147,25 +149,33 @@ const appPath = packagedApp();
 if (!appPath) throw new Error("electron-forge package output missing");
 if (buildOnly) {
   const channel = JSON.parse(fs.readFileSync(path.join(appPath, "resources", "channel.json"), "utf8")).channel;
-  if (channel !== "development") throw new Error(`install-dev builds the development channel, not ${channel}`);
+  if (channel !== "release") throw new Error("local delivery requires a release build");
   const appDigest = directoryDigest(appPath);
   const installerDir = path.join(path.dirname(desktopPackageDir), "installer");
   const stamped = Object.fromEntries(packagedFingerprintKeys(config).map((key) => [key, fingerprints[key]]));
-  // The installer made before from these same inputs and directory is used as it is.
-  const kept = (() => {
-    const record = readEvidence(path.dirname(devBuildRecord), path.basename(devBuildRecord));
-    const file = record?.installer ? path.resolve(root, record.installer.output) : null;
-    if (!record || record.appDigest !== appDigest || !packagedFingerprintKeys(config).every((key) => record[key] === stamped[key]) || !file || !fs.existsSync(file) || sha256(fs.readFileSync(file)) !== record.installer.sha256) return null;
-    return record.installer;
-  })();
-  let installer = kept;
-  if (!installer) {
-    fs.rmSync(installerDir, { recursive: true, force: true });
-    const made = await buildInstaller({ appDir: appPath, channel, workDir: installerDir });
-    installer = { channel, version: made.version, output: path.relative(root, made.installer).replaceAll("\\", "/"), bytes: made.bytes, sha256: sha256(fs.readFileSync(made.installer)) };
+  // Gate fixtures can use a temporary plugin key. Only ship plugins trusted on a normal launch.
+  const resources = path.join(appPath, "resources");
+  const manifest = readEvidence(resources, "assets.manifest.json");
+  const trusted = FIRST_PARTY_KEYS.map(({ publicKey }) => publicKeyFromBase64(publicKey));
+  for (const id of PACKAGED_PLUGIN_ASSETS) {
+    const asset = manifest.assets.find((item) => item.id === id);
+    const plugin = readPluginPackage(fs.readFileSync(path.join(resources, asset.path)));
+    if (!trusted.some(({ keyId, key }) => keyId === plugin.signature.keyId && signatureHolds(plugin, key))) {
+      throw new Error("local installation requires a first-party signature for " + id);
+    }
   }
-  fs.writeFileSync(devBuildRecord, `${JSON.stringify({ ...stamped, at: new Date().toISOString(), target: path.relative(root, appPath).replaceAll("\\", "/"), appDigest, installer }, null, 2)}\n`);
-  console.log(JSON.stringify({ check: "stage-package-build-only", reusedBuild: reuseBuild, reusedInstaller: Boolean(kept), version: installer.version, output: installer.output }));
+  const made = await buildInstaller({ appDir: appPath, channel, workDir: installerDir });
+  const version = made.version;
+  const keyFile = process.env.MANGA_UPDATE_SIGNING_KEY?.trim() || updateSigningKeyFile;
+  signReleaseInstaller({ installerPath: made.installer, version, privateKeyPem: fs.readFileSync(keyFile, "utf8") });
+  assertReleaseInstallerVerified({ installerPath: made.installer, expectedVersion: version });
+  const installer = {
+    channel, version, commit: made.buildInfo.commit,
+    output: path.relative(root, made.installer).replaceAll("\\", "/"),
+    bytes: made.bytes, sha256: sha256(fs.readFileSync(made.installer)),
+  };
+  fs.writeFileSync(localBuildRecord, `${JSON.stringify({ ...stamped, at: new Date().toISOString(), target: path.relative(root, appPath).replaceAll("\\", "/"), appDigest, installer }, null, 2)}\n`);
+  console.log(JSON.stringify({ check: "stage-package-build-only", reusedBuild: reuseBuild, version: installer.version, output: installer.output }));
   process.exit(0);
 }
 // The digest of the directory as this run starts on it: the installer the run before made is reused only for this same directory (below).
@@ -391,7 +401,7 @@ async function smoke(phase) {
     dandan = phase === "window-walk" ? await new FakeDandan().start() : credentialServices?.dandan ?? null;
     if (phase === "window-walk") dandan.accepts = { appId: "smokeapp01", secret: "smoke-secret-for-the-local-fake-server" };
     const smokeAudio = phase === "deepseek" ? ensureDeepSeekSmokeAudio(home) : speechClip;
-    result = await spawnAsync(path.join(appPath, "manga.exe"), ["--manga-smoke"], {
+    result = await spawnAsync(path.join(appPath, WINDOWS_EXE), ["--manga-smoke"], {
       cwd: home,
       env: {
         ...process.env,
@@ -523,7 +533,7 @@ function packagedEnv(extra) {
   for (const name of Object.keys(env)) if (name.startsWith("MANGA_DIR_")) delete env[name];
   return env;
 }
-const launch = (cwd, env, timeout = 180_000) => spawnAsync(path.join(appPath, "manga.exe"), ["--manga-smoke"], { cwd, env, timeout });
+const launch = (cwd, env, timeout = 180_000) => spawnAsync(path.join(appPath, WINDOWS_EXE), ["--manga-smoke"], { cwd, env, timeout });
 const readJson = (file) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null);
 const under = (child, parent) => { const rel = path.relative(parent, child); return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel)); };
 const filesIn = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true }).map(String).filter((name) => fs.statSync(path.join(dir, name)).isFile()) : []);
@@ -562,20 +572,21 @@ function tempMachine(name, onDriveRoot) {
 }
 const machineEnv = (machine, channel, extra = {}) => packagedEnv({ MANGA_CHANNEL: channel, LOCALAPPDATA: machine.local, APPDATA: machine.roaming, USERPROFILE: machine.home, HOME: machine.home, MANGA_DOCUMENTS_DIR: machine.documents, MANGA_DOWNLOADS_DIR: machine.downloads, MANGA_SMOKE_SAMPLES: samplesRoot, ...extra });
 
-// AT-148: a fresh release and a fresh development build put the application's data under LocalAppData, the person's files under Documents and downloads under Downloads.
+// AT-148: a fresh release and its isolated test identity put the application's data under LocalAppData, the person's files under Documents and downloads under Downloads.
 async function dataLocationsFresh() {
   const observations = [];
-  for (const channel of ["release", "development"]) {
-    const machine = tempMachine(`fresh-${channel}`, channel === "release");
+  for (const identity of ["release", "test"]) {
+    const machine = tempMachine(`fresh-${identity}`, identity === "release");
     try {
-      const shot = channel === "release" && machine.onDriveRoot;
-      const result = await launch(machine.base, machineEnv(machine, channel, { MANGA_SMOKE_PHASE: "locations", ...(shot ? { MANGA_SMOKE_EVIDENCE_DIR: evidence, MANGA_SMOKE_LOCATIONS_SHOT: "1" } : {}) }));
-      const appRoot = path.join(machine.local, channel === "release" ? "manga" : "manga-dev");
-      const files = path.join(machine.documents, channel === "release" ? "manga" : "manga-dev");
-      const downloads = path.join(machine.downloads, channel === "release" ? "manga" : "manga-dev");
+      const shot = identity === "release" && machine.onDriveRoot;
+      const result = await launch(machine.base, machineEnv(machine, "release", { MANGA_TEST_IDENTITY: identity === "test" ? "1" : "0", MANGA_SMOKE_PHASE: "locations", ...(shot ? { MANGA_SMOKE_EVIDENCE_DIR: evidence, MANGA_SMOKE_LOCATIONS_SHOT: "1" } : {}) }));
+      const appRoot = path.join(machine.local, identity === "test" ? TEST_FOLDER : BRAND);
+      const files = path.join(machine.documents, identity === "test" ? TEST_FOLDER : BRAND);
+      const downloads = path.join(machine.downloads, identity === "test" ? TEST_FOLDER : BRAND);
       const report = readJson(path.join(appRoot, "logs", "smoke-locations.json")) ?? {};
       const parts = report.locations?.partitions ?? {};
       const problems = [];
+      if (!fs.readdirSync(machine.local).includes(path.basename(appRoot)) || !fs.readdirSync(machine.documents).includes(path.basename(files))) problems.push("unexpected on-disk application or documents folder name");
       if (result.status !== 0 || report.status !== "passed") problems.push(`the start did not pass (status ${result.status})`);
       for (const name of ["data", "cache", "logs", "backups", "runtime"]) if (!parts[name] || !under(parts[name], appRoot)) problems.push(`${name} is not under LocalAppData`);
       for (const name of ["works", "projects", "attachments", "resources", "exports"]) if (!parts[name] || !under(parts[name], files)) problems.push(`${name} is not under Documents`);
@@ -591,7 +602,7 @@ async function dataLocationsFresh() {
       const strays = [...filesIn(machine.roaming), ...filesIn(machine.home).filter((name) => !driverCache(name))];
       if (strays.length) problems.push(`${strays.length} files were written to the roaming profile or the home folder`);
       if (report.locations?.groups !== true) problems.push("the settings did not show three groups");
-      observations.push({ name: `data-locations-fresh-${channel}`, status: problems.length ? "failed" : "passed", detail: { channel, screenshot: shot, strays: strays.length, problems } });
+      observations.push({ name: `data-locations-fresh-${identity}`, status: problems.length ? "failed" : "passed", detail: { identity, screenshot: shot, strays: strays.length, problems } });
     } finally {
       fs.rmSync(machine.base, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
     }
@@ -605,7 +616,7 @@ async function dataLocationsUpgrade() {
   const problems = [];
   const detail = {};
   try {
-    const oldRoot = path.join(machine.documents, "manga", "release");
+    const oldRoot = path.join(machine.documents, BRAND, "release");
     const oldPointer = path.join(oldRoot, "launcher", "pointer.json");
     const kept = path.join(machine.base, "E", "Downloads-kept");
     fs.mkdirSync(kept, { recursive: true });
@@ -618,7 +629,7 @@ async function dataLocationsUpgrade() {
     // The person had moved downloads elsewhere.
     fs.writeFileSync(oldPointer, JSON.stringify({ ...readJson(oldPointer), partitions: { downloads: kept } }));
     const before = filesIn(oldRoot).filter((name) => !/-(wal|shm)$/.test(name)).sort();
-    const appRoot = path.join(machine.local, "manga");
+    const appRoot = path.join(machine.local, BRAND);
     const newPointer = path.join(appRoot, "launcher", "pointer.json");
 
     // Cut short during the copy: the old place stays as it was and no new pointer is written.
@@ -666,12 +677,12 @@ async function dataLocationsUpgrade() {
   }
   return { ok: problems.length === 0, observations: [{ name: "data-locations-upgrade", status: problems.length ? "failed" : "passed", detail: { ...detail, problems } }] };
 }
-// AT-158: install-dev observation in an isolated temporary machine with testIdentity: true.
-async function observeInstallDev() {
+// AT-158: install-local observation in an isolated temporary machine with testIdentity: true.
+async function observeInstallLocal() {
   const problems = [];
   const detail = {};
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "manga-package-install-dev-"));
-  let devApp = null;
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "manga-package-install-local-"));
+  let localApp = null;
   let holdApp = null;
   try {
     const snapOpts = {
@@ -694,86 +705,65 @@ async function observeInstallDev() {
     };
     for (const d of Object.values(places)) fs.mkdirSync(d, { recursive: true });
 
-    // Set up isolated `MANGA Test` (release) installation + running instance + SQLite data.
-    const relInstallDir = path.join(places.programs, "manga-test");
-    const relResourcesDir = path.join(relInstallDir, "resources");
-    fs.mkdirSync(relResourcesDir, { recursive: true });
-    fs.writeFileSync(path.join(relInstallDir, "manga-test.exe"), "release-binary-v0.1.1");
-    writeBuildInfo(relResourcesDir, {
+    // Set up isolated `MANGA Test` installation + running MangaProductApp with unsaved note draft.
+    const localInstallDir = path.join(places.programs, "manga-test");
+    const localResourcesDir = path.join(localInstallDir, "resources");
+    fs.mkdirSync(localResourcesDir, { recursive: true });
+    fs.writeFileSync(path.join(localInstallDir, "manga-test.exe"), "test-binary-old");
+    fs.writeFileSync(path.join(localResourcesDir, "channel.json"), JSON.stringify({ channel: "release", testIdentity: true }));
+    writeBuildInfo(localResourcesDir, {
       version: "0.1.1",
       channel: "release",
-      commit: "c79f49a",
-      builtAt: "2026-11-08T00:00:00.000Z",
-      schemaVersion: 14,
-    });
-    const relDataDir = path.join(places.local, "manga-test", "data");
-    const relRuntimeDir = path.join(places.local, "manga-test", "runtime");
-    fs.mkdirSync(relDataDir, { recursive: true });
-    fs.mkdirSync(relRuntimeDir, { recursive: true });
-    fs.writeFileSync(path.join(relDataDir, "manga.sqlite"), "release-sqlite-bytes");
-    fs.writeFileSync(
-      path.join(relRuntimeDir, "running-instance.json"),
-      JSON.stringify({ pid: process.pid, state: "ready", version: "0.1.1", channel: "release" }),
-    );
-
-    // Set up isolated `MANGA Dev Test` (development) installation + running MangaProductApp with unsaved note draft.
-    const devInstallDir = path.join(places.programs, "manga-dev-test");
-    const devResourcesDir = path.join(devInstallDir, "resources");
-    fs.mkdirSync(devResourcesDir, { recursive: true });
-    fs.writeFileSync(path.join(devInstallDir, "manga-dev-test.exe"), "dev-binary-old");
-    writeBuildInfo(devResourcesDir, {
-      version: "0.1.1-dev.202611080900",
-      channel: "development",
       commit: "1111111",
       builtAt: "2026-11-08T09:00:00.000Z",
       schemaVersion: 14,
     });
 
-    devApp = new MangaProductApp({
-      profileRoot: path.join(places.local, "manga-dev-test"),
+    localApp = new MangaProductApp({
+      profileRoot: path.join(places.local, "manga-test"),
       localAppDataDir: places.local,
-      documentsDir: path.join(places.documents, "manga-dev-test"),
-      downloadsDir: path.join(places.downloads, "manga-dev-test"),
-      channel: "development",
+      documentsDir: path.join(places.documents, "manga-test"),
+      downloadsDir: path.join(places.downloads, "manga-test"),
+      channel: "release",
       testIdentity: true,
-      resourcesPath: devResourcesDir,
+      resourcesPath: localResourcesDir,
       vault: new TestVault(),
       ffmpegTools: null,
       buildInfo: {
-        version: "0.1.1-dev.202611080900",
-        channel: "development",
+        version: "0.1.1",
+        channel: "release",
         commit: "1111111",
         builtAt: "2026-11-08T09:00:00.000Z",
         schemaVersion: 14,
       },
     });
-    await devApp.start();
+    await localApp.start();
 
-    const fakeNewInstaller = path.join(temp, "manga-dev-test-setup-0.1.1-dev.202611081530.exe");
+    const fakeNewInstaller = path.join(temp, "manga-test-setup-0.1.2.exe");
     fs.writeFileSync(fakeNewInstaller, "fake-installer-binary");
 
-    let devAlive = true;
+    let localAlive = true;
     let draftSavedOnQuit = false;
-    const updatedRes = await runInstallDev({
-      env: { ...process.env, MANGA_DEV_AUTO_INSTALL: "1", CI: "", GITHUB_ACTIONS: "" },
+    const updatedRes = await runInstallLocal({
+      env: { ...process.env, MANGA_LOCAL_AUTO_INSTALL: "1", CI: "", GITHUB_ACTIONS: "" },
       testIdentity: true,
       places,
-      installDir: devInstallDir,
+      installDir: localInstallDir,
       installerPath: fakeNewInstaller,
-      newVersion: "0.1.1-dev.202611081530",
+      newVersion: "0.1.2",
       runningPid: 424242,
-      isProcessAliveFn: (pid) => (pid === 424242 ? devAlive : pid === process.pid),
+      isProcessAliveFn: (pid) => (pid === 424242 ? localAlive : pid === process.pid),
       requestQuitFn: async () => {
         draftSavedOnQuit = true;
-        await devApp.prepareQuitForUpdate();
-        devApp.close();
-        devApp = null;
-        devAlive = false;
+        await localApp.prepareQuitForUpdate();
+        localApp.close();
+        localApp = null;
+        localAlive = false;
       },
       spawnInstallerFn: async (_installer, _args, targetDir) => {
         writeBuildInfo(path.join(targetDir, "resources"), {
-          version: "0.1.1-dev.202611081530",
-          channel: "development",
+          version: "0.1.2",
+          channel: "release",
           commit: "2222222",
           builtAt: "2026-11-08T15:30:00.000Z",
           schemaVersion: 14,
@@ -785,7 +775,7 @@ async function observeInstallDev() {
         pid: 434343,
         draftPreserved: draftSavedOnQuit,
       }),
-      outputFile: path.join(temp, "evidence", "install-dev-run.json"),
+      outputFile: path.join(temp, "evidence", "install-local-run.json"),
       snapshotOptions: snapOpts,
     });
     detail.updated = {
@@ -806,38 +796,38 @@ async function observeInstallDev() {
       || updatedRes.draftPreserved !== true
       || !updatedRes.releaseUntouched
     ) {
-      problems.push(`install-dev update failed: ${JSON.stringify(detail.updated)}`);
+      problems.push(`install-local update failed: ${JSON.stringify(detail.updated)}`);
     }
 
     // 2. 60-second non-cancellable write abort case (no force-kill)
     holdApp = new MangaProductApp({
-      profileRoot: path.join(places.local, "manga-dev-test"),
+      profileRoot: path.join(places.local, "manga-test"),
       localAppDataDir: places.local,
-      documentsDir: path.join(places.documents, "manga-dev-test"),
-      downloadsDir: path.join(places.downloads, "manga-dev-test"),
-      channel: "development",
+      documentsDir: path.join(places.documents, "manga-test"),
+      downloadsDir: path.join(places.downloads, "manga-test"),
+      channel: "release",
       testIdentity: true,
-      resourcesPath: devResourcesDir,
+      resourcesPath: localResourcesDir,
       vault: new TestVault(),
       ffmpegTools: null,
       holdWriteMs: 60_000,
     });
     await holdApp.start();
     let holdExited = false;
-    const abortRes = await runInstallDev({
-      env: { ...process.env, MANGA_DEV_AUTO_INSTALL: "1", CI: "", GITHUB_ACTIONS: "" },
+    const abortRes = await runInstallLocal({
+      env: { ...process.env, MANGA_LOCAL_AUTO_INSTALL: "1", CI: "", GITHUB_ACTIONS: "" },
       testIdentity: true,
       places,
-      installDir: devInstallDir,
+      installDir: localInstallDir,
       installerPath: fakeNewInstaller,
-      newVersion: "0.1.1-dev.202611081800",
+      newVersion: "0.1.2",
       quitTimeoutMs: 250,
       runningPid: 515151,
       isProcessAliveFn: (pid) => (pid === 515151 ? !holdExited : pid === process.pid),
       requestQuitFn: () => {
         void holdApp.prepareQuitForUpdate().then(() => { holdExited = true; });
       },
-      outputFile: path.join(temp, "evidence", "install-dev-abort.json"),
+      outputFile: path.join(temp, "evidence", "install-local-abort.json"),
       snapshotOptions: snapOpts,
     });
     holdApp.releaseBlockingWrites();
@@ -846,20 +836,21 @@ async function observeInstallDev() {
     holdApp = null;
     detail.aborted = {
       status: abortRes.status,
+      reason: abortRes.reason,
       installed: abortRes.installed,
       abortedPidStillAlive: abortRes.abortedPidStillAlive,
       releaseUntouched: abortRes.releaseUntouched,
     };
-    if (abortRes.status !== "aborted" || abortRes.installed || !abortRes.abortedPidStillAlive || !abortRes.releaseUntouched) {
-      problems.push(`install-dev 60s write abort failed: ${JSON.stringify(detail.aborted)}`);
+    if (abortRes.status !== "aborted" || abortRes.reason !== "quit_timeout" || abortRes.installed || !abortRes.abortedPidStillAlive || !abortRes.releaseUntouched) {
+      problems.push(`install-local 60s write abort failed: ${JSON.stringify(detail.aborted)}`);
     }
 
-    // 3. Nothing installed yet: the first installation goes into the default folder (A-139) & MANGA_DEV_AUTO_INSTALL=0 skip case
-    fs.rmSync(devInstallDir, { recursive: true, force: true });
-    const firstVersion = "0.1.1-dev.202611081900";
+    // 3. Nothing installed yet: the first installation goes into the default folder (A-139) & MANGA_LOCAL_AUTO_INSTALL=0 skip case
+    fs.rmSync(localInstallDir, { recursive: true, force: true });
+    const firstVersion = "0.1.2";
     let firstInstallArgs = null;
-    const firstRes = await runInstallDev({
-      env: { ...process.env, MANGA_DEV_AUTO_INSTALL: "1", CI: "", GITHUB_ACTIONS: "" },
+    const firstRes = await runInstallLocal({
+      env: { ...process.env, MANGA_LOCAL_AUTO_INSTALL: "1", CI: "", GITHUB_ACTIONS: "" },
       testIdentity: true,
       places,
       registryEntries: [],
@@ -871,11 +862,11 @@ async function observeInstallDev() {
       spawnInstallerFn: async (_installer, args, targetDir) => {
         firstInstallArgs = args;
         fs.mkdirSync(path.join(targetDir, "resources"), { recursive: true });
-        fs.writeFileSync(path.join(targetDir, "manga-dev-test.exe"), "dev-binary-first");
-        writeBuildInfo(path.join(targetDir, "resources"), { version: firstVersion, channel: "development", commit: "3333333", builtAt: "2026-11-08T19:00:00.000Z", schemaVersion: 14 });
+        fs.writeFileSync(path.join(targetDir, "manga-test.exe"), "test-binary-first");
+        writeBuildInfo(path.join(targetDir, "resources"), { version: firstVersion, channel: "release", commit: "3333333", builtAt: "2026-11-08T19:00:00.000Z", schemaVersion: 14 });
         return { status: 0 };
       },
-      outputFile: path.join(temp, "evidence", "install-dev-first.json"),
+      outputFile: path.join(temp, "evidence", "install-local-first.json"),
       snapshotOptions: snapOpts,
     });
     detail.firstInstall = {
@@ -884,32 +875,32 @@ async function observeInstallDev() {
       firstInstall: firstRes.firstInstall,
       oldVersion: firstRes.oldVersion,
       newVersion: firstRes.newVersion,
-      defaultFolder: firstRes.installLocation === "<programs>\\manga-dev-test" && firstInstallArgs?.[1] === `/D=${devInstallDir}`,
+      defaultFolder: firstRes.installLocation === "<programs>\\manga-test" && firstInstallArgs?.[1] === `/D=${localInstallDir}`,
       releaseUntouched: firstRes.releaseUntouched,
     };
     if (firstRes.status !== "passed" || !firstRes.installed || !firstRes.firstInstall || firstRes.oldVersion !== null
       || firstRes.newVersion !== firstVersion || !detail.firstInstall.defaultFolder || !firstRes.releaseUntouched) {
-      problems.push(`install-dev first installation failed: ${JSON.stringify(detail.firstInstall)}`);
+      problems.push(`install-local first installation failed: ${JSON.stringify(detail.firstInstall)}`);
     }
-    const disabledRes = await runInstallDev({
-      env: { ...process.env, MANGA_DEV_AUTO_INSTALL: "0", CI: "", GITHUB_ACTIONS: "" },
-      outputFile: path.join(temp, "evidence", "install-dev-disabled.json"),
+    const disabledRes = await runInstallLocal({
+      env: { ...process.env, MANGA_LOCAL_AUTO_INSTALL: "0", CI: "", GITHUB_ACTIONS: "" },
+      outputFile: path.join(temp, "evidence", "install-local-disabled.json"),
       snapshotOptions: snapOpts,
     });
     detail.skipped = {
       disabled: { status: disabledRes.status, reason: disabledRes.reason },
     };
     if (disabledRes.status !== "skipped" || disabledRes.reason !== "disabled") {
-      problems.push(`install-dev skip case failed: ${JSON.stringify(detail.skipped)}`);
+      problems.push(`install-local skip case failed: ${JSON.stringify(detail.skipped)}`);
     }
   } catch (error) {
     problems.push(error instanceof Error ? error.message : String(error));
   } finally {
-    try { devApp?.close(); } catch { /* ignore */ }
+    try { localApp?.close(); } catch { /* ignore */ }
     try { holdApp?.close(); } catch { /* ignore */ }
     fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
-  return { name: "install-dev", status: problems.length === 0 ? "passed" : "failed", detail: { kind: "service-fixtures", ...detail, problems } };
+  return { name: "install-local", status: problems.length === 0 ? "passed" : "failed", detail: { kind: "service-fixtures", ...detail, problems } };
 }
 
 // AT-163: release-workflow static validation, decideWeeklyRelease 3 scenarios, and missing-key guard.
@@ -1000,14 +991,6 @@ async function observeInstallerInfo() {
     if (!svgExists || pngDims?.width !== 512 || pngDims?.height !== 512 || !icoInspection.valid || icoInspection.sizes.length !== ICON_SIZES.length) {
       problems.push(`icon verification failed: ${JSON.stringify(detail.icons)}`);
     }
-    // The development channel's icon (the "DEV" badge) in the same forms.
-    const devPngDims = fs.existsSync(DEV_ICON_PNG) ? pngSize(fs.readFileSync(DEV_ICON_PNG)) : null;
-    const devIco = fs.existsSync(DEV_ICON_ICO) ? inspectIco(fs.readFileSync(DEV_ICON_ICO)) : { valid: false, sizes: [], problems: ["missing ico"] };
-    detail.devIcons = { svgExists: fs.existsSync(DEV_ICON_SVG), pngDims: devPngDims, icoValid: devIco.valid, icoSizes: devIco.sizes };
-    if (!detail.devIcons.svgExists || devPngDims?.width !== 512 || devPngDims?.height !== 512 || !devIco.valid || devIco.sizes.length !== ICON_SIZES.length) {
-      problems.push(`development icon verification failed: ${JSON.stringify(detail.devIcons)}`);
-    }
-
     const cfg = installerConfig("release", { output: "out", include: "inc.nsh", version: "0.1.1", testIdentity: true });
     const cfgProblems = checkInstallerConfig("release", cfg, installerInclude("release", { testIdentity: true }), { testIdentity: true });
     detail.config = {
@@ -1092,11 +1075,11 @@ async function observeInstallerInfo() {
 async function runUpdatePhase() {
   const windowReport = await smoke("update");
   const extraObservations = [
-    await observeInstallDev(),
+    await observeInstallLocal(),
     await observeReleaseWorkflow(),
     await observeInstallerInfo(),
-    // Light open leaves before install-dev installs, or nothing is installed.
-    ...await observeLightUpdate({ appPath, samplesRoot, runInstallDev }),
+    // Light open leaves before install-local installs, or nothing is installed.
+    ...await observeLightUpdate({ appPath, samplesRoot, runInstallLocal }),
   ];
   const combined = [...(windowReport.observations ?? []), ...extraObservations];
   const ok = windowReport.ok === true && combined.every((row) => row.status === "passed");
@@ -1192,7 +1175,7 @@ function missingAssetCheck() {
   const profileMissing = fs.mkdtempSync(path.join(os.tmpdir(), "manga-package-missing-"));
   fs.renameSync(target, hidden);
   try {
-    const result = spawnSync(path.join(appPath, "manga.exe"), ["--manga-smoke"], {
+    const result = spawnSync(path.join(appPath, WINDOWS_EXE), ["--manga-smoke"], {
       cwd: profileMissing,
       env: packagedEnv({ MANGA_CHANNEL: "test", MANGA_PROFILE_ROOT: path.join(profileMissing, "root"), MANGA_DOCUMENTS_DIR: path.join(profileMissing, "documents"), MANGA_POINTER_FILE: path.join(profileMissing, "launcher", "pointer.json"), MANGA_SMOKE_PHASE: "initial" }),
       encoding: "utf8",
@@ -1331,4 +1314,4 @@ fs.writeFileSync(path.join(evidence, "package.json"), `${JSON.stringify({
 }, null, 2)}\n`);
 console.log(JSON.stringify({ status: "passed", check: "stage-package", passStreak, output: appPath }));
 fs.writeFileSync(latestDesktopPackage, `${JSON.stringify({ target: path.relative(root, appPath).replaceAll("\\", "/"), evidence: path.relative(root, evidence).replaceAll("\\", "/"), installer: installerSummary, appDigest: appDigestAtStart, stage, ...fingerprints }, null, 2)}\n`);
-// The local development install is not updated here: the agent runs `stage install-dev` whenever the next step is the person's manual check (development-workflow), not on every package or gate run.
+// The local install is not updated here: the agent runs `stage install-local` whenever the next step is the person's manual check (development-workflow), not on every package or gate run.

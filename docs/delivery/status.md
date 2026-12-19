@@ -25,7 +25,7 @@
 | 资源库与壳 | 资源库路径后台 worker 扫描与指纹重连、库外资源隔离、`progress_furthest` 跨上下文最远进度、作品主页（含「搜索资源」一键跳转下载检索）与删除条目保留内容；19 个共享设计系统设置页（PR `旧记录 240`/`旧记录 243`/`旧记录 244`/`旧记录 246`/`旧记录 265`，含独立“设置 › 下载”）、记录/日志/用量与快捷任务 | 自动化与窗口观察 passed；视觉评审与手感 not-run（旧记录 57、旧记录 58、旧记录 62） |
 | 工作区 | 单一多栏工作区（`dockview-react` 1–4 栏与无重载拖移视频）、类 Obsidian 36 px 顶栏与常驻托盘、平铺项目侧栏（A-157）、右侧平级情境停靠栏（按作品/项目/创作对象/粗剪自适应切换，一键直插白板/导图/文稿与批量打标，A-159）、可移出小窗口 | 自动化、窗口观察与 9 项工作区基准 passed；视觉与跨屏手感 not-run（旧记录 59、旧记录 62） |
 | 创作工作区与粗剪 | 项目材料与项目包、独立全幅标签页（`@xyflow/react` 白板、`d3-hierarchy` 导图、多版本/6 类建议文稿、三者互嵌）、材料搜寻与受限网页抓取；7 源粗剪素材箱（`roughcut.candidates`）、关键帧刻度吸附、15 类切点核对与 FFmpeg 无转码逐段拼接 | 自动化与 `creative` 打包观察 passed；真模型生成与成片手感 not-run（旧记录 57、旧记录 58） |
-| 插件、下载、提供者与更新 | Ed25519 签名插件包与独立 `utilityProcess`；默认启用的内置可启停 BitTorrent 下载模块（受管 `rqbit v9.1.0` Apache-2.0、Schema v22 队列/作品关联/50+ 公共 Tracker 加速、“设置 › 下载”，A-160）与声明式下载来源槽 `acquisition.source`（随包可选 DMHY 插件与双层智能分面筛选，A-161）；随包声明式 DeepSeek 插件（按清单 `serverFeatures` 声明对话/思考/搜索/ASR/TTS/`deepseek-fetch@1`/`deepseek-ocr@1`）、KaTeX/Mermaid/PrismJS 渲染与小说/回答朗读；按用户 NSIS 双通道安装、`electron-updater` + Ed25519 分离签名、连续两次启动失败退路与每周只读 `Release Build Check` | 自动化、打包观察、回环 BT 与离线 DMHY 夹具、`installer` 真实 NSIS 升级/回退演练与 DeepSeek 真实契约 passed；公网下载与更新手感 not-run（旧记录 57、旧记录 61、旧记录 63） |
+| 插件、下载、提供者与更新 | Ed25519 签名插件包与独立 `utilityProcess`；默认启用的内置可启停 BitTorrent 下载模块（受管 `rqbit v9.1.0` Apache-2.0、Schema v22 队列/作品关联/50+ 公共 Tracker 加速、“设置 › 下载”，A-160）与声明式下载来源槽 `acquisition.source`（随包可选 DMHY 插件与双层智能分面筛选，A-161）；随包声明式 DeepSeek 插件（按清单 `serverFeatures` 声明对话/思考/搜索/ASR/TTS/`deepseek-fetch@1`/`deepseek-ocr@1`）、KaTeX/Mermaid/PrismJS 渲染与小说/回答朗读；按用户 NSIS 正式版安装、`electron-updater` + Ed25519 分离签名、连续两次启动失败退路与每周只读 `Release Build Check` | 自动化、打包观察、回环 BT 与离线 DMHY 夹具、`installer` 真实 NSIS 升级/回退演练与 DeepSeek 真实契约 passed；公网下载与更新手感 not-run（旧记录 57、旧记录 61、旧记录 63） |
 
 ## 当前事实
 
@@ -41,16 +41,16 @@
 
 ## 验证基线
 
-最近一次完整阶段门禁（`2026-11-15`，证据位于 [`docs/evidence/gate/`](../evidence/gate/)，约 2.5 MiB ≤ 5 MiB）及同日 7 项试用修复后的最终源码均通过 `verify`、`quick-gate`、`installer`、`bench` 与 `install-dev`。以下为各门禁入口的汇总结果，30 项详细性能基准表与分段记录项见[性能基准明细](benchmarks-and-history.md#benchmarks)：
+最近一次完整阶段门禁（`2026-11-15`，证据位于 [`docs/evidence/gate/`](../evidence/gate/)，约 2.5 MiB ≤ 5 MiB）及同日 7 项试用修复后的最终源码均通过 `verify`、`quick-gate`、`installer`、`bench` 与 `install-local`。以下为各门禁入口的汇总结果，30 项详细性能基准表与分段记录项见[性能基准明细](benchmarks-and-history.md#benchmarks)：
 
 | 检查 | 结果摘要 |
 | --- | --- |
 | `node scripts/stage.mjs test` / 全量测试 | 整套门禁 passed（98 s，3098 passed / 11 skipped）；最终源码全量 passed（95 s，3129 passed），临时目录剩 0 |
 | `node scripts/stage.mjs package` / `quick-gate --phases` | 整套门禁连续两次 passed（`passStreak: 2`，192 项窗口观察全部 passed）；最终源码受影响阶段 93 项观察 passed，临时目录剩 0 |
-| `node scripts/stage.mjs installer` | passed（447 s）：双测试身份安装/并存/覆盖/卸载、21 扩展名 `HKCU`“打开方式”、`update-rollback` 回退演练与真实 `electron-updater` + Ed25519 + NSIS 升级演练全部通过，真实安装快照零变化 |
+| `node scripts/stage.mjs installer` | passed（447 s）：历史双测试身份安装/并存/覆盖/卸载、21 扩展名 `HKCU`“打开方式”、`update-rollback` 回退演练与真实 `electron-updater` + Ed25519 + NSIS 升级演练全部通过，真实安装快照零变化 |
 | `node scripts/stage.mjs bench` | passed（556 s）：全部性能门槛（含 `ttsFirstAudioP95Ms` 42 ms ≤ 300、`readAloudGapP95Ms` 0 ms ≤ 150）达标，明细见[性能基准明细](benchmarks-and-history.md#benchmarks) |
 | `node scripts/stage.mjs report` | passed：`self-check-passed`，`engineeringReviewable: true`，`productAcceptance: "not-run"` |
-| `node scripts/stage.mjs install-dev` | passed（13.57 s）：本机 `MANGA Dev` 保存退出、静默更新并重新托盘打开，`releaseUntouched: true` |
+| `node scripts/stage.mjs install-dev`（历史基线） | passed（13.57 s）：本机 `MANGA Dev` 保存退出、静默更新并重新托盘打开，`releaseUntouched: true` |
 | `node scripts/stage.mjs release`（`publish: false`） | 特性分支 `not-run`（早先于 `历史版本` 演练 passed 283 s；验证性 `v0.1.1` Release 与标签已清除，当前无公开 Release） |
 | `node scripts/verify.mjs` | 持续通过：类型检查、`knip`、Gen-2 文档与新鲜度检查、工具锁引脚、公开卫生、工作流安全、依赖边界与闭包、烟测条件等待、脚本自测与全量 Vitest |
 

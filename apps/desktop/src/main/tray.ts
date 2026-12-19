@@ -6,8 +6,8 @@ import { parseLaunchArgs } from "./update-restart.ts";
 
 export { resolveAppIconPath };
 
-export function trayTooltipForChannel(channel: Channel): string {
-  return channel === "development" ? "MANGA Dev" : "MANGA";
+export function trayTooltipForChannel(_channel: Channel): string {
+  return "MANGA";
 }
 
 export type TrayLike = {

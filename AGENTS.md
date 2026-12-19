@@ -16,8 +16,8 @@
 完整规则见[开发流程](docs/dev-rules/development-workflow.md#change-loop)，要点：
 
 - **一个 issue 一个小 PR**：分支 `<type>/<issue号>-<简短描述>`（如 `fix/42-tray-restore`），Conventional Commits + DCO（`git commit -s`，本仓的 hook 会自动补签名）。
-- **自己完成到底**：实现 → [快速门禁](docs/dev-rules/quality-gates.md#gate-tiers) `node scripts/quick-gate.mjs` → push → 建 PR（按 PR 模板写验证证据）→ CI `repository-quality` 通过 → 独立审查（干净上下文的子代理或另一个 Agent，按 [REVIEW](REVIEW.md)）→ 需用户审核/测试的 PR 先在 PR 分支[安装本机开发版](docs/dev-rules/development-workflow.md#dev-install-at-handoff)并在 PR 记录回执供用户先测 → 合并 → 拉取 `main` 后再同步本机开发版。push 与建 PR 长期授权。
-- **合并**：低风险 PR 审查通过后由 Agent 直接 squash 合并；碰到[高风险清单](docs/dev-rules/development-workflow.md#high-risk)的 PR 加 `risk:high` 标签，先在 PR 分支更新本机开发版并把回执写入 PR，等用户实机测试后审核合并。
+- **自己完成到底**：实现 → [快速门禁](docs/dev-rules/quality-gates.md#gate-tiers) `node scripts/quick-gate.mjs` → push → 建 PR（按 PR 模板写验证证据）→ CI `repository-quality` 通过 → 独立审查（干净上下文的子代理或另一个 Agent，按 [REVIEW](REVIEW.md)）→ 需用户审核/测试的 PR 先在 PR 分支[安装本机正式版](docs/dev-rules/development-workflow.md#local-install-at-handoff)并在 PR 记录回执供用户先测 → 合并 → 拉取 `main` 后再同步本机正式版。push 与建 PR 长期授权。
+- **合并**：低风险 PR 审查通过后由 Agent 直接 squash 合并；碰到[高风险清单](docs/dev-rules/development-workflow.md#high-risk)的 PR 加 `risk:high` 标签，先在 PR 分支更新本机正式版并把回执写入 PR，等用户实机测试后审核合并。
 - **需要用户时**：只有会改变产品范围、数据含义、授权范围或造成不可逆结果的决定，必须真人判断的人工检查，以及真实账号、密钥或外部服务配置，才建 `needs-user` issue（完整列表见[什么时候找用户](docs/dev-rules/development-workflow.md#user-actions)）；其余按推荐的可逆默认值继续做，并在 PR 里写明。
 - **收尾**：如实说明结果、验证证据（命令 / 结果 / 未运行项）、限制与一个首选下一步；新教训写进 [LESSONS](LESSONS.md)。
 
@@ -41,7 +41,7 @@
 - 不覆盖、不回退他人改动，不顺带扩大任务范围。先读受影响正本与实现再改动；需求编号、协议、迁移、界面与验收发生联动时在同一变更中同步。
 - 文档直接描述 MANGA 的目标、契约和验证要求；文件位置使用仓库相对路径，环境配置使用可移植变量，不记录个人机器的绝对位置。文档、代码注释与测试名只区分“已实现”和“待实现”，不带以前阶段的标签（[文档治理 8.3](docs/governance/documentation-policy.md#destaging)）。
 - 新模块使用[模块规格模板](docs/templates/module-spec.md)说明责任、数据、依赖、查询命令、上下文、停用、恢复和导出，只写到当前需要的深度。尚未定稿的库、运行时、主题或提供者不能被默认为已选定；可以按已授权范围做隔离原型，并记录证据。
-- 通道隔离：正式版 `MANGA` 与开发版 `MANGA Dev` 的安装、数据目录与凭据互不读写；自动化测试、门禁与安装演练只用合成样本、独立临时目录与测试安装身份（`MANGA Test` / `MANGA Dev Test`），不碰用户的真实资料与真实安装。
+- 本机只交付正式版 `MANGA`，每次桌面交付递增 `apps/desktop/package.json` 的补丁版本，用 `node scripts/stage.mjs install-local` 覆盖安装，核对版本与启动回执。自动化测试、门禁与安装演练只用合成样本、独立临时目录与 `MANGA Test`，与真实安装、资料和凭据隔离。
 - 安静有界验证：日常用快速门禁；发布前以及改到打包、安装、更新、签名或发布链路时跑整套 `node scripts/stage.mjs gate`（[两级门禁](docs/dev-rules/quality-gates.md#gate-tiers)）。测试、截图与烟测不弹窗、不抢焦点、不出声，只监听 `127.0.0.1`。缺命令或环境如实记 `not-run`，不靠删除断言或放宽需求制造通过。
 - 公开内容卫生：不提交密钥、令牌、`.env.local`、私人内容、实际数据库、带凭据日志、签名私钥、本机绝对路径、参考项目名或同级仓库名；push 前按[公开内容检查](docs/dev-rules/quality-gates.md#11-公开内容检查)核对待推送提交。
 - 远端：push 与建 PR 长期授权；合并按上面的规则；改远端设置、规则集、签名密钥、发布正式版与改写远端历史需要用户对具体动作授权。GitHub 请求串行、低频、有上限，不轮询，遇到限流立即停止（[GitHub 请求频率](docs/dev-rules/git-and-github.md#github-requests)）。

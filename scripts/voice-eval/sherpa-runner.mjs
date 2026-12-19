@@ -115,10 +115,8 @@ export function discoverModelSearchRoots() {
 
   const localAppData = process.env.LOCALAPPDATA;
   if (localAppData) {
-    for (const appFolder of ["manga", "manga-dev"]) {
-      const installedDir = path.join(localAppData, appFolder, "models", "asr");
-      if (fs.existsSync(installedDir)) roots.push(installedDir);
-    }
+    const installedDir = path.join(localAppData, "MANGA", "models", "asr");
+    if (fs.existsSync(installedDir)) roots.push(installedDir);
   }
   return roots;
 }

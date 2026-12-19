@@ -205,7 +205,7 @@ describe("bootstrap start guard rules (AT-165)", () => {
     const releaseResources = packagedResources("release", "0.1.3", false);
     const devResources = packagedResources("development", "0.1.3-dev.1", false);
     const releaseRoot = appRootOf({ channel: "release", testIdentity: false }, { LOCALAPPDATA: localAppData });
-    const devRoot = appRootOf({ channel: "development", testIdentity: false }, { LOCALAPPDATA: localAppData });
+    const devRoot = appRootOf({ channel: "development", testIdentity: false }, { LOCALAPPDATA: localAppData }, { cwd: localAppData });
     updatedTo(releaseRoot, "0.1.3");
     updatedTo(devRoot, "0.1.3-dev.1");
 
@@ -214,7 +214,7 @@ describe("bootstrap start guard rules (AT-165)", () => {
     expect(unpackaged).toEqual({ mode: "full", guarded: null, attemptFile: null, failOnPurpose: false });
 
     // Packaged `development` channel
-    const devStart = evaluateBootstrapStart({ packaged: true, resourcesPath: devResources, argv: ["manga-dev.exe"], env: { LOCALAPPDATA: localAppData } });
+    const devStart = evaluateBootstrapStart({ packaged: true, resourcesPath: devResources, argv: ["MANGA.exe"], env: { LOCALAPPDATA: localAppData } });
     expect(devStart).toEqual({ mode: "full", guarded: null, attemptFile: null, failOnPurpose: false });
     expect(fs.existsSync(path.join(guardPaths(devRoot).runtime, LAUNCH_HISTORY_FILE))).toBe(false);
 
@@ -309,9 +309,9 @@ describe("light open leaves before an install (AT-169)", () => {
     const env = { LOCALAPPDATA: path.join(os.tmpdir(), "local") };
     const release = appRootOf({ channel: "release", testIdentity: false }, env);
     const test = appRootOf({ channel: "release", testIdentity: true }, env);
-    expect(path.basename(release)).toBe("manga");
+    expect(path.basename(release)).toBe("MANGA");
     expect(path.basename(test)).toBe("manga-test");
-    expect(path.basename(appRootOf({ channel: "development", testIdentity: true }, env))).toBe("manga-dev-test");
+    expect(path.basename(appRootOf({ channel: "development", testIdentity: true }, env))).toBe("manga-test");
     expect(lightDirsOf(release).runtime).toBe(path.join(release, "light", "runtime"));
     expect(appRootOf({ channel: "release", testIdentity: false }, { ...env, MANGA_PROFILE_ROOT: path.join(os.tmpdir(), "p") })).toBe(path.resolve(os.tmpdir(), "p"));
     expect(channelInfoOf({ resourcesPath: scratch("res"), packaged: false, env: {} })).toEqual({ channel: "development", testIdentity: false });

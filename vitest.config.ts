@@ -31,8 +31,8 @@ const MEDIA_SERIAL_TESTS = [
 
 // Windows PowerShell/installer recovery tests (serialized so concurrent PowerShell/CIM probes do not time out under load).
 const UPDATE_SUBPROCESS_TESTS = [
-  "tests/update/install-dev-recovery.test.ts",
-  "tests/update/release-and-install-dev.test.ts",
+  "tests/update/install-local-recovery.test.ts",
+  "tests/update/release-and-install-local.test.ts",
   "tests/update/release-integrity.test.ts",
 ];
 

@@ -280,9 +280,9 @@ describe("light open's positions and windows (AT-167, AT-168, AT-170)", () => {
 
   it("finds the file after --manga-light and skips Chromium's own switches", () => {
     const file = path.resolve("第01话.mp4");
-    expect(fileArgument(["manga.exe", "--manga-light", file])).toBe(file);
-    expect(fileArgument(["manga.exe", "--manga-light", "--allow-file-access-from-files", file, "--manga-smoke"])).toBe(file);
-    expect(fileArgument(["manga.exe", "--manga-light"])).toBeNull();
-    expect(fileArgument(["manga.exe", file])).toBeNull();
+    expect(fileArgument(["MANGA.exe", "--manga-light", file])).toBe(file);
+    expect(fileArgument(["MANGA.exe", "--manga-light", "--allow-file-access-from-files", file, "--manga-smoke"])).toBe(file);
+    expect(fileArgument(["MANGA.exe", "--manga-light"])).toBeNull();
+    expect(fileArgument(["MANGA.exe", file])).toBeNull();
   });
 });

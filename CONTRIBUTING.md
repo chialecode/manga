@@ -21,7 +21,7 @@ MANGA 已有可运行的桌面应用与每周例行的正式版构建检查，�
 | `node scripts/quick-gate.mjs` | 日常快速门禁（约 5 分钟内）：`verify --skip-tests`、与改动相关的测试、点名的打包烟测阶段 |
 | `node scripts/verify.mjs` | 脚本语法、文档、公开内容、依赖方向、类型检查、全部 Vitest 及必要回归（`pre-push` 与 CI 共用） |
 | `node scripts/stage.mjs gate` | 整套门禁：测试、打包烟测、安装演练、性能基准与报告 |
-| `node scripts/stage.mjs package` / `install-dev` | 做出开发版安装包；在本机静默更新 `MANGA Dev` |
+| `node scripts/stage.mjs package` / `install-local` | 构建正式版安装包 / 将已验证的版本安装到当前用户的 MANGA |
 | `node scripts/check-docs.mjs` | 仅文档检查 |
 | `node scripts/check-publication.mjs` | 工作树与暂存内容的路径、凭据和私有文件检查 |
 

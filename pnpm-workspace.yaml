@@ -22,6 +22,8 @@ allowBuilds:
   ip-set: false
   node-datachannel: false
 overrides:
+  # GHSA-rfgr-cjwv-66j6: align the installer toolchain with the patched workspace version.
+  "semver@7": "7.8.6"
   "@electron/rebuild": "4.2.0"
   # Security fixes for transitive dependencies (dependency audit 2026-11-14).
   "undici@6": "6.29.1"

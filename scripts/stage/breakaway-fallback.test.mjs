@@ -5,7 +5,7 @@ import {
   WIN32_ERROR_ACCESS_DENIED,
   launchOutsideJob,
   runBreakawayLaunchWithFallback,
-} from "./install-dev.mjs";
+} from "./install-local.mjs";
 import { installerInclude } from "./installer-lib.mjs";
 
 test("P0-4: Job Object breakaway retries without CREATE_BREAKAWAY_FROM_JOB on ERROR_ACCESS_DENIED (5)", () => {
@@ -76,7 +76,7 @@ test("P0-4: PowerShell helper embeds exact ERROR_ACCESS_DENIED=5 breakaway fallb
 
   const seen = [];
   const started = launchOutsideJob(
-    "apps/manga-dev/manga-dev.exe",
+    "apps/manga/MANGA.exe",
     ["--background", "a \"b\""],
     { PATH: "sys/bin" },
     {
@@ -95,7 +95,7 @@ test("P0-4: PowerShell helper embeds exact ERROR_ACCESS_DENIED=5 breakaway fallb
 
   // Non-zero exit with terminal control sequences must be sanitized in diagnostics.
   assert.throws(
-    () => launchOutsideJob("apps/manga-dev.exe", [], {}, {
+    () => launchOutsideJob("apps/MANGA.exe", [], {}, {
       platform: "win32",
       execHelper: () => ({ status: 1, stdout: "", stderr: "boom \x1b[31mred\x07" }),
     }),
@@ -104,7 +104,7 @@ test("P0-4: PowerShell helper embeds exact ERROR_ACCESS_DENIED=5 breakaway fallb
 });
 
 test("P0-4: NSIS installer include clears sticky error flag (ClearErrors) after every macro/loop that sets errors", () => {
-  for (const channel of ["release", "development"]) {
+  for (const channel of ["release"]) {
     const includeText = installerInclude(channel);
     assert.ok(includeText.includes("ClearErrors"), `${channel} NSIS include must call ClearErrors`);
     // Every FileRead loop (if any) must clear EOF errors before returning.

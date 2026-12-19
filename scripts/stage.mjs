@@ -3,14 +3,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runStageReport, runStageTest } from "./stage/test.mjs";
 
-// node scripts/stage.mjs gate|test|bench|package|installer|install-dev|release|report
+// node scripts/stage.mjs gate|test|bench|package|installer|install-local|release|report
 // gate runs the whole gate in the order that fails soonest and skips a step whose result is still current (scripts/stage/gate.mjs).
 // The stage is "issue-driven" (A-138); the gate definition is scripts/stage/gate.json.
 // Output goes to dist/evidence-runs/<run>/ (run = STAGE_RUN or "current"); only the chosen final results are
 // copied to docs/evidence/gate/ by hand.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const [command, ...restArgs] = process.argv.slice(2);
-const usage = "usage: node scripts/stage.mjs gate|test|bench|package|installer|install-dev|release|report";
+const usage = "usage: node scripts/stage.mjs gate|test|bench|package|installer|install-local|release|report";
 if (!command) {
   console.error(usage);
   process.exit(2);
@@ -28,7 +28,7 @@ try {
   else if (command === "package") process.exitCode = script("package", restArgs);
   // A real installation and removal of both channels; run on its own, after package.
   else if (command === "installer") process.exitCode = script("installer", restArgs);
-  else if (command === "install-dev") process.exitCode = script("install-dev", restArgs);
+  else if (command === "install-local") process.exitCode = script("install-local", restArgs);
   else if (command === "release") process.exitCode = script("release", restArgs);
   else if (command === "report") process.exitCode = runStageReport();
   else {

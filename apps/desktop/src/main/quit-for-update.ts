@@ -9,7 +9,7 @@ import { clearRuntimeWindowState } from "./window-state.ts";
 
 /**
  * Coordinates `running-instance.json`, `--quit-for-update` handshakes, and background polling
- * for dev/release installer handoffs (`apps/desktop/src/main/index.ts`).
+ * for local installer handoffs (`apps/desktop/src/main/index.ts`).
  */
 
 export type QuitForUpdateController = {
@@ -32,7 +32,7 @@ export function signalQuitForUpdateAndExit(input: {
   const quitSignalFile = path.join(input.runtimeDir, "quit-for-update.json");
   try {
     fs.mkdirSync(input.runtimeDir, { recursive: true });
-    if (!fs.existsSync(quitSignalFile) && !process.env.MANGA_DEV_QUIT_REQUEST_ID) {
+    if (!fs.existsSync(quitSignalFile) && !process.env.MANGA_LOCAL_QUIT_REQUEST_ID) {
       fs.writeFileSync(
         quitSignalFile,
         `${JSON.stringify({ requestedAt: new Date().toISOString(), pid: process.pid, channel: input.channel, testIdentity: input.testIdentity })}\n`,
@@ -165,7 +165,7 @@ export function createQuitForUpdateController(input: {
         cancelled.signal.throwIfAborted();
         if (!requestStillCurrent()) throw new Error("update quit request withdrawn");
         writeUpdateRestartMarker(input.runtimeDir, {
-          reason: "dev-install",
+          reason: "local-install",
           windowOpen,
           fromVersion: input.version,
         });

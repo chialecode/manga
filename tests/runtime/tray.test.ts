@@ -219,14 +219,14 @@ describe("system tray icon & channel resolution", () => {
     });
 
     expect(devIcon).toBeDefined();
-    expect(path.basename(devIcon!)).toBe("icon-dev.ico");
+    expect(devIcon).toBe(releaseIcon);
     expect(fs.existsSync(devIcon!)).toBe(true);
 
     expect(releaseIcon).toBeDefined();
     expect(path.basename(releaseIcon!)).toBe("icon.ico");
     expect(fs.existsSync(releaseIcon!)).toBe(true);
 
-    expect(trayTooltipForChannel("development")).toBe("MANGA Dev");
+    expect(trayTooltipForChannel("development")).toBe("MANGA");
     expect(trayTooltipForChannel("release")).toBe("MANGA");
   });
 
@@ -246,7 +246,6 @@ describe("system tray icon & channel resolution", () => {
       }),
     ).toBe(installedIcon);
 
-    // Development installer writes icon-dev.ico to resources/icon.ico, or resources/icon-dev.ico when staged directly.
     expect(
       resolveAppIconPath({
         channel: "development",
@@ -265,7 +264,7 @@ describe("system tray icon & channel resolution", () => {
         resourcesPath: resourcesDir,
         baseDir: emptyBase,
       }),
-    ).toBe(explicitDevIcon);
+    ).toBe(installedIcon);
   });
 });
 
@@ -294,8 +293,8 @@ describe("the tray icon is always there; minimize is the taskbar's, the close bu
     expect(activeWindowTray()).toBe(tray);
     expect(tray.isActive()).toBe(true);
     expect(harness.instances).toHaveLength(1);
-    expect(path.basename(harness.instances[0]!.iconPath)).toBe("icon-dev.ico");
-    expect(harness.instances[0]!.tooltip).toBe("MANGA Dev");
+    expect(path.basename(harness.instances[0]!.iconPath)).toBe("icon.ico");
+    expect(harness.instances[0]!.tooltip).toBe("MANGA");
     expect(tray.snapshot().menuLabels).toEqual(["显示主窗口", "退出 MANGA"]);
 
     // Minimizing is the system's own: the window stays on the taskbar, and the icon is the same one.
@@ -410,7 +409,7 @@ describe("the tray icon is always there; minimize is the taskbar's, the close bu
     expect(tray.parkInTray()).toBe(true);
     expect(tray.parkInTray()).toBe(true);
     expect(harness.instances).toHaveLength(1);
-    expect(tray.snapshot()).toMatchObject({ active: true, tooltip: "MANGA Dev" });
+    expect(tray.snapshot()).toMatchObject({ active: true, tooltip: "MANGA" });
     expect(win.isVisible()).toBe(false);
     expect(win.skipTaskbar).toBe(true);
 
@@ -451,7 +450,7 @@ describe("single-instance restore and quit-for-update lifecycle", () => {
 
     let updateQuits = 0;
     const outcome = routeSecondInstance({
-      argv: ["manga.exe"],
+      argv: ["MANGA.exe"],
       onQuitForUpdate: () => { updateQuits += 1; },
       tray,
       window: win,
@@ -470,7 +469,7 @@ describe("single-instance restore and quit-for-update lifecycle", () => {
     win.hide();
     expect(win.isVisible()).toBe(false);
     const secondOutcome = routeSecondInstance({
-      argv: ["manga.exe"],
+      argv: ["MANGA.exe"],
       onQuitForUpdate: () => { updateQuits += 1; },
       tray,
       window: win,
@@ -488,7 +487,7 @@ describe("single-instance restore and quit-for-update lifecycle", () => {
 
     let updateQuits = 0;
     const bgOutcome = routeSecondInstance({
-      argv: ["manga-dev.exe", "--BACKGROUND"],
+      argv: ["MANGA.exe", "--BACKGROUND"],
       onQuitForUpdate: () => { updateQuits += 1; },
       tray,
       window: win,
@@ -499,7 +498,7 @@ describe("single-instance restore and quit-for-update lifecycle", () => {
     expect(win.isFocused()).toBe(false);
 
     const quittingOutcome = routeSecondInstance({
-      argv: ["manga-dev.exe"],
+      argv: ["MANGA.exe"],
       onQuitForUpdate: () => { updateQuits += 1; },
       quitting: true,
       tray,
@@ -530,7 +529,7 @@ describe("single-instance restore and quit-for-update lifecycle", () => {
 
     let quitHandled = false;
     const outcome = routeSecondInstance({
-      argv: ["manga-dev.exe", "--quit-for-update"],
+      argv: ["MANGA.exe", "--quit-for-update"],
       additionalData: { quitForUpdate: true },
       onQuitForUpdate: () => {
         quitHandled = true;

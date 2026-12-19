@@ -1,3 +1,4 @@
+import { BRAND, WINDOWS_EXE } from "../../packages/app-core/src/identity.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -132,9 +133,9 @@ export function readJson(dir, name) {
 export function packagedExecutable() {
   const outDir = process.env.MANGA_DESKTOP_PACKAGE_DIR ? path.resolve(repoRoot, process.env.MANGA_DESKTOP_PACKAGE_DIR) : path.join(repoRoot, "dist/desktop/packages");
   if (!fs.existsSync(outDir)) return undefined;
-  const built = fs.readdirSync(outDir).find((name) => name.startsWith("manga"));
+  const built = fs.readdirSync(outDir).find((name) => name.startsWith(BRAND + "-"));
   if (!built) return undefined;
-  const exe = path.join(outDir, built, process.platform === "win32" ? "manga.exe" : "manga");
+  const exe = path.join(outDir, built, process.platform === "win32" ? WINDOWS_EXE : BRAND);
   return fs.existsSync(exe) ? exe : undefined;
 }
 

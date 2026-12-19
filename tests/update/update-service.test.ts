@@ -464,7 +464,7 @@ describe("Release UpdateService, Ed25519 signature verification & publisherName 
       vault: new TestVault(),
       ffmpegTools: null,
       buildInfo: {
-        version: "0.1.2-dev.202611081200",
+        version: "0.1.2",
         channel: "development",
         commit: "c79f49a",
         builtAt: "2026-11-08T12:00:00.000Z",
@@ -492,7 +492,7 @@ describe("Release UpdateService, Ed25519 signature verification & publisherName 
     const checkRes = await app.call(actor, { commandId: "update.check", idempotencyKey: "k2", input: {} }, grant);
     expect(checkRes.status).toBe("error");
     expect(checkRes.error?.code).toBe("UPDATE_UNAVAILABLE");
-    expect(checkRes.error?.message).toContain("开发版由本机构建自动更新");
+    expect(checkRes.error?.message).toContain("源码运行时不检查联网更新");
 
     const restartRes = await app.call(actor, { commandId: "update.restartToUpdate", idempotencyKey: "k3", input: {} }, grant);
     expect(restartRes.status).toBe("error");

@@ -47,7 +47,7 @@ export type ErrorCode = (typeof ERROR_CODES)[number];
 
 export const UPDATE_ERROR_MESSAGES = {
   UPDATE_VERIFY_FAILED: "更新包校验失败，已保留当前版本",
-  UPDATE_UNAVAILABLE: "开发版由本机构建自动更新，不检查联网更新",
+  UPDATE_UNAVAILABLE: "源码运行时不检查联网更新",
   UPDATE_OFFLINE: "无法连接更新源，请检查网络后重试",
 } as const;
 

@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./identity": "./src/identity.ts",
     "./light": "./src/light/index.ts",
     "./pdf-text-map": "./src/domain/pdf-text-map.ts"
   },

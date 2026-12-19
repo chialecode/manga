@@ -18,7 +18,7 @@ const config = loadGate();
 const evidence = runDir();
 const startedAt = new Date();
 const steps = [];
-// The gate does not update the local development install: the agent runs `stage install-dev` whenever the next step is the person's manual check (development-workflow), not on every package or gate run.
+// The gate does not update the local installation: the agent runs `stage install-local` whenever the next step is the person's manual check (development-workflow), not on every package or gate run.
 const node = (args) => spawnSync(process.execPath, args, { cwd: root, stdio: "inherit" }).status ?? 1;
 const record = (name, outcome, ms = 0) => {
   steps.push({ name, outcome, seconds: Math.round(ms / 1000) });
@@ -49,20 +49,20 @@ const run = (name, args, { results } = {}) => {
 };
 
 /**
- * The person's own MANGA places that no step may write to: the launcher pointers of the installed release and development builds, and the
+ * The person's own MANGA places that no step may write to: the launcher pointers of the installed release, and the
  * test-identity folders, which belong in each step's temporary LOCALAPPDATA only. A step that opens the product with just a profile root and the
  * real LOCALAPPDATA writes there, and the installed application then opens a temporary library (A-06). Compared at the end of the gate.
  */
 const realPlaces = () => {
   const local = process.env.LOCALAPPDATA ?? path.join(os.homedir(), "AppData", "Local");
   const temp = path.resolve(os.tmpdir()).toLowerCase();
-  const leaked = ["manga", "manga-dev"].filter((name) => {
+  const leaked = ["MANGA"].filter((name) => {
     try {
       const root = JSON.parse(fs.readFileSync(path.join(local, name, "launcher", "pointer.json"), "utf8")).profileRoot;
       return typeof root === "string" && path.resolve(root).toLowerCase().startsWith(temp);
     } catch { return false; }
   }).map((name) => `${name} pointer leads to a temporary folder`);
-  const folders = ["manga-test", "manga-dev-test"].filter((name) => fs.existsSync(path.join(local, name))).map((name) => `${name} folder`);
+  const folders = ["manga-test"].filter((name) => fs.existsSync(path.join(local, name))).map((name) => `${name} folder`);
   return [...leaked, ...folders];
 };
 const realPlacesAtStart = realPlaces();

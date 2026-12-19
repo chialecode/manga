@@ -119,9 +119,9 @@ describe("Section 6 UI: About MANGA, Settings › Update, Top-Bar Ready Banner &
     installHost({
       facets: FACETS,
       channel: "development",
-      appVersion: "0.1.4-dev.202611081530",
+      appVersion: "0.1.4",
       buildInfo: {
-        version: "0.1.4-dev.202611081530",
+        version: "0.1.4",
         channel: "development",
         commit: "d00d777",
         builtAt: "2026-11-08T15:30:00.000Z",
@@ -133,8 +133,8 @@ describe("Section 6 UI: About MANGA, Settings › Update, Top-Bar Ready Banner &
     fireEvent.click(screen.getByTestId("nav-settings"));
     fireEvent.click(await screen.findByTestId("settings-nav-update"));
 
-    expect((await screen.findByTestId("update-current-version")).textContent).toBe("0.1.4-dev.202611081530");
-    expect(screen.getByTestId("update-current-channel").textContent).toBe("开发版");
+    expect((await screen.findByTestId("update-current-version")).textContent).toBe("0.1.4");
+    expect(screen.getByTestId("update-current-channel").textContent).toBe("源码运行");
     expect(screen.getByTestId("update-dev-mode")).toBeTruthy();
     expect(screen.queryByTestId("update-check-now")).toBeNull();
   });
@@ -221,7 +221,7 @@ describe("Section 6 UI: About MANGA, Settings › Update, Top-Bar Ready Banner &
     installHost({
       facets: FACETS,
       channel: "development",
-      appVersion: "0.1.2-dev.202611081530",
+      appVersion: "0.1.2",
     });
     render(<App />);
     fireEvent.click(await screen.findByTestId("nav-settings"));
@@ -229,7 +229,7 @@ describe("Section 6 UI: About MANGA, Settings › Update, Top-Bar Ready Banner &
     fireEvent.click(screen.getByTestId("settings-nav-update"));
     await screen.findByTestId("settings-page-update");
 
-    expect(screen.getByTestId("update-dev-mode").textContent).toBe("开发版：由本机构建自动更新");
+    expect(screen.getByTestId("update-dev-mode").textContent).toBe("源码运行时不检查联网更新");
     expect(screen.queryByTestId("update-check-now")).toBeNull();
   });
 

@@ -7,6 +7,7 @@ import { desktopPackageDir } from "../../scripts/desktop-paths.ts";
 import { stageBundledAssets } from "../../scripts/desktop-assets.ts";
 import { stageBundledPlugins } from "../../scripts/desktop-plugins.ts";
 import { createBuildInfo, writeBuildInfo } from "@manga/app-core";
+import { BRAND } from "@manga/app-core/identity";
 
 const desktopRoot = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(desktopRoot, "../..");
@@ -68,8 +69,7 @@ function stageUnpackedSpeechRuntime(resourcesDir: string): void {
   }
 }
 
-/** `MANGA_BUILD_CHANNEL=release` makes a release; anything else a development build. */
-export const buildChannel = (): "release" | "development" => (process.env.MANGA_BUILD_CHANNEL === "release" ? "release" : "development");
+const packageVersion = process.env.MANGA_BUILD_VERSION || JSON.parse(readFileSync(path.join(desktopRoot, "package.json"), "utf8")).version;
 
 export default {
   outDir: desktopPackageDir,
@@ -78,14 +78,15 @@ export default {
       // Native files, the worker bundles, and the whole canvas and sherpa-onnx packages (utilityProcess loads sherpa-onnx-node + sherpa-onnx-win-x64 outside app.asar).
       unpack: "{**/{.**,**}/**/{*.node,*.dll,icudtl.dat,parse-worker.cjs,vad-worker.cjs,asr-host.cjs},**/node_modules/@napi-rs/**,**/node_modules/sherpa-onnx-node/**,**/node_modules/sherpa-onnx-win-x64/**}",
     },
-    name: "manga",
-    executableName: "manga",
+    name: BRAND,
+    appVersion: packageVersion,
+    executableName: BRAND,
     icon: path.join(desktopRoot, "assets/icon"),
     appCopyright: "Copyright © 2026 MANGA",
     win32metadata: {
       CompanyName: "MANGA",
       FileDescription: "二次元阅读观看、记录与辅助创作工作台",
-      ProductName: "MANGA",
+      ProductName: BRAND,
     },
     // The Electron zip is checked against the checksums the installed electron package carries, not a SHASUMS256.txt fetched from GitHub on every
     // package: a GitHub error (a 504 once ended a gate run) no longer fails a build whose zip is already in the cache.
@@ -118,9 +119,8 @@ export default {
         stageBundledAssets(resources, { rendererDir: path.join(desktopRoot, ".vite/renderer/main_window"), buildDir: path.join(desktopRoot, ".vite/build") });
         // The plugins that come with the application are signed with the first party's key at this point; without the key the package is not made.
         await stageBundledPlugins(resources);
-        // The channel and build metadata are part of the package: a package from the repository is a development build unless the release is asked for.
-        const channel = buildChannel();
-        const buildInfo = createBuildInfo({ channel, cwd: repoRoot });
+        const channel = "release";
+        const buildInfo = createBuildInfo({ channel, version: packageVersion, cwd: repoRoot });
         writeFileSync(path.join(resources, "channel.json"), `${JSON.stringify({ channel })}\n`);
         writeBuildInfo(resources, buildInfo);
         writeFileSync(path.join(resources, "build-provenance.json"), `${JSON.stringify({ ...(await provenancePromise), commit: buildInfo.commit })}\n`);

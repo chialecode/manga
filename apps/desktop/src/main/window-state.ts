@@ -2,8 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 
 /**
- * The record the running app keeps about its main window, read by `stage install-dev` (A-139): it waits while the person can
- * see a window and installs at once while MANGA Dev is in the tray. The record only adds the main window to what Windows reports
+ * The record the running app keeps about its main window, read by `stage install-local` (A-139): it waits while the person can
+ * see a window and installs at once while MANGA is in the tray. The record only adds the main window to what Windows reports
  * (it is right even where the installer cannot see the person's desktop); any other window on screen, such as the pill of a
  * recording, still counts.
  */

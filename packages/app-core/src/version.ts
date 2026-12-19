@@ -6,9 +6,7 @@ import {
   BUILD_SCHEMA_VERSION,
   BuildInfoSchema,
   VERSION_LINE,
-  computeDevVersion,
   computeNextReleaseVersion,
-  formatUtcBuildTimestamp,
   type BuildInfo,
   type Channel,
 } from "@manga/contracts";
@@ -18,9 +16,7 @@ export {
   BUILD_SCHEMA_VERSION,
   BuildInfoSchema,
   VERSION_LINE,
-  computeDevVersion,
   computeNextReleaseVersion,
-  formatUtcBuildTimestamp,
   type BuildInfo,
 };
 
@@ -64,19 +60,16 @@ export function readGitShortCommit(cwd: string = process.cwd()): string {
 /**
  * Resolve the build version for `channel`:
  * - Uses `options.version` or `MANGA_BUILD_VERSION` when explicitly provided.
- * - For `release`, returns `computeNextReleaseVersion(tags)`.
- * - For `development` (and `test`), returns `computeDevVersion(tags, date)`.
+ * - Otherwise returns `computeNextReleaseVersion(tags)`.
  */
 export function resolveBuildVersion(
-  channel: Channel,
+  _channel: Channel,
   options: { version?: string; cwd?: string; tags?: Iterable<string>; date?: Date } = {},
 ): string {
   const explicit = options.version?.trim() || process.env.MANGA_BUILD_VERSION?.trim();
   if (explicit) return explicit;
   const tags = options.tags ?? readGitTags(options.cwd);
-  return channel === "release"
-    ? computeNextReleaseVersion(tags)
-    : computeDevVersion(tags, options.date ?? new Date());
+  return computeNextReleaseVersion(tags);
 }
 
 /** Create a validated `BuildInfo` object for packaging or installer staging. */
@@ -115,9 +108,9 @@ export function writeBuildInfo(resourcesDir: string, info: BuildInfo): BuildInfo
 }
 
 /** Read `build.json` from `MANGA_BUILD_JSON` or `path.join(resourcesDir, "build.json")` if it exists and is valid. */
-export function readBuildInfoIfPresent(resourcesDir?: string): BuildInfo | null {
+export function readBuildInfoIfPresent(resourcesDir?: string, { useEnvironment = true } = {}): BuildInfo | null {
   const candidates = [
-    process.env.MANGA_BUILD_JSON?.trim(),
+    useEnvironment ? process.env.MANGA_BUILD_JSON?.trim() : undefined,
     resourcesDir ? path.join(resourcesDir, BUILD_JSON_NAME) : undefined,
   ].filter((item): item is string => Boolean(item));
   for (const file of candidates) {

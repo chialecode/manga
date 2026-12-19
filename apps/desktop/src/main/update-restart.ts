@@ -12,7 +12,7 @@ export type LaunchArgs = {
   background: boolean;
 };
 
-export type UpdateRestartReason = "update" | "dev-install";
+export type UpdateRestartReason = "update" | "local-install";
 
 export type UpdateRestartMarker = {
   reason: UpdateRestartReason;
@@ -50,7 +50,7 @@ function markerPath(runtimeDir: string): string {
   return path.join(runtimeDir, UPDATE_RESTART_MARKER_FILE);
 }
 
-/** Atomically writes the bounded-TTL restart marker before exiting for an update or dev reinstall. */
+/** Atomically writes the bounded-TTL restart marker before exiting for an update or local reinstall. */
 export function writeUpdateRestartMarker(
   runtimeDir: string,
   input: {
@@ -98,7 +98,7 @@ export function clearUpdateRestartMarker(runtimeDir: string): void {
 function parseMarker(raw: unknown): UpdateRestartMarker | null {
   if (!raw || typeof raw !== "object") return null;
   const record = raw as Record<string, unknown>;
-  if (record.reason !== "update" && record.reason !== "dev-install") return null;
+  if (record.reason !== "update" && record.reason !== "local-install") return null;
   if (typeof record.windowOpen !== "boolean") return null;
   if (typeof record.at !== "string" || !record.at.trim()) return null;
   const fromVersion = typeof record.fromVersion === "string" && record.fromVersion.trim()
@@ -135,8 +135,8 @@ export function consumeUpdateRestartMarker(runtimeDir: string): UpdateRestartMar
  * - Default: open window unless `--background` was passed.
  * - Valid restart marker (`0 <= now - at <= ttlMs`):
  *   - `reason === "update"` restores `marker.windowOpen` (open -> open window; tray -> stay in tray).
- *   - `reason === "dev-install"` with `--background` always stays tray-only, even if the window was open.
- *   - `reason === "dev-install"` without `--background` restores `marker.windowOpen`.
+ *   - `reason === "local-install"` with `--background` always stays tray-only, even if the window was open.
+ *   - `reason === "local-install"` without `--background` restores `marker.windowOpen`.
  * - Expired, future-dated, or missing marker falls back to `!args.background`.
  */
 export function decideStartupWindow(input: {
@@ -158,7 +158,7 @@ export function decideStartupWindow(input: {
     if (Number.isFinite(atMs) && ageMs >= 0 && ageMs <= ttlMs) {
       consumedValidMarker = true;
       restartReason = marker.reason;
-      if (marker.reason !== "dev-install" || !input.args.background) {
+      if (marker.reason !== "local-install" || !input.args.background) {
         openWindow = marker.windowOpen;
       }
     }

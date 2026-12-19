@@ -41,6 +41,35 @@ export type CommitInput = {
 
 type SqliteDb = InstanceType<typeof Database>;
 
+/**
+ * Writes an atomic backup snapshot of the database (including committed WAL pages) with `agent_requests` (A-83)
+ * and `dictation_history` (VOICE-16 / H1) stripped and vacuumed before renaming into place.
+ * `VACUUM INTO` writes the snapshot page by page, so a large library is never held in memory whole.
+ */
+export function copyDatabaseForBackup(sqlite: SqliteDb, backupPath: string): void {
+  const partial = `${backupPath}.partial`;
+  fs.rmSync(partial, { force: true });
+  sqlite.prepare("VACUUM INTO ?").run(partial);
+  const copy = new Database(partial);
+  try {
+    let stripped = false;
+    if (copy.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='agent_requests'").get()) {
+      copy.exec("DELETE FROM agent_requests");
+      stripped = true;
+    }
+    if (copy.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='dictation_history'").get()) {
+      copy.exec("DELETE FROM dictation_history");
+      stripped = true;
+    }
+    if (stripped) {
+      copy.exec("VACUUM");
+    }
+  } finally {
+    copy.close();
+  }
+  fs.renameSync(partial, backupPath);
+}
+
 export class DrizzleStore {
   readonly sqlite: SqliteDb;
   readonly db: BetterSQLite3Database<typeof schema>;
@@ -195,33 +224,8 @@ export class DrizzleStore {
     } catch { /* kept as it is */ }
   }
 
-  /**
-   * Writes an atomic backup snapshot of the database (including committed WAL pages) with `agent_requests` (A-83)
-   * and `dictation_history` (VOICE-16 / H1) stripped and vacuumed before renaming into place.
-   * `VACUUM INTO` writes the snapshot page by page, so a large library is never held in memory whole.
-   */
   copyForBackup(backupPath: string): void {
-    const partial = `${backupPath}.partial`;
-    fs.rmSync(partial, { force: true });
-    this.sqlite.prepare("VACUUM INTO ?").run(partial);
-    const copy = new Database(partial);
-    try {
-      let stripped = false;
-      if (copy.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='agent_requests'").get()) {
-        copy.exec("DELETE FROM agent_requests");
-        stripped = true;
-      }
-      if (copy.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='dictation_history'").get()) {
-        copy.exec("DELETE FROM dictation_history");
-        stripped = true;
-      }
-      if (stripped) {
-        copy.exec("VACUUM");
-      }
-    } finally {
-      copy.close();
-    }
-    fs.renameSync(partial, backupPath);
+    copyDatabaseForBackup(this.sqlite, backupPath);
   }
 
   /** The application-managed library path row (`managed = 1`); created the first time something is kept for the user. */

@@ -504,7 +504,7 @@ export async function runWindowWalkSmoke(input: { appService: MangaProductApp; g
       if (!snap.iconPath || !fs.existsSync(snap.iconPath) || !snap.iconPath.endsWith(".ico")) {
         trayProblems.push(`the tray icon did not resolve to an .ico file (${String(snap.iconPath)})`);
       }
-      if (snap.tooltip !== "MANGA" && snap.tooltip !== "MANGA Dev") {
+      if (snap.tooltip !== "MANGA") {
         trayProblems.push(`unexpected tray tooltip (${snap.tooltip})`);
       }
       if (snap.menuLabels[0] !== "显示主窗口" || snap.menuLabels[1] !== "退出 MANGA") {

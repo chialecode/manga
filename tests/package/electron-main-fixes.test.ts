@@ -26,7 +26,7 @@ import { createNetFetch, type NetLike } from "../../apps/desktop/src/main/net-fe
 import { createWindowTray, type TrayLike, type TrayWindowLike } from "../../apps/desktop/src/main/tray.ts";
 import { createOpenTracker, createSecondInstanceQueue } from "../../apps/desktop/src/main/light/open-queue.ts";
 import { pruneStaleUpdateHelperFiles } from "../../apps/desktop/src/main/detached-installer.ts";
-import { runInstallDev } from "../../scripts/stage/install-dev.mjs";
+import { runInstallLocal } from "../../scripts/stage/install-local.mjs";
 
 const tempDirs: string[] = [];
 function makeTemp(prefix = "manga-elec-fix-"): string {
@@ -314,7 +314,7 @@ describe("light open queue and async open superseding", () => {
   });
 });
 
-describe("detached update helper pruning and install-dev lock recovery", () => {
+describe("detached update helper pruning and install-local lock recovery", () => {
   it("removes stale update-install helper files while preserving last-installed metadata", () => {
     const dir = makeTemp();
     fs.writeFileSync(path.join(dir, "update-install_1111.json"), "{}");
@@ -326,7 +326,7 @@ describe("detached update helper pruning and install-dev lock recovery", () => {
     expect(fs.readdirSync(dir)).toEqual(["last-installed.json"]);
   });
 
-  it("runInstallDev recovers from a corrupt install-dev.lock file", async () => {
+  it("runInstallLocal recovers from a corrupt install-local.lock file", async () => {
     const home = makeTemp("manga-lock-recover-");
     const places = {
       programs: path.join(home, "Programs"),
@@ -335,19 +335,19 @@ describe("detached update helper pruning and install-dev lock recovery", () => {
       downloads: path.join(home, "downloads"),
     };
     for (const dir of Object.values(places)) fs.mkdirSync(dir, { recursive: true });
-    const installDir = path.join(places.programs, "manga-dev-test");
+    const installDir = path.join(places.programs, "manga-test");
     fs.mkdirSync(path.join(installDir, "resources"), { recursive: true });
-    fs.writeFileSync(path.join(installDir, "manga-dev-test.exe"), "stub");
+    fs.writeFileSync(path.join(installDir, "manga-test.exe"), "stub");
     const writeBuild = (version: string) => fs.writeFileSync(
       path.join(installDir, "resources", "build.json"),
-      JSON.stringify({ version, channel: "development", commit: "1111111", builtAt: "2026-11-20T00:00:00Z", schemaVersion: 14 }),
+      JSON.stringify({ version, channel: "release", commit: "1111111", builtAt: "2026-11-20T00:00:00Z", schemaVersion: 14 }),
     );
-    writeBuild("0.1.2-dev.202611200001");
-    const installerPath = path.join(home, "manga-dev-test-setup.exe");
+    writeBuild("0.1.1");
+    const installerPath = path.join(home, "manga-test-setup.exe");
     fs.writeFileSync(installerPath, "installer-stub");
-    const runtimeDir = path.join(places.local, "manga-dev-test", "runtime");
+    const runtimeDir = path.join(places.local, "manga-test", "runtime");
     fs.mkdirSync(runtimeDir, { recursive: true });
-    fs.writeFileSync(path.join(runtimeDir, "install-dev.lock"), "{corrupt-json");
+    fs.writeFileSync(path.join(runtimeDir, "install-local.lock"), "{corrupt-json");
 
     const snapshotOptions = {
       registryEntries: [],
@@ -358,13 +358,13 @@ describe("detached update helper pruning and install-dev lock recovery", () => {
       registry: () => null,
     };
     let ran = 0;
-    const outcome = await runInstallDev({
-      env: { ...process.env, MANGA_DEV_AUTO_INSTALL: "1", CI: "", GITHUB_ACTIONS: "" },
+    const outcome = await runInstallLocal({
+      env: { ...process.env, MANGA_LOCAL_AUTO_INSTALL: "1", CI: "", GITHUB_ACTIONS: "" },
       testIdentity: true,
       places,
       installDir,
       installerPath,
-      newVersion: "0.1.2-dev.202611200002",
+      newVersion: "0.1.2",
       evidenceDir: null,
       registryEntries: [],
       runningProcessesFn: () => [],
@@ -372,13 +372,13 @@ describe("detached update helper pruning and install-dev lock recovery", () => {
       snapshotOptions,
       spawnInstallerFn: async () => {
         ran += 1;
-        writeBuild("0.1.2-dev.202611200002");
+        writeBuild("0.1.2");
         return { status: 0 };
       },
     });
     expect(outcome.status).toBe("passed");
     expect(outcome.installed).toBe(true);
     expect(ran).toBe(1);
-    expect(fs.existsSync(path.join(runtimeDir, "install-dev.lock"))).toBe(false);
+    expect(fs.existsSync(path.join(runtimeDir, "install-local.lock"))).toBe(false);
   });
 });

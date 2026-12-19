@@ -95,12 +95,12 @@ describe("P1-3: .manga-portable 4-tier path resolution", () => {
     fs.mkdirSync(portableDir, { recursive: true });
     fs.writeFileSync(path.join(portableDir, PORTABLE_MARKER_FILE), "", "utf8");
 
-    const channel = { channel: "development" as const, testIdentity: false };
+    const channel = { channel: "release" as const, testIdentity: false };
     const env: NodeJS.ProcessEnv = { LOCALAPPDATA: localAppData };
 
     // Tier 1 beats Tier 2, Tier 3, Tier 4
     const tier1 = resolveLaunchLayout({
-      channel: "development",
+      channel: "release",
       profileRoot: explicit,
       portableSearchDir: portableDir,
       sourceSandboxRoot: sandbox,
@@ -113,7 +113,7 @@ describe("P1-3: .manga-portable 4-tier path resolution", () => {
 
     // Tier 2 beats Tier 3 and Tier 4
     const tier2 = resolveLaunchLayout({
-      channel: "development",
+      channel: "release",
       portableSearchDir: portableDir,
       sourceSandboxRoot: sandbox,
       localAppDataDir: localAppData,
@@ -127,7 +127,7 @@ describe("P1-3: .manga-portable 4-tier path resolution", () => {
     const noMarkerDir = path.join(root, "no-marker");
     fs.mkdirSync(noMarkerDir, { recursive: true });
     const tier3 = resolveLaunchLayout({
-      channel: "development",
+      channel: "release",
       packaged: false,
       portableSearchDir: noMarkerDir,
       sourceSandboxRoot: sandbox,
@@ -141,19 +141,19 @@ describe("P1-3: .manga-portable 4-tier path resolution", () => {
 
     // Unpackaged MANGA_ISOLATED=1 uses <cwd>/.manga-isolated; packaged ignores it and falls back to Tier 4.
     expect(appRootOf(channel, { ...env, MANGA_ISOLATED: "1" }, { packaged: false, cwd: root })).toBe(path.join(root, ".manga-isolated"));
-    expect(appRootOf(channel, { ...env, MANGA_ISOLATED: "1" }, { packaged: true, cwd: root })).toBe(path.join(localAppData, "manga-dev"));
+    expect(appRootOf(channel, { ...env, MANGA_ISOLATED: "1" }, { packaged: true, cwd: root })).toBe(path.join(localAppData, "MANGA"));
 
     // Tier 4 system channel default
     const tier4 = resolveLaunchLayout({
-      channel: "development",
+      channel: "release",
       packaged: false,
       portableSearchDir: noMarkerDir,
       localAppDataDir: localAppData,
       documentsDir,
       downloadsDir,
     });
-    expect(tier4.defaultRoot).toBe(path.join(localAppData, "manga-dev"));
-    expect(tier4.filesRoot).toBe(path.join(documentsDir, "manga-dev"));
+    expect(tier4.defaultRoot).toBe(path.join(localAppData, "MANGA"));
+    expect(tier4.filesRoot).toBe(path.join(documentsDir, "MANGA"));
   });
 
   it("rejects directory and symlink/junction .manga-portable markers and symlinked portable directories", () => {

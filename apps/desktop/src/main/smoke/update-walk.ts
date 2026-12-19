@@ -9,7 +9,6 @@ import {
   type MangaProductApp,
   buildBlockMap,
   checkAppUpdateConfig,
-  computeDevVersion,
   computeNextReleaseVersion,
   formatLatestYaml,
   rawPublicKey,
@@ -200,14 +199,12 @@ export async function runUpdateSmoke(input: {
       const problems: string[] = [];
       const detail: Record<string, unknown> = {};
       try {
-        // Verify version computation rules (no tags -> 0.1.1, non-contiguous tags -> highest + 1, dev version format).
+        // Verify version computation rules (no tags -> 0.1.1, non-contiguous tags -> highest + 1).
         const computedFirst = computeNextReleaseVersion([]);
         const computedNext = computeNextReleaseVersion(["v0.1.1", "v0.1.3"]);
-        const computedDev = computeDevVersion(["v0.1.3"], new Date("2026-11-08T15:30:00Z"));
-        detail.computed = { computedFirst, computedNext, computedDev };
+        detail.computed = { computedFirst, computedNext };
         if (computedFirst !== "0.1.1") problems.push(`expected 0.1.1 with no tags, got ${computedFirst}`);
         if (computedNext !== "0.1.4") problems.push(`expected 0.1.4 after v0.1.3, got ${computedNext}`);
-        if (computedDev !== "0.1.4-dev.202611081530") problems.push(`unexpected dev version: ${computedDev}`);
 
         // 1A. Release mode (`0.1.1`, `channel: "release"`)
         await switchBuildState(appService, view, {
@@ -261,8 +258,8 @@ export async function runUpdateSmoke(input: {
           problems.push("release copied version text invalid or contained local path");
         }
 
-        // 1B. Development mode (`0.1.2-dev.202611081530`, `channel: "development"`)
-        const devVersionStr = "0.1.2-dev.202611081530";
+        // 1B. Development mode (`0.1.2`, `channel: "development"`)
+        const devVersionStr = "0.1.2";
         await switchBuildState(appService, view, {
           version: devVersionStr,
           channel: "development",
@@ -279,13 +276,13 @@ export async function runUpdateSmoke(input: {
         await leaveSettings(view);
 
         detail.development = { openedDevUpdatePage, ...devFacts, copiedLength: devCopied.length, hasLocalPath: devHasLocalPath };
-        if (!openedDevUpdatePage || devFacts.version !== devVersionStr || devFacts.channel !== "开发版") {
+        if (!openedDevUpdatePage || devFacts.version !== devVersionStr || devFacts.channel !== "源码运行") {
           problems.push(`development version facts mismatch: ${JSON.stringify(devFacts)}`);
         }
-        if (devFacts.devMode !== "开发版：由本机构建自动更新" || devFacts.checkBtn) {
+        if (devFacts.devMode !== "源码运行时不检查联网更新" || devFacts.checkBtn) {
           problems.push("development Settings › Update page did not show dev-mode notice or showed check button");
         }
-        if (!devCopied.includes(devVersionStr) || !devCopied.includes("开发版") || devHasLocalPath) {
+        if (!devCopied.includes(devVersionStr) || !devCopied.includes("源码运行") || devHasLocalPath) {
           problems.push("development copied version text invalid or contained local path");
         }
       } catch (error) {

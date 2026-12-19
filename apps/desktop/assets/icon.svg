@@ -1,5 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 1024 1024" fill="none">
-  <!-- MANGA: a white "M" on dark gray. Letter height (250-780), stroke (110), corner radius (28) and square match the other channel's icon; icon-dev.svg adds the "DEV" badge. -->
-  <rect x="48" y="48" width="928" height="928" rx="200" fill="#3C4043" />
-  <path d="M232 278A28 28 0 0 1 260 250H342L512 527L682 250H764A28 28 0 0 1 792 278V752A28 28 0 0 1 764 780H710A28 28 0 0 1 682 752V453L548 672H476L342 453V752A28 28 0 0 1 314 780H260A28 28 0 0 1 232 752Z" fill="#FFFFFF" />
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="porcelain" x2="0.74" y2="1">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#FFF5F8"/>
+    </linearGradient>
+    <linearGradient id="rose" x2="0.45" y2="1">
+      <stop stop-color="#FF86AB"/>
+      <stop offset="1" stop-color="#EC508B"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="500" height="500" rx="124" fill="url(#porcelain)" stroke="#F2E0E7" stroke-width="3"/>
+  <path fill="url(#rose)" stroke="url(#rose)" stroke-width="4" d="
+    M74 351C69 279 81 177 105 137C129 97 175 136 205 158
+    C220 169 228 162 256 162S292 169 307 158
+    C337 136 383 97 407 137C431 177 443 279 438 351
+    A20 20 0 0 1 398 349C402 280 393 212 379 172
+    C374 158 365 165 338 186C305 212 291 202 256 202
+    S207 212 174 186C147 165 138 158 133 172
+    C119 212 110 280 114 349A20 20 0 0 1 74 351Z"/>
+  <g fill="#ED558C">
+    <rect x="167" y="261" width="44" height="70" rx="22"/>
+    <rect x="301" y="261" width="44" height="70" rx="22"/>
+  </g>
 </svg>

@@ -1,24 +1,63 @@
+import { normalizeBrandDirectory } from "../../packages/app-core/src/identity.ts";
+import Database from "better-sqlite3";
+import { copyDatabaseForBackup } from "../../packages/storage-drizzle/src/store.ts";
+import { retainInstaller } from "../../packages/app-core/src/update/service.ts";
+import { authoritativeRoot, followPointer, PORTABLE_MARKER_FILE } from "../../packages/app-core/src/locations.ts";
+import { sha512File, writeFileAtomic } from "../../packages/app-core/src/shared/utils.ts";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { desktopOutput, devBuildRecord, latestDesktopPackage } from "../desktop-paths.ts";
+import { desktopOutput, localBuildRecord, latestDesktopPackage } from "../desktop-paths.ts";
 import {
-  CHANNEL_INSTALL,
-  TEST_CHANNEL_INSTALL,
   compareRealInstallations,
   installMeta,
   snapshotRealInstallations,
 } from "./installer-lib.mjs";
 import { currentStage, loadGate, packagedFingerprintKeys, repoRoot, runDir, stageFingerprints } from "./lib.mjs";
-import { readBuildInfoIfPresent, readGitShortCommit } from "./version-lib.mjs";
+import { readBuildInfoIfPresent, readGitShortCommit, verifyReleaseInstaller } from "./version-lib.mjs";
 import { isProcessAlive, readUninstallRegistryEntries } from "./win-process.mjs";
 import { askLightToQuit, LIGHT_QUIT_WAIT_MS } from "../../apps/desktop/src/main/light-runtime.ts";
 import { sanitizeTerminalJson, sanitizeTerminalText } from "../terminal-sanitize.mjs";
 
 export { isProcessAlive };
+
+function desktopVersion() {
+  return JSON.parse(fs.readFileSync(path.join(repoRoot, "apps/desktop/package.json"), "utf8")).version;
+}
+
+// A detached updater can still be installing after the old application has left.
+function helperActive(directory, pattern) {
+  if (!fs.existsSync(directory)) return false;
+  return fs.readdirSync(directory).some((name) => {
+    if (!pattern.test(name)) return false;
+    try {
+      return isProcessAlive(JSON.parse(fs.readFileSync(path.join(directory, name), "utf8")).helperPid);
+    } catch { return true; }
+  });
+}
+
+function backupLibrary(database, backups, version) {
+  if (!fs.existsSync(database)) return null;
+  fs.mkdirSync(backups, { recursive: true });
+  const file = path.join(backups, "manga.sqlite.preupdate-v" + version + ".sqlite");
+  const source = new Database(database, { readonly: true });
+  try { copyDatabaseForBackup(source, file); } finally { source.close(); }
+  return file;
+}
+
+export function cacheInstalledPackage(updater, installerPath, version, sha512Hex) {
+  fs.mkdirSync(updater, { recursive: true });
+  const cached = path.join(updater, "installer.exe");
+  const part = cached + ".part";
+  fs.copyFileSync(installerPath, part);
+  if (sha512File(part, "hex") !== sha512Hex) throw new Error("local installer changed during caching");
+  fs.renameSync(part, cached);
+  fs.rmSync(path.join(updater, "current.blockmap"), { force: true });
+  writeFileAtomic(path.join(updater, "installer.json"), JSON.stringify({ version, sha512Hex }));
+}
 
 /** Win32 `ERROR_ACCESS_DENIED` returned by `CreateProcessW` when a restricted Job Object forbids `CREATE_BREAKAWAY_FROM_JOB`. */
 export const WIN32_ERROR_ACCESS_DENIED = 5;
@@ -208,7 +247,7 @@ export function launchOutsideJob(exe, args, env, { viaDesktopShell = false, exec
       });
   const parsed = (() => { try { return JSON.parse(String(result.stdout ?? "").trim()); } catch { return null; } })();
   if (result.status !== 0 || !Number.isInteger(parsed?.pid)) {
-    throw new Error(`could not start the development app (${sanitizeTerminalText(String(result.stderr ?? "").trim().split("\n")[0] || `exit ${String(result.status)}`, { preserveNewlines: false })})`);
+    throw new Error(`could not start the release app (${sanitizeTerminalText(String(result.stderr ?? "").trim().split("\n")[0] || `exit ${String(result.status)}`, { preserveNewlines: false })})`);
   }
   if (parsed.viaShell === true) {
     const resolved = resolveDesktopShellLaunch(parsed);
@@ -248,25 +287,28 @@ export function sameApplicationArchive(installedResources, packagedResources) {
 }
 
 /**
- * The development installer made from the current inputs: the one the last full package run made (`latest-package.json`), or else the one
- * `install-dev` built for itself (`dev-build.json`, see `buildDevInstaller`). Answers the file, its hash and the record it was found in.
+ * The release installer made from the current inputs: the one the last full package run made (`latest-package.json`), or else the one
+ * `install-local` built for itself (`local-build.json`, see `buildLocalInstaller`). Answers the file, its hash and the record it was found in.
  */
-export function findDefaultDevInstaller({ testIdentity = false, fingerprints, latestFile = latestDesktopPackage, devFile = devBuildRecord, desktopRoot = desktopOutput, workspaceRoot = repoRoot } = {}) {
-  for (const recordFile of [latestFile, devFile]) {
+export function findDefaultLocalInstaller({ testIdentity = false, fingerprints, expectedVersion, commit, latestFile = latestDesktopPackage, localFile = localBuildRecord, desktopRoot = desktopOutput, workspaceRoot = repoRoot } = {}) {
+  for (const recordFile of [latestFile, localFile]) {
     if (!recordFile) continue;
-    const found = devInstallerIn(recordFile, { testIdentity, fingerprints, desktopRoot, workspaceRoot });
+    const found = installerIn(recordFile, { testIdentity, fingerprints, expectedVersion, commit, desktopRoot, workspaceRoot });
     if (found) return { ...found, recordFile };
   }
   return null;
 }
 
-function devInstallerIn(latestFile, { testIdentity, fingerprints, desktopRoot, workspaceRoot }) {
-  const suffix = testIdentity ? "development-test" : "development";
+function installerIn(latestFile, { testIdentity, fingerprints, expectedVersion, commit, desktopRoot, workspaceRoot }) {
+  const suffix = testIdentity ? "release-test" : "release";
   const outDir = path.join(desktopRoot, "installer", `out-${suffix}`);
   try {
     const latest = JSON.parse(fs.readFileSync(latestFile, "utf8"));
     const installer = latest.installer;
-    if (installer?.channel !== "development" || packagedFingerprintKeys().some((key) => !/^[0-9a-f]{64}$/.test(latest[key] ?? "") || latest[key] !== fingerprints?.[key])) return null;
+    if (!/^[0-9a-f]{64}$/.test(latest.appDigest ?? "")) return null;
+    if (expectedVersion && installer?.version !== expectedVersion) return null;
+    if (commit && installer?.commit !== commit) return null;
+    if (installer?.channel !== "release" || packagedFingerprintKeys().some((key) => !/^[0-9a-f]{64}$/.test(latest[key] ?? "") || latest[key] !== fingerprints?.[key])) return null;
     const file = path.resolve(workspaceRoot, installer.output);
     if (path.dirname(file).toLowerCase() !== path.resolve(outDir).toLowerCase() || !/^[0-9a-f]{64}$/.test(installer.sha256)
       || installer.version !== inferInstallerVersion(file) || !fs.lstatSync(file).isFile() || fs.statSync(file).size !== installer.bytes || installer.bytes <= 0) return null;
@@ -274,11 +316,11 @@ function devInstallerIn(latestFile, { testIdentity, fingerprints, desktopRoot, w
   } catch { return null; }
 }
 
-function runningDevProcesses(executable) {
+function runningProcesses(executable) {
   if (process.platform !== "win32") return [];
-  const script = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $target = [IO.Path]::GetFullPath($env:MANGA_DEV_EXECUTABLE); @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and [IO.Path]::GetFullPath($_.ExecutablePath) -eq $target -and $_.CommandLine -notmatch '(?:^|\\s)--type=' } | ForEach-Object { [int]$_.ProcessId }) | ConvertTo-Json -Compress";
-  const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { env: { ...process.env, MANGA_DEV_EXECUTABLE: executable }, encoding: "utf8", windowsHide: true, timeout: 20_000 });
-  if (result.status !== 0) throw new Error("unable to inspect the installed development process");
+  const script = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $target = [IO.Path]::GetFullPath($env:MANGA_LOCAL_EXECUTABLE); @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and [IO.Path]::GetFullPath($_.ExecutablePath) -eq $target -and $_.CommandLine -notmatch '(?:^|\\s)--type=' } | ForEach-Object { [int]$_.ProcessId }) | ConvertTo-Json -Compress";
+  const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { env: { ...process.env, MANGA_LOCAL_EXECUTABLE: executable }, encoding: "utf8", windowsHide: true, timeout: 20_000 });
+  if (result.status !== 0) throw new Error("unable to inspect the installed release process");
   const text = result.stdout.trim();
   if (!text) return [];
   const parsed = JSON.parse(text);
@@ -288,47 +330,13 @@ function runningDevProcesses(executable) {
 function inferInstallerVersion(installerPath) {
   if (!installerPath) return null;
   const base = path.basename(installerPath);
-  const match = /^manga(?:-dev)?(?:-test)?-setup-(.+)\.exe$/i.exec(base);
+  const match = /^manga(?:-test)?-setup-(.+)\.exe$/i.exec(base);
   return match ? match[1] : null;
 }
 
-function snapshotIsolatedRelease(places) {
-  if (!places) return null;
-  const meta = TEST_CHANNEL_INSTALL.release;
-  const installDir = path.join(places.programs, meta.dirName);
-  const exePath = path.join(installDir, `${meta.executableName}.exe`);
-  const exeStat = fs.existsSync(exePath) ? fs.statSync(exePath) : null;
-  const buildInfo = readBuildInfoIfPresent(path.join(installDir, "resources"));
-  const dataSqlite = path.join(places.local, meta.dirName, "data", "manga.sqlite");
-  const sqliteStat = fs.existsSync(dataSqlite) ? fs.statSync(dataSqlite) : null;
-  const running = readRunningInstance(path.join(places.local, meta.dirName, "runtime"));
-  const runningPid = Number.isInteger(running?.pid) ? running.pid : null;
-  return {
-    exePresent: Boolean(exeStat),
-    exeBytes: exeStat ? exeStat.size : null,
-    exeMtimeMs: exeStat ? Math.trunc(exeStat.mtimeMs) : null,
-    version: buildInfo?.version ?? null,
-    sqlitePresent: Boolean(sqliteStat),
-    sqliteBytes: sqliteStat ? sqliteStat.size : null,
-    runningPid,
-    runningAlive: runningPid ? isProcessAlive(runningPid) : false,
-  };
-}
-
-function compareIsolatedRelease(before, after) {
-  if (!before && !after) return { ok: true, changes: [] };
-  const changes = [];
-  for (const key of ["exePresent", "exeBytes", "exeMtimeMs", "version", "sqlitePresent", "sqliteBytes", "runningPid", "runningAlive"]) {
-    if (before?.[key] !== after?.[key]) {
-      changes.push(`isolated release ${key}: ${JSON.stringify(before?.[key])} -> ${JSON.stringify(after?.[key])}`);
-    }
-  }
-  return { ok: changes.length === 0, changes };
-}
-
 /**
- * The installation folder as `install-dev.json` records it. The receipt is published evidence, so it never holds a machine path: a folder under
- * the Programs folder is written from there (`%LOCALAPPDATA%\Programs\manga-dev`, or `<programs>\...` for the gate's own folders), any
+ * The installation folder as `install-local.json` records it. The receipt is published evidence, so it never holds a machine path: a folder under
+ * the Programs folder is written from there (`%LOCALAPPDATA%\Programs\MANGA`, or `<programs>\...` for the gate's own folders), any
  * other folder by its name only.
  */
 export function receiptLocation(dir, programsRoot, programsLabel) {
@@ -337,7 +345,7 @@ export function receiptLocation(dir, programsRoot, programsLabel) {
   return `...\\${path.basename(dir)}`;
 }
 
-/** How `install-dev` waits while MANGA Dev shows a window (A-139): a check every 2 seconds, up to 10 minutes, then this build is skipped. */
+/** How `install-local` waits while MANGA shows a window (A-139): a check every 2 seconds, up to 10 minutes, then this build is skipped. */
 export const WINDOW_POLL_MS = 2_000;
 export const WINDOW_WAIT_MS = 10 * 60_000;
 
@@ -355,7 +363,7 @@ export function readRuntimeWindowState(runtimeDir) {
 }
 
 /**
- * Whether the person can see a window of MANGA Dev, from its processes (`{ pid, hasWindow }`: Windows' main window of the process, the
+ * Whether the person can see a window of MANGA, from its processes (`{ pid, hasWindow }`: Windows' main window of the process, the
  * first visible top-level window without an owner) and the running app's own record of its main window. Any process with a main window
  * counts: the main window, a light player, or the recording pill of a recording that goes on while the main window is in the tray (an
  * install would stop it). The record can only add a window: a live process that says its main window is shown counts even where this
@@ -368,11 +376,11 @@ export function windowOpenFrom(processes, record) {
 }
 
 /** The processes running `executable` (full path) and whether Windows reports a main window for each. */
-function devWindowProcesses(executable) {
+function installedWindowProcesses(executable) {
   if (process.platform !== "win32") return [];
-  const script = "$target = [IO.Path]::GetFullPath($env:MANGA_DEV_EXECUTABLE); $name = [IO.Path]::GetFileNameWithoutExtension($target); @(Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object { $_.Path -and [string]::Equals([IO.Path]::GetFullPath($_.Path), $target, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { [pscustomobject]@{ pid = [int]$_.Id; hasWindow = ($_.MainWindowHandle -ne [IntPtr]::Zero) } }) | ConvertTo-Json -Compress";
-  const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { env: { ...process.env, MANGA_DEV_EXECUTABLE: executable }, encoding: "utf8", windowsHide: true, timeout: 20_000 });
-  if (result.status !== 0) throw new Error("unable to inspect the development app's windows");
+  const script = "$target = [IO.Path]::GetFullPath($env:MANGA_LOCAL_EXECUTABLE); $name = [IO.Path]::GetFileNameWithoutExtension($target); @(Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object { $_.Path -and [string]::Equals([IO.Path]::GetFullPath($_.Path), $target, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { [pscustomobject]@{ pid = [int]$_.Id; hasWindow = ($_.MainWindowHandle -ne [IntPtr]::Zero) } }) | ConvertTo-Json -Compress";
+  const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { env: { ...process.env, MANGA_LOCAL_EXECUTABLE: executable }, encoding: "utf8", windowsHide: true, timeout: 20_000 });
+  if (result.status !== 0) throw new Error("unable to inspect the release app's windows");
   const text = String(result.stdout ?? "").trim();
   if (!text) return [];
   const parsed = JSON.parse(text);
@@ -383,8 +391,8 @@ function devWindowProcesses(executable) {
  * Whether a process of `executable` (full path) shows a window the person can see (A-139): minimized counts, hidden to the tray does
  * not. The running app's record in `runtimeDir` decides for the app itself (`windowOpenFrom`).
  */
-export function devWindowOpen(executable, { runtimeDir } = {}) {
-  return windowOpenFrom(devWindowProcesses(executable), runtimeDir ? readRuntimeWindowState(runtimeDir) : null);
+export function installedWindowOpen(executable, { runtimeDir } = {}) {
+  return windowOpenFrom(installedWindowProcesses(executable), runtimeDir ? readRuntimeWindowState(runtimeDir) : null);
 }
 
 /** Read the current Git branch name in `cwd`, or null when unavailable or on a detached HEAD. */
@@ -404,33 +412,27 @@ export function readGitBranch(cwd = repoRoot) {
 }
 
 /**
- * Automatic local update of the `development` channel (`node scripts/stage.mjs install-dev`, AT-158, A-139, A-140).
- *
- * Rules:
- * - Works on both PR branches (before asking the user to review/merge a PR) and `main` (to keep `main` synced after merge).
- * - Skips when `MANGA_DEV_AUTO_INSTALL=0` or on CI (`CI=true` / `GITHUB_ACTIONS=true`).
- * - Only touches the `development` channel (`MANGA Dev`, or `MANGA Dev Test` when `testIdentity: true`), found by its uninstall entry
- *   `app.desktop.<identity>`; never installs, closes, or modifies the `release` channel (`MANGA` / `MANGA Test`).
- * - Not installed yet: installs it the first time too, silently into the default folder (`%LOCALAPPDATA%\Programs\manga-dev`).
- * - A window of the installed development app the person can see (minimized included, hidden to the tray not): waits for it, checking every
+ * Automatic local update of the `release` channel (`node scripts/stage.mjs install-local`, AT-158, A-139, A-140).
+ * - Not installed yet: installs it the first time too, silently into the default folder (`%LOCALAPPDATA%\Programs\MANGA`).
+ * - A window of the installed release app the person can see (minimized included, hidden to the tray not): waits for it, checking every
  *   2 seconds for up to 10 minutes, then skips this build (`reason: "window_open"`, not a failure).
  * - Running (in the tray, or after its window closed): requests graceful save-and-exit via `--quit-for-update` and waits up to `quitTimeoutMs`
  *   (default 30s). If it does not exit within `quitTimeoutMs`, aborts without force-killing (`taskkill` is never used).
- * - Silently installs the new development installer (`/S`) into the installation directory, verifies the installed version, and then starts
- *   the development app in the tray (`--background`) whether it was running or not, outside this command's job object when the job allows it
- *   (A-135: the person keeps the development build running). `background: false` (the default for the test identity the gate's rehearsals use)
+ * - Silently installs the new release installer (`/S`) into the installation directory, verifies the installed version, and then starts
+ *   the release app in the tray (`--background`) whether it was running or not, outside this command's job object when the job allows it
+ *   (A-135: the person keeps the release build running). `background: false` (the default for the test identity the gate's rehearsals use)
  *   keeps the older rule: reopen it only if it was running, with the caller's arguments.
- * - Writes `install-dev.json` with the camelCase fields the author's desktop apps share (`identity`, `installed`, `skipped`, `reason`, `error`,
+ * - Writes `install-local.json` with the camelCase fields the author's desktop apps share (`identity`, `installed`, `skipped`, `reason`, `error`,
  *   `guidance`, `firstInstall`, `oldVersion`, `newVersion`, `installLocation`, `wasRunning`, `windowOpen`, `deferred`, `deferMs`, `quitMs`,
  *   `relaunched`, `background`, `inJob`, `elapsedMs`, `at`) and MANGA's own (`status`, the stage and its fingerprints, `channel`,
  *   `productName`, `testIdentity`, `branch`, `commit`, `viaShell`, `releaseUntouched`, `releaseChanges`, `draftPreserved`, `recoveryVersion`). `reason` is a code.
  */
-export async function runInstallDev(options = {}) {
+export async function runInstallLocal(options = {}) {
   const startedMs = Date.now();
   const startedAt = new Date(startedMs).toISOString();
   const env = options.env ?? process.env;
   const testIdentity = options.testIdentity === true;
-  const meta = installMeta("development", { testIdentity });
+  const meta = installMeta("release", { testIdentity });
   const places = options.places ?? null;
   const quitTimeoutMs = options.quitTimeoutMs ?? 30_000;
   const relaunchReadyTimeoutMs = options.relaunchReadyTimeoutMs ?? 30_000;
@@ -454,13 +456,11 @@ export async function runInstallDev(options = {}) {
     return { branch: branch || null, commit };
   })();
 
-  const realBefore = snapshotRealInstallations({
-    channels: ["release"],
-    ...(options.snapshotOptions ?? {}),
-  });
-  const isolatedReleaseBefore = snapshotIsolatedRelease(places);
+  const realBefore = testIdentity ? snapshotRealInstallations(options.snapshotOptions) : null;
 
-  const defaultInstaller = options.installerPath ? null : findDefaultDevInstaller({ testIdentity, fingerprints });
+  const defaultInstaller = options.installerPath ? null : findDefaultLocalInstaller({
+    testIdentity, fingerprints, expectedVersion: desktopVersion(), commit: gitMeta.commit,
+  });
   const installerPath = options.installerPath ?? defaultInstaller?.file;
   const expectedSha256 = options.expectedSha256 ?? defaultInstaller?.sha256;
   const expectedNewVersion = options.newVersion ?? inferInstallerVersion(installerPath) ?? null;
@@ -469,26 +469,22 @@ export async function runInstallDev(options = {}) {
   const facts = { firstInstall: false, oldVersion: null, installLocation: null, wasRunning: false, windowOpen: false, deferred: false, deferMs: 0, quitMs: 0 };
 
   const finalize = (payload, extraMemory = {}) => {
-    const realAfter = snapshotRealInstallations({
-      channels: ["release"],
-      ...(options.snapshotOptions ?? {}),
-    });
-    const isolatedReleaseAfter = snapshotIsolatedRelease(places);
-    const realDiff = compareRealInstallations(realBefore, realAfter, { channels: ["release"] });
-    const isolatedDiff = compareIsolatedRelease(isolatedReleaseBefore, isolatedReleaseAfter);
-    const releaseUntouched = realDiff.ok && isolatedDiff.ok;
-    const releaseChanges = [...realDiff.changes, ...isolatedDiff.changes];
+    const releaseChanges = realBefore
+      ? compareRealInstallations(realBefore, snapshotRealInstallations(options.snapshotOptions)).changes
+      : [];
+    const releaseUntouched = releaseChanges.length === 0;
     const status = releaseUntouched ? payload.status : "failed";
 
     const record = {
-      identity: meta.dirName,
-      installed: Boolean(payload.installed),
+      identity: meta.identity,
+      installed: Boolean(payload.installed ?? facts.installed),
       skipped: status === "skipped",
       reason: releaseUntouched ? payload.reason ?? null : "release_changed",
       error: releaseUntouched ? payload.error ?? null : [payload.error, `the release channel changed: ${releaseChanges.join("; ")}`].filter(Boolean).join("; "),
       guidance: payload.guidance ?? null,
       firstInstall: facts.firstInstall,
       oldVersion: facts.oldVersion,
+      installedCommit: facts.installedCommit ?? null,
       newVersion: payload.newVersion ?? expectedNewVersion ?? null,
       installLocation: facts.installLocation,
       wasRunning: Boolean(payload.wasRunning ?? facts.wasRunning),
@@ -505,20 +501,20 @@ export async function runInstallDev(options = {}) {
       status,
       stage,
       ...fingerprints,
-      channel: "development",
+      channel: "release",
       productName: meta.productName,
       testIdentity,
       ...(gitMeta?.branch ? { branch: gitMeta.branch } : {}),
       ...(gitMeta?.commit ? { commit: gitMeta.commit } : {}),
       ...(payload.viaShell !== undefined ? { viaShell: Boolean(payload.viaShell) } : {}),
-      releaseUntouched,
+      ...(testIdentity ? { releaseUntouched } : {}),
       ...(releaseChanges.length > 0 ? { releaseChanges } : {}),
       ...(payload.draftPreserved !== undefined ? { draftPreserved: payload.draftPreserved } : {}),
       ...(payload.recoveryVersion ? { recoveryVersion: payload.recoveryVersion } : {}),
     };
 
     const outPath = options.outputFile
-      ?? (options.evidenceDir === null ? null : path.join(options.evidenceDir ?? runDir(), "install-dev.json"));
+      ?? (options.evidenceDir === null ? null : path.join(options.evidenceDir ?? runDir(), "install-local.json"));
     if (outPath) {
       fs.mkdirSync(path.dirname(outPath), { recursive: true });
       fs.writeFileSync(outPath, `${JSON.stringify(record, null, 2)}\n`, "utf8");
@@ -526,15 +522,15 @@ export async function runInstallDev(options = {}) {
     return { ...record, ...extraMemory };
   };
 
-  if (options.autoInstall === false || env.MANGA_DEV_AUTO_INSTALL === "0") {
-    return finalize({ status: "skipped", reason: "disabled", guidance: "MANGA_DEV_AUTO_INSTALL=0: the development build is not installed automatically" });
+  if (options.autoInstall === false || env.MANGA_LOCAL_AUTO_INSTALL === "0") {
+    return finalize({ status: "skipped", reason: "disabled", guidance: "MANGA_LOCAL_AUTO_INSTALL=0: the release build is not installed automatically" });
   }
 
   if (options.ci === true || env.CI === "true" || env.GITHUB_ACTIONS === "true") {
     return finalize({ status: "skipped", reason: "ci", guidance: "CI environment: nothing is installed on this machine" });
   }
 
-  // The development channel's own uninstall entry, keyed by the app's identity (A-139); without one (or without its executable) this is the
+  // The release channel's own uninstall entry, keyed by the app's identity (A-139); without one (or without its executable) this is the
   // first installation, into the default folder.
   let entries;
   try {
@@ -545,60 +541,110 @@ export async function runInstallDev(options = {}) {
   const entry = entries.find((item) => item.Key === meta.uninstallKey) ?? null;
   const localAppData = places?.local ?? env.LOCALAPPDATA ?? path.join(os.homedir(), "AppData", "Local");
   const defaultInstallDir = path.join(places?.programs ?? path.join(localAppData, "Programs"), meta.dirName);
-  const candidateInstallDir = options.installDir || entry?.InstallLocation || defaultInstallDir;
-  const installedDevExe = path.join(candidateInstallDir, `${meta.executableName}.exe`);
+  const requestedDir = options.installDir || entry?.InstallLocation || defaultInstallDir;
+  const candidateInstallDir = path.relative(defaultInstallDir, requestedDir) === "" ? defaultInstallDir : requestedDir;
+  const installedExe = path.join(candidateInstallDir, `${meta.executableName}.exe`);
   facts.installLocation = receiptLocation(candidateInstallDir, path.dirname(defaultInstallDir), places?.programs ? "<programs>" : "%LOCALAPPDATA%\\Programs");
-  // A development build installed without its identity's entry (an older installer's GUID entry, or a folder without one) is not a first
+  // A release build installed without its identity's entry (an older installer's GUID entry, or a folder without one) is not a first
   // installation: installing over it would leave two entries in Apps & Features. It is reported; A-139 keeps no compatibility code for it.
-  if (!testIdentity && !entry && (fs.existsSync(installedDevExe) || entries.some((item) => item.DisplayName === meta.productName))) {
+  if (!testIdentity && !entry && (fs.existsSync(installedExe) || entries.some((item) => item.DisplayName === meta.productName))) {
     return finalize({
       status: "failed",
       reason: "legacy_install",
       error: `${meta.productName} is installed without the uninstall entry ${meta.uninstallKey}; nothing was installed`,
-      guidance: `uninstall ${meta.productName} in Settings > Apps (its data is kept), then run \`node scripts/stage.mjs install-dev\` again`,
+      guidance: `uninstall ${meta.productName} in Settings > Apps (its data is kept), then run \`node scripts/stage.mjs install-local\` again`,
     });
   }
-  const isInstalled = fs.existsSync(installedDevExe) && (testIdentity ? Boolean(entry || options.installDir || places?.programs) : Boolean(entry));
+  const isInstalled = fs.existsSync(installedExe) && (testIdentity ? Boolean(entry || options.installDir || places?.programs) : Boolean(entry));
   facts.firstInstall = !isInstalled;
 
-  const beforeBuild = isInstalled ? readBuildInfoIfPresent(path.join(candidateInstallDir, "resources")) : null;
+  const resources = path.join(candidateInstallDir, "resources");
+  const actualInstall = !options.spawnInstallerFn;
+  const installedBuild = () => {
+    if (actualInstall) {
+      try {
+        const identity = JSON.parse(fs.readFileSync(path.join(resources, "channel.json"), "utf8"));
+        if (identity.channel !== "release" || Boolean(identity.testIdentity) !== testIdentity) return null;
+      } catch { return null; }
+    }
+    return readBuildInfoIfPresent(resources, { useEnvironment: false });
+  };
+  const beforeBuild = isInstalled ? installedBuild() : null;
   const previousVersion = isInstalled ? beforeBuild?.version ?? (entry?.DisplayVersion || null) : null;
   facts.oldVersion = previousVersion;
-  if (isInstalled && beforeBuild?.channel !== "development") {
-    return finalize({ status: "failed", reason: "metadata_invalid", error: "installed development build metadata is missing or belongs to another channel" });
+  facts.installedCommit = beforeBuild?.commit;
+  if (isInstalled && beforeBuild?.channel !== "release") {
+    return finalize({ status: "failed", reason: "metadata_invalid", error: "installed release build metadata is missing or belongs to another channel" });
   }
   if (!installerPath || !fs.existsSync(installerPath)) {
-    return finalize({ status: "failed", reason: "installer_missing", error: "current development installer is missing or stale and could not be built" });
+    return finalize({ status: "failed", reason: "installer_missing", error: "current release installer is missing or stale and could not be built" });
   }
-  const devPattern = /^0\.1\.(\d+)-dev\.(\d{12})$/;
-  const previousParts = devPattern.exec(previousVersion ?? "");
-  const nextParts = devPattern.exec(expectedNewVersion ?? "");
-  if (!nextParts || (previousParts && (Number(nextParts[1]) < Number(previousParts[1]) || (nextParts[1] === previousParts[1] && nextParts[2] < previousParts[2])))) {
-    return finalize({ status: "failed", reason: "version_invalid", error: "development installer version is invalid or older than the installed version" });
+  const releasePattern = /^0\.1\.(0|[1-9]\d*)$/;
+  const previous = releasePattern.exec(previousVersion ?? "");
+  const next = releasePattern.exec(expectedNewVersion ?? "");
+  if (!next || (isInstalled && (!previous || Number(next[1]) < Number(previous[1])))) {
+    return finalize({ status: "failed", reason: "version_invalid", error: "release installer version is invalid or older than the installed version" });
   }
   // The installed build is already this one (same version and the same application archive as the packaged directory the installer was made
-  // from): nothing to install, and the running development app is not asked to quit for nothing. The packaged directory is known for the installer
-  // install-dev finds itself (the latest package); a caller that names another installer names its directory too, or nothing is skipped.
+  // from): nothing to install, and the running release app is not asked to quit for nothing. The packaged directory is known for the installer
+  // install-local finds itself (the latest package); a caller that names another installer names its directory too, or nothing is skipped.
   const packagedAppDir = options.packagedAppDir !== undefined ? options.packagedAppDir : options.installerPath ? null : defaultPackagedAppDir(defaultInstaller?.recordFile);
-  if (isInstalled && previousVersion === expectedNewVersion && packagedAppDir && sameApplicationArchive(path.join(candidateInstallDir, "resources"), path.join(packagedAppDir, "resources"))) {
+  const packagedResources = packagedAppDir && path.join(packagedAppDir, "resources");
+  const sameManifest = () => fs.existsSync(path.join(resources, "assets.manifest.json")) && fs.readFileSync(path.join(resources, "assets.manifest.json"))
+    .equals(fs.readFileSync(path.join(packagedResources, "assets.manifest.json")));
+  if (isInstalled && previousVersion === expectedNewVersion && packagedResources && sameApplicationArchive(resources, packagedResources)
+    && (!defaultInstaller || (beforeBuild.commit === gitMeta.commit && sameManifest()))) {
     return finalize({ status: "skipped", reason: "already_installed", guidance: "this build is already installed" });
   }
   const installerHash = () => createHash("sha256").update(fs.readFileSync(installerPath)).digest("hex");
   if (expectedSha256 && installerHash() !== expectedSha256) {
-    return finalize({ status: "failed", reason: "installer_changed", error: "development installer changed after packaging" });
+    return finalize({ status: "failed", reason: "installer_changed", error: "release installer changed after packaging" });
   }
 
-  const devRuntimeDir = path.join(localAppData, meta.dirName, "runtime");
+  const verifySignature = () => verifyReleaseInstaller({ installerPath, expectedVersion: expectedNewVersion }).ok;
+  if (actualInstall && !testIdentity && !verifySignature()) {
+    return finalize({ status: "failed", reason: "signature_invalid", error: "local installer signature invalid" });
+  }
+  const appRoot = path.join(localAppData, meta.dirName);
+  const pointerFile = path.join(appRoot, "launcher", "pointer.json");
+  const pointer = followPointer(pointerFile);
+  const profile = pointer?.profileRoot ? authoritativeRoot(pointer.profileRoot).root : appRoot;
+  const partition = (name) => pointer?.partitions?.[name] ?? path.join(profile, name);
+  const runtimeDir = partition("runtime");
+  const updater = path.join(partition("cache"), "updater");
+  const guardCache = path.join(appRoot, "cache", "updater");
+  // NSIS removes the old installation tree on upgrade, including untracked files.
+  const containsData = () => {
+    if ([PORTABLE_MARKER_FILE, "data"].some((name) => fs.existsSync(path.join(candidateInstallDir, name)))) return true;
+    const latest = followPointer(pointerFile);
+    const locations = [appRoot, profile, latest?.profileRoot, ...Object.values(latest?.partitions ?? {})];
+    const insideInstall = (dir, location) => {
+      const relative = path.relative(dir, location);
+      return !path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path.sep);
+    };
+    return locations.some((location) => location && (insideInstall(candidateInstallDir, location)
+      || (fs.existsSync(candidateInstallDir) && fs.existsSync(location) && insideInstall(fs.realpathSync(candidateInstallDir), fs.realpathSync(location)))));
+  };
+  const dataConflict = () => finalize({ status: "aborted", reason: "data_in_install_dir",
+    guidance: "安装目录中有便携标记或资料。请将资料迁到程序目录外，确认已退出便携模式后再安装。" });
+  if (containsData()) return dataConflict();
+  const changed = () => {
+    if (helperActive(updater, /^update-install_.*\.ready$/) || helperActive(path.join(appRoot, "runtime"), /^rollback_.*\.ready\.json$/)) return true;
+    if (fs.existsSync(installedExe) !== isInstalled) return true;
+    const current = installedBuild();
+    return current?.version !== beforeBuild?.version || current?.channel !== beforeBuild?.channel || current?.commit !== beforeBuild?.commit;
+  };
+  const conflict = () => finalize({ status: "aborted", reason: "installation_changed", error: "another update changed the installation or is still running" });
 
-  // A window the person can see means they are using MANGA Dev: wait for it to close or go to the tray, then go on (A-139).
+  // A window the person can see means they are using MANGA: wait for it to close or go to the tray, then go on (A-139).
   // In the tray or not running, it is installed at once.
   if (isInstalled) {
-    const isWindowOpen = options.isWindowOpenFn ?? devWindowOpen;
+    const isWindowOpen = options.isWindowOpenFn ?? installedWindowOpen;
     const deferStart = Date.now();
     for (;;) {
       let open;
       try {
-        open = isWindowOpen(installedDevExe, { runtimeDir: devRuntimeDir });
+        open = isWindowOpen(installedExe, { runtimeDir });
       } catch {
         return finalize({ status: "failed", reason: "window_check_failed", error: `could not check whether ${meta.productName} shows a window; nothing was installed` });
       }
@@ -611,7 +657,7 @@ export async function runInstallDev(options = {}) {
         return finalize({
           status: "skipped",
           reason: "window_open",
-          guidance: `${meta.productName} kept a window open for ${Math.round(windowWaitMs / 1000)} s, so this build was not installed; close the window (or hide it to the tray) and run \`node scripts/stage.mjs install-dev\` again`,
+          guidance: `${meta.productName} kept a window open for ${Math.round(windowWaitMs / 1000)} s, so this build was not installed; close the window (or hide it to the tray) and run \`node scripts/stage.mjs install-local\` again`,
         });
       }
       await sleep(Math.min(windowPollMs, windowWaitMs - waited));
@@ -619,6 +665,7 @@ export async function runInstallDev(options = {}) {
     if (facts.deferred) facts.deferMs = Date.now() - deferStart;
   }
 
+  if (changed()) return conflict();
   const targetEnv = {
     ...env,
     ...(places?.local ? { LOCALAPPDATA: places.local } : {}),
@@ -639,30 +686,30 @@ export async function runInstallDev(options = {}) {
     return finalize({ status: "aborted", reason: "light_open", error: "请先关闭轻量播放窗口 (light open did not leave within 10s; nothing was installed)" });
   }
 
-  const runningInstance = readRunningInstance(devRuntimeDir);
+  const runningInstance = readRunningInstance(runtimeDir);
   const runningPid = options.runningPid ?? (Number.isInteger(runningInstance?.pid) ? runningInstance.pid : null);
   const checkAlive = options.isProcessAliveFn ?? isProcessAlive;
   const wasRunning = Boolean(runningPid && checkAlive(runningPid));
   facts.wasRunning = wasRunning;
 
-  if (!options.runningPid && wasRunning && (!runningInstance?.execPath || runningInstance.channel !== "development" || Boolean(runningInstance.testIdentity) !== testIdentity || path.resolve(runningInstance.execPath).toLowerCase() !== path.resolve(installedDevExe).toLowerCase())) {
-    return finalize({ status: "aborted", reason: "foreign_instance", error: "running instance does not belong to the installed development executable" });
+  if (!options.runningPid && wasRunning && (!runningInstance?.execPath || runningInstance.channel !== "release" || Boolean(runningInstance.testIdentity) !== testIdentity || path.resolve(runningInstance.execPath).toLowerCase() !== path.resolve(installedExe).toLowerCase())) {
+    return finalize({ status: "aborted", reason: "foreign_instance", error: "running instance does not belong to the installed release executable" });
   }
-  if (!options.runningPid && !wasRunning && (options.runningProcessesFn ?? runningDevProcesses)(installedDevExe).length > 0) {
-    return finalize({ status: "aborted", wasRunning: true, reason: "no_handshake", error: "running development build has no graceful-update handshake; close it before running install-dev" });
+  if (!options.runningPid && !wasRunning && (options.runningProcessesFn ?? runningProcesses)(installedExe).length > 0) {
+    return finalize({ status: "aborted", wasRunning: true, reason: "no_handshake", error: "running release build has no graceful-update handshake; close it before running install-local" });
   }
 
   const requestId = randomUUID();
-  const lockFile = path.join(devRuntimeDir, "install-dev.lock");
-  const quitFile = path.join(devRuntimeDir, "quit-for-update.json");
+  const lockFile = path.join(runtimeDir, "install-local.lock");
+  const quitFile = path.join(runtimeDir, "quit-for-update.json");
   const withdrawRequest = () => {
     try {
       if (JSON.parse(fs.readFileSync(quitFile, "utf8")).requestId === requestId) fs.rmSync(quitFile, { force: true });
     } catch { /* already removed by the desktop */ }
-    try { fs.rmSync(path.join(devRuntimeDir, "quit-for-update-ack.json"), { force: true }); } catch { /* ignore */ }
+    try { fs.rmSync(path.join(runtimeDir, "quit-for-update-ack.json"), { force: true }); } catch { /* ignore */ }
   };
   try {
-    fs.mkdirSync(devRuntimeDir, { recursive: true });
+    fs.mkdirSync(runtimeDir, { recursive: true });
     if (fs.existsSync(lockFile)) {
       let prior = null;
       try {
@@ -670,15 +717,15 @@ export async function runInstallDev(options = {}) {
       } catch {
         // Corrupt or truncated lock file from an aborted run: treat as stale and replace it.
       }
-      if (isProcessAlive(prior?.pid)) return finalize({ status: "aborted", reason: "install_in_progress", error: "another development installation is already in progress" });
+      if (isProcessAlive(prior?.pid)) return finalize({ status: "aborted", reason: "install_in_progress", error: "another release installation is already in progress" });
       fs.rmSync(lockFile, { force: true });
     }
     fs.writeFileSync(lockFile, JSON.stringify({ pid: process.pid, requestId }), { flag: "wx" });
   } catch {
-    return finalize({ status: "failed", reason: "lock_failed", error: "could not acquire the development installation lock" });
+    return finalize({ status: "failed", reason: "lock_failed", error: "could not acquire the release installation lock" });
   }
 
-  const relaunchDevelopment = async (expectedVersion) => {
+  const relaunchInstalled = async (expectedVersion) => {
     let relaunched = false;
     let relaunchedPid = null;
     let draftPreserved;
@@ -686,17 +733,17 @@ export async function runInstallDev(options = {}) {
     let viaShell;
     const launchArgs = launchArgsAfterInstall(options.relaunchArgs, background);
     for (const signalFile of ["quit-for-update.json", "quit-for-update-ack.json", "running-instance.json", RUNTIME_WINDOW_FILE]) {
-      try { fs.rmSync(path.join(devRuntimeDir, signalFile), { force: true }); } catch { /* ignore */ }
+      try { fs.rmSync(path.join(runtimeDir, signalFile), { force: true }); } catch { /* ignore */ }
     }
     const relaunchEnv = { ...targetEnv };
     delete relaunchEnv.MANGA_HOLD_WRITE_MS;
 
     if (options.relaunchFn) {
       const custom = await options.relaunchFn({
-        exePath: installedDevExe,
+        exePath: installedExe,
         args: launchArgs,
         env: relaunchEnv,
-        runtimeDir: devRuntimeDir,
+        runtimeDir,
         background,
       });
       relaunched = custom?.relaunched === true;
@@ -711,7 +758,7 @@ export async function runInstallDev(options = {}) {
       try {
         // The desktop shell gives the app its own environment, so it is used only when nothing here overrides the app's environment.
         const viaDesktopShell = !places && !options.relaunchEnv;
-        launched = (options.launchOutsideJobFn ?? launchOutsideJob)(installedDevExe, launchArgs, relaunchEnv, { viaDesktopShell });
+        launched = (options.launchOutsideJobFn ?? launchOutsideJob)(installedExe, launchArgs, relaunchEnv, { viaDesktopShell });
       } catch {
         return { relaunched: false, relaunchedPid: null };
       }
@@ -719,7 +766,7 @@ export async function runInstallDev(options = {}) {
       inJob = launched.inJob;
       viaShell = launched.viaShell === true;
     } else {
-      const child = spawn(installedDevExe, launchArgs, {
+      const child = spawn(installedExe, launchArgs, {
         env: relaunchEnv,
         detached: true,
         stdio: "ignore",
@@ -737,8 +784,8 @@ export async function runInstallDev(options = {}) {
       // Ready means the new build wrote its running-instance record; in the tray it has no window to show.
       const relaunchDeadline = Date.now() + relaunchReadyTimeoutMs;
       while (Date.now() < relaunchDeadline) {
-        const info = readRunningInstance(devRuntimeDir);
-        if (info && info.state === "ready" && info.pid && checkAlive(info.pid) && info.version === expectedVersion && info.channel === "development" && Boolean(info.testIdentity) === testIdentity && info.execPath && path.resolve(info.execPath).toLowerCase() === path.resolve(installedDevExe).toLowerCase()) {
+        const info = readRunningInstance(runtimeDir);
+        if (info && info.state === "ready" && info.pid && checkAlive(info.pid) && info.version === expectedVersion && info.channel === "release" && Boolean(info.testIdentity) === testIdentity && info.execPath && path.resolve(info.execPath).toLowerCase() === path.resolve(installedExe).toLowerCase()) {
           relaunched = true;
           relaunchedPid = info.pid;
           if (info.noteDrafts && typeof info.noteDrafts === "object") {
@@ -756,12 +803,12 @@ export async function runInstallDev(options = {}) {
   };
   const failAndRecover = async (payload) => {
     withdrawRequest();
-    const current = readBuildInfoIfPresent(path.join(candidateInstallDir, "resources"));
-    const active = readRunningInstance(devRuntimeDir);
+    const current = installedBuild();
+    const active = readRunningInstance(runtimeDir);
     if (wasRunning && runningPid && !checkAlive(runningPid) && !(active?.pid && checkAlive(active.pid))
-      && current?.channel === "development" && fs.existsSync(installedDevExe)) {
+      && current?.channel === "release" && fs.existsSync(installedExe)) {
       try {
-        const recovered = await relaunchDevelopment(current.version);
+        const recovered = await relaunchInstalled(current.version);
         return finalize({ ...payload, relaunched: recovered.relaunched, inJob: recovered.inJob, viaShell: recovered.viaShell, recoveryVersion: current.version }, { relaunchedPid: recovered.relaunchedPid });
       } catch { /* retain the original installation failure in the evidence */ }
     }
@@ -769,19 +816,19 @@ export async function runInstallDev(options = {}) {
   };
 
   try {
-
+    if (changed()) return conflict();
     if (wasRunning && runningPid) {
       const quitStart = Date.now();
       const waitDeadline = quitStart + quitTimeoutMs;
       try {
-        fs.mkdirSync(devRuntimeDir, { recursive: true });
+        fs.mkdirSync(runtimeDir, { recursive: true });
         const requestPart = `${quitFile}.${requestId}.part`;
         fs.writeFileSync(
           requestPart,
           `${JSON.stringify({
             requestedAt: new Date().toISOString(),
             pid: process.pid,
-            channel: "development",
+            channel: "release",
             testIdentity,
             requestId,
             expiresAt: waitDeadline,
@@ -794,21 +841,21 @@ export async function runInstallDev(options = {}) {
 
       if (options.requestQuitFn) {
         await options.requestQuitFn({
-          exePath: installedDevExe,
+          exePath: installedExe,
           pid: runningPid,
-          runtimeDir: devRuntimeDir,
-          env: { ...targetEnv, MANGA_DEV_QUIT_REQUEST_ID: requestId },
+          runtimeDir,
+          env: { ...targetEnv, MANGA_LOCAL_QUIT_REQUEST_ID: requestId },
         });
       } else {
-        const requested = spawnSync(installedDevExe, ["--quit-for-update"], {
-          env: { ...targetEnv, MANGA_DEV_QUIT_REQUEST_ID: requestId },
+        const requested = spawnSync(installedExe, ["--quit-for-update"], {
+          env: { ...targetEnv, MANGA_LOCAL_QUIT_REQUEST_ID: requestId },
           windowsHide: true,
           timeout: 15_000,
         });
         if (requested.status !== 0) {
           withdrawRequest();
           facts.quitMs = Date.now() - quitStart;
-          return await failAndRecover({ status: "failed", reason: "quit_failed", error: "development quit helper failed; installation was cancelled" });
+          return await failAndRecover({ status: "failed", reason: "quit_failed", error: "release quit helper failed; installation was cancelled" });
         }
       }
 
@@ -822,22 +869,34 @@ export async function runInstallDev(options = {}) {
       if (!exited) {
         // Withdraw the request. The main process observes this and must not close after its write barrier releases.
         withdrawRequest();
-        // Never force-kill: leave the running development instance alive and abort this update (AT-158).
+        // Never force-kill: leave the running release instance alive and abort this update (AT-158).
         return finalize(
           {
             status: "aborted",
             reason: "quit_timeout",
-            error: `running development instance did not exit within ${Math.round(quitTimeoutMs / 1000)}s timeout; aborted without force-killing`,
+            error: `running release instance did not exit within ${Math.round(quitTimeoutMs / 1000)}s timeout; aborted without force-killing`,
           },
           { abortedPidStillAlive: checkAlive(runningPid) },
         );
       }
     }
 
+    if (containsData()) return dataConflict();
+    if (changed()) return conflict();
+    const upgrading = actualInstall && isInstalled && previousVersion !== expectedNewVersion;
+    const database = path.join(partition("data"), "manga.sqlite");
+    const backup = upgrading ? backupLibrary(database, partition("backups"), previousVersion) : null;
+    const sha512Hex = actualInstall ? sha512File(installerPath, "hex") : null;
+    if (actualInstall && !testIdentity && !verifySignature()) {
+      return await failAndRecover({ status: "failed", reason: "signature_invalid", error: "local installer signature changed" });
+    }
     // Silent install into the installation directory (`/S /D=<installDir>`; the default folder on a first installation).
-    if (expectedSha256 && installerHash() !== expectedSha256) return await failAndRecover({ status: "failed", reason: "installer_changed", error: "development installer changed before execution" });
-    const arrived = readRunningInstance(devRuntimeDir);
-    if (!options.runningPid && arrived?.pid && checkAlive(arrived.pid)) return finalize({ status: "aborted", wasRunning: true, reason: "instance_reopened", error: "a development instance opened before installation; installation was cancelled" });
+    if (expectedSha256 && installerHash() !== expectedSha256) return await failAndRecover({ status: "failed", reason: "installer_changed", error: "release installer changed before execution" });
+    const arrived = readRunningInstance(runtimeDir);
+    if (!options.runningPid && arrived?.pid && checkAlive(arrived.pid)) return finalize({ status: "aborted", wasRunning: true, reason: "instance_reopened", error: "a release instance opened before installation; installation was cancelled" });
+    if (containsData()) return dataConflict();
+    if (changed()) return conflict();
+    if (actualInstall && !testIdentity && candidateInstallDir === defaultInstallDir) normalizeBrandDirectory(path.dirname(defaultInstallDir));
     const installArgs = ["/S", `/D=${candidateInstallDir}`];
     const installResult = options.spawnInstallerFn
       ? await options.spawnInstallerFn(installerPath, installArgs, candidateInstallDir)
@@ -847,9 +906,10 @@ export async function runInstallDev(options = {}) {
       return await failAndRecover({ status: "failed", reason: "installer_failed", error: `silent installer exited with status ${String(installResult?.status ?? 1)}` });
     }
 
-    const afterBuild = readBuildInfoIfPresent(path.join(candidateInstallDir, "resources"));
+    const afterBuild = installedBuild();
     const installedVersion = afterBuild?.version ?? null;
-    if (!installedVersion || afterBuild.channel !== "development" || !fs.existsSync(installedDevExe) || (expectedNewVersion && installedVersion !== expectedNewVersion)) {
+    facts.installedCommit = afterBuild?.commit;
+    if (!installedVersion || (defaultInstaller && afterBuild.commit !== gitMeta.commit) || afterBuild.channel !== "release" || !fs.existsSync(installedExe) || (expectedNewVersion && installedVersion !== expectedNewVersion)) {
       return await failAndRecover({
         status: "failed",
         newVersion: installedVersion,
@@ -858,9 +918,19 @@ export async function runInstallDev(options = {}) {
       });
     }
 
+    facts.installed = true;
+    if (upgrading) {
+      const target = { version: installedVersion, schemaVersion: afterBuild.schemaVersion, backup };
+      if (!retainInstaller(updater, beforeBuild, database, target, Date.now(), guardCache)) {
+        fs.rmSync(path.join(guardCache, "previous", "previous.json"), { force: true });
+      }
+      fs.mkdirSync(guardCache, { recursive: true });
+      writeFileAtomic(path.join(guardCache, "last-installed.json"), JSON.stringify({ status: "installed", version: installedVersion }));
+    }
+    if (actualInstall) cacheInstalledPackage(updater, installerPath, installedVersion, sha512Hex);
     const startAfter = wasRunning || background;
     const { relaunched, relaunchedPid, draftPreserved, inJob, viaShell } = startAfter
-      ? await relaunchDevelopment(installedVersion) : { relaunched: false, relaunchedPid: null };
+      ? await relaunchInstalled(installedVersion) : { relaunched: false, relaunchedPid: null };
 
     return finalize(
       {
@@ -870,14 +940,14 @@ export async function runInstallDev(options = {}) {
         inJob,
         viaShell,
         newVersion: installedVersion,
-        ...(startAfter && !relaunched ? { reason: "launch_failed", error: "updated development instance did not become ready" } : {}),
+        ...(startAfter && !relaunched ? { reason: "launch_failed", error: "updated release instance did not become ready" } : {}),
         ...(draftPreserved !== undefined ? { draftPreserved } : {}),
       },
       { relaunchedPid },
     );
   } catch {
     withdrawRequest();
-    return await failAndRecover({ status: "failed", reason: "install_error", error: "development installation or relaunch failed" });
+    return await failAndRecover({ status: "failed", reason: "install_error", error: "release installation or relaunch failed" });
   } finally {
     withdrawRequest();
     try { fs.rmSync(`${quitFile}.${requestId}.part`, { force: true }); } catch { /* ignore */ }
@@ -888,29 +958,36 @@ export async function runInstallDev(options = {}) {
 }
 
 /**
- * Builds the development installer from the current source when there is none yet (`stage package` with `MANGA_PACKAGE_BUILD_ONLY=1`): the package
+ * Builds the release installer from the current source when there is none yet (`stage package` with `MANGA_PACKAGE_BUILD_ONLY=1`): the package
  * (reused when its inputs are unchanged) and the installer, with no walks and no gate. Installing for the person's manual check does not wait for a gate
- * (development-workflow); the gate checks the same source on its own. Answers whether a build ran and whether it worked.
+ * (workflow); the gate checks the same source on its own. Answers whether a build ran and whether it worked.
  */
-export function buildDevInstaller({ env = process.env } = {}) {
-  if (env.MANGA_DEV_AUTO_INSTALL === "0" || env.CI === "true" || env.GITHUB_ACTIONS === "true") return { built: false, ok: true };
+export function buildLocalInstaller({ env = process.env } = {}) {
+  if (env.MANGA_LOCAL_AUTO_INSTALL === "0" || env.CI === "true" || env.GITHUB_ACTIONS === "true") return { built: false, ok: true };
   let fingerprints = {};
   try { fingerprints = stageFingerprints(repoRoot, loadGate()); } catch { return { built: false, ok: true }; }
-  if (findDefaultDevInstaller({ fingerprints })) return { built: false, ok: true };
-  console.log("[install-dev] no development installer for the current source yet: building the package and the installer (no walks)");
-  const result = spawnSync(process.execPath, ["scripts/stage/package.mjs"], { cwd: repoRoot, stdio: "inherit", env: { ...env, MANGA_PACKAGE_BUILD_ONLY: "1", MANGA_PACKAGE_PHASES: "" } });
+  const cached = findDefaultLocalInstaller({ fingerprints, expectedVersion: desktopVersion(), commit: readGitShortCommit(repoRoot) });
+  if (cached && verifyReleaseInstaller({ installerPath: cached.file, expectedVersion: desktopVersion() }).ok) return { built: false, ok: true };
+  console.log("[install-local] no release installer for the current source yet: building the package and the installer (no walks)");
+  const buildEnv = { ...env, MANGA_PACKAGE_BUILD_ONLY: "1", MANGA_PACKAGE_PHASES: "" };
+  for (const key of ["MANGA_BUILD_JSON", "MANGA_BUILD_VERSION", "MANGA_BUILD_COMMIT"]) delete buildEnv[key];
+  const result = spawnSync(process.execPath, ["scripts/stage/package.mjs"], { cwd: repoRoot, stdio: "inherit", env: buildEnv });
   return { built: true, ok: result.status === 0 };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const build = buildDevInstaller();
-  if (!build.ok) console.log("[install-dev] building the development installer failed; see the output above");
-  const result = await runInstallDev();
+  delete process.env.MANGA_BUILD_COMMIT;
+  const build = buildLocalInstaller();
+  if (!build.ok) {
+    console.error("[install] building the installer failed");
+    process.exit(1);
+  }
+  const result = await runInstallLocal();
   const { relaunchedPid: _pid, abortedPidStillAlive: _alive, ...publicSummary } = result;
-  console.log(sanitizeTerminalJson({ check: "stage-install-dev", ...publicSummary }));
-  if (result.guidance) console.log(`[install-dev] ${sanitizeTerminalText(result.guidance)}`);
+  console.log(sanitizeTerminalJson({ check: "stage-install-local", ...publicSummary }));
+  if (result.guidance) console.log(`[install-local] ${sanitizeTerminalText(result.guidance)}`);
   if (result.inJob) {
-    console.log(`[install-dev] ${sanitizeTerminalText(result.productName)} ${sanitizeTerminalText(String(result.newVersion))} started inside this command's job object and may end with the command; open it once from the Start menu`);
+    console.log(`[install-local] ${sanitizeTerminalText(result.productName)} ${sanitizeTerminalText(String(result.newVersion))} started inside this command's job object and may end with the command; open it once from the Start menu`);
   }
   if (result.status === "failed" || result.status === "aborted") {
     process.exitCode = 1;

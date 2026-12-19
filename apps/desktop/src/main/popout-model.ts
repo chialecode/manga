@@ -14,7 +14,7 @@ export const POPOUTS_INACTIVE_ARG = "--manga-popouts-inactive";
 /**
  * Whether tool windows must open without taking focus: true under smoke walks (`--manga-smoke`), hidden test runs
  * (`MANGA_WINDOW_HIDDEN=1`), quiet mode (`MANGA_QUIET=1`), the test channel (`channel === "test"`), or the test installation identities
- * (`MANGA Test` / `MANGA Dev Test`). Normal user sessions (`MANGA` / `MANGA Dev`) return false.
+ * (`MANGA Test`). Normal user sessions (`MANGA`) return false.
  */
 export function popoutsStayInactive(input: {
   smoke?: boolean;

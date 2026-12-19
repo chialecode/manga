@@ -462,7 +462,7 @@ if (!quitForUpdateFlag) void app.whenReady().then(async () => {
     window.removeMenu();
   }
   window.setMenuBarVisibility(false);
-  // The development build's installer reads this to tell "in the tray" from "a window the person is using" (A-139).
+  // The local installer reads this to tell "in the tray" from "a window the person is using" (A-139).
   if (layout.writable) {
     const runtimeDir = layout.partitions.runtime;
     followMainWindow(window, (open) => writeRuntimeWindowState(runtimeDir, open));

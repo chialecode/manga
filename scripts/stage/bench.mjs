@@ -320,11 +320,11 @@ const light = packagedApp()
   : { ok: false, failures: ["light open is measured in the packaged application; run stage package first"], videoFirstFrameMs: [], comicFirstPageMs: [], secondOpenMs: [] };
 endSection("light");
 
-// Record the actual packaged update and install-dev runs from this gate's installer evidence.
+// Record the actual packaged update and install-local runs from this gate's installer evidence.
 const installerEvidence = readJson(evidence, "installer.json");
 if (installerEvidence?.status !== "passed" || fingerprintKeysOf(config, "installer.json").some((key) => installerEvidence[key] !== fingerprints[key])
-  || installerEvidence.updateRehearsal?.kind !== "electron-nsis" || !installerEvidence.updateRehearsal.development?.stayedAliveAfterWriteCompleted) {
-  throw new Error("current packaged update/install-dev rehearsal is required; run stage installer first");
+  || installerEvidence.updateRehearsal?.kind !== "electron-nsis" || !installerEvidence.updateRehearsal.localInstall?.stayedAliveAfterWriteCompleted) {
+  throw new Error("current packaged update/install-local rehearsal is required; run stage installer first");
 }
 const releaseEvidence = readJson(evidence, "release.json");
 const releaseMeasured = releaseEvidence?.status === "passed" && releaseEvidence.rehearsal?.kind === "electron-nsis"
