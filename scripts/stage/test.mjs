@@ -179,14 +179,14 @@ function testTempEntries() {
 }
 
 /** node scripts/stage.mjs report: evaluate the run directory; non-zero for any missing, stale or failed item. */
-export function runStageReport() {
+export function runStageReport(scope = "full") {
   const config = loadGate();
   const evidence = runDir();
-  const report = writeReport(evidence, stageFingerprints(repoRoot, config), config);
+  const report = writeReport(evidence, stageFingerprints(repoRoot, config), config, scope);
   if (!report.engineeringReviewable) {
-    console.error(sanitizeTerminalJson({ status: "failed", check: "stage-report", errors: report.errors }, 2));
+    console.error(sanitizeTerminalJson({ status: "failed", check: "stage-report", scope, errors: report.errors }, 2));
     return 1;
   }
-  console.log(sanitizeTerminalJson({ status: "passed", check: "stage-report", evidence: path.relative(repoRoot, evidence).replaceAll("\\", "/"), productAcceptance: "not-run" }));
+  console.log(sanitizeTerminalJson({ status: "passed", check: "stage-report", scope, evidence: path.relative(repoRoot, evidence).replaceAll("\\", "/"), productAcceptance: "not-run" }));
   return 0;
 }

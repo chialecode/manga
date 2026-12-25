@@ -1051,9 +1051,9 @@ async function captureAllShots(ids, envOverrides) {
     await page.locator('[data-testid="nav-home"]').click();
     await page.waitForTimeout(300);
     await ensureDockState(page, true);
-    const noteDockTab = page.locator('[data-testid="shell-dock"] [role="tab"]:has-text("笔记")').first();
+    const noteDockTab = page.locator('[data-testid="shell-dock"] [data-testid="dock-tabs"]').first();
     if (await noteDockTab.isVisible().catch(() => false)) {
-      await noteDockTab.click();
+      await noteDockTab.selectOption("note");
       await page.waitForTimeout(350);
     }
     await saveShot(session, "hero-workspace-light.png");
@@ -1070,9 +1070,9 @@ async function captureAllShots(ids, envOverrides) {
     await page.waitForSelector('[data-testid="nav-home"]', { timeout: 20_000 });
     await page.waitForTimeout(900);
     await ensureDockState(page, true);
-    const noteDockTabDark = page.locator('[data-testid="shell-dock"] [role="tab"]:has-text("笔记")').first();
+    const noteDockTabDark = page.locator('[data-testid="shell-dock"] [data-testid="dock-tabs"]').first();
     if (await noteDockTabDark.isVisible().catch(() => false)) {
-      await noteDockTabDark.click();
+      await noteDockTabDark.selectOption("note");
       await page.waitForTimeout(250);
     }
     await page.evaluate(() => {

@@ -28,7 +28,10 @@ export function waitWindowFullscreen(view: BrowserWindow, expected: boolean, tim
  * In the page: the element with this test id that the window draws. A context or a tab out of sight keeps its page mounted, so the same test id can be in the
  * page several times and the first of them is not always the one a person sees; when none is drawn the first stands.
  */
-export const PICK = `((id) => { const all = [...document.querySelectorAll('[data-testid="' + id + '"]')]; return all.find((el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden") ?? all[0] ?? null; })`;
+export const PICK = `((id) => { const all = [...document.querySelectorAll('[data-testid="' + id + '"]')]; return all.find((el) => {
+  const target = el instanceof HTMLOptionElement ? el.parentElement : el;
+  return target && target.getClientRects().length > 0 && getComputedStyle(target).visibility !== "hidden";
+}) ?? all[0] ?? null; })`;
 
 /**
  * Click the element once it exists and is enabled; pages fill in after their data arrives, so a missing (or still disabled) element
@@ -39,7 +42,11 @@ export async function clickTestId(view: BrowserWindow, testId: string, timeoutMs
     const started = Date.now();
     const tick = () => {
       const el = ${PICK}(${JSON.stringify(testId)});
-      if (el && !el.disabled) {
+      if (el instanceof HTMLOptionElement && el.parentElement instanceof HTMLSelectElement && !el.disabled && !el.parentElement.disabled) {
+        el.selected = true;
+        el.parentElement.dispatchEvent(new Event("change", { bubbles: true }));
+        resolve(true);
+      } else if (el && !el.disabled) {
         el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0, cancelable: true }));
         el.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0, cancelable: true }));
         resolve(true);
@@ -332,7 +339,7 @@ export async function waitDrawn(view: BrowserWindow, testId: string, timeoutMs =
   return waitUntil(view, `${DRAWN}(${PICK}(${JSON.stringify(testId)}))`, timeoutMs);
 }
 
-/** Switches to one of the right dock's flat peer tabs (A-159). */
+/** Switches to one of the right dock's options (A-159). */
 export async function openDockKind(view: BrowserWindow, kind: "all" | "note" | "voice" | "screenshot" | "clip" | "chat", timeoutMs = 4000): Promise<boolean> {
   if (!(await clickTestId(view, `dock-tab-${kind}`, timeoutMs))) return false;
   return waitDrawn(view, `dock-tabpanel-${kind}`, timeoutMs);

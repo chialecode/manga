@@ -9,6 +9,8 @@
 | 对应需求 | BASE-01、CTX、AGENT、MODEL、SEARCH、PLUG 系列 |
 | 相关文档 | [总体架构](architecture.md)、[领域与数据](domain-model.md)、[交互流程](interaction-and-workflows.md) |
 
+[站点插件](../modules/plugins.md)向宿主声明网络来源（PLUG-08）。对话联网入口按当前可用的元数据来源、网页抓取服务与搜索能力生成工具列表。
+
 ## 1. Agent 原生能力的定义
 
 Agent 与界面是应用能力的两个调用入口。应用服务决定操作是否合法、写到哪里、如何保存和撤销；模型负责理解任务、选择工具与生成候选内容。
@@ -372,7 +374,6 @@ MANGA 拥有公开插件 SDK、命令、上下文和数据协议。运行时实�
 | --- | --- | --- |
 | LLM | 文本/已授权材料 → 回复、整理、工具调用 | 不接收原始音频；对话成功只证明文本调用，不证明嵌入或转录；听写润色仅接收识别与音近替换后的文本及受限候选词 |
 | Embedding | 授权文本片段 → 数值向量 | 独立向量模型；记录维度、模型/索引版本；缺配置时语义检索不可用，已有本地全文检索继续 |
-| 语音合成 | 回答或小说的文字 → 音频（只在内存） | 用途 `speech` 的连接，用户在“设置 › 语音转录 › 朗读”选定；不从对话或识别连接推定；支持 `stella`/`tide` 音色、预清洗 Markdown 文本，以及支持时的 WebSocket 流式合成（`wss://.../v1/tools/tts`，经 `Sec-WebSocket-Protocol` 鉴权，失败自动退回 HTTP） |
 | 网页搜索 | 模型生成的搜索词 → 结果列表 | 用途 `search` 的连接；只经“联网搜索”的按次授权或用户在材料搜寻里主动搜索使用；支持单次最多 50 条与 `needContent` 正文抓取 |
 | 网页抓取 | 指定 URL → 净化正文 | 用途 `fetch` 的连接（`deepseek-fetch@1`）；供 `webpage.fetch` 按 `backend: "auto" | "local" | "deepseek"` 选用并在不可用时回退本地抓取，调用记入 `service_usage` |
 | 文档识别（OCR） | PDF 或图片字节 → 分页文本与全文 | 用途 `ocr` 的连接（`deepseek-ocr@1`）；由所有者命令 `ocr.recognize` 调用并记入 `service_usage` |
@@ -398,13 +399,13 @@ MANGA 拥有公开插件 SDK、命令、上下文和数据协议。运行时实�
 
 本地端点和远程端点分别表达网络与数据授权。回退模型只能使用用户已允许的路由；本地模型失败不会自动把材料提交给未经授权的远程服务。
 
-**提供者插件（PLUG-07、MODEL-06）。** 声明式提供者插件不运行代码，它的提供者文件只能引用宿主已有的接法：`openai-chat-completions`（方言 `deepseek`：显式 `thinking`、`reasoning_effort` 为 `low`/`high`/`max`、思考时不发采样参数、`reasoning_content` 与 `server_tool_calls` 按上节回传，支持 `deepseek_web_search`、`deepseek_read_url`、内联标题、`latest_reminder` 与预填续写）、`deepseek-asr@1`、`deepseek-tts@1`（含 HTTP 与 WebSocket 流式合成）、`deepseek-search@1`、`deepseek-fetch@1`、`deepseek-ocr@1`，并可声明账户能力 `accountCapabilities`（如 `balance` 查询 `/user/balance` 与 `files` 使用 `/v1/files`）及每个模型项的服务端功能 `serverFeatures`（`web_search`、`read_url`、`files`、`inline_title`、`latest_reminder`；未声明时按向后兼容策略处理）。从提供者加入的连接记下提供者账户（共用一把密钥）与目录里的模型 id；每次调用前宿主确认插件仍启用且受信任、地址在声明的主机里，否则不发请求。新接法要在宿主里实现并补假服务与契约后才能被提供者文件引用。
+**提供者插件（PLUG-07、MODEL-06）。** 声明式提供者插件不运行代码，它的提供者文件只能引用宿主已有的接法：`openai-chat-completions`（方言 `deepseek`：显式 `thinking`、`reasoning_effort` 为 `low`/`high`/`max`、思考时不发采样参数、`reasoning_content` 与 `server_tool_calls` 按上节回传，支持 `deepseek_web_search`、`deepseek_read_url`、内联标题、`latest_reminder` 与预填续写）、`deepseek-asr@1`、`deepseek-search@1`、`deepseek-fetch@1`、`deepseek-ocr@1`，并可声明账户能力 `accountCapabilities`（如 `balance` 查询 `/user/balance` 与 `files` 使用 `/v1/files`）及每个模型项的服务端功能 `serverFeatures`（`web_search`、`read_url`、`files`、`inline_title`、`latest_reminder`；未声明时按向后兼容策略处理）。从提供者加入的连接记下提供者账户（共用一把密钥）与目录里的模型 id；每次调用前宿主确认插件仍启用且受信任、地址在声明的主机里，否则不发请求。新接法要在宿主里实现并补假服务与契约后才能被提供者文件引用。
 
 ### 9.3 可靠性与成本
 
 - 区分认证失败、能力缺失、限流、网络失败、内容大小限制和输出格式错误。
 - 仅对适合重试的失败执行有上限的退避；远程请求是否实际计费由提供者决定，取消不能被描述为必然免计费。
-- 记录已知用量和估算，区分真实费用与估计值。提供者没有返回费用时，按提供者文件里的价格估算，回答与使用记录标为“估算”并写价格的核对日期；语音识别（秒）、语音合成（计费字）与网页搜索（次）每次调用记入 `service_usage`，余额不足（402）单独说明。
+- 记录已知用量和估算，区分真实费用与估计值。提供者没有返回费用时，按提供者文件里的价格估算，回答与使用记录标为“估算”并写价格的核对日期；语音识别（秒）与网页搜索（次）每次调用记入 `service_usage`，余额不足（402）单独说明。
 - 长录音分别记录总时长、保留人声/实际上传时长和重试量；筛除无人声旨在减少上传与处理量，实际费用仍取决于服务计价，不能把时长缩短直接写成已节省的费用。
 - 对转写、OCR、嵌入按输入指纹、模型配置与版本缓存结果，避免重复计算。
 - 超出预算或步骤上限时暂停并展示已完成内容，保留继续入口。

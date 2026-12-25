@@ -78,12 +78,13 @@ export async function resolveExternalAsrConnection(
     .get(connectionId) as (ConnectionRow & { label?: string }) | undefined;
   if (!row) return null;
   // A connection from a provider whose plugin is off makes no request: the transcription fails with the reason, and no other service is tried.
-  await providerOf(app, row);
+  const provider = await providerOf(app, row);
   const verified = JSON.parse(String(row.verified_capabilities_json || "[]")) as string[];
   const profile = effectiveProfile(row.profile_json, verified);
   const settings = readRecordingSettings(app.store);
   const apiKey = row.credential_ref ? ((await readCredential(app, row.credential_ref)) ?? "") : "";
   return {
+    providerSignal: provider?.signal,
     // The seconds the provider counted, for the usage page.
     ...(row.account_id ? { onServiceUse: (use: { seconds: number }) => recordServiceUse(app, { connectionId: row.id, modelId: row.model_id, service: "transcription", task: "transcription", unit: "second", quantity: use.seconds, status: "ok" }) } : {}),
     id: row.id,

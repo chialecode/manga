@@ -31,4 +31,4 @@ Feature `mindmap`；Facet `service`/`ui`；硬依赖 `manga.library`、`manga.pr
 
 ## 5. 验证与未决
 
-自动：`tests/creative/mindmap.test.ts`、`sort-key.test.ts`、`tests/shell/mindmap-ui.test.tsx`（AT-27）。窗口：`creative-mindmap`（键盘加节点、折叠、文本导出、撤销）与 `creative-fit-*`；基准 `mindmapFoldP95Ms`（1000 个节点，隐藏窗口，只含 DOM 提交）。限制：PNG 与 SVG 的版式随当前主题与可见节点；节点内不支持富文本；没有多人协作。
+自动：`tests/creative/mindmap.test.ts`、`sort-key.test.ts`。窗口：`creative-mindmap`（键盘加节点、折叠、文本导出、撤销）与 `creative-fit-*`；基准 `mindmapFoldP95Ms`（1000 个节点，隐藏窗口，只含 DOM 提交）。限制：PNG 与 SVG 的版式随当前主题与可见节点；节点内不支持富文本；没有多人协作。

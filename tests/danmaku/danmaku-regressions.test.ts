@@ -1,3 +1,4 @@
+import { siteFixture } from "../helpers/sites.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -94,7 +95,7 @@ describe("danmaku regressions", () => {
 
   it("DandanClient streams responses and cancels body when exceeding maxBytes (both with and without Content-Length)", async () => {
     let cancelled = false;
-    const streamClient = new DandanClient({
+    const streamClient = new DandanClient({ site: () => siteFixture("dandanplay"),
       credentials: () => FAKE_CREDENTIALS,
       userAgent: "manga-test/1.0",
       maxBytes: 1024,
@@ -114,7 +115,7 @@ describe("danmaku regressions", () => {
     expect(cancelled).toBe(true);
 
     // Declared Content-Length over limit rejects before reading chunks.
-    const headerClient = new DandanClient({
+    const headerClient = new DandanClient({ site: () => siteFixture("dandanplay"),
       credentials: () => FAKE_CREDENTIALS,
       userAgent: "manga-test/1.0",
       maxBytes: 1024,

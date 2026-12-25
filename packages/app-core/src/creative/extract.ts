@@ -23,7 +23,7 @@ const DROP = "script, style, noscript, template, iframe, object, embed, svg, can
  * The readable text of a page and its title. The page is only parsed, never run: no script executes and nothing it points at is loaded.
  * Readability picks the article; a page that is not an article (a list, a table, a short note) falls back to the text of its body.
  */
-export function extractPage(source: string, contentType: string, fallbackTitle: string): { title: string; text: string } {
+export function extractPage(source: string, contentType: string, fallbackTitle: string, charThreshold = 120): { title: string; text: string } {
   if (contentType === "text/plain") {
     const text = tidy(source).slice(0, PAGE_TEXT_LIMIT);
     return { title: fallbackTitle, text };
@@ -33,7 +33,7 @@ export function extractPage(source: string, contentType: string, fallbackTitle: 
   for (const node of [...first.querySelectorAll(DROP)]) node.remove();
   let article: { title?: string | null; content?: string | null } | null = null;
   try {
-    article = new Readability(first as unknown as ConstructorParameters<typeof Readability>[0], { charThreshold: 120, keepClasses: false }).parse();
+    article = new Readability(first as unknown as ConstructorParameters<typeof Readability>[0], { charThreshold, keepClasses: false }).parse();
   } catch {
     article = null;
   }

@@ -158,10 +158,10 @@ describe("models from an enabled provider plugin (AT-184, AT-185)", () => {
     expect(discovered).toMatchObject({ ok: true, verified: true });
     expect(discovered.models.find((model) => model.id === "deepseek-flash")?.listed).toBe(true);
     const added = ok<{ accountId: string; connections: Array<{ id: string; purpose: string }>; verified: boolean }>(await run(ctx, "providers.add", {
-      providerRef: "demo.provider/deepseek", credentialHandle: ctx.app.stashSecret(KEY), models: ["deepseek-flash", "deepseek-v4-pro"], services: ["speech", "search"],
+      providerRef: "demo.provider/deepseek", credentialHandle: ctx.app.stashSecret(KEY), models: ["deepseek-flash", "deepseek-v4-pro"], services: ["search"],
     }));
     expect(added.verified).toBe(true);
-    expect(added.connections.map((item) => item.purpose).sort()).toEqual(["search", "speech", "text", "text"]);
+    expect(added.connections.map((item) => item.purpose).sort()).toEqual(["search", "text", "text"]);
     const refs = ctx.app.store.sqlite.prepare("SELECT DISTINCT credential_ref FROM provider_connections WHERE account_id = ?").all(added.accountId) as unknown[];
     expect(refs).toHaveLength(1);
     const rows = ok<Array<{ id: string; label: string; account: { id: string; available: boolean } | null; providerModel: string | null }>>(await run(ctx, "connections.list", {}));
@@ -186,7 +186,7 @@ describe("models from an enabled provider plugin (AT-184, AT-185)", () => {
     expect(server.requests.length).toBe(before);
     // The connections and the account stay, shown as unavailable.
     const offRows = ok<Array<{ account: { available: boolean } | null }>>(await run(ctx, "connections.list", {}));
-    expect(offRows.filter((row) => row.account)).toHaveLength(4);
+    expect(offRows.filter((row) => row.account)).toHaveLength(3);
     expect(offRows.every((row) => !row.account || row.account.available === false)).toBe(true);
   });
 
@@ -205,9 +205,11 @@ describe("models from an enabled provider plugin (AT-184, AT-185)", () => {
     expect(fails(await run(ctx, "providers.deleteAccount", { accountId: added.accountId })).details?.reason).toBe("in_use");
     ok(await run(ctx, "connections.delete", { connectionId: added.connections[0]!.id }));
     expect(ok(await run(ctx, "connections.test", { connectionId: search, capability: "search" }))).toMatchObject({ ok: true });
-    ok(await run(ctx, "connections.delete", { connectionId: search }));
+    // A retired service may still be attached to an account created before the upgrade.
+    ctx.app.store.sqlite.prepare("UPDATE provider_connections SET purpose = 'speech' WHERE id = ?").run(search);
     expect(ok(await run(ctx, "providers.deleteAccount", { accountId: added.accountId }))).toMatchObject({ ok: true, credentialRemoved: true });
     expect(ctx.app.store.sqlite.prepare("SELECT COUNT(*) AS n FROM provider_accounts").get()).toEqual({ n: 0 });
+    expect(ctx.app.store.sqlite.prepare("SELECT id FROM provider_connections WHERE id = ?").get(search)).toBeUndefined();
   });
 
   it("refuses to move a provider connection to another address or model", async () => {
@@ -287,7 +289,7 @@ describe("models from an enabled provider plugin (AT-184, AT-185)", () => {
       providerRef: "demo.provider/deepseek",
       credentialHandle: ctx.app.stashSecret(KEY),
       models: ["deepseek-flash"],
-      services: ["transcription", "speech", "search"],
+      services: ["transcription", "search"],
       verified: true,
     }));
     const flashId = added.connections.find((item) => item.purpose === "text")!.id;

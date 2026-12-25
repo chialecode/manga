@@ -43,6 +43,7 @@ export type RuntimeModelStatusView = {
 };
 
 export type AsrModelServiceOptions = {
+  source?: () => import("@manga/contracts").SiteBinding<"asr"> | undefined;
   /** Application data root (`<appRoot>/models/...`); ignored when `modelsDir` is given directly. */
   appRoot?: string;
   /** Explicit `<appRoot>/models` directory override. */
@@ -102,6 +103,7 @@ export class AsrModelService {
   readonly stagingDir: string;
   readonly asrModelsDir: string;
   readonly manifestPath: string;
+  private readonly source: AsrModelServiceOptions["source"];
   private catalog: readonly AsrCatalogModel[];
   private readonly allowLoopbackHttp: boolean;
   private readonly downloader: ModelDownloader;
@@ -132,6 +134,7 @@ export class AsrModelService {
     this.stagingDir = path.join(this.modelsDir, ".staging");
     this.asrModelsDir = path.join(this.modelsDir, "asr");
     this.manifestPath = path.join(this.modelsDir, "installed.json");
+    this.source = options.source;
     this.catalog = options.catalog ?? ASR_MODEL_CATALOG;
     this.allowLoopbackHttp = Boolean(options.allowLoopbackHttp);
     this.jobs = options.jobs;
@@ -252,6 +255,11 @@ export class AsrModelService {
     return this.buildModelItem(entry, this.readManifest());
   }
 
+  private sources(entry: AsrCatalogModel, site = this.source?.()) {
+    if (entry.sources.length || !site) return entry.sources;
+    return [{ id: "github", label: "GitHub Releases", url: site.baseUrl + entry.archiveName }];
+  }
+
   async download(input: {
     modelId: string;
     confirmed: boolean;
@@ -263,7 +271,11 @@ export class AsrModelService {
     if (input.confirmed !== true) {
       throw new MangaError("FORBIDDEN", "下载本地语音模型前必须先确认体积与来源");
     }
-    const model = this.getCatalogEntry(input.modelId);
+    const entry = this.getCatalogEntry(input.modelId);
+    const site = this.source?.();
+    const model = { ...entry, sources: this.sources(entry, site) };
+    if (!model.sources.length) throw new MangaError("CAPABILITY_UNAVAILABLE", "请在插件页启用离线语音模型下载");
+    if (site) input = { ...input, signal: input.signal ? AbortSignal.any([input.signal, site.signal]) : site.signal };
 
     const execute = async (jobSignal?: AbortSignal, reportJobProgress?: (fraction: number) => void) => {
       const mergedController = new AbortController();
@@ -521,7 +533,7 @@ export class AsrModelService {
       archiveName: entry.archiveName,
       archiveBytes: entry.archiveBytes,
       archiveSha256: entry.archiveSha256,
-      sources: entry.sources.map((s) => ({ ...s })),
+      sources: this.sources(entry).map((s) => ({ ...s })),
     };
 
     const transient = this.transientStates.get(entry.modelId);

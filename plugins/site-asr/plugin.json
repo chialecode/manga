@@ -1,0 +1,31 @@
+{
+  "manifest": {
+    "format": "manga-plugin-v1",
+    "id": "manga.site-asr",
+    "name": "离线语音模型下载",
+    "version": "1.0.0",
+    "publisher": {
+      "id": "manga",
+      "name": "MANGA"
+    },
+    "description": "从 GitHub Releases 下载离线语音识别模型。已安装的模型可以离线使用。",
+    "host": {
+      "min": "0.1.4"
+    },
+    "permissions": [
+      "network"
+    ],
+    "entry": null,
+    "provides": [
+      {
+        "slot": "site.integration",
+        "id": "asr"
+      }
+    ],
+    "facets": [],
+    "site": {
+      "kind": "asr",
+      "baseUrl": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
+    }
+  }
+}

@@ -42,6 +42,6 @@ Feature `roughcut`；Facet `service`/`ui`；硬依赖 `manga.projects`，可选�
 
 ## 5. 验证与未决
 
-自动：`tests/creative/roughcut-plan.test.ts`（切点、流兼容）、`roughcut.test.ts`（AT-32）、`roughcut-candidates.test.ts`（7 源候选聚合、Bangumi 家族展开、`alreadyInCut`、筛选与 `roughcut.changed`）、`roughcut-export.test.ts`（AT-33：真实 ffmpeg 生成的合成视频，覆盖关键帧与非关键帧起点、多个来源与同一来源两次、剪到文件结尾、不同容器、安全文件名、不覆盖、取消、核对不符、来源消失、被中断、模块关闭）、`tests/shell/roughcut-ui.test.tsx`、`tests/shell/clips-and-roughcut-dock.test.tsx`。窗口：`creative-roughcut-export`（打包应用里对合成视频导出，逐帧核对成品帧数与计划一致，并走查粗剪情境右栏一键加入与撤销同步）。基准：`roughcutOverheadMs`（导出总用时中不属于媒体工具的部分），见[实现现状](../delivery/status.md)。
+自动：`tests/creative/roughcut-plan.test.ts`（切点、流兼容）、`roughcut.test.ts`（AT-32）、`roughcut-candidates.test.ts`（7 源候选聚合、Bangumi 家族展开、`alreadyInCut`、筛选与 `roughcut.changed`）、`roughcut-export.test.ts`（AT-33：真实 ffmpeg 生成的合成视频，覆盖关键帧与非关键帧起点、多个来源与同一来源两次、剪到文件结尾、不同容器、安全文件名、不覆盖、取消、核对不符、来源消失、被中断、模块关闭）。窗口：`creative-roughcut-export`（打包应用里对合成视频导出，逐帧核对成品帧数与计划一致，并走查粗剪情境右栏一键加入与撤销同步）。基准：`roughcutOverheadMs`（导出总用时中不属于媒体工具的部分），见[实现现状](../delivery/status.md)。
 
 限制：起点只能在关键帧上，所以含开放式 GOP 的源在起点处可能带有引用前一组画面的开头图像，已在计划中以请求与实际区间的差表现，但播放器是否显示它们取决于播放器；各片段的参数集（序列与图像参数集）以哈希比较，接起来后以带内参数集出现的变化不检查；只取第一条视频流；音轨与字幕轨默认全部保留，也可以只选其中几条（没有选音轨时各片段的音轨数必须相同；图像字幕放不进 MP4 与 MOV），数据流与元数据不保留，章节只在合并导出且勾选时由各片段生成；容器随第一个片段，不能转封装为别的格式；没有转场、没有变速、没有多轨时间线。

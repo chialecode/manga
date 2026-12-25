@@ -1,12 +1,12 @@
 import net from "node:net";
 import { z } from "zod";
+import { mapSiteResponse } from "../plugins/site-response.ts";
 import { type DictionaryAliasKind, MangaError } from "@manga/contracts";
 import { isExcludedBangumiInfoboxKey, type BangumiInfoboxItem } from "@manga/contracts/bangumi-infobox";
 import { Lane } from "../media/process-runner.ts";
 import type { components } from "./bangumi-openapi.ts";
 
 /** Bangumi API v0, read only. Types come from the official OpenAPI spec; Zod checks the fields MANGA actually uses at run time. */
-export const BANGUMI_API_ORIGIN = "https://api.bgm.tv";
 export const BANGUMI_PAGE_ORIGIN = "https://bgm.tv";
 /** API and image hosts the client may talk to; anything else, including a redirect target, is refused. */
 export const BANGUMI_HOSTS = ["api.bgm.tv", "lain.bgm.tv", "bgm.tv", "bangumi.tv", "api.bangumi.tv", "lain.bangumi.tv"];
@@ -121,7 +121,9 @@ export type _PersonDetailCompatible = Accepts<z.input<typeof BangumiPersonDetail
 /** @public */
 export type _EpisodeCompatible = Accepts<z.input<typeof EpisodeSchema>, Pick<Episode, "id" | "type" | "name" | "name_cn" | "sort" | "airdate" | "duration">>;
 
+type BangumiSite = import("@manga/contracts").SiteBinding<"bangumi">;
 export type BangumiOptions = {
+  site: () => BangumiSite;
   fetch: FetchLike;
   userAgent: string;
   apiOrigin?: string;
@@ -174,8 +176,7 @@ function retryAfterMs(header: string | null, attempt: number): number {
 }
 
 export class BangumiClient {
-  private readonly origin: string;
-  private readonly apiOrigin: string;
+  get lifetime(): AbortSignal { return this.options.site().signal; }
   private readonly hosts: Set<string>;
   private readonly maxRetries: number;
   private readonly timeoutMs: number;
@@ -188,8 +189,6 @@ export class BangumiClient {
 
   constructor(options: BangumiOptions) {
     this.options = options;
-    this.origin = (options.apiOrigin ?? BANGUMI_API_ORIGIN).replace(/\/$/, "");
-    this.apiOrigin = new URL(this.origin).origin;
     this.hosts = new Set((options.allowedHosts ?? BANGUMI_HOSTS).map((host) => host.toLowerCase()));
     this.maxRetries = options.maxRetries ?? 2;
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -214,15 +213,17 @@ export class BangumiClient {
 
   private async send(rawUrl: string, init: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal }, kind: "api" | "image"): Promise<Response> {
     let url = this.checkUrl(rawUrl);
+    const apiOrigin = url.origin;
     const method = (init.method ?? "GET").toUpperCase();
     for (let attempt = 0; ; attempt += 1) {
       init.signal?.throwIfAborted();
       let response: Response | undefined;
       for (let hop = 0; hop < 4; hop += 1) {
         const headers: Record<string, string> = { "user-agent": this.options.userAgent, accept: kind === "api" ? "application/json" : "image/*", ...init.headers };
-        const token = await this.options.token?.();
+        const token = kind === "api" ? await this.options.token?.() : undefined;
+        init.signal?.throwIfAborted();
         // Only the API origin gets the token, also after a redirect to another allowed host (an image host, say).
-        if (kind === "api" && token && url.origin === this.apiOrigin) headers.authorization = `Bearer ${token}`;
+        if (kind === "api" && token && url.origin === apiOrigin) headers.authorization = `Bearer ${token}`;
         const signal = init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(this.timeoutMs)]) : AbortSignal.timeout(this.timeoutMs);
         this.requests += 1;
         try {
@@ -311,21 +312,25 @@ export class BangumiClient {
     return Buffer.concat(chunks, total);
   }
 
-  private async json<T>(path: string, schema: z.ZodType<T>, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+  private async json<T>(key: keyof BangumiSite["paths"], schema: z.ZodType<T>, init: { id?: number | string; query?: string; method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+    const site = this.options.site();
+    const origin = this.options.apiOrigin ?? site.origin;
+    const path = site.paths[key].replace("{id}", encodeURIComponent(String(init.id))) + (init.query ?? "");
+    const signal = init.signal ? AbortSignal.any([init.signal, site.signal]) : site.signal;
     return this.slot(async () => {
-      const response = await this.send(`${this.origin}${path}`, {
+      const response = await this.send(`${origin}${path}`, {
         method: init.method,
         headers: init.body === undefined ? undefined : { "content-type": "application/json" },
         body: init.body === undefined ? undefined : JSON.stringify(init.body),
-        signal: init.signal,
+        signal,
       }, "api");
-      const raw = await this.readBody(response, this.options.maxJsonBytes ?? 4 * 1024 * 1024, init.signal);
+      const raw = await this.readBody(response, this.options.maxJsonBytes ?? 4 * 1024 * 1024, signal);
       let parsed: unknown;
       try { parsed = JSON.parse(raw.toString("utf8")); } catch { throw new MangaError("PROVIDER_UNAVAILABLE", "Bangumi sent something that is not JSON", { details: { reason: "schema" } }); }
-      const checked = schema.safeParse(parsed);
+      const checked = schema.safeParse(mapSiteResponse(parsed, site.responseFields[key]));
       if (!checked.success) throw new MangaError("PROVIDER_UNAVAILABLE", "Bangumi's answer does not have the expected shape", { details: { reason: "schema", issues: checked.error.issues.slice(0, 5).map((issue) => `${issue.path.join(".")}: ${issue.message}`) } });
       return checked.data;
-    }, init.signal);
+    }, signal);
   }
 
   // ------------------------------------------------------------------ API
@@ -335,43 +340,43 @@ export class BangumiClient {
     const query = `?limit=${Math.min(25, Math.max(1, input.limit ?? 10))}&offset=${Math.max(0, input.offset ?? 0)}`;
     const body: { keyword: string; filter?: { type?: number[] } } = { keyword: input.keyword };
     if (input.types?.length) body.filter = { type: input.types };
-    const result = await this.json(`/v0/search/subjects${query}`, SearchSchema, { method: "POST", body, signal });
+    const result = await this.json("search", SearchSchema, { query, method: "POST", body, signal });
     return { total: result.total, subjects: result.data };
   }
 
   subject(id: number | string, signal?: AbortSignal): Promise<BangumiSubject> {
-    return this.json(`/v0/subjects/${encodeURIComponent(String(id))}`, BangumiSubjectSchema, { signal });
+    return this.json("subject", BangumiSubjectSchema, { id, signal });
   }
 
   related(id: number | string, signal?: AbortSignal): Promise<BangumiRelation[]> {
-    return this.json(`/v0/subjects/${encodeURIComponent(String(id))}/subjects`, z.array(RelationSchema), { signal });
+    return this.json("relations", z.array(RelationSchema), { id, signal });
   }
 
   /** `GET /v0/subjects/{id}/characters`: the entry's characters with their relation and voice actors. */
   characters(id: number | string, signal?: AbortSignal): Promise<BangumiCharacter[]> {
-    return this.json(`/v0/subjects/${encodeURIComponent(String(id))}/characters`, z.array(CharacterSchema), { signal });
+    return this.json("characters", z.array(CharacterSchema), { id, signal });
   }
 
   /** `GET /v0/subjects/{id}/persons`: the entry's staff with their relation, careers and the episodes they took part in. */
   persons(id: number | string, signal?: AbortSignal): Promise<BangumiPerson[]> {
-    return this.json(`/v0/subjects/${encodeURIComponent(String(id))}/persons`, z.array(PersonSchema), { signal });
+    return this.json("staff", z.array(PersonSchema), { id, signal });
   }
 
   /** `GET /v0/characters/{id}`: character detail with parsed infobox (Chinese name, kana, romaji, aliases). */
   character(id: number | string, signal?: AbortSignal): Promise<BangumiCharacterDetail> {
-    return this.json(`/v0/characters/${encodeURIComponent(String(id))}`, BangumiCharacterDetailSchema, { signal });
+    return this.json("character", BangumiCharacterDetailSchema, { id, signal });
   }
 
   /** `GET /v0/persons/{id}`: person / voice actor detail with parsed infobox (Chinese name, kana, romaji, aliases). */
   person(id: number | string, signal?: AbortSignal): Promise<BangumiPersonDetail> {
-    return this.json(`/v0/persons/${encodeURIComponent(String(id))}`, BangumiPersonDetailSchema, { signal });
+    return this.json("person", BangumiPersonDetailSchema, { id, signal });
   }
 
   /** Main episodes (type 0) and specials, up to `max`; long series arrive in pages of 100. */
   async episodes(id: number | string, max = 300, signal?: AbortSignal): Promise<BangumiEpisode[]> {
     const all: BangumiEpisode[] = [];
     for (let offset = 0; all.length < max; offset += 100) {
-      const page = await this.json(`/v0/episodes?subject_id=${encodeURIComponent(String(id))}&limit=100&offset=${offset}`, EpisodesSchema, { signal });
+      const page = await this.json("episodes", EpisodesSchema, { query: `?subject_id=${encodeURIComponent(String(id))}&limit=100&offset=${offset}`, signal });
       all.push(...page.data);
       if (offset + page.data.length >= page.total || !page.data.length) break;
     }
@@ -380,6 +385,8 @@ export class BangumiClient {
 
   /** An image from an allowed image host. The token is never sent here. */
   image(url: string, signal?: AbortSignal): Promise<{ bytes: Buffer; mediaType: string }> {
+    const site = this.options.site();
+    signal = signal ? AbortSignal.any([signal, site.signal]) : site.signal;
     return this.slot(async () => {
       const response = await this.send(url, { signal }, "image");
       const mediaType = (response.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();

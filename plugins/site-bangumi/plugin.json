@@ -1,0 +1,59 @@
+{
+  "manifest": {
+    "format": "manga-plugin-v1",
+    "id": "manga.site-bangumi",
+    "name": "Bangumi 番组计划",
+    "version": "1.0.0",
+    "publisher": {
+      "id": "manga",
+      "name": "MANGA"
+    },
+    "description": "搜索和关联作品，获取封面、分集、人物资料和词典补全。",
+    "host": {
+      "min": "0.1.4"
+    },
+    "permissions": [
+      "network"
+    ],
+    "entry": null,
+    "provides": [
+      {
+        "slot": "site.integration",
+        "id": "bangumi"
+      }
+    ],
+    "facets": [],
+    "site": {
+      "kind": "bangumi",
+      "origin": "https://api.bgm.tv",
+      "paths": {
+        "search": "/v0/search/subjects",
+        "subject": "/v0/subjects/{id}",
+        "relations": "/v0/subjects/{id}/subjects",
+        "characters": "/v0/subjects/{id}/characters",
+        "staff": "/v0/subjects/{id}/persons",
+        "character": "/v0/characters/{id}",
+        "person": "/v0/persons/{id}",
+        "episodes": "/v0/episodes"
+      },
+      "responseFields": {
+        "search": {
+          "data": [
+            "data"
+          ],
+          "total": [
+            "total"
+          ]
+        },
+        "episodes": {
+          "data": [
+            "data"
+          ],
+          "total": [
+            "total"
+          ]
+        }
+      }
+    }
+  }
+}

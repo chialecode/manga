@@ -7,6 +7,8 @@
 | 需求 / 阶段 / 设计依据 | READ-04；AT-94；A-81、Q-28；阶段计划第 15 节、[交互设计 3.7](../design/interaction-and-workflows.md) |
 | 包与公开入口 | `packages/app-core/src/danmaku/`（`sign.ts` 签名、`client.ts` 客户端、`parse.ts` 解析、`service.ts` 匹配与缓存）；`packages/contracts/src/inputs-danmaku.ts`；渲染进程 `apps/desktop/src/renderer/readers/danmaku-*.ts(x)`、`hooks/use-danmaku*.ts`、`pages/settings/danmaku-page.tsx`；主进程的凭据 `apps/desktop/src/main/danmaku-credentials.ts` 与构建注入 `apps/desktop/danmaku-define.ts`；命令 `danmaku.status`、`danmaku.match`、`danmaku.search`、`danmaku.choose`、`danmaku.setOffset`、`danmaku.load`、`danmaku.getSettings`、`danmaku.setSettings`、`danmaku.setCredentials`、`danmaku.clearCache`、`danmaku.around` |
 
+弹弹play 在线匹配、搜索与拉取需要启用[对应站点插件](plugins.md)。
+
 ## 1. 责任与依赖
 
 拥有弹幕的来源接入（弹弹play 开放 API v2）、剧集匹配及其保存、评论缓存、显示设置与屏蔽规则、用户自己填的凭据。不拥有作品与资源的身份（归资料库）、播放（归视频模块）、条目映射（归元数据模块，只读取）。
@@ -30,7 +32,7 @@
 - **显示：** 渲染进程用 `danmaku` 2.0.10 的 canvas 引擎，层覆盖画面所在的区域（不是整个播放器），在字幕与底栏之下，与播放、暂停、倍速、跳转同步，窗口大小、屏幕全屏与窗口全屏变化时自动调整。画布的数据属性（`data-count`、`data-visible`）供窗口检查使用。
 - **播放器：** 底栏的弹幕按钮开关（默认键 D），旁边的小箭头打开面板：当前剧集与匹配方式、偏移微调（±0.5 s、±5 s，重置）、刷新、重新选择、搜索、未关联作品的“是否允许发送文件信息”。所有状态与失败原因都在面板里说明。
 - **设置 › 弹幕：** 开关；不透明度、字号、速度、“弹幕速度跟随倍速”（默认开）、显示区域（1/4—全屏）；滚动、顶部、底部、彩色；相似合并；屏蔽词与正则（正则经检查，会被拒绝的写法见 `validPattern`）；来源开关；简繁转换；截图是否带弹幕；自己的凭据（覆盖内置的一份）；清除缓存。每处显示弹幕的地方都有“弹幕来自弹弹play开放弹幕网络”。
-- **速度与倍速（A-92，AT-106）：** `danmaku` 的 `speed` 是“媒体时间每秒移动多少像素”，所以倍速为 2× 时屏幕上滚动弹幕快一倍、顶部与底部弹幕的停留时间减半。`readers/danmaku-model.ts` 的 `engineSpeed` 按“弹幕速度跟随倍速”换算：开（默认，与以前一致）时原样交给引擎；关时交给引擎的是设定速度 ÷ 当前倍速，屏幕上每秒移动的像素不变，`danmaku-engine.ts` 监听播放器的 `ratechange`：倍速变化时重算引擎的速度，并把每条正在显示的弹幕的起点按新旧速度之比挪动，使它在屏幕上的位置不跳；顶部与底部弹幕的停留时间由同一个速度决定，所以同样不随倍速变（`tests/danmaku/danmaku-rate.test.ts` 核对三种倍速下的屏幕速度、停留时间与换速时的位置连续）。
+- **速度与倍速（A-92，AT-106）：** `danmaku` 的 `speed` 是“媒体时间每秒移动多少像素”，所以倍速为 2× 时屏幕上滚动弹幕快一倍、顶部与底部弹幕的停留时间减半。`readers/danmaku-model.ts` 的 `engineSpeed` 按“弹幕速度跟随倍速”换算：开（默认，与以前一致）时原样交给引擎；关时交给引擎的是设定速度 ÷ 当前倍速，屏幕上每秒移动的像素不变，`danmaku-engine.ts` 监听播放器的 `ratechange`：倍速变化时重算引擎的速度，并把每条正在显示的弹幕的起点按新旧速度之比挪动，使它在屏幕上的位置不跳；顶部与底部弹幕的停留时间由同一个速度决定，所以同样不随倍速变（ 核对三种倍速下的屏幕速度、停留时间与换速时的位置连续）。
 - **截图：** 默认不含弹幕；设置里选择带弹幕后，截图把屏幕上的评论合成进去。字幕另有“设置 › 阅读与播放”的“截图带字幕”（默认开），与弹幕互不影响，记录里的 `composited` 写出两者合成了什么。
 
 ## 4. 生命周期与兼容

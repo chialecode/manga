@@ -130,7 +130,7 @@ describe("reading notes closure", () => {
     app.close();
   });
 
-  it("keeps bookmarks, reader style and image parts addressable", async () => {
+  it("keeps bookmarks and image parts addressable", async () => {
     const { app, actor, grant } = await startApp();
     const pdf = await app.call(actor, {
       commandId: "library.importDocument",
@@ -160,14 +160,6 @@ describe("reading notes closure", () => {
     const removed = await app.call(actor, { commandId: "reading.removeBookmark", idempotencyKey: "bm-del", input: { bookmarkId: String(bookmark.value?.bookmarkId) } }, grant.handle);
     expect(removed.status).toBe("ok");
     expect(((await app.call(actor, { commandId: "reading.bookmarks", idempotencyKey: "bm-list-2", input: { resourceId } }, grant.handle)).value as unknown[]).length).toBe(0);
-
-    // Reader style covers font, line height, margin and the three backgrounds.
-    const styled = await app.call(actor, { commandId: "settings.setShell", idempotencyKey: "style-set", input: { reading: { fontSizePx: 22, lineHeight: 2, marginPx: 40, theme: "green" } } }, grant.handle);
-    expect(styled.status).toBe("ok");
-    const shell = (styled.value as { reading: { fontSizePx: number; lineHeight: number; marginPx: number; theme: string } }).reading;
-    expect(shell).toMatchObject({ fontSizePx: 22, lineHeight: 2, marginPx: 40, theme: "green" });
-    const night = await app.call(actor, { commandId: "settings.setShell", idempotencyKey: "style-night", input: { reading: { theme: "night" } } }, grant.handle);
-    expect((night.value as { reading: { theme: string } }).reading.theme).toBe("night");
     app.close();
   });
 

@@ -49,16 +49,6 @@
       "price": { "usd": 0.116, "per": 3600, "unit": "second" }
     },
     {
-      "kind": "speech",
-      "adapter": "deepseek-tts@1",
-      "name": "语音合成",
-      "description": "边合成边播放；每次不超过 10,000 计费字符（汉字算 2 个）",
-      "limits": { "billedChars": 10000, "requestBytes": 65536 },
-      "voices": [{ "id": "stella", "name": "Stella（女声）" }, { "id": "tide", "name": "Tide（男声）" }],
-      "suggested": true,
-      "price": { "usd": 0.45, "per": 10000, "unit": "char" }
-    },
-    {
       "kind": "search",
       "adapter": "deepseek-search@1",
       "name": "网页搜索",

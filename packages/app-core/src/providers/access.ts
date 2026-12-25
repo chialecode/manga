@@ -18,6 +18,7 @@ export async function providerOf(app: ProviderAccessHost, row: Pick<ConnectionRo
   if (!account) throw new MangaError("NOT_FOUND", "the connection's account is missing");
   const entry = app.providers.require(account.provider_ref);
   await app.providers.checkAddress(entry, row.base_url);
+  entry.signal.throwIfAborted();
   return entry;
 }
 
@@ -36,7 +37,7 @@ export async function connectionAccess(
   const provider = verifiedProvider ?? await providerOf(app, row);
   const apiKey = row.credential_ref ? await readCredential(app, row.credential_ref) : undefined;
   if (!provider) return { apiKey, provider, signal, release: () => undefined };
-  const tracked = app.providers.track(provider.ref, signal);
+  const tracked = app.providers.track(provider, signal);
   return { apiKey, provider, signal: tracked.signal, release: tracked.release };
 }
 

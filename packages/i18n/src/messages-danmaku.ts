@@ -128,7 +128,7 @@ export const zhCNDanmaku = {
   "dsettings.credentials.built-in": "正在使用发行版内置的凭据。",
   "dsettings.credentials.custom": "正在使用你填写的凭据（保存在系统保险库里，不会再显示）。",
   "dsettings.credentials.none": "没有可用的凭据，弹幕不可用。这个版本没有内置弹弹play的应用凭据，可以填写你自己申请的。",
-  "dsettings.credentialsHint": "凭据只在本机的主进程里用来给请求签名，不会出现在界面、日志或报告里。填写后会代替内置的那一份。",
+  "dsettings.credentialsHint": "在线匹配和获取弹幕需要启用「弹弹play」插件。凭据只在本机的主进程里用来给请求签名，不会出现在界面、日志或报告里。填写后会代替内置的那一份。",
   "dsettings.appId": "AppId",
   "dsettings.appSecret": "AppSecret",
   "dsettings.credentialsSave": "保存凭据",

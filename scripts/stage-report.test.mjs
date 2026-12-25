@@ -178,6 +178,17 @@ test("report rejects a missing evidence file", () => {
   assert.ok(report.errors.some((error) => error.includes("missing")));
 });
 
+test("standard evidence requires the packaged walks and cannot authorize a release", () => {
+  const dir = passing();
+  fs.unlinkSync(path.join(dir, "installer.json"));
+  fs.unlinkSync(path.join(dir, "bench.json"));
+  const standard = () => evaluateStageEvidence(dir, fingerprints, config, "standard");
+  assert.equal(standard().engineeringReviewable, true);
+  assert.equal(evaluate(dir).engineeringReviewable, false);
+  fs.unlinkSync(path.join(dir, "scenarios.json"));
+  assert.equal(standard().engineeringReviewable, false);
+});
+
 test("update evidence rejects service fixtures, a different executed installer, lost drafts and late exit after timeout", () => {
   for (const mutate of [
     (rehearsal) => { rehearsal.kind = "service-fixtures"; },

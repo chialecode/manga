@@ -1,7 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import http from "node:http";
-import type { Duplex } from "node:stream";
-import { speechBilledChars as billedChars } from "./deepseek-services.ts";
 
 /**
  * Local deterministic DeepSeek mock server for unit tests and packaged walkthroughs:
@@ -9,7 +7,7 @@ import { speechBilledChars as billedChars } from "./deepseek-services.ts";
  * `deepseek_web_search`, `deepseek_read_url`, `find_in_page`, `image_search`, inline `title`, `latest_reminder`,
  * continuation prefill, `safety_check` / `refusal`, `content_filter`, stream error, flat `file_id` check,
  * `deepseek-v4-pro` server-tool guard), `POST/DELETE /v1/files`, `POST /v1/tools/asr`,
- * `POST /v1/tools/tts` + WebSocket `GET /v1/tools/tts`, `POST /v1/tools/search`, `POST /v1/tools/fetch`,
+ * `POST /v1/tools/search`, `POST /v1/tools/fetch`,
  * and `POST /v1/tools/ocr`. Never sends outbound traffic.
  */
 export type MockDeepSeekRequest = {
@@ -45,14 +43,6 @@ export type MockDeepSeekOptions = {
   includeFindInPage?: boolean;
   /** Include an `image_search` step in simulated web search responses. */
   includeImageSearch?: boolean;
-  /** Break the next HTTP speech answer off after this many bytes, without finishing the response. */
-  ttsTruncateAfter?: number;
-  /** Simulate a WebSocket TTS finish error code (e.g. `content_filter`, `invalid_input`, `service_error`). */
-  ttsWsErrorCode?: string;
-  /** How long to wait between chunks of a speech answer (ms). */
-  ttsChunkDelayMs?: number;
-  /** Milliseconds of audio per spoken character (default 40). */
-  ttsMsPerChar?: number;
   /** What recognition returns; a function sees the uploaded audio's size. */
   asrText?: string | ((bytes: number) => string);
   /** What OCR returns; a function sees the uploaded file size and purpose. */
@@ -91,71 +81,7 @@ export const MOCK_DEEPSEEK_MODELS = [
 /** The text of the real service's refusal when a tool loop does not send the thinking back. */
 export const MISSING_REASONING_MESSAGE = "The `reasoning_content` in the thinking mode must be passed back to the API.";
 
-const SAMPLE_RATE = 24_000;
-const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const LATEST_REMINDER_PATTERN = /^\d{4}-\d{2}-\d{2},[^,]+,[^,]*,(?:App|Web),[^,]+$/;
-
-function pcm(ms: number): Buffer {
-  const samples = Math.max(1, Math.round((ms / 1000) * SAMPLE_RATE));
-  const out = Buffer.alloc(samples * 2);
-  for (let i = 0; i < samples; i += 1) out.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / SAMPLE_RATE) * 6000), i * 2);
-  return out;
-}
-
-/** Encodes a single unmasked server-to-client RFC 6455 WebSocket frame. */
-function encodeWsFrame(opcode: number, payload: Buffer): Buffer {
-  const len = payload.length;
-  let header: Buffer;
-  if (len < 126) {
-    header = Buffer.alloc(2);
-    header[0] = 0x80 | (opcode & 0x0f);
-    header[1] = len;
-  } else if (len < 65536) {
-    header = Buffer.alloc(4);
-    header[0] = 0x80 | (opcode & 0x0f);
-    header[1] = 126;
-    header.writeUInt16BE(len, 2);
-  } else {
-    header = Buffer.alloc(10);
-    header[0] = 0x80 | (opcode & 0x0f);
-    header[1] = 127;
-    header.writeBigUInt64BE(BigInt(len), 2);
-  }
-  return Buffer.concat([header, payload]);
-}
-
-/** Parses complete client-to-server RFC 6455 frames from a streaming byte buffer. */
-function decodeWsFrames(buffer: Buffer): { frames: Array<{ opcode: number; payload: Buffer }>; rest: Buffer } {
-  const frames: Array<{ opcode: number; payload: Buffer }> = [];
-  let offset = 0;
-  while (offset + 2 <= buffer.length) {
-    const b0 = buffer[offset]!;
-    const b1 = buffer[offset + 1]!;
-    const opcode = b0 & 0x0f;
-    const masked = (b1 & 0x80) !== 0;
-    let payloadLen = b1 & 0x7f;
-    let pos = offset + 2;
-    if (payloadLen === 126) {
-      if (pos + 2 > buffer.length) break;
-      payloadLen = buffer.readUInt16BE(pos);
-      pos += 2;
-    } else if (payloadLen === 127) {
-      if (pos + 8 > buffer.length) break;
-      payloadLen = Number(buffer.readBigUInt64BE(pos));
-      pos += 8;
-    }
-    const maskBytes = masked ? 4 : 0;
-    if (pos + maskBytes + payloadLen > buffer.length) break;
-    let payload = Buffer.from(buffer.subarray(pos + maskBytes, pos + maskBytes + payloadLen));
-    if (masked) {
-      const mask = buffer.subarray(pos, pos + 4);
-      for (let i = 0; i < payload.length; i += 1) payload[i] = payload[i]! ^ mask[i % 4]!;
-    }
-    frames.push({ opcode, payload });
-    offset = pos + maskBytes + payloadLen;
-  }
-  return { frames, rest: buffer.subarray(offset) };
-}
 
 function parseMultipartMeta(raw: Buffer, contentType: string): { fields: string[]; purpose?: string; filename?: string; fileBytes: number; fileText: string } {
   const text = raw.toString("latin1");
@@ -338,24 +264,6 @@ export function startMockDeepSeek(options: MockDeepSeekOptions = {}): Promise<{
           }));
         }
 
-        if (path.endsWith("/v1/tools/tts")) {
-          const text = typeof body?.text === "string" ? body.text : "";
-          if (!text.trim()) return error(res, 400, "text must not be empty");
-          if (billedChars(text) > 10_000) return error(res, 400, "text too long");
-          const format = body?.format === "wav" ? "wav" : "pcm";
-          const audio = pcm(Math.min(60_000, [...text].length * (options.ttsMsPerChar ?? 40)));
-          res.writeHead(200, { "content-type": format === "pcm" ? "audio/pcm" : "audio/wav", "transfer-encoding": "chunked" });
-          const cut = options.ttsTruncateAfter;
-          options.ttsTruncateAfter = undefined;
-          const step = 4800;
-          for (let offset = 0; offset < audio.length; offset += step) {
-            if (cut !== undefined && offset >= cut) { await new Promise((resolve) => setTimeout(resolve, 20)); res.socket?.destroy(); return; }
-            res.write(audio.subarray(offset, offset + step));
-            if (options.ttsChunkDelayMs) await new Promise((resolve) => setTimeout(resolve, options.ttsChunkDelayMs));
-          }
-          return res.end();
-        }
-
         if (path.endsWith("/v1/tools/search")) {
           const query = typeof body?.query === "string" ? body.query : "";
           if (!query.trim() || [...query].length > 128) return error(res, 400, "query must be 1-128 characters");
@@ -378,88 +286,6 @@ export function startMockDeepSeek(options: MockDeepSeekOptions = {}): Promise<{
 
         error(res, 404, "not found");
       })().catch(() => { try { res.destroy(); } catch { /* gone */ } });
-    });
-  });
-
-  // RFC 6455 WebSocket upgrade handler for `/v1/tools/tts` streaming synthesis tests.
-  const sockets = new Set<Duplex>();
-  server.on("upgrade", (req, socket: Duplex) => {
-    const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
-    if (!reqUrl.pathname.endsWith("/v1/tools/tts")) {
-      socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
-      socket.destroy();
-      return;
-    }
-    const rawProtocols = String(req.headers["sec-websocket-protocol"] ?? "").split(",").map((p) => p.trim()).filter(Boolean);
-    const bearerProto = rawProtocols.find((p) => p.startsWith("bearer."))?.slice("bearer.".length);
-    const authHeader = req.headers.authorization;
-    const token = bearerProto ?? (authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : undefined);
-    if (options.key && token !== options.key) {
-      socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
-      socket.destroy();
-      return;
-    }
-    const wsKey = req.headers["sec-websocket-key"];
-    if (!wsKey) {
-      socket.write("HTTP/1.1 400 Bad Request\r\n\r\n");
-      socket.destroy();
-      return;
-    }
-    const accept = createHash("sha1").update(wsKey + WS_GUID).digest("base64");
-    const negotiated = rawProtocols.includes("tts") ? "Sec-WebSocket-Protocol: tts\r\n" : "";
-    socket.write(
-      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n${negotiated}\r\n`,
-    );
-    sockets.add(socket);
-    requests.push({
-      method: "WS",
-      path: reqUrl.pathname,
-      body: { voice_id: reqUrl.searchParams.get("voice_id"), format: reqUrl.searchParams.get("format"), filter_markdown: reqUrl.searchParams.get("filter_markdown") },
-      bytes: 0,
-      contentType: "websocket",
-      at: Date.now(),
-    });
-
-    let rx: Buffer = Buffer.alloc(0);
-    let receivedText = "";
-    socket.on("close", () => { sockets.delete(socket); });
-    socket.on("error", () => { sockets.delete(socket); });
-    socket.on("data", (chunk: Buffer) => {
-      rx = Buffer.concat([rx, chunk]);
-      const { frames, rest } = decodeWsFrames(rx);
-      rx = rest;
-      for (const frame of frames) {
-        if (frame.opcode === 0x8) {
-          try { socket.write(encodeWsFrame(0x8, Buffer.alloc(0))); } catch { /* closing */ }
-          socket.end();
-          return;
-        }
-        if (frame.opcode === 0x9) {
-          socket.write(encodeWsFrame(0xA, frame.payload));
-          continue;
-        }
-        if (frame.opcode !== 0x1) continue;
-        let msg: { event?: string; text?: string } | null = null;
-        try { msg = JSON.parse(frame.payload.toString("utf8")) as { event?: string; text?: string }; } catch { msg = null; }
-        if (msg?.event === "text" && typeof msg.text === "string") {
-          receivedText += msg.text;
-          const audio = pcm(Math.max(40, Math.min(1000, [...msg.text].length * (options.ttsMsPerChar ?? 40))));
-          const half = Math.max(2, Math.floor(audio.length / 2));
-          // Send intentionally unaligned chunks (odd byte boundary) to exercise client 16-bit PCM carry logic.
-          const split = half % 2 === 0 ? half - 1 : half;
-          socket.write(encodeWsFrame(0x2, audio.subarray(0, split)));
-          socket.write(encodeWsFrame(0x2, audio.subarray(split)));
-        } else if (msg?.event === "finish_text") {
-          const forcedErr = options.ttsWsErrorCode;
-          options.ttsWsErrorCode = undefined;
-          const payload = forcedErr
-            ? JSON.stringify({ event: "finish", code: forcedErr, message: `simulated ${forcedErr}` })
-            : JSON.stringify({ event: "finish", code: "success", message: "completed", chars: receivedText.length });
-          socket.write(encodeWsFrame(0x1, Buffer.from(payload, "utf8")));
-          socket.write(encodeWsFrame(0x8, Buffer.alloc(0)));
-          socket.end();
-        }
-      }
     });
   });
 
@@ -640,8 +466,6 @@ export function startMockDeepSeek(options: MockDeepSeekOptions = {}): Promise<{
       resolve({
         url: `http://127.0.0.1:${address.port}`,
         close: () => new Promise((done) => {
-          for (const socket of sockets) { try { socket.destroy(); } catch { /* closing */ } }
-          sockets.clear();
           server.closeAllConnections();
           server.close(() => done());
         }),

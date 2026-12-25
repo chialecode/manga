@@ -18,7 +18,8 @@ function checkP95(errors, bench, values, label, metric, limit) {
  * they depend on, failed cases and absent measurements are all errors. The report never
  * computes product acceptance.
  */
-export function evaluateStageEvidence(dir, fingerprints, config) {
+export function evaluateStageEvidence(dir, fingerprints, config, scope = "full") {
+  if (scope !== "standard" && scope !== "full") throw new Error("invalid gate scope");
   const errors = [];
   const current = (name, item) => {
     if (!item) {
@@ -66,6 +67,99 @@ export function evaluateStageEvidence(dir, fingerprints, config) {
     errors.push("test-run.json: temporary directories left behind or counts missing");
   }
 
+  if (scope === "full") checkInstallerAndBench(dir, config, current, errors);
+
+  const pack = readJson(dir, "package.json");
+  current("package.json", pack);
+  if (pack && pack.status !== "passed") errors.push("package.json: result is not passed");
+  // Consecutive full passes on the same inputs (package.mjs counts them).
+  const streak = config.package.passStreak ?? 1;
+  if (pack && !((pack.passStreak ?? 0) >= streak)) errors.push(`package.json: ${pack.passStreak ?? 0} consecutive passes on these inputs, ${streak} required`);
+  if (pack) {
+    for (const phase of config.package.smoke) {
+      if (!(pack.smoke ?? []).includes(phase)) errors.push(`package.json: ${phase} smoke missing`);
+    }
+    if (pack.formats?.pages !== true || pack.formats?.contexts !== true || pack.formats?.failureVisible !== true) errors.push("package.json: formats smoke did not cover pages, contexts and the failed import");
+    if (!pack.output) errors.push("package.json: output missing");
+    if (typeof pack.electron !== "string" || !/^\d+\.\d+\.\d+/.test(pack.electron)) errors.push("package.json: Electron version missing");
+    // The reading-loop run must prove the reading→record→source loop and restart recovery really ran.
+    const readingLoop = pack.readingLoop;
+    if (!readingLoop) errors.push("package.json: reading-loop smoke result missing");
+    for (const key of ["readLastChapter", "recordedNote", "sourceCardOk", "restoredProgress"]) {
+      if (readingLoop?.[key] !== true) errors.push(`package.json: reading-loop ${key} is not true`);
+    }
+    const timings = readingLoop?.timings ?? {};
+    for (const key of ["importMs", "tailMs", "noteMs", "selectionMs"]) {
+      if (!Number.isFinite(timings[key]) || timings[key] < 0) errors.push(`package.json: reading-loop timing ${key} missing`);
+    }
+    // The PDF page is painted once at its opening width and not again after the width has held still, with the selection kept.
+    const loop = pack.loop06;
+    if (loop?.settled?.stable !== true || loop?.tagged !== true || loop?.repainted !== false || loop?.atEnd?.nodeConnected !== true) errors.push("package.json: the PDF selection was not kept through the settled page");
+    if (pack.agent?.runningShown !== true || pack.agent?.stoppedShown !== true || pack.agent?.conversationShown !== true) errors.push("package.json: agent smoke did not show the stop control, the send control after it, and the conversation after a restart");
+    if (pack.windowWalk?.ok !== true || !(pack.windowWalk?.observations >= (config.scenarios ?? []).length)) errors.push("package.json: the window walk did not run to its end");
+    if (!Number.isFinite(pack.windowWalk?.seconds) || pack.windowWalk.seconds <= 0 || pack.windowWalk.seconds > config.package.windowWalkMaxSeconds
+      || pack.phaseTimings?.["window-walk"] !== pack.windowWalk.seconds) errors.push("package.json: window walk timing missing, inconsistent or over target");
+    if (pack.tempDirs?.left !== 0) errors.push("package.json: temporary directories missing or left behind");
+    // The creative walk and the plugin walk: every step of the plugin walk is named by the gate and passed.
+    if (pack.creative?.ok !== true || !(pack.creative?.observations > 0)) errors.push("package.json: the creative walk did not run to its end");
+    if (pack.trace?.ok !== true || !(pack.trace?.observations > 0)) errors.push("package.json: the trace walk did not run to its end");
+    const planned = config.package.pluginSteps ?? [];
+    const stepsSeen = new Map((pack.plugins?.steps ?? []).map((step) => [step.id, step]));
+    if (pack.plugins?.ok !== true) errors.push("package.json: the plugin walk did not run to its end");
+    for (const id of planned) {
+      if (!stepsSeen.has(id)) errors.push(`package.json: plugin walk step ${id} missing`);
+      else if (stepsSeen.get(id).ok !== true) errors.push(`package.json: plugin walk step ${id} failed`);
+    }
+    for (const size of ["wide", "narrow"]) {
+      if (!(pack.viewports?.[size]?.innerWidth > 0)) errors.push(`package.json: ${size} viewport missing`);
+    }
+    for (const asset of config.package.assets ?? []) {
+      if (pack.assets?.[asset] !== true) errors.push(`package.json: packaged asset ${asset} missing or not verified`);
+    }
+    if (
+      pack.light?.ok !== true
+      || !Number.isFinite(pack.light?.timings?.videoFirstFrameMs) || pack.light.timings.videoFirstFrameMs < 0
+      || !Number.isFinite(pack.light?.timings?.comicFirstPageMs) || pack.light.timings.comicFirstPageMs < 0
+      || !Number.isFinite(pack.light?.timings?.videoMemoryMiB) || pack.light.timings.videoMemoryMiB <= 0
+    ) {
+      errors.push("package.json: light open smoke missing, failed or incomplete");
+    }
+    if (pack.productAcceptance === "passed") errors.push("package.json: product acceptance must not be computed");
+  }
+
+  // Packaged-window scenarios: each required observation must exist once and be passed.
+  if (config.scenarios?.length) {
+    const scenarios = readJson(dir, "scenarios.json");
+    if (current("scenarios.json", scenarios)) {
+      const observed = new Map((scenarios.observations ?? []).map((row) => [row.name, row]));
+      for (const name of config.scenarios) {
+        const row = observed.get(name);
+        if (!row) errors.push(`scenarios.json: missing observation ${name}`);
+        else if (row.status !== "passed") errors.push(`scenarios.json: observation ${name} is ${row.status}`);
+      }
+      if (scenarios.productAcceptance === "passed") errors.push("scenarios.json: product acceptance must not be computed");
+    }
+  }
+
+  // Declared limits (blocked, not-run) are allowed only when each carries an owner and a retest entry.
+  const limits = readJson(dir, "limits.json");
+  if (limits) {
+    for (const entry of limits.entries ?? []) {
+      if (!["blocked", "not-run"].includes(entry.status)) errors.push(`limits.json: ${entry.id} has unknown status ${entry.status}`);
+      if (!entry.owner || !entry.retest) errors.push(`limits.json: ${entry.id} needs an owner and a retest entry`);
+    }
+  }
+
+  return {
+    scope,
+    errors: [...new Set(errors)],
+    automationStatus: errors.length ? "failed-or-incomplete" : "self-check-passed",
+    engineeringReviewable: errors.length === 0,
+    productAcceptance: "not-run",
+  };
+}
+
+function checkInstallerAndBench(dir, config, current, errors) {
   const bench = readJson(dir, "bench.json");
   current("bench.json", bench);
   if (bench && bench.status !== "passed") errors.push("bench.json: result is not passed");
@@ -185,12 +279,6 @@ export function evaluateStageEvidence(dir, fingerprints, config) {
     if (bench.productAcceptance === "passed") errors.push("bench.json: product acceptance must not be computed");
   }
 
-  const pack = readJson(dir, "package.json");
-  current("package.json", pack);
-  if (pack && pack.status !== "passed") errors.push("package.json: result is not passed");
-  // Consecutive full passes on the same inputs (package.mjs counts them).
-  const streak = config.package.passStreak ?? 1;
-  if (pack && !((pack.passStreak ?? 0) >= streak)) errors.push(`package.json: ${pack.passStreak ?? 0} consecutive passes on these inputs, ${streak} required`);
   // The real installation and removal, on the package of these inputs.
   const installer = readJson(dir, "installer.json");
   current("installer.json", installer);
@@ -258,91 +346,11 @@ export function evaluateStageEvidence(dir, fingerprints, config) {
       errors.push("bench.json: absent release timing must be explicitly not-run");
     }
   }
-  if (pack) {
-    for (const phase of config.package.smoke) {
-      if (!(pack.smoke ?? []).includes(phase)) errors.push(`package.json: ${phase} smoke missing`);
-    }
-    if (pack.formats?.pages !== true || pack.formats?.contexts !== true || pack.formats?.failureVisible !== true) errors.push("package.json: formats smoke did not cover pages, contexts and the failed import");
-    if (!pack.output) errors.push("package.json: output missing");
-    if (typeof pack.electron !== "string" || !/^\d+\.\d+\.\d+/.test(pack.electron)) errors.push("package.json: Electron version missing");
-    // The reading-loop run must prove the reading→record→source loop and restart recovery really ran.
-    const readingLoop = pack.readingLoop;
-    if (!readingLoop) errors.push("package.json: reading-loop smoke result missing");
-    for (const key of ["readLastChapter", "recordedNote", "sourceCardOk", "restoredProgress"]) {
-      if (readingLoop?.[key] !== true) errors.push(`package.json: reading-loop ${key} is not true`);
-    }
-    const timings = readingLoop?.timings ?? {};
-    for (const key of ["importMs", "tailMs", "noteMs", "selectionMs"]) {
-      if (!Number.isFinite(timings[key]) || timings[key] < 0) errors.push(`package.json: reading-loop timing ${key} missing`);
-    }
-    // The PDF page is painted once at its opening width and not again after the width has held still, with the selection kept.
-    const loop = pack.loop06;
-    if (loop?.settled?.stable !== true || loop?.tagged !== true || loop?.repainted !== false || loop?.atEnd?.nodeConnected !== true) errors.push("package.json: the PDF selection was not kept through the settled page");
-    if (pack.agent?.runningShown !== true || pack.agent?.stoppedShown !== true || pack.agent?.conversationShown !== true) errors.push("package.json: agent smoke did not show the stop control, the send control after it, and the conversation after a restart");
-    if (pack.windowWalk?.ok !== true || !(pack.windowWalk?.observations >= (config.scenarios ?? []).length)) errors.push("package.json: the window walk did not run to its end");
-    if (!Number.isFinite(pack.windowWalk?.seconds) || pack.windowWalk.seconds <= 0 || pack.windowWalk.seconds > config.package.windowWalkMaxSeconds
-      || pack.phaseTimings?.["window-walk"] !== pack.windowWalk.seconds) errors.push("package.json: window walk timing missing, inconsistent or over target");
-    if (pack.tempDirs?.left !== 0) errors.push("package.json: temporary directories missing or left behind");
-    // The creative walk and the plugin walk: every step of the plugin walk is named by the gate and passed.
-    if (pack.creative?.ok !== true || !(pack.creative?.observations > 0)) errors.push("package.json: the creative walk did not run to its end");
-    if (pack.trace?.ok !== true || !(pack.trace?.observations > 0)) errors.push("package.json: the trace walk did not run to its end");
-    const planned = config.package.pluginSteps ?? [];
-    const stepsSeen = new Map((pack.plugins?.steps ?? []).map((step) => [step.id, step]));
-    if (pack.plugins?.ok !== true) errors.push("package.json: the plugin walk did not run to its end");
-    for (const id of planned) {
-      if (!stepsSeen.has(id)) errors.push(`package.json: plugin walk step ${id} missing`);
-      else if (stepsSeen.get(id).ok !== true) errors.push(`package.json: plugin walk step ${id} failed`);
-    }
-    for (const size of ["wide", "narrow"]) {
-      if (!(pack.viewports?.[size]?.innerWidth > 0)) errors.push(`package.json: ${size} viewport missing`);
-    }
-    for (const asset of config.package.assets ?? []) {
-      if (pack.assets?.[asset] !== true) errors.push(`package.json: packaged asset ${asset} missing or not verified`);
-    }
-    if (
-      pack.light?.ok !== true
-      || !Number.isFinite(pack.light?.timings?.videoFirstFrameMs) || pack.light.timings.videoFirstFrameMs < 0
-      || !Number.isFinite(pack.light?.timings?.comicFirstPageMs) || pack.light.timings.comicFirstPageMs < 0
-      || !Number.isFinite(pack.light?.timings?.videoMemoryMiB) || pack.light.timings.videoMemoryMiB <= 0
-    ) {
-      errors.push("package.json: light open smoke missing, failed or incomplete");
-    }
-    if (pack.productAcceptance === "passed") errors.push("package.json: product acceptance must not be computed");
-  }
-
-  // Packaged-window scenarios: each required observation must exist once and be passed.
-  if (config.scenarios?.length) {
-    const scenarios = readJson(dir, "scenarios.json");
-    if (current("scenarios.json", scenarios)) {
-      const observed = new Map((scenarios.observations ?? []).map((row) => [row.name, row]));
-      for (const name of config.scenarios) {
-        const row = observed.get(name);
-        if (!row) errors.push(`scenarios.json: missing observation ${name}`);
-        else if (row.status !== "passed") errors.push(`scenarios.json: observation ${name} is ${row.status}`);
-      }
-      if (scenarios.productAcceptance === "passed") errors.push("scenarios.json: product acceptance must not be computed");
-    }
-  }
-
-  // Declared limits (blocked, not-run) are allowed only when each carries an owner and a retest entry.
-  const limits = readJson(dir, "limits.json");
-  if (limits) {
-    for (const entry of limits.entries ?? []) {
-      if (!["blocked", "not-run"].includes(entry.status)) errors.push(`limits.json: ${entry.id} has unknown status ${entry.status}`);
-      if (!entry.owner || !entry.retest) errors.push(`limits.json: ${entry.id} needs an owner and a retest entry`);
-    }
-  }
-
-  return {
-    errors: [...new Set(errors)],
-    automationStatus: errors.length ? "failed-or-incomplete" : "self-check-passed",
-    engineeringReviewable: errors.length === 0,
-    productAcceptance: "not-run",
-  };
 }
 
-export function writeReport(dir, fingerprints, config) {
-  const report = evaluateStageEvidence(dir, fingerprints, config);
-  fs.writeFileSync(path.join(dir, "report.json"), `${JSON.stringify({ ...report, ...fingerprints, at: new Date().toISOString() }, null, 2)}\n`);
+export function writeReport(dir, fingerprints, config, scope = "full") {
+  const report = evaluateStageEvidence(dir, fingerprints, config, scope);
+  const file = scope === "standard" ? "standard-report.json" : "report.json";
+  fs.writeFileSync(path.join(dir, file), `${JSON.stringify({ ...report, ...fingerprints, at: new Date().toISOString() }, null, 2)}\n`);
   return report;
 }

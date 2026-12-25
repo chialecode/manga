@@ -79,14 +79,6 @@ export function playingRate(held: boolean, settings: { rate: number; holdRate: n
   return clampRate(held ? settings.holdRate : settings.rate);
 }
 
-/** A rate typed by the user, `1.75` or `1.75x`; null when it is not a number or lies outside 0.25–4. */
-export function parseRate(text: string): number | null {
-  const match = /^\s*(\d+(?:\.\d+)?)\s*[x×]?\s*$/i.exec(text);
-  if (!match) return null;
-  const value = Number(match[1]);
-  return value >= RATE_MIN && value <= RATE_MAX ? Math.round(value * 100) / 100 : null;
-}
-
 /** The most rates the list holds. */
 export const RATE_LIST_MAX = 16;
 

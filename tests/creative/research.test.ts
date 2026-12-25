@@ -48,7 +48,7 @@ beforeAll(async () => { origin.current = await site.start(); });
 afterAll(async () => { await site.stop(); });
 
 async function boot(allowLoopback = true) {
-  const ctx = await startApp({ options: allowLoopback ? { network: { allowPrivate: (host) => host === "127.0.0.1" } } : undefined });
+  const ctx = await startApp({ sites: ["webpage"], options: allowLoopback ? { network: { allowPrivate: (host) => host === "127.0.0.1" } } : undefined });
   apps.push(ctx);
   return ctx;
 }

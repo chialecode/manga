@@ -61,6 +61,17 @@ export async function runSmoke(input: { appService: MangaProductApp | undefined;
   let exitCode = 1;
   try {
     if (appService && ownerGrant) {
+    if (phaseName !== "plugins") {
+      const sites = ["loop", "creative"].includes(phaseName) ? ["webpage"] : [];
+      if (process.env.MANGA_SMOKE_BANGUMI_ORIGIN) sites.push("bangumi");
+      if (process.env.MANGA_SMOKE_DANDAN_ORIGIN) sites.push("dandanplay");
+      for (const kind of sites) {
+        const id = "manga.site-" + kind;
+        if (!appService.plugins.list().plugins.some((plugin) => plugin.id === id)) {
+          await appService.plugins.install({ path: appService.plugins.bundledFile(id) }, ["network"]);
+        }
+      }
+    }
     if (phaseName === "initial") {
       await appService.call(actor, { commandId: "notes.create", idempotencyKey: "smoke-marker", input: { title: "smoke-marker", text: "written before restart" } }, ownerGrant);
     } else if (phaseName === "restart") {
@@ -125,11 +136,6 @@ export async function runSmoke(input: { appService: MangaProductApp | undefined;
     } else if (phaseName === "deepseek") {
       const { runDeepSeekSmoke } = await import("./deepseek-walk.ts");
       merge(await runDeepSeekSmoke({ appService, grant: ownerGrant, view: window, evidenceDir, logsDir: layout.partitions.logs }));
-    } else if (phaseName === "bench-read-aloud") {
-      const { runReadAloudBench } = await import("./bench-read-aloud.ts");
-      const ok = await runReadAloudBench(appService, ownerGrant, window, layout.partitions.logs);
-      reportExtras.readAloudOk = ok;
-      markerRestored = ok;
     } else if (phaseName === "plugins") {
       merge(await runPluginsSmoke({ appService, grant: ownerGrant, view: window, logsDir: layout.partitions.logs }));
     } else if (phaseName === "bench-scale") {

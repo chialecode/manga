@@ -29,9 +29,3 @@ export function detectHardwareHevc(): Promise<boolean> {
 export function markHardwareHevcFailed(): void {
   failedForGood = true;
 }
-
-/** For tests. */
-export function resetVideoSupport(): void {
-  hardwareHevc = null;
-  failedForGood = false;
-}

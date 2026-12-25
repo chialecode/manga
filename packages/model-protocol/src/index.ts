@@ -38,7 +38,6 @@ export {
   type OcrPurpose,
   type OcrResult,
   type ProviderBalanceInfo,
-  type SpeechVoice,
   type WebFetchResult,
   type WebSearchItem,
   type DeepSeekCommonOptions,
@@ -49,9 +48,6 @@ export {
   type DeepSeekOcrOptions,
   type DeepSeekBalanceOptions,
   type DeepSeekBalanceResult,
-  type DeepSeekTtsWsOptions,
-  type DeepSeekTtsWsResult,
-  type DeepSeekTtsWsSession,
 } from "./http.ts";
 export {
   completeChatCompletions,
@@ -73,17 +69,13 @@ export { syntheticWav } from "./wav.ts";
 export { startMockDeepSeek, MOCK_DEEPSEEK_MODELS, MISSING_REASONING_MESSAGE, type MockDeepSeekOptions, type MockDeepSeekRequest } from "./mock-deepseek.ts";
 export {
   transcribeDeepSeek,
-  synthesizeDeepSeek,
   searchDeepSeek,
   searchDeepSeekWeb,
   fetchDeepSeekWeb,
   ocrDeepSeekDocument,
   fetchDeepSeekBalance,
-  speechBilledChars,
-  stripMarkdownForSpeech,
   withRetries,
   retryableStatus,
-  DEEPSEEK_TTS_LIMITS,
   type WebSearchResult,
 } from "./deepseek-services.ts";
 export {
@@ -92,7 +84,3 @@ export {
   inferDeepSeekFilePurpose,
   DEEPSEEK_FILE_LIMITS,
 } from "./deepseek-files.ts";
-export {
-  createDeepSeekTtsStream,
-  deepSeekTtsWsUrl,
-} from "./deepseek-tts-ws.ts";

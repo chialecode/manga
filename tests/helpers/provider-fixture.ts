@@ -49,7 +49,7 @@ export async function deepseekApp(options: { mock?: MockDeepSeekOptions; add?: {
   const file = path.join(tmpDir(), "provider.manga-plugin");
   fs.writeFileSync(file, providerPackage());
   await value(call(ctx, "plugin.install", { pathHandle: ctx.app.registerPath("file", file), grant: ["network"] }));
-  const add = options.add ?? { models: ["deepseek-flash"], services: ["transcription", "speech", "search"] };
+  const add = options.add ?? { models: ["deepseek-flash"], services: ["transcription", "search"] };
   const added = add.models.length || add.services.length
     ? await value<{ accountId: string; connections: Array<{ id: string; purpose: string; modelId: string }> }>(call(ctx, "providers.add", { providerRef: PROVIDER_REF, credentialHandle: ctx.app.stashSecret(PROVIDER_KEY), models: add.models, services: add.services, verified: false }))
     : { accountId: "", connections: [] };

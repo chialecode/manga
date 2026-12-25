@@ -290,7 +290,8 @@
   border: 1px solid var(--color-border);
   border-radius: 10px;
   background: var(--color-surface);
-  overflow: hidden;
+  max-height: min(40vh, 360px);
+  overflow-y: auto;
 }
 .sd-pkg-conflict-row {
   display: flex;
@@ -310,6 +311,7 @@
   flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .sd-pkg-strategy-row {
   display: flex;

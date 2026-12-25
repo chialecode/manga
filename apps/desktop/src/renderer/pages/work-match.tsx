@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ExternalLink, Search } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, ChevronDown, ChevronUp, ExternalLink, Search } from "lucide-react";
 import { classifySearchInput } from "@manga/contracts/bangumi-ref";
 import type { MessageKey, Translator } from "@manga/i18n";
 import { Modal } from "../components/modal.tsx";
@@ -84,6 +84,70 @@ export const providerName = (id: string, t?: T): string => {
 };
 
 const show = (value: Value | undefined): string => (Array.isArray(value) ? value.join("、") : value === null || value === undefined ? "" : String(value));
+
+function PreviewText({ value, t }: { value: string; t: T }) {
+  const text = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [clipped, setClipped] = useState(false);
+  useEffect(() => {
+    const node = text.current;
+    if (!node || expanded) return;
+    const observer = new ResizeObserver(() => setClipped(node.scrollHeight > node.clientHeight + 1));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [value, expanded]);
+  return (
+    <>
+      <p ref={text} className="match-value-text" data-expanded={expanded}>{value}</p>
+      {expanded || clipped ? (
+        <button type="button" className="link-button match-expand" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? t("match.collapse") : t("match.expand")}
+          {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        </button>
+      ) : null}
+    </>
+  );
+}
+
+function FieldComparison(props: {
+  t: T;
+  name: string;
+  label: string;
+  provider: string;
+  current: ReactNode;
+  incoming: ReactNode;
+  status?: FieldPreview["status"];
+  stacked?: boolean;
+  protected: boolean;
+  disabled: boolean;
+  keep: boolean;
+  onKeep: (keep: boolean) => void;
+}) {
+  const { t, name, label, keep } = props;
+  return (
+    <section className="match-field" aria-label={label} data-testid={`match-field-${name}`} data-status={props.status} data-protected={props.protected}>
+      <header className="match-field-head">
+        <h3>{label}</h3>
+        {props.protected ? <span className="chip chip-muted">{t("match.protected")}</span> : null}
+        <label className="rp-check">
+          <input type="checkbox" data-testid={`match-keep-${name}`} checked={keep} disabled={props.disabled}
+            onChange={(event) => props.onKeep(event.target.checked)} />
+          {t("match.keepLocal")}
+        </label>
+      </header>
+      <div className="match-values" data-stacked={props.stacked}>
+        <div className="match-value" data-selected={keep}>
+          <div className="match-source">{t("match.col.current")}{keep ? <Check size={14} /> : null}</div>
+          {props.current}
+        </div>
+        <div className="match-value" data-selected={!keep}>
+          <div className="match-source">{props.provider}{keep ? null : <Check size={14} />}</div>
+          {props.incoming}
+        </div>
+      </div>
+    </section>
+  );
+}
 
 /** Why a reference was refused. A badly formed reference comes back from the main process with its reason already in words. */
 export function refFailureText(t: T, error: { code: string; message: string; details?: unknown }): string {
@@ -224,13 +288,30 @@ export function MatchDialog(props: {
     if (!guard.isAlive()) return;
     setBusy(false);
     if (!result.ok) { callbacksRef.current.onError(result.error.message); return; }
+    if (preview.mode === "refresh" && !asArray(result.value.refreshed).length) {
+      callbacksRef.current.onError(t("match.refreshFailed"));
+      return;
+    }
     callbacksRef.current.onApplied(preview.mode === "refresh" ? t("match.refreshed") : t("match.linkedDone", { title: preview.entry.title ?? preview.externalId }));
   }
 
   const toggle = (key: string, checked: boolean) => setKeep((current) => { const next = new Set(current); if (checked) next.add(key); else next.delete(key); return next; });
 
   return (
-    <Modal variant="dialog" testId="work-match" title={t("match.dialogTitle", { title: detail.title })} closeLabel={t("common.close")} onClose={props.onClose}>
+    <Modal
+      testId="work-match"
+      className={preview ? "match-dialog" : undefined}
+      footer={preview ? (
+        <div className="match-actions">
+          <button type="button" className="primary-button" data-testid="match-apply" disabled={busy} onClick={() => void apply()}>{preview.mode === "refresh" ? t("match.refresh") : t("match.confirm")}</button>
+          <button type="button" className="secondary-button" data-testid="match-preview-back" disabled={busy} onClick={() => (props.refresh ? props.onClose() : setPreview(null))}>{props.refresh ? t("common.cancel") : t("match.back")}</button>
+          {preview.sourceUrl ? <button type="button" className="link-button" onClick={() => props.onOpenExternal(preview.sourceUrl!)}>{t("match.openPage")}<ExternalLink size={12} /></button> : null}
+        </div>
+      ) : null}
+      title={t("match.dialogTitle", { title: detail.title })}
+      closeLabel={t("common.close")}
+      onClose={props.onClose}
+    >
       {preview ? (
         <section className="match-preview" data-testid="match-preview" data-mode={preview.mode}>
           <p><strong>{preview.entry.title ?? preview.externalId}</strong>{preview.entry.titleOriginal && preview.entry.titleOriginal !== preview.entry.title ? <span className="detail-muted"> · {preview.entry.titleOriginal}</span> : null}</p>
@@ -239,43 +320,44 @@ export function MatchDialog(props: {
           {preview.linkedElsewhere ? <p role="status" className="match-warn" data-testid="match-elsewhere">{t("match.confirmElsewhere")}</p> : null}
           {preview.replacesLink ? <p role="status" className="match-warn" data-testid="match-replaces">{t("match.replacesLink")}</p> : null}
           {preview.warnings.map((warning) => <p key={warning} className="detail-muted">{warning}</p>)}
-          <div className="match-table-wrap">
-            <table className="match-table" data-testid="match-diff">
-              <thead><tr><th>{t("match.col.field")}</th><th>{t("match.col.current")}</th><th>{t("match.col.incoming")}</th><th>{t("match.col.keep")}</th></tr></thead>
-              <tbody>
-                {preview.fields.filter((field) => field.status !== "same").map((field) => (
-                  <tr key={field.key} data-testid={`match-field-${field.key}`} data-status={field.status} data-protected={field.protected ? "true" : "false"}>
-                    <th scope="row">{t(`detail.field.${field.key}` as "detail.field.title")}</th>
-                    <td>{show(field.current?.value) || t("detail.fieldEmpty")}{field.protected ? <span className="chip chip-muted">{t("match.protected")}</span> : null}</td>
-                    <td>{field.status === "remote-missing" ? <span className="detail-muted">{t("match.remoteMissing")}</span> : show(field.incoming)}</td>
-                    <td>
-                      <label className="rp-check">
-                        <input type="checkbox" data-testid={`match-keep-${field.key}`} checked={field.protected || field.status === "remote-missing" || keep.has(field.key)} disabled={field.protected || field.status === "remote-missing"} onChange={(event) => toggle(field.key, event.target.checked)} />
-                        <span>{t("match.keepLocal")}</span>
-                      </label>
-                    </td>
-                  </tr>
-                ))}
-                <tr data-testid="match-field-cover" data-protected={preview.cover.protected ? "true" : "false"}>
-                  <th scope="row">{t("card.cover")}</th>
-                  <td>{preview.cover.current ? t("match.cover.current", { source: coverSourceLabel(t, preview.cover.current.source) }) : t("detail.fieldEmpty")}{preview.cover.protected ? <span className="chip chip-muted">{t("match.protected")}</span> : null}</td>
-                  <td>{preview.cover.incoming ? <img className="match-cover" src={preview.cover.incoming.url} alt="" width={48} /> : <span className="detail-muted">{t("match.remoteMissing")}</span>}</td>
-                  <td>
-                    <label className="rp-check">
-                      <input type="checkbox" data-testid="match-keep-cover" checked={preview.cover.protected || keepCover || !preview.cover.willReplace} disabled={preview.cover.protected || !preview.cover.willReplace} onChange={(event) => setKeepCover(event.target.checked)} />
-                      <span>{t("match.keepLocal")}</span>
-                    </label>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+          <div className="match-diff" data-testid="match-diff">
+            {preview.fields.filter((field) => field.status !== "same").map((field) => {
+              const local = show(field.current?.value);
+              const incoming = show(field.incoming);
+              const fixed = field.protected || field.status === "remote-missing";
+              const stacked = field.key === "summary" || [local, incoming].some((text) => text.length > 48 || text.includes("\n"));
+              return (
+                <FieldComparison
+                  key={field.key}
+                  t={t}
+                  name={field.key}
+                  label={t(`detail.field.${field.key}` as MessageKey)}
+                  provider={providerName(preview.providerId, t)}
+                  current={local ? <PreviewText value={local} t={t} /> : <span className="detail-muted">{t("detail.fieldEmpty")}</span>}
+                  incoming={field.status === "remote-missing" ? <span className="detail-muted">{t("match.remoteMissing")}</span> : <PreviewText value={incoming} t={t} />}
+                  stacked={stacked}
+                  status={field.status}
+                  protected={field.protected}
+                  disabled={busy || fixed}
+                  keep={fixed || keep.has(field.key)}
+                  onKeep={(checked) => toggle(field.key, checked)}
+                />
+              );
+            })}
+            <FieldComparison
+              t={t}
+              name="cover"
+              label={t("card.cover")}
+              provider={providerName(preview.providerId, t)}
+              current={preview.cover.current ? t("match.cover.current", { source: coverSourceLabel(t, preview.cover.current.source) }) : t("detail.fieldEmpty")}
+              incoming={preview.cover.incoming ? <img className="match-cover" src={preview.cover.incoming.url} alt={t("card.cover")} width={64} /> : <span className="detail-muted">{t("match.remoteMissing")}</span>}
+              protected={preview.cover.protected}
+              disabled={busy || preview.cover.protected || !preview.cover.willReplace}
+              keep={preview.cover.protected || keepCover || !preview.cover.willReplace}
+              onKeep={setKeepCover}
+            />
           </div>
           {preview.fields.every((field) => field.status === "same") ? <p className="detail-muted" data-testid="match-nochange">{t("match.nochange")}</p> : null}
-          <div className="match-actions">
-            <button type="button" className="primary-button" data-testid="match-apply" disabled={busy} onClick={() => void apply()}>{preview.mode === "refresh" ? t("match.refresh") : t("match.confirm")}</button>
-            <button type="button" className="secondary-button" data-testid="match-preview-back" disabled={busy} onClick={() => (props.refresh ? props.onClose() : setPreview(null))}>{props.refresh ? t("common.cancel") : t("match.back")}</button>
-            {preview.sourceUrl ? <button type="button" className="link-button" onClick={() => props.onOpenExternal(preview.sourceUrl!)}>{t("match.openPage")}<ExternalLink size={12} /></button> : null}
-          </div>
         </section>
       ) : (
         <section data-testid="match-choose">

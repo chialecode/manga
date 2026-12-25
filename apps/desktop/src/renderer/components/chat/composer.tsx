@@ -7,45 +7,12 @@ import { Menu, type MenuItem } from "../menu.tsx";
 import { isImeEvent } from "../../lib/ime.ts";
 import type { QuoteTag } from "../../lib/quote-tags.ts";
 import type { AttachedImage, ComposerFileAttachment } from "../../lib/types.ts";
-import { formatClock } from "../../readers/video-model.ts";
-import type { RecorderState } from "../../voice/recorder.ts";
 import { useDraftText } from "../../workspace/drafts.ts";
 import { MentionPicker, useMentionCandidates, type MentionCandidateView } from "../../dock/mention-picker.tsx";
 
 type T = Translator["t"];
 
 const NARROW_WIDTH_PX = 420;
-
-/**
- * Pure ON/OFF recording toggle button used in EdgeHandle and voice recording surfaces (never inside AI chat composer).
- * Keyboard F8 (toggle) and F9 (hold) remain handled globally by `useRecorder`.
- */
-export function MicButton(props: { t: T; state: RecorderState; enabled: boolean; toggleKey: string; onToggle: () => void; onStop: () => void; className?: string }) {
-  const { t, state } = props;
-  if (!props.enabled) return null;
-  const active = state.phase !== "idle";
-  const label = active ? t("record.stop") : t("record.startKey", { key: props.toggleKey });
-
-  return (
-    <button
-      type="button"
-      className={`icon-button chat-mic ${props.className ?? ""}`}
-      data-testid="chat-mic"
-      data-phase={state.phase}
-      aria-pressed={active}
-      aria-label={label}
-      title={t("chat.mic.hint")}
-      onDragStart={(event) => event.preventDefault()}
-      onClick={() => {
-        if (state.phase === "idle") props.onToggle();
-        else if (state.phase === "recording") props.onStop();
-      }}
-    >
-      {state.phase === "recording" ? <Square size={15} /> : <Mic size={16} />}
-      {active && state.phase !== "starting" ? <span className="chat-mic-time" data-testid="chat-mic-time">{formatClock(state.elapsedMs)}</span> : null}
-    </button>
-  );
-}
 
 export function QuoteTags(props: {
   t: T;

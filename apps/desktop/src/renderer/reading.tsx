@@ -2,8 +2,8 @@ import { NORMALIZATION_V1 } from "@manga/contracts/location";
 import { actionOf, chordLabel } from "@manga/contracts/keys";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { READER_PANEL_WIDTH } from "@manga/contracts/reading";
-import { Bookmark, BookmarkPlus, ChevronLeft, ChevronRight, Copy, Fullscreen, List, Maximize2, Minimize2, NotebookPen, Pause, Play, Search, Shrink, Sparkles, Square, Type, Volume2 } from "lucide-react";
-import { createTranslator, type MessageKey, type Translator } from "@manga/i18n";
+import { Bookmark, BookmarkPlus, ChevronLeft, ChevronRight, Copy, Fullscreen, List, Maximize2, Minimize2, NotebookPen, Search, Shrink, Sparkles, Type } from "lucide-react";
+import { createTranslator, type Translator } from "@manga/i18n";
 import { SelectionBubble } from "./components/capture/selection-bubble.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { PdfPageView } from "./pdf-page.tsx";
@@ -23,9 +23,6 @@ import type { QuoteTag } from "./lib/quote-tags.ts";
 import { useTab } from "./workspace/tab-context.tsx";
 import { MatchLink } from "./readers/match-link.tsx";
 import { SourceBanner } from "./readers/source-banner.tsx";
-import { useReadNovel } from "./reader/use-read-novel.ts";
-import { readAloudProblem } from "./voice/read-aloud.ts";
-import { Modal } from "./components/modal.tsx";
 import { PageCanvas, ReadingImage } from "./page-canvas.tsx";
 import {
   highlightQuote,
@@ -127,8 +124,6 @@ export function ReadingPane(props: {
   /** "Match with Bangumi" in the title area; given only while the work is known and not linked. */
   onMatch?: () => void;
   labelsExtra: { sourceNeedsReview: string; sourceMissing: string; sourceRepair: string };
-  /** Reading the novel aloud: given while a speech connection is there. */
-  readAloud?: { available: boolean; costHint: boolean; voice?: string; connectionId?: string; onCostHintOff: () => void };
 }) {
   const t = props.t ?? DEFAULT_T;
   const slice = props.document?.slice;
@@ -215,23 +210,7 @@ export function ReadingPane(props: {
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
 
-  // Reading aloud marks the paragraph being heard; the pages follow the mark as they follow a jump.
-  const atRef = useRef(0);
-  const novelRead = useReadNovel({
-    resourceId: props.document?.resourceId ?? null,
-    slice: slice ?? null,
-    parts,
-    at: () => atRef.current,
-    available: Boolean(props.readAloud?.available) && !pdf && !render,
-    costHint: props.readAloud?.costHint ?? false,
-    ...(props.readAloud?.voice ? { voice: props.readAloud.voice } : {}),
-    ...(props.readAloud?.connectionId ? { connectionId: props.readAloud.connectionId } : {}),
-    onCostHintOff: () => props.readAloud?.onCostHintOff(),
-    onWindow: (partId, from) => (props.onWindow ?? props.onPart)(partId, from),
-    onMove: (partId, start) => props.onPart(partId, start),
-  });
-  const readMark = novelRead.mark && novelRead.mark.partId === slice?.partId ? { start: novelRead.mark.start, end: novelRead.mark.end } : null;
-  const shownHighlight = props.highlight ?? readMark;
+  const shownHighlight = props.highlight;
   const currentPart = parts[partIndex];
   const immersive = fullscreen || windowFull.active;
   // The controls get out of the way while the book is read; an open panel keeps them, and in full screen any pointer move across the window brings them back.
@@ -534,13 +513,11 @@ export function ReadingPane(props: {
   };
 
   const frame = pager.frame;
-  atRef.current = paged ? pager.at : slice?.start ?? 0;
   const bodyAttrs = {
     ref: body,
     "data-testid": "reading-body",
     "data-normalization": NORMALIZATION_V1,
     "data-part-id": slice?.partId,
-    "data-reading-aloud": readMark ? "true" : undefined,
   };
   const position = paged && pager.position
     ? t(pager.position.approx ? "reader.pagePositionApprox" : "reader.pagePosition", { page: pager.position.page, total: pager.position.total })
@@ -603,19 +580,6 @@ export function ReadingPane(props: {
             ) : null}
           </ReaderSidePanel>
         ) : null}
-        {novelRead.stoppedAt ? (
-          <div className="reader-read-ask" role="status" data-testid="reading-read-position">
-            <span>{t("readAloud.novel.moveAsk")}</span>
-            <button type="button" className="secondary-button" data-testid="reading-read-move" onClick={novelRead.moveHere}>{t("readAloud.novel.move")}</button>
-            <button type="button" className="link-button" data-testid="reading-read-keep" onClick={novelRead.keepPlace}>{t("readAloud.novel.keep")}</button>
-          </div>
-        ) : null}
-        {novelRead.error ? (
-          <div className="reader-read-ask" role="alert" data-testid="reading-read-error">
-            <span>{t((readAloudProblem(novelRead.error)?.key ?? "readAloud.error.other") as MessageKey)}</span>
-          </div>
-        ) : null}
-        {novelRead.asking ? <NovelCostAsk t={t} chars={novelRead.asking.chars} onGo={novelRead.confirm} onCancel={novelRead.cancelAsk} /> : null}
         <div
           ref={scroll}
           className="reader-scroll"
@@ -785,16 +749,6 @@ export function ReadingPane(props: {
               <button ref={(node) => { panelButtons.current.toc = node; }} type="button" className="icon-button" data-testid="reading-panel-toc" aria-pressed={panel === "toc"} aria-label={t("reading.toc")} title={t("reading.toc")} onClick={() => openPanel("toc")}><List size={18} /></button>
               <button ref={(node) => { panelButtons.current.search = node; }} type="button" className="icon-button" data-testid="reading-panel-search" aria-pressed={panel === "search"} aria-label={props.labels.search} title={props.labels.search} onClick={() => openPanel("search")}><Search size={18} /></button>
               <button ref={(node) => { panelButtons.current.bookmarks = node; }} type="button" className="icon-button" data-testid="reading-panel-bookmarks" aria-pressed={panel === "bookmarks"} aria-label={props.labels.bookmark} title={props.labels.bookmark} onClick={() => openPanel("bookmarks")}><Bookmark size={18} /></button>
-              {novelRead.readable ? (novelRead.status === "idle" || novelRead.status === "error" ? (
-                <button type="button" className="icon-button" data-testid="reading-read-aloud" aria-label={t("readAloud.read")} title={t("readAloud.read")} onClick={novelRead.start}><Volume2 size={18} /></button>
-              ) : (
-                <>
-                  {novelRead.status === "paused"
-                    ? <button type="button" className="icon-button" data-testid="reading-read-resume" aria-label={t("readAloud.resume")} title={t("readAloud.resume")} onClick={novelRead.resume}><Play size={18} /></button>
-                    : <button type="button" className="icon-button" data-testid="reading-read-pause" data-status={novelRead.status} aria-label={t("readAloud.pause")} title={novelRead.status === "loading" ? t("readAloud.loading") : t("readAloud.pause")} onClick={novelRead.pause}><Pause size={18} /></button>}
-                  <button type="button" className="icon-button" data-testid="reading-read-stop" aria-label={t("readAloud.stop")} title={t("readAloud.stop")} onClick={novelRead.stop}><Square size={16} /></button>
-                </>
-              )) : null}
               <button type="button" className="icon-button" data-testid="reading-bookmark-add" aria-label={props.labels.bookmarkAdd} title={props.labels.bookmarkAdd} onClick={props.onBookmark} disabled={!slice}><BookmarkPlus size={18} /></button>
             </div>
             {render || pdfBytes ? (
@@ -811,28 +765,5 @@ export function ReadingPane(props: {
         </footer>
       ) : null}
     </section>
-  );
-}
-
-/** Before a novel is read aloud (Q-41): what it is billed by, how much of the chapter is left, and “不再提示”. */
-function NovelCostAsk(props: { t: Translator["t"]; chars: number; onGo: (never: boolean) => void; onCancel: () => void }) {
-  const { t } = props;
-  const [never, setNever] = useState(false);
-  return (
-    <Modal
-      title={t("readAloud.novel.costTitle")}
-      description={t("readAloud.novel.costBody", { chars: props.chars })}
-      closeLabel={t("readAloud.novel.cancel")}
-      onClose={props.onCancel}
-      testId="reading-read-cost"
-      footer={(
-        <>
-          <button type="button" className="secondary-button" data-testid="reading-read-cost-cancel" onClick={props.onCancel}>{t("readAloud.novel.cancel")}</button>
-          <button type="button" className="primary-button" data-testid="reading-read-cost-go" onClick={() => props.onGo(never)}>{t("readAloud.novel.go")}</button>
-        </>
-      )}
-    >
-      <label className="flex gap-2 items-center"><input type="checkbox" data-testid="reading-read-cost-never" checked={never} onChange={(event) => setNever(event.target.checked)} />{t("readAloud.novel.never")}</label>
-    </Modal>
   );
 }

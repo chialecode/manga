@@ -5,10 +5,8 @@ import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   PLUGIN_FORMAT,
-  PLUGIN_REFUSALS,
   PluginManifestSchema,
   ProviderFileSchema,
-  DEFAULT_RECORDING_SETTINGS as ROOT_RECORDING_DEFAULTS,
   parseBangumiRef as rootParseBangumiRef,
 } from "@manga/contracts";
 import {
@@ -17,22 +15,7 @@ import {
   classifySearchInput,
   parseBangumiRef,
 } from "@manga/contracts/bangumi-ref";
-import {
-  KeyActionIdSchema,
-  KeyOverridesSchema,
-  conflictsWith,
-  findConflicts,
-  resolveKeys,
-} from "@manga/contracts/keys";
 import { DEFAULT_MODEL_PROFILE, ModelProfileSchema, forgetDetected } from "@manga/contracts/models";
-import {
-  DEFAULT_RECORDING_SETTINGS,
-  type RecordingOverlay,
-  type RecordingSettings,
-  type RecordingSettingsPatch,
-} from "@manga/contracts/recording";
-import { catalogs } from "@manga/i18n";
-import { LOGGED_COMMANDS } from "../../packages/app-core/src/ops/operation-log.ts";
 import {
   errorMessage,
   escapeLike,
@@ -49,39 +32,7 @@ afterEach(() => {
   }
 });
 
-describe("contracts: keys, recording, bangumi-ref, models, plugins & providers", () => {
-  it("allows numbered global action ids in KeyOverridesSchema and checks dictationHoldKey conflicts (F-10)", () => {
-    expect(KeyActionIdSchema.safeParse("global.column1").success).toBe(true);
-    expect(KeyActionIdSchema.safeParse("global.dictationHold").success).toBe(true);
-    expect(KeyActionIdSchema.safeParse("bad-id").success).toBe(false);
-    expect(KeyOverridesSchema.safeParse({ "global.column1": ["Ctrl+1"] }).success).toBe(true);
-
-    const base = resolveKeys(null);
-    // Default recording keys + default dictationHoldKey (AltRight -> RightAlt) have no false conflict with global.dictationHold.
-    expect(findConflicts(base, { holdKey: "F9", toggleKey: "F8", dictationHoldKey: "AltRight" })).toEqual([]);
-    // Identical holdKey and toggleKey collide.
-    expect(findConflicts(base, { holdKey: "F9", toggleKey: "F9" })).toEqual(
-      expect.arrayContaining([expect.objectContaining({ chord: "F9" })]),
-    );
-    // dictationHoldKey colliding with a non-dictation action (e.g., `KeyW` -> `W` for `global.windowFullscreen`) is reported.
-    expect(findConflicts(base, { holdKey: "F9", toggleKey: "F8", dictationHoldKey: "KeyW" })).toEqual(
-      expect.arrayContaining([expect.objectContaining({ chord: "W" })]),
-    );
-    expect(conflictsWith(base, "video.fullscreen", "RightAlt", { holdKey: "F9", toggleKey: "F8", dictationHoldKey: "AltRight" }))
-      .toContain("recording.dictationHoldKey");
-  });
-
-  it("exports hoisted RecordingSettings defaults & types from root and subpath (V-20, V-23)", () => {
-    const settings: RecordingSettings = DEFAULT_RECORDING_SETTINGS;
-    const overlay: RecordingOverlay = settings.overlay;
-    const patch: RecordingSettingsPatch = { dictationHoldKey: "RightAlt", overlay: { x: 10, y: null } };
-    expect(ROOT_RECORDING_DEFAULTS).toBe(DEFAULT_RECORDING_SETTINGS);
-    expect(settings.holdKey).toBe("F9");
-    expect(settings.dictationHoldKey).toBe("RightAlt");
-    expect(overlay).toEqual({});
-    expect(patch.dictationHoldKey).toBe("RightAlt");
-  });
-
+describe("contracts: bangumi-ref, models, plugins & providers", () => {
   it("parses Bangumi references & classifies search inputs with structured codes only (UP-18)", () => {
     expect(rootParseBangumiRef).toBe(parseBangumiRef);
     expect(BANGUMI_PAGE_HOSTS).toContain("bgm.tv");
@@ -157,17 +108,6 @@ describe("contracts: keys, recording, bangumi-ref, models, plugins & providers",
     expect(ProviderFileSchema.safeParse({ ...baseProvider, hosts: ["api.localhost"] }).success).toBe(false);
     expect(ProviderFileSchema.safeParse({ ...baseProvider, hosts: ["box.local"] }).success).toBe(false);
     expect(ProviderFileSchema.safeParse({ ...baseProvider, hosts: ["svc.internal"] }).success).toBe(false);
-  });
-
-  it("covers every PLUGIN_REFUSALS reason and every LOGGED_COMMANDS entry in zh-CN i18n (F-20)", () => {
-    const dict = catalogs["zh-CN"] as Record<string, string>;
-    for (const reason of PLUGIN_REFUSALS) {
-      expect(dict[`plugins.reason.${reason}`], `missing plugins.reason.${reason}`).toBeTruthy();
-    }
-    for (const [action, category] of Object.entries(LOGGED_COMMANDS)) {
-      expect(dict[`log.${action}`], `missing log.${action}`).toBeTruthy();
-      expect(dict[`log.category.${category}`], `missing log.category.${category}`).toBeTruthy();
-    }
   });
 });
 

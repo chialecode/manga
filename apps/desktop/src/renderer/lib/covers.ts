@@ -90,11 +90,6 @@ export function forgetCover(coverId: string): void {
   for (const size of ["grid", "detail"] as const) cache.delete(keyOf(coverId, size));
 }
 
-export function resetCovers(): void {
-  cache.clear();
-  inflight.clear();
-}
-
 /** Cover addresses for the given ids; the hook re-renders once the handles arrive. */
 export function useCovers(ids: Array<string | null | undefined>, size: Size): (coverId: string | null | undefined) => string | undefined {
   const [, bump] = useState(0);

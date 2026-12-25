@@ -8,7 +8,6 @@ import {
   clearUpdateRestartMarker,
   consumeUpdateRestartMarker,
   decideStartupWindow,
-  isMainWindowOpen,
   parseLaunchArgs,
   writeUpdateRestartMarker,
   type LaunchArgs,
@@ -36,14 +35,6 @@ describe("update restart marker and startup window decision", () => {
     expect(parseLaunchArgs(["--background"])).toEqual({ quitForUpdate: false, background: true });
     expect(parseLaunchArgs(["  --BACKGROUND ", "--Quit-For-Update"])).toEqual({ quitForUpdate: true, background: true });
     expect(parseLaunchArgs(["--manga-smoke"])).toEqual({ quitForUpdate: false, background: false });
-  });
-
-  it("detects whether the main window is open versus hidden in the tray or destroyed", () => {
-    expect(isMainWindowOpen(null)).toBe(false);
-    expect(isMainWindowOpen(undefined)).toBe(false);
-    expect(isMainWindowOpen({ isDestroyed: () => false, isVisible: () => true })).toBe(true);
-    expect(isMainWindowOpen({ isDestroyed: () => false, isVisible: () => false })).toBe(false);
-    expect(isMainWindowOpen({ isDestroyed: () => true, isVisible: () => true })).toBe(false);
   });
 
   it("writes, consumes once, and clears corrupt or stale markers atomically", () => {
@@ -219,26 +210,5 @@ describe("update restart marker and startup window decision", () => {
       consumedValidMarker: false,
       restartReason: null,
     });
-  });
-
-  it("wires restart-marker capture, consumption, and install-on-quit isolation in the main entry and quit-for-update controller", () => {
-    const mainSource = fs.readFileSync(new URL("../../apps/desktop/src/main/index.ts", import.meta.url), "utf8");
-    const quitSource = fs.readFileSync(new URL("../../apps/desktop/src/main/quit-for-update.ts", import.meta.url), "utf8");
-
-    // Marker is consumed only after the single-instance lock succeeds (never stolen by a second instance).
-    const lockIndex = mainSource.indexOf("app.requestSingleInstanceLock(");
-    const consumeIndex = mainSource.indexOf("consumeUpdateRestartMarker(");
-    expect(lockIndex).toBeGreaterThan(0);
-    expect(consumeIndex).toBeGreaterThan(lockIndex);
-
-    // Release restart records windowOpen with reason "update"; install-on-quit clears any marker and does not reopen.
-    expect(mainSource).toContain('reason: "update"');
-    expect(mainSource).toContain("clearUpdateRestartMarker(layout.partitions.runtime)");
-    expect(mainSource).toContain("quitting: quitting || preparingUpdate");
-    expect(mainSource).toContain("if (startInTray && !windowTray.parkInTray())");
-
-    // Dev quit-for-update captures windowOpen before teardown and records reason "local-install".
-    expect(quitSource).toContain("isMainWindowOpen(");
-    expect(quitSource).toContain('reason: "local-install"');
   });
 });

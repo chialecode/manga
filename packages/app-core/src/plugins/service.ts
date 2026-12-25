@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { strToU8, zipSync } from "fflate";
-import { MangaError, parseAcquisitionSourceFile, parseProviderFile, type AcquisitionSourceFile, type NoticeEmitter, type ProviderFile, PLUGIN_PERMISSIONS, PluginManifestSchema, PluginSignatureSchema, type PluginFacet, type PluginManifest, type PluginPermission, type PluginSlot, type PluginTrust } from "@manga/contracts";
+import { MangaError, parseAcquisitionSourceFile, parseProviderFile, type AcquisitionSourceFile, type NoticeEmitter, type ProviderFile, PLUGIN_PERMISSIONS, PluginManifestSchema, PluginSignatureSchema, type PluginFacet, type PluginManifest, type PluginPermission, type PluginSlot, type PluginTrust, type SiteBinding, type SiteKind, type SiteConfig } from "@manga/contracts";
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import { writeExportFile } from "../creative/export-file.ts";
 import { LEGACY_BT_PLUGIN_ID } from "../acquisition/engine-port.ts";
@@ -84,6 +84,7 @@ export class PluginService {
   private readonly providerFiles = new Map<string, ProviderFile>();
   /** Declarative acquisition source files read from verified installed copies, by `<id>@<version>`. */
   private readonly sourceFiles = new Map<string, AcquisitionSourceFile>();
+  private readonly sites = new Map<string, { version: string; config: SiteConfig; controller: AbortController }>();
   private chain: Promise<unknown> = Promise.resolve();
 
   constructor(options: PluginOptions) {
@@ -143,6 +144,7 @@ export class PluginService {
     let refusal: PluginInspection["refusal"] = null;
     if (!key) refusal = { reason: "untrusted", message: "the publisher's key is not trusted" };
     else if (!signatureValid) refusal = { reason: "signature", message: "the signature does not match the package" };
+    else if (manifest.id.startsWith("manga.site-") && key.trust !== "first-party") refusal = { reason: "untrusted", message: "site adapters require a first-party signature" };
     else if (!compat) refusal = { reason: "incompatible", message: "this application is not a version the plugin works with" };
     else if (action === "same-version") refusal = { reason: "same-version", message: "this version is already installed" };
     else if (action === "older") refusal = { reason: "older", message: "a newer version is installed; use go back to return to the version kept" };
@@ -270,6 +272,7 @@ export class PluginService {
         throw error;
       }
 
+      this.stopSites(manifest.id);
       const action = existing ? "upgrade" : "install";
       let enabled = false;
       let error: string | null = null;
@@ -331,6 +334,7 @@ export class PluginService {
     const key = this.o.trust.resolve(signature.keyId);
     if (!key) throw refuse("untrusted", "the publisher's key is no longer trusted", { keyId: signature.keyId }, "FORBIDDEN");
     if (!signatureHolds(parts, key.key)) throw refuse("integrity", "the installed files no longer match their signature");
+    if (manifest.id.startsWith("manga.site-") && key.trust !== "first-party") throw refuse("untrusted", "site adapters require a first-party signature");
     return { parts, trust: key.trust };
   }
 
@@ -389,6 +393,7 @@ export class PluginService {
       this.row(id);
       await this.o.runtime.stop(id);
       this.sqlite.prepare("UPDATE plugins SET enabled = 0, last_error = NULL, updated_at = ? WHERE id = ?").run(new Date().toISOString(), id);
+      this.stopSites(id);
       this.o.notify("plugin.changed", { pluginId: id, change: "disabled" });
       return this.view(this.row(id));
     });
@@ -400,6 +405,7 @@ export class PluginService {
       const row = this.row(id);
       const wasEnabled = Boolean(row.enabled);
       await this.rollbackNow(id, wasEnabled);
+      this.stopSites(id);
       this.o.notify("plugin.changed", { pluginId: id, change: "rollback" });
       return this.view(this.row(id));
     });
@@ -437,6 +443,7 @@ export class PluginService {
       const hasData = fs.existsSync(this.dataPath(id)) && this.dirBytes(this.dataPath(id)) > 0;
       if (deleteData || !hasData) fs.rmSync(this.dataPath(id), { recursive: true, force: true });
       else this.sqlite.prepare("INSERT OR REPLACE INTO plugin_leftovers(plugin_id, name, uninstalled_at) VALUES (?,?,?)").run(id, name, new Date().toISOString());
+      this.stopSites(id);
       this.o.notify("plugin.changed", { pluginId: id, change: "uninstalled" });
       return { pluginId: id, pluginName: name, keptData: !deleteData && hasData };
     });
@@ -579,6 +586,35 @@ export class PluginService {
     return found;
   }
 
+  /** Site settings come only from a verified package. Each installation has its own cancellation signal. */
+  site<K extends SiteKind>(kind: K): SiteBinding<K> | undefined {
+    const id = "manga.site-" + kind;
+    const row = this.sqlite.prepare("SELECT version, granted_json FROM plugins WHERE id = ? AND enabled = 1").get(id) as Row | undefined;
+    if (!row || !JSON.parse(row.granted_json).includes("network")) return undefined;
+    let active = this.sites.get(id);
+    if (!active || active.version !== row.version) {
+      const version = this.versionRow(id, row.version);
+      try {
+        const { manifest } = this.loadFrom(this.versionDir(id, row.version), version.key_id).parts;
+        if (manifest.id !== id || manifest.version !== row.version || manifest.site?.kind !== kind || !this.hostCompatible(manifest)) return undefined;
+        active?.controller.abort();
+        active = { version: row.version, config: manifest.site, controller: new AbortController() };
+        this.sites.set(id, active);
+      } catch {
+        return undefined;
+      }
+    }
+    return { ...active.config, signal: active.controller.signal } as SiteBinding<K>;
+  }
+
+  stopSites(pluginId?: string): void {
+    for (const [id, active] of this.sites) {
+      if (pluginId && pluginId !== id) continue;
+      this.sites.delete(id);
+      active.controller.abort();
+    }
+  }
+
   private cacheProvider(id: string, version: string, parts: PluginParts): ProviderFile | undefined {
     if (!parts.manifest.provider) return undefined;
     const bytes = parts.files.get(parts.manifest.provider);
@@ -665,5 +701,5 @@ export class PluginService {
     return row ? (JSON.parse(row.granted_json) as PluginPermission[]).filter((item) => (PLUGIN_PERMISSIONS as readonly string[]).includes(item)) : [];
   }
 
-  async shutdown(): Promise<void> { await this.o.runtime.shutdown(); }
+  async shutdown(): Promise<void> { this.stopSites(); await this.o.runtime.shutdown(); }
 }

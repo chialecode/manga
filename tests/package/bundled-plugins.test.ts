@@ -25,11 +25,11 @@ afterAll(() => { fs.rmSync(resources, { recursive: true, force: true }); });
 describe("the plugins a package carries", () => {
   it("stages the declarative DeepSeek provider and DMHY source packages, retires the old BitTorrent plugin, and keeps existing notices", () => {
     const deepseek = manifest.assets.find((asset) => asset.id === "plugin:manga.provider-deepseek");
-    expect(deepseek?.path).toBe("plugins/manga.provider-deepseek-1.0.0.manga-plugin");
+    expect(deepseek?.path).toBe("plugins/manga.provider-deepseek-1.1.0.manga-plugin");
     expect(deepseek?.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(fs.statSync(path.join(resources, deepseek!.path)).size).toBe(deepseek!.bytes);
     const dmhy = manifest.assets.find((asset) => asset.id === "plugin:manga.source-dmhy");
-    expect(dmhy?.path).toBe("plugins/manga.source-dmhy-1.0.0.manga-plugin");
+    expect(dmhy?.path).toBe("plugins/manga.source-dmhy-1.1.0.manga-plugin");
     expect(dmhy?.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(fs.statSync(path.join(resources, dmhy!.path)).size).toBe(dmhy!.bytes);
     // BitTorrent downloading is a built-in module (A-160), so no BT plugin package is bundled.
@@ -42,9 +42,9 @@ describe("the plugins a package carries", () => {
     // The manifest has no media assets here, so only the bundled plugin assets are checked.
     expect(verifyBundledAssets(resources, { deep: true, required: PACKAGED_PLUGIN_ASSETS })).toEqual({ ok: true, problems: [] });
     expect(verifyBundledAssets(resources, { required: [...REQUIRED_ASSETS, ...PACKAGED_PLUGIN_ASSETS] }).problems).toContain("the package does not list ffmpeg");
-    const file = path.join(resources, "plugins", "manga.provider-deepseek-1.0.0.manga-plugin");
+    const file = path.join(resources, "plugins", "manga.provider-deepseek-1.1.0.manga-plugin");
     fs.appendFileSync(file, "x");
-    expect(verifyBundledAssets(resources, { required: PACKAGED_PLUGIN_ASSETS }).problems).toEqual(["plugins/manga.provider-deepseek-1.0.0.manga-plugin has the wrong size"]);
+    expect(verifyBundledAssets(resources, { required: PACKAGED_PLUGIN_ASSETS }).problems).toEqual(["plugins/manga.provider-deepseek-1.1.0.manga-plugin has the wrong size"]);
     manifest = await stage.stageBundledPlugins(resources, { privateKeyPem: key.privateKeyPem });
     expect(verifyBundledAssets(resources, { deep: true, required: PACKAGED_PLUGIN_ASSETS }).ok).toBe(true);
   });
@@ -52,7 +52,7 @@ describe("the plugins a package carries", () => {
   it("is offered by the application as first-party, and is not installed until someone installs it", async () => {
     const ctx = await startApp({
       profileRoot: tempProfile(),
-      options: { appVersion: "0.1.0", plugins: { firstPartyKeys: [{ publicKey: key.publicKey, label: key.label }], bundledDir: path.join(resources, "plugins") } },
+      options: { appVersion: "0.1.4", plugins: { firstPartyKeys: [{ publicKey: key.publicKey, label: key.label }], bundledDir: path.join(resources, "plugins") } },
     });
     try {
       const listed = await ctx.app.call(ctx.actor, { commandId: "plugin.bundled", idempotencyKey: "bundled-1", input: {} }, ctx.grant.handle);
@@ -63,7 +63,8 @@ describe("the plugins a package carries", () => {
         expect.objectContaining({ id: "manga.provider-deepseek", installed: false, trust: "first-party" }),
         expect.objectContaining({ id: "manga.source-dmhy", installed: false, trust: "first-party" }),
       ]));
-      expect(items).toHaveLength(2);
+      expect(items.map((item) => "plugin:" + item.id).sort()).toEqual([...PACKAGED_PLUGIN_ASSETS].sort());
+      expect(items.every((item) => !item.installed && item.trust === "first-party")).toBe(true);
     } finally {
       ctx.app.close();
     }

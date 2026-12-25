@@ -135,7 +135,3 @@ button.editable-number:hover:not(:disabled) { background: var(--color-muted); co
 .reader[data-immersive] .comic-region-bar { position: absolute; z-index: 21; top: 8px; left: 50%; transform: translateX(-50%); margin: 0; padding: 6px 12px; max-width: calc(100% - 32px); border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface); box-shadow: 0 4px 16px #30364722; color: var(--color-text); }
 .reader[data-window-full] .comic-region-bar { top: calc(var(--column-top-h) + 8px); }
 .reader[data-window-full]:has(> .reader-source, > .reader-notice:not(.comic-region-bar)) { padding-top: var(--column-top-h); }
-
-/* Reading aloud: the paragraph being heard is marked softly, and the question after a stop sits above the pages. */
-.reader-novel [data-reading-aloud] mark { background: color-mix(in srgb, var(--color-accent) 16%, transparent); color: inherit; border-radius: 2px; }
-.reader-read-ask { display: flex; align-items: center; gap: 8px; padding: 6px 12px; font-size: var(--text-body); border-bottom: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-text); }

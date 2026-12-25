@@ -31,4 +31,4 @@ Feature `copywriting`；Facet `service`/`ui`；硬依赖 `manga.library`、`mang
 
 ## 5. 验证与未决
 
-自动：`tests/creative/drafts.test.ts`、`tests/shell/draft-ui.test.tsx`（AT-29），生成用受控提供者，未发出真实调用。窗口：`creative-draft`（建文稿、保存、版本）。限制：差异按词，不做语义对齐；翻译与改写不检查事实；真实模型的质量与费用未验证；Q-23 里其他语音功能与本模块无关。
+自动：`tests/creative/drafts.test.ts`，生成用受控提供者，未发出真实调用。窗口：`creative-draft`（建文稿、保存、版本）。限制：差异按词，不做语义对齐；翻译与改写不检查事实；真实模型的质量与费用未验证；Q-23 里其他语音功能与本模块无关。

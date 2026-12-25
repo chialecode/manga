@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { AGENT_COMMANDS, AGENT_OPT_IN_COMMANDS, NOTE_CONTENT_COMMANDS, OWNER_COMMANDS } from "@manga/app-core";
-import { LIST_CHANGING_COMMANDS } from "@manga/contracts/sidebar";
 import { AGENT_PROJECT_COMMANDS } from "../../packages/app-core/src/creative/agent-access.ts";
 import { startApp } from "../helpers/app.ts";
 
@@ -43,21 +42,6 @@ describe("command registry", () => {
     if (process.env.MANGA_WRITE_COMMAND_SNAPSHOT === "1") fs.writeFileSync(SNAPSHOT, `${JSON.stringify(actual, null, 2)}\n`);
     const expected = JSON.parse(fs.readFileSync(SNAPSHOT, "utf8"));
     expect(actual).toEqual(expected);
-  });
-
-  it("names every command that makes, renames, deletes or restores a listed thing among the commands the sidebar reads again after", async () => {
-    const ctx = await startApp();
-    apps.push(ctx);
-    const exceptions = new Map<string, string>([
-      ["notes.restore", "restores an earlier body; title and list place stay"],
-      ["draft.restore", "restores an earlier version; title and list place stay"],
-    ]);
-    const listed = new Set<string>(LIST_CHANGING_COMMANDS);
-    const kinds = /^(notes|whiteboard|mindmap|draft|roughcut)\.(create|rename|delete|undelete|restore)$|^project\.(addMaterial|removeMaterial)$/;
-    const missing = ctx.app.runtime.commandOwners().map((row) => row.commandId).filter((commandId) => kinds.test(commandId) && !listed.has(commandId) && !exceptions.has(commandId));
-    expect(missing).toEqual([]);
-    const registered = new Set(ctx.app.runtime.commandOwners().map((row) => row.commandId));
-    expect(LIST_CHANGING_COMMANDS.filter((commandId) => !registered.has(commandId))).toEqual([]);
   });
 
   it("never lets an agent grant run an owner-only command", async () => {

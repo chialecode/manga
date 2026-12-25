@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { AGENT_COMMANDS, AGENT_OPT_IN_COMMANDS, OWNER_COMMANDS } from "@manga/app-core";
 import type { AgentToolCatalogItem } from "@manga/contracts/models";
-import { catalogs } from "@manga/i18n";
 import { startMockProvider } from "@manga/model-protocol";
 import { AGENT_PROJECT_COMMANDS, AGENT_PROJECT_PROPOSALS } from "../../packages/app-core/src/creative/agent-access.ts";
 import { startApp, tempProfile, waitForRun } from "../helpers/app.ts";
@@ -34,7 +33,7 @@ type AgentSettingsResult = {
 };
 
 describe("agent tools catalog and settings persistence", () => {
-  it("exposes the exact Agent-eligible catalog with accurate modules, scopes, approval flags, and i18n copy", async () => {
+  it("exposes the exact Agent-eligible catalog with accurate modules, scopes and approval flags", async () => {
     const ctx = await startApp();
     apps.push(ctx);
 
@@ -51,8 +50,6 @@ describe("agent tools catalog and settings persistence", () => {
     const proposalSet = new Set<string>(AGENT_PROJECT_PROPOSALS);
     const projectSet = new Set<string>(AGENT_PROJECT_COMMANDS);
     const optInSet = new Set<string>(AGENT_OPT_IN_COMMANDS);
-    const zh = catalogs["zh-CN"] as Record<string, string>;
-
     for (const tool of settings.tools) {
       expect(tool.moduleId, tool.id).toBe(owners.get(tool.id));
       expect(tool.moduleEnabled, tool.id).toBe(true);
@@ -60,10 +57,6 @@ describe("agent tools catalog and settings persistence", () => {
       expect(tool.requiresApproval, tool.id).toBe(proposalSet.has(tool.id));
       const expectedScope = optInSet.has(tool.id) ? "opt_in" : projectSet.has(tool.id) ? "project" : "global";
       expect(tool.scope, tool.id).toBe(expectedScope);
-
-      const i18nKey = tool.id.replace(/\./g, "_");
-      expect(zh[`agent.tool.${i18nKey}.name`], `${tool.id} name`).toBeTruthy();
-      expect(zh[`agent.tool.${i18nKey}.desc`], `${tool.id} desc`).toBeTruthy();
     }
 
     // Disabling a backing module flips `moduleEnabled` to false without modifying user `disabledTools`.

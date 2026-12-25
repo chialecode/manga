@@ -89,6 +89,7 @@ export interface LocalAsrRuntimePort {
 }
 
 export type ExternalAsrConnectionConfig = {
+  providerSignal?: AbortSignal;
   id: string;
   name?: string;
   baseUrl: string;
@@ -833,6 +834,11 @@ export class AsrEngine {
       );
     }
 
+    if (conn.providerSignal) {
+      conn.providerSignal.throwIfAborted();
+      const signal = request.signal ? AbortSignal.any([request.signal, conn.providerSignal]) : conn.providerSignal;
+      request = { ...request, signal };
+    }
     if (!conn.apiKey?.trim()) {
       throw new MangaError(
         "CREDENTIAL_UNAVAILABLE",

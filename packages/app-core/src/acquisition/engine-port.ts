@@ -171,6 +171,7 @@ export type AcquisitionEngineEvent =
   | { name: "acq.engineError"; payload: { message: string; code?: string } };
 
 export type RqbitEngineOptions = {
+  publicTrackers?: () => string[];
   /** Absolute path to bundled `rqbit.exe`, or `null` when the binary is unavailable. */
   executablePath: string | null;
   /** Root directory for engine working/staging data. */

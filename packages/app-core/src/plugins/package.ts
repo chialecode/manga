@@ -127,6 +127,9 @@ export function readPluginPackage(data: Uint8Array): PluginParts {
   const payload = new Map<string, Uint8Array>();
   for (const [name, bytes] of Object.entries(files)) if (name.startsWith("payload/")) payload.set(name.slice("payload/".length), bytes);
   if (manifest.entry !== null && !payload.has(manifest.entry)) throw refuse("entry", "the entry is not in the payload");
+  if (manifest.site?.kind === "asr" && !manifest.site.baseUrl.startsWith("https://github.com/k2-fsa/sherpa-onnx/releases/download/")) {
+    throw refuse("manifest", "the speech model repository is not allowed");
+  }
   checkProvider(manifest, payload);
   checkAcquisitionSource(manifest, payload);
   return { manifest, manifestBytes, files: payload, signature };

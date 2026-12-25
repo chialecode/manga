@@ -59,8 +59,3 @@ export function installedFamilies(): Promise<ReadonlySet<string> | null> {
   })();
   return installed;
 }
-
-/** Forget the looked-up families (a test changes what the machine has). */
-export function resetInstalledFamilies(): void {
-  installed = null;
-}

@@ -1,7 +1,6 @@
 /** The project and creative modules: projects, canvases, drafts, research, the semantic index, plugins, acquisition and rough cuts. */
 import { MangaError, type CommandEnvelope, type DraftChangedNotice, type EmbedKind, type PluginPermission, type RoughcutChangedNotice, type RoughcutExportOptions, type WhiteboardChangedNotice } from "@manga/contracts";
 import { defineModule, type MangaModule } from "@manga/plugin-sdk";
-import { DEFAULT_PUBLIC_TRACKERS } from "../acquisition/rqbit/trackers.ts";
 import type { CreativeHooks } from "../creative/library-section.ts";
 import { DraftService } from "../creative/drafts.ts";
 import { importProjectPackage, previewProjectPackage, writeProjectPackage } from "../creative/project-package.ts";
@@ -14,7 +13,7 @@ import { webSearch } from "../providers/web-search.ts";
 import { classifyCloudFetchUrl, fetchWithDeepSeek, hasAvailableFetchService } from "../providers/web-fetch.ts";
 
 /** What these commands use of the application. */
-export type CreativeHost = Pick<MangaProductApp, "acquisition" | "acquisitionSources" | "agentAccess" | "assertWritable" | "closed" | "drafts" | "embeds" | "grantOf" | "grants" | "mindmaps" | "notify" | "offlineLock" | "pluginRuntime" | "plugins" | "projects" | "proposals" | "providers" | "requireModule" | "research" | "resolvePath" | "resolvePathFor" | "roughcuts" | "runtime" | "semantic" | "store" | "uiFacets" | "vault" | "whiteboards">;
+export type CreativeHost = Pick<MangaProductApp, "acquisition" | "acquisitionSources" | "agentAccess" | "assertWritable" | "closed" | "drafts" | "embeds" | "grantOf" | "grants" | "mindmaps" | "notify" | "offlineLock" | "featureEnabled" | "pluginRuntime" | "plugins" | "projects" | "proposals" | "providers" | "requireModule" | "research" | "resolvePath" | "resolvePathFor" | "roughcuts" | "runtime" | "semantic" | "store" | "uiFacets" | "vault" | "whiteboards">;
 
 export function projectsModule(app: CreativeHost): MangaModule {
   const moduleId = "manga.projects";
@@ -404,6 +403,7 @@ export function pluginsModule(app: CreativeHost): MangaModule {
     moduleId: "manga.plugins", featureId: "plugins", displayName: "插件",
     // Switching the feature off stops every plugin's process and cancels declarative source searches; switching it on (and the application's start) starts what the person had enabled.
     onDeactivate: () => {
+      app.plugins.stopSites();
       void app.pluginRuntime.stopAll();
       app.acquisitionSources.cancelDeclarative();
     },
@@ -489,7 +489,7 @@ export function acquisitionModule(app: CreativeHost): MangaModule {
       reg("acquisition.restart", (envelope) => app.acquisition.restart(input<{ jobId: string }>(envelope).jobId));
       reg("acquisition.setSeeding", (envelope) => { const value = input<{ jobId: string; enabled: boolean; ratio?: number; upKbps?: number }>(envelope); return app.acquisition.setSeeding(value.jobId, value.enabled, value.ratio, value.upKbps); });
       reg("acquisition.inspect", (envelope) => app.acquisition.inspect(input<{ jobId: string }>(envelope).jobId), { write: false });
-      reg("acquisition.getSettings", () => ({ settings: app.acquisition.getSettings(), builtInTrackerCount: DEFAULT_PUBLIC_TRACKERS.length }), { write: false });
+      reg("acquisition.getSettings", () => ({ settings: app.acquisition.getSettings(), builtInTrackerCount: app.featureEnabled("plugins") ? app.plugins.site("trackers")?.trackers.length ?? 0 : 0 }), { write: false });
       reg("acquisition.updateSettings", (envelope) => app.acquisition.updateSettings(input(envelope)));
       reg("acquisition.revealEntry", (envelope) => {
         const value = input<{ jobId: string; entryIndex?: number }>(envelope);

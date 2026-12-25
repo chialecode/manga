@@ -14,7 +14,6 @@ import {
   VideoClipSchema,
   validateCommandInput,
 } from "@manga/contracts";
-import { createTranslator } from "@manga/i18n";
 
 describe("video clip and roughcut candidate contracts (Schema v21)", () => {
   const VALID_CLIPS: Record<keyof typeof ClipCommandInputs, Record<string, unknown>> = {
@@ -190,19 +189,5 @@ describe("video clip and roughcut candidate contracts (Schema v21)", () => {
       orphanRefs: 0,
       defaultStrategy: "replace",
     }).counts.videoClips).toBe(2);
-  });
-
-  it("exposes localized labels for clip dock tabs, roughcut clip bin, and Agent clip tools", () => {
-    const zh = createTranslator("zh-CN");
-    expect(zh.t("dock.tab.clip")).toBe("片段");
-    expect(zh.t("dock.refKind.clip")).toBe("片段");
-    expect(zh.t("capture.saveClip")).toBe("存为片段");
-    expect(zh.t("roughcut.bin.add")).toBe("加入粗剪");
-    expect(zh.t("agent.tool.clip_list.name")).toBe("列出视频片段");
-    expect(zh.t("agent.tool.clip_get.name")).toBe("查看视频片段元数据");
-    expect(zh.t("chat.tool.name.clip_list")).toBe("列出视频片段");
-    expect(zh.t("chat.tool.name.clip_get")).toBe("查看视频片段");
-    expect(zh.t("log.category.clips")).toBe("视频片段");
-    expect(zh.t("log.clip.create")).toBe("保存了视频片段");
   });
 });

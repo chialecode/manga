@@ -53,8 +53,3 @@ export function onListsChanged(listener: () => void, waitMs = LISTS_CHANGED_WAIT
   window.addEventListener(LISTS_CHANGED_EVENT, heard);
   return () => { clearTimeout(timer); window.removeEventListener(LISTS_CHANGED_EVENT, heard); };
 }
-
-/** Forgets the last resource read in "最近" (tests start from nothing). */
-export function resetListsChanged(): void {
-  lastRecent = null;
-}

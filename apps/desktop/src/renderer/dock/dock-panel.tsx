@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BookOpen, Camera, Check, CheckSquare, ChevronDown, FileText, Film, FolderKanban, FolderPlus, Globe, Layers, LayoutList, Link2, MessageSquare, Mic, Network, StickyNote, Tag } from "lucide-react";
 import type { DockTab, RoughcutDockTab, SessionRefInput, SessionRefView, VideoClipView } from "@manga/contracts";
 import type { Translator } from "@manga/i18n";
@@ -167,7 +167,6 @@ export function DockPanel(props: {
   const visibleSigRef = useRef<string | null>(null);
   const addProjectRef = useRef<HTMLDivElement>(null);
   const nodePickerRef = useRef<HTMLDivElement>(null);
-  const tabsRef = useRef<HTMLDivElement>(null);
 
   const isRoughcut = dockScope.dockMode === "roughcut";
   const isWhiteboard = dockScope.dockMode === "whiteboard";
@@ -565,21 +564,6 @@ export function DockPanel(props: {
     setSelectedTag(next);
   }, [selectedTag]);
 
-  const onTabListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft" && event.key !== "Home" && event.key !== "End") return;
-    if (visibleTabs.length === 0) return;
-    event.preventDefault();
-    const idx = Math.max(0, visibleTabs.indexOf(effectiveTab));
-    let next: PeerTab;
-    if (event.key === "Home") next = visibleTabs[0]!;
-    else if (event.key === "End") next = visibleTabs[visibleTabs.length - 1]!;
-    else next = visibleTabs[(idx + (event.key === "ArrowRight" ? 1 : visibleTabs.length - 1)) % visibleTabs.length]!;
-    selectTab(next);
-    requestAnimationFrame(() => {
-      tabsRef.current?.querySelector<HTMLElement>(`[data-testid="dock-tab-${next}"]`)?.focus();
-    });
-  };
-
   async function addCurrentScopeToProject(project: ProjectOption) {
     const kind = dockScope.scope.kind === "work" ? "work" : "resource";
     const targetId = dockScope.scope.kind === "work" || dockScope.scope.kind === "resource" ? dockScope.scope.id : "";
@@ -782,45 +766,32 @@ export function DockPanel(props: {
         </div>
       ) : null}
 
-      <div
-        className="dock-tabs"
-        role="tablist"
-        aria-label={t("dock.tabs.label")}
-        data-testid="dock-tabs"
-        data-count={visibleTabs.length}
-        ref={tabsRef}
-        onKeyDown={onTabListKeyDown}
-      >
-        {visibleTabs.map((tab) => {
-          const active = effectiveTab === tab;
-          const count = tabCount(tab);
-          return (
-            <button
-              key={tab}
-              type="button"
-              role="tab"
-              id={`dock-tab-${tab}`}
-              aria-selected={active}
-              aria-controls={`dock-tabpanel-${tab}`}
-              tabIndex={active ? 0 : -1}
-              className={`dock-tab ${active ? "is-active" : ""}`}
-              data-testid={`dock-tab-${tab}`}
-              data-recording={tab === "voice" && isRecording ? "true" : undefined}
-              onClick={() => selectTab(tab)}
-            >
-              <span className="dock-tab-icon" aria-hidden="true"><TabIcon tab={tab} /></span>
-              <span className="dock-tab-label">{t(TAB_LABEL[tab])}</span>
-              {tab === "voice" && isRecording ? <span className="dock-live-dot" data-testid="dock-voice-live-dot" aria-hidden="true" /> : null}
-              {count > 0 ? <span className="dock-tab-count" data-testid={`dock-tab-${tab}-count`}>{formatTabCount(count)}</span> : null}
-            </button>
-          );
-        })}
-      </div>
+      <label className="dock-picker">
+        <TabIcon tab={effectiveTab} />
+        <span>{t(TAB_LABEL[effectiveTab])}</span>
+        {tabCount(effectiveTab) > 0 ? <span className="dock-tab-count">{formatTabCount(tabCount(effectiveTab))}</span> : null}
+        {isRecording ? <span className="dock-live-dot" data-testid="dock-voice-live-dot" aria-hidden="true" /> : null}
+        <ChevronDown size={14} aria-hidden="true" />
+        <select
+          data-testid="dock-tabs"
+          aria-label={t("dock.tabs.label")}
+          value={effectiveTab}
+          onChange={(event) => selectTab(event.currentTarget.value as PeerTab)}
+        >
+          {visibleTabs.map((tab) => {
+            const count = tabCount(tab);
+            return (
+              <option key={tab} value={tab} data-testid={"dock-tab-" + tab}>
+                {t(TAB_LABEL[tab])}{count > 0 ? " (" + formatTabCount(count) + ")" : ""}
+              </option>
+            );
+          })}
+        </select>
+      </label>
 
       <div
-        id={`dock-tabpanel-${effectiveTab}`}
-        role="tabpanel"
-        aria-labelledby={`dock-tab-${effectiveTab}`}
+        role="region"
+        aria-label={t(TAB_LABEL[effectiveTab])}
         className="dock-tabpanel"
         data-testid={`dock-tabpanel-${effectiveTab}`}
       >

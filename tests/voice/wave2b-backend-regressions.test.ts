@@ -1,8 +1,7 @@
 import fs from "node:fs";
 import http from "node:http";
-import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { MangaError } from "@manga/contracts";
 import { AsrService, type AsrChannel, type AsrHostMessage, type AsrHostRequest, type AsrSpawner } from "../../apps/desktop/src/main/asr-service.ts";
 import { PCM_BYTES_PER_MS } from "../../packages/app-core/src/voice/audio-files.ts";
@@ -14,83 +13,16 @@ import { AsrEngine } from "../../packages/app-core/src/voice/engine/asr-engine.t
 import { AsrModelService, stagingPartPath, stagingStatePath, type AsrCatalogModel } from "../../packages/app-core/src/voice/models/index.ts";
 import { validatePolishOutput } from "../../packages/app-core/src/voice/polish/guards.ts";
 import { convertChineseVariant } from "../../packages/app-core/src/voice/polish/opencc.ts";
-import { writeRecordingSettings } from "../../packages/app-core/src/voice/settings.ts";
 import { VadWorkerClient } from "../../packages/app-core/src/voice/vad-client.ts";
 import { createSyntheticModelFixture, startFakeModelServer, type FakeModelServer } from "../helpers/fake-model-server.ts";
 import { testTempRoot } from "../helpers/global-temp.ts";
 import { feed, join, quiet, seedResource, textLocator, toBase64, tone, voiceHarness, type Harness } from "../helpers/voice.ts";
-
-const electronMock = vi.hoisted(() => {
-  const created: Array<{
-    destroyed: boolean;
-    shown: boolean;
-    url: string | null;
-    closed: boolean;
-    loadURL: ReturnType<typeof vi.fn>;
-    showInactive: ReturnType<typeof vi.fn>;
-    close: ReturnType<typeof vi.fn>;
-  }> = [];
-  class MockBrowserWindow {
-    destroyed = false;
-    shown = false;
-    url: string | null = null;
-    closed = false;
-    private listeners = new Map<string, Array<() => void>>();
-    webContents = {
-      isLoading: () => false,
-      on: () => undefined,
-      send: () => undefined,
-    };
-    loadURL = vi.fn(async (url: string) => {
-      this.url = url;
-    });
-    showInactive = vi.fn(() => {
-      this.shown = true;
-    });
-    close = vi.fn(() => {
-      this.closed = true;
-      this.destroyed = true;
-      for (const fn of this.listeners.get("closed") ?? []) fn();
-    });
-    destroy = vi.fn(() => {
-      this.destroyed = true;
-    });
-    isDestroyed = () => this.destroyed;
-    getBounds = () => ({ x: 100, y: 100, width: 116, height: 34 });
-    setBounds = vi.fn();
-    on = (event: string, fn: () => void) => {
-      const list = this.listeners.get(event) ?? [];
-      list.push(fn);
-      this.listeners.set(event, list);
-    };
-    constructor() {
-      created.push(this);
-    }
-  }
-  return {
-    created,
-    BrowserWindow: MockBrowserWindow,
-    screen: {
-      getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }),
-      getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }),
-      getCursorScreenPoint: () => ({ x: 200, y: 200 }),
-    },
-  };
-});
-
-vi.mock("electron", () => ({
-  BrowserWindow: electronMock.BrowserWindow,
-  screen: electronMock.screen,
-}));
-
-const { RecordingOverlay } = await import("../../apps/desktop/src/main/overlay.ts");
 
 const cleanups: Array<() => void | Promise<void>> = [];
 const harnesses: Harness[] = [];
 const servers: FakeModelServer[] = [];
 
 afterEach(async () => {
-  electronMock.created.length = 0;
   while (harnesses.length > 0) harnesses.pop()!.close();
   while (servers.length > 0) await servers.pop()!.close();
   while (cleanups.length > 0) await cleanups.pop()!();
@@ -313,36 +245,6 @@ describe("Wave 2B backend & main-process regressions", () => {
 
     await svc.importModel({ modelId: fixture.modelId, sourcePath: fixture.archivePath, kind: "archive" });
     expect(unloads).toEqual([fixture.modelId]);
-  });
-
-  it("V-07: RecordingOverlay publish(null) during async readRect() never leaves a zombie BrowserWindow", async () => {
-    let resolveRect!: (value: { x?: number; y?: number }) => void;
-    const overlay = new RecordingOverlay({
-      url: "http://localhost:9999/overlay.html",
-      preload: path.join(os.tmpdir(), "preload.js"),
-      readRect: () => new Promise((resolve) => { resolveRect = resolve; }),
-      writeRect: async () => undefined,
-      onStop: () => undefined,
-    });
-
-    const snapshot = {
-      phase: "recording" as const,
-      elapsedMs: 100,
-      level: 0.2,
-      retention: "keep" as const,
-      mode: "hold" as const,
-      label: "",
-      strings: { recording: "rec", stopping: "stop", stop: "stop", keep: "keep", discard: "discard", hold: "hold", toggle: "toggle", mic: "mic" },
-    };
-
-    overlay.publish(snapshot);
-    // Recording ends while readRect() is still pending.
-    overlay.publish(null);
-    resolveRect({ x: 50, y: 50 });
-    await new Promise((r) => setTimeout(r, 20));
-
-    expect(electronMock.created).toHaveLength(0);
-    overlay.close();
   });
 
   it("V-09: VadWorkerClient clears this.ready on init-error so subsequent calls can recover", async () => {
@@ -638,15 +540,5 @@ describe("Wave 2B backend & main-process regressions", () => {
     expect(span).not.toBeNull();
     expect(span!.heard).toContain("林");
     expect(span!.term).toContain("凛");
-  });
-
-  it("V-20d: writeRecordingSettings rejects dictationHoldKey colliding with holdKey or toggleKey", () => {
-    const h = voiceHarness();
-    harnesses.push(h);
-
-    expect(() => writeRecordingSettings(h.store, { dictationHoldKey: "F9" })).toThrowError(MangaError);
-    expect(() => writeRecordingSettings(h.store, { dictationHoldKey: "F8" })).toThrowError(MangaError);
-    expect(() => writeRecordingSettings(h.store, { holdKey: "F10", dictationHoldKey: "F10" })).toThrowError(MangaError);
-    expect(writeRecordingSettings(h.store, { dictationHoldKey: "F7" }).dictationHoldKey).toBe("F7");
   });
 });

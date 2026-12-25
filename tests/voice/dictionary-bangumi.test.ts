@@ -1,3 +1,4 @@
+import { siteFixture } from "../helpers/sites.ts";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { MangaError } from "@manga/contracts";
 import {
@@ -50,7 +51,7 @@ describe("Bangumi infobox parsing, detail enrichment, batch import and hotword r
   }
 
   function makeClient(over: Partial<ConstructorParameters<typeof BangumiClient>[0]> = {}) {
-    return new BangumiClient({
+    return new BangumiClient({ site: () => siteFixture("bangumi"),
       fetch: globalThis.fetch,
       userAgent: bangumiUserAgent("0.1.0-test"),
       ...fake.clientOptions,

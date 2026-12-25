@@ -45,6 +45,7 @@ export const zhCNSettingsData = {
 
   // Sources (Providers)
   "sources.section.local": "本地资料",
+  "sources.install": "在插件页安装并启用 Bangumi，即可搜索和关联作品。",
   "sources.section.online": "在线资料来源",
   "sources.localName": "文件内置资料",
   "sources.localDesc": "从 EPUB、PDF 与视频文件标签读取，始终可用，不联网。",

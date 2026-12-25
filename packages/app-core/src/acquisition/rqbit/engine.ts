@@ -25,9 +25,8 @@ import { OfflinePrivacyLock } from "../../net/offline-lock.ts";
 import { appendMagnetTrackers, hasCredentialedTracker, parseAndSanitizeMagnet, parseTorrentBytes, type ParsedTorrent } from "./bencode.ts";
 import { DEFAULT_METADATA_TIMEOUT_MS, RqbitHttpError, redactRqbitText, rqbitSpeedToBytesPerSec, type RqbitLiveStats } from "./client.ts";
 import { RqbitProcess, type RqbitProcessSettings, type RqbitRunning } from "./process.ts";
-import { DEFAULT_PUBLIC_TRACKERS, mergeEffectiveTrackers, redactTrackerUrl } from "./trackers.ts";
+import { mergeEffectiveTrackers, redactTrackerUrl } from "./trackers.ts";
 
-export { DEFAULT_PUBLIC_TRACKERS };
 
 /**
  * Built-in BitTorrent transfer engine backed by `rqbit v9.1.0` (Apache-2.0).
@@ -207,6 +206,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
   private readonly offlineLock: { isEnabled(): boolean; assertNetworkAllowed(channel?: string): void };
   private idleUnloadMs: number;
   private config: AcquisitionEngineConfig;
+  private readonly publicTrackers: RqbitEngineOptions["publicTrackers"];
   private limits: AcquisitionRateLimits = { downKbps: 0, upKbps: 0 };
   private readonly proc = new RqbitProcess();
   private readonly jobs = new Map<string, TrackedJob>();
@@ -224,6 +224,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
     this.explicitExecutablePath = options.executablePath;
     this.stagingRoot = options.stagingRoot;
     this.config = { ...(options.network ?? {}) };
+    this.publicTrackers = options.publicTrackers;
     this.idleUnloadMs = options.idleUnloadMs ?? options.network?.idleUnloadMs ?? DEFAULT_IDLE_UNLOAD_MS;
     this.pollMs = options.pollMs ?? DEFAULT_POLL_MS;
     this.metadataTimeoutMs = options.metadataTimeoutMs ?? DEFAULT_METADATA_TIMEOUT_MS;
@@ -476,7 +477,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
       throw new Error("a magnet link or torrent file is required");
     }
 
-    const fallbackTrackers = effectivePublicTrackers(this.config);
+    const fallbackTrackers = effectivePublicTrackers({ ...this.config, defaultTrackers: this.config.defaultTrackers ?? this.publicTrackers?.() });
     const preSelected = Array.isArray(request.selected) && request.selected.length > 0
       ? [...new Set(request.selected)].sort((a, b) => a - b)
       : [];
@@ -516,7 +517,8 @@ export class RqbitTransferEngine implements AcquisitionEngine {
         return { infoHash: parsed.infoHash };
       }
 
-      this.saveTorrentFile(request.stateDir, parsed.sanitizedBytes);
+      // Persist only source trackers so a resume re-evaluates the installed plugin and user settings.
+      this.saveTorrentFile(request.stateDir, fallbackTrackers.length ? parseTorrentBytes(raw, []).sanitizedBytes : parsed.sanitizedBytes);
       const outputFolder = outputFolderFor(request.dir, parsed);
       const job: TrackedJob = {
         jobId: request.jobId,
@@ -621,7 +623,8 @@ export class RqbitTransferEngine implements AcquisitionEngine {
         return;
       }
 
-      this.saveTorrentFile(job.stateDir, parsed.sanitizedBytes);
+      const original = parseTorrentBytes(rawMetadata, [], { ownTrackers: ownMagnetTrackers });
+      this.saveTorrentFile(job.stateDir, original.sanitizedBytes);
       job.parsed = parsed;
       job.redactedTrackers = [...new Set(parsed.trackers.map(redactTrackerUrl).filter(Boolean))];
       job.outputFolder = outputFolderFor(job.dir, parsed);
@@ -747,7 +750,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
     } catch {
       throw new Error("torrent file for seeding is missing");
     }
-    const parsed = parseTorrentBytes(raw, effectivePublicTrackers(this.config));
+    const parsed = parseTorrentBytes(raw, effectivePublicTrackers({ ...this.config, defaultTrackers: this.config.defaultTrackers ?? this.publicTrackers?.() }));
     this.validateNoDuplicates(request.jobId, parsed.infoHash);
     if (!isSafeParsedTorrent(parsed)) throw new Error("unsafe path in torrent file");
 

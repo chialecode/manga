@@ -11,8 +11,6 @@ import { parseEpubBytes, parseMobiBytes, parsePdfBytes } from "@manga/app-core";
 const root = path.resolve(__dirname, "..", "..");
 const samplesDir = path.join(root, "tests", "fixtures", "external-samples");
 const manifest = JSON.parse(fs.readFileSync(path.join(samplesDir, "manifest.json"), "utf8")) as {
-  generator: string;
-  toolchain: string;
   samples: Array<{ name: string; bytes: number; sha256: string }>;
 };
 
@@ -75,11 +73,5 @@ describe("independent reading samples", () => {
     expect(parsed.traits.storedAssets).toBe(2);
     expect(parsed.traits.unresolvedImages).toBe(0);
     expect(parsed.assets?.every((item) => item.mediaType === "image/png")).toBe(true);
-  });
-
-  it("records the external toolchain that produced the samples", () => {
-    expect(manifest.generator).toBe("scripts/samples/build-reading-samples.py");
-    expect(manifest.toolchain).toMatch(/CPython/);
-    expect(manifest.samples.map((item) => item.name).sort()).toEqual(["external-pages.pdf", "palmdoc-sample.mobi", "reading-sample.epub"]);
   });
 });

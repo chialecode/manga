@@ -42,7 +42,7 @@
 - 文档直接描述 MANGA 的目标、契约和验证要求；文件位置使用仓库相对路径，环境配置使用可移植变量，不记录个人机器的绝对位置。文档、代码注释与测试名只区分“已实现”和“待实现”，不带以前阶段的标签（[文档治理 8.3](docs/governance/documentation-policy.md#destaging)）。
 - 新模块使用[模块规格模板](docs/templates/module-spec.md)说明责任、数据、依赖、查询命令、上下文、停用、恢复和导出，只写到当前需要的深度。尚未定稿的库、运行时、主题或提供者不能被默认为已选定；可以按已授权范围做隔离原型，并记录证据。
 - 本机只交付正式版 `MANGA`，每次桌面交付递增 `apps/desktop/package.json` 的补丁版本，用 `node scripts/stage.mjs install-local` 覆盖安装，核对版本与启动回执。自动化测试、门禁与安装演练只用合成样本、独立临时目录与 `MANGA Test`，与真实安装、资料和凭据隔离。
-- 安静有界验证：日常用快速门禁；发布前以及改到打包、安装、更新、签名或发布链路时跑整套 `node scripts/stage.mjs gate`（[两级门禁](docs/dev-rules/quality-gates.md#gate-tiers)）。测试、截图与烟测不弹窗、不抢焦点、不出声，只监听 `127.0.0.1`。缺命令或环境如实记 `not-run`，不靠删除断言或放宽需求制造通过。
+- 安静有界验证：日常用快速门禁；打包交付跑 `node scripts/stage.mjs gate`，发布前或变更安装、更新、签名及发布链路时跑 `node scripts/stage.mjs gate --full`（[门禁分级](docs/dev-rules/quality-gates.md#gate-tiers)）。测试、截图与烟测不弹窗、不抢焦点、不出声，只监听 `127.0.0.1`。缺命令或环境如实记 `not-run`，不靠删除断言或放宽需求制造通过。
 - 公开内容卫生：不提交密钥、令牌、`.env.local`、私人内容、实际数据库、带凭据日志、签名私钥、本机绝对路径、参考项目名或同级仓库名；push 前按[公开内容检查](docs/dev-rules/quality-gates.md#11-公开内容检查)核对待推送提交。
 - 远端：push 与建 PR 长期授权；合并按上面的规则；改远端设置、规则集、签名密钥、发布正式版与改写远端历史需要用户对具体动作授权。GitHub 请求串行、低频、有上限，不轮询，遇到限流立即停止（[GitHub 请求频率](docs/dev-rules/git-and-github.md#github-requests)）。
 

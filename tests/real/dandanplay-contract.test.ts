@@ -1,3 +1,4 @@
+import { siteFixture } from "../helpers/sites.ts";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -45,7 +46,7 @@ describe.skipIf(!enabled)("DanDanPlay open API contract (live, public queries on
       return;
     }
 
-    const client = new DandanClient({
+    const client = new DandanClient({ site: () => siteFixture("dandanplay"),
       // The count is taken where the request leaves the process, redirects included.
       fetch: (url, init) => {
         if (requests >= BUDGET) throw new Error("request budget exhausted");

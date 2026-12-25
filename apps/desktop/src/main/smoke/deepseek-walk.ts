@@ -1,19 +1,18 @@
 import type { BrowserWindow } from "electron";
 import type { MangaProductApp } from "@manga/app-core";
-import { clickTestId, openDockKind, openFromShelf, openProjectsPage, PICK, pressKey, setField, sleep, viaSidebar, waitDrawn, waitForTestId, waitUntil } from "./driver.ts";
-import { caller, capturePage, ensureDock, js, leaveSettings, openSettingsPage, toRail, type FlowResult } from "./common.ts";
+import { clickTestId, openProjectsPage, PICK, pressKey, setField, sleep, viaSidebar, waitDrawn, waitForTestId, waitUntil } from "./driver.ts";
+import { caller, capturePage, js, leaveSettings, openSettingsPage, toRail, type FlowResult } from "./common.ts";
 import type { Observation } from "./window-walk.ts";
 
 /**
- * The DeepSeek provider plugin in the packaged window (AT-184—AT-191). The plugin comes with the application and the walk installs it from the
+ * The DeepSeek provider plugin in the packaged window (AT-184—AT-188). The plugin comes with the application and the walk installs it from the
  * plugin page; its requests go to the fake DeepSeek the stage script runs on the loopback address (MANGA_SMOKE_PROVIDER_ORIGIN), which accepts only the
- * synthetic key below. What the fake service saw is checked by the stage script after the window has closed: the walk writes when the plugin was off, so
- * the script can see that no request came in that time. The window is muted: reading aloud plays the fake service's tone, and nobody should hear it.
+ * synthetic key below. What the fake service saw is checked by the stage script after the window has closed: the walk writes when the plugin was off.
  */
 
 export const SMOKE_DEEPSEEK_KEY = ["sk", "smoke", "deepseek", "walk"].join("-");
-const PLUGIN_ID = "manga.provider-deepseek";
 const ASR_TEXT = "合成的识别结果";
+const PLUGIN_ID = "manga.provider-deepseek";
 
 export type DeepSeekWalkMarks = { disabledFrom: number | null; disabledTo: number | null; chatSentAt: number[] };
 
@@ -58,7 +57,7 @@ export async function runDeepSeekSmoke(input: { appService: MangaProductApp; gra
   const opened = menu && await clickTestId(view, "models-add-provider-deepseek", 4000) && await waitForTestId(view, "provider-key", "data-present", null, 6000);
   const keyed = opened && await setField(view, "provider-key", SMOKE_DEEPSEEK_KEY);
   const discovered = keyed && await clickTestId(view, "provider-discover", 3000) && await waitForTestId(view, "provider-verified", "data-verified", "yes", 10_000);
-  for (const box of ["provider-model-deepseek-flash", "provider-model-deepseek-v4-pro", "provider-service-transcription", "provider-service-speech", "provider-service-search"]) {
+  for (const box of ["provider-model-deepseek-flash", "provider-model-deepseek-v4-pro", "provider-service-transcription", "provider-service-search"]) {
     await js(view, `(() => { const input = document.querySelector('[data-testid="${box}"] input'); if (input && !input.checked && !input.disabled) input.click(); })()`);
   }
   const added = discovered && await clickTestId(view, "provider-add", 3000) && await waitUntil(view, `document.querySelector('[data-testid^="account-"][data-available="yes"]')`, 10_000);
@@ -69,7 +68,7 @@ export async function runDeepSeekSmoke(input: { appService: MangaProductApp; gra
   modelsDetail.added = added;
   modelsDetail.purposes = connections.map((item) => item.purpose).sort();
   modelsDetail.flashWindow = flash?.profile?.contextWindow ?? null;
-  const purposesOk = ["search", "speech", "text", "text", "transcription"].every((purpose, index) => (modelsDetail.purposes as string[])[index] === purpose);
+  const purposesOk = ["search", "text", "text", "transcription"].every((purpose, index) => (modelsDetail.purposes as string[])[index] === purpose);
   await shot("models-light", `account-${accountId}`);
   await js(view, `document.documentElement.setAttribute("data-theme", "dark")`);
   await shot("models-dark", `account-${accountId}`);
@@ -112,53 +111,13 @@ export async function runDeepSeekSmoke(input: { appService: MangaProductApp; gra
   await shot("chat-sources", "page-agent");
   observe("deepseek-chat", Boolean(expanded && sources && tickCleared && followed), chatDetail);
 
-  // ---- read-aloud, part 1: a finished answer read aloud, and stopped ----
-  const readDetail: Record<string, unknown> = {};
-  const firstAudio = await js<boolean>(view, `(() => { window.__readAloud = []; window.addEventListener("manga-read-aloud", (event) => window.__readAloud.push(event.detail)); return true; })()`);
-  const answerId = await js<string>(view, `[...document.querySelectorAll('[data-read-answer]')].at(-1)?.getAttribute("data-read-answer") ?? ""`);
-  // The answer is short (a fraction of a second of the fake service's audio): its first sound is what is waited for, then the stop if it still plays.
-  const reading = answerId !== "" && firstAudio && await clickTestId(view, `bubble-read-${answerId}`, 4000)
-    && await waitUntil(view, `window.__readAloud.some((item) => item.kind === "first-audio" && item.owner.startsWith("answer:"))`, 8000);
-  if (reading) await clickTestId(view, `bubble-read-stop-${answerId}`, 1500);
-  const stoppedAnswer = reading && await waitUntil(view, present(`bubble-read-${answerId}`), 4000);
-  readDetail.answer = { answerId: answerId !== "", reading, stoppedAnswer, events: await js<unknown>(view, `window.__readAloud`) };
-
-  // ---- read-aloud, part 2: a novel read paragraph by paragraph, the pages following; dictation pauses it, and it waits ----
-  const paragraphs = Array.from({ length: 24 }, (_, index) => `第${index + 1}段，守夜人记下了第${index + 1}条航线。`);
-  const book = await call("library.importDocument", { title: "朗读的合成小说", format: "txt", bytes: [...Buffer.from(paragraphs.join("\n"))] });
-  const resourceId = String((book.value as { resourceId?: string } | undefined)?.resourceId ?? "");
-  const openedBook = resourceId !== "" && await toRail(view) && await openFromShelf(view, "novel", resourceId, 10_000) && await waitForTestId(view, "reading-body");
-  await ensureDock(view);
-  const button = openedBook && await waitUntil(view, present("reading-read-aloud"), 6000);
-  const asked = button && await clickTestId(view, "reading-read-aloud", 3000) && await waitForTestId(view, "reading-read-cost", "data-present", null, 4000);
-  const never = asked && await clickTestId(view, "reading-read-cost-never", 2000);
-  const started = never && await clickTestId(view, "reading-read-cost-go", 2000) && await waitUntil(view, `document.querySelector('[data-testid="reading-body"][data-reading-aloud]')`, 8000);
-  const markText = () => js<string>(view, `document.querySelector('[data-testid="reading-body"] mark')?.textContent ?? ""`);
-  const firstMark = started ? await markText() : "";
-  const moved = started && await waitUntil(view, `(document.querySelector('[data-testid="reading-body"] mark')?.textContent ?? "") !== ${JSON.stringify(firstMark)} && (document.querySelector('[data-testid="reading-body"] mark')?.textContent ?? "") !== ""`, 10_000);
-  // The mark is on the page shown: the pages follow it.
-  const onPage = moved && await js<boolean>(view, `(() => { const mark = document.querySelector('[data-testid="reading-body"] mark'); const clip = document.querySelector('.reader-pages-clip') ?? document.querySelector('[data-testid="reading-scroll"]'); if (!mark || !clip) return false; const a = mark.getBoundingClientRect(), b = clip.getBoundingClientRect(); return a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1; })()`);
-  await shot("novel-reading", "reading-page");
-  // Dictation into the composer: the reading pauses, the words come from the fake DeepSeek recognition, and the reading stays paused.
-  await openDockKind(view, "chat");
   await setField(view, "agent-composer", "");
-  const micAt = await js<number>(view, "Math.round(performance.now())");
   const micOn = await clickTestId(view, "chat-mic", 3000);
-  const paused = micOn && await waitUntil(view, present("reading-read-resume"), 6000);
   await sleep(1500); // real time: the fake capture device plays speech for the dictation to hear
   await clickTestId(view, "chat-mic", 3000);
   const dictated = micOn && await waitUntil(view, `(${PICK}("agent-composer")?.value ?? "").includes(${JSON.stringify(ASR_TEXT)})`, 20_000);
-  await sleep(600); // real time: a reading that went on by itself would show its pause button again by now
-  const stillPaused = await js<boolean>(view, `Boolean(document.querySelector('[data-testid="reading-read-resume"]'))`);
-  const afterDictation = await js<string[]>(view, `["reading-read-aloud", "reading-read-pause", "reading-read-resume", "reading-read-position", "reading-body"].filter((id) => document.querySelector('[data-testid="' + id + '"]'))`);
   observe("dictation-deepseek", Boolean(dictated), { micOn, dictated });
-  const stopped = await clickTestId(view, "reading-read-stop", 3000) && await waitUntil(view, present("reading-read-position"), 4000);
-  const kept = stopped && await clickTestId(view, "reading-read-keep", 2000) && await waitUntil(view, `!document.querySelector('[data-testid="reading-read-position"]')`, 3000);
-  const recording = await call("settings.getRecording", {});
-  const hintOff = (recording.value as { novelCostHint?: boolean } | undefined)?.novelCostHint === false;
-  readDetail.novel = { openedBook, asked, started, moved, onPage, paused, stillPaused, afterDictation, micAt, stopped, kept, hintOff, events: await js<unknown>(view, `window.__readAloud`) };
   await setField(view, "agent-composer", "");
-  observe("read-aloud", Boolean(stoppedAnswer && moved && onPage && paused && stillPaused && kept && hintOff), readDetail);
 
   // ---- web-search: the research tab searches the web through the search service ----
   const webDetail: Record<string, unknown> = {};

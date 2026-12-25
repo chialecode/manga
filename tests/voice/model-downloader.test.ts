@@ -1,3 +1,4 @@
+import { siteFixture } from "../helpers/sites.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -77,8 +78,8 @@ describe("voice local model catalog, downloader, and tar verifier", () => {
     expect(funasr.requiredFiles).toHaveLength(6);
 
     for (const model of ASR_MODEL_CATALOG) {
-      expect(model.sources.length).toBeGreaterThanOrEqual(1);
-      for (const source of model.sources) {
+      expect(model.sources).toEqual([]);
+      for (const source of [{ url: siteFixture("asr").baseUrl + model.archiveName }]) {
         const parsed = validateModelDownloadUrl(source.url);
         expect(parsed.protocol).toBe("https:");
         expect(parsed.hostname).toBe("github.com");

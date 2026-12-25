@@ -1,4 +1,4 @@
-/* ---- Contextual flat-peer right dock: scope header, flat peer tabs, asset controls, unified list, topic switcher, context refs, @ picker ---- */
+/* ---- Contextual flat-peer right dock: scope header, function selector, asset controls, unified list, topic switcher, context refs, @ picker ---- */
 
 .dock-panel {
   container-type: inline-size;
@@ -82,56 +82,33 @@
 .dock-project-option:hover { background: var(--color-accent-soft); color: var(--color-accent); }
 .dock-popover-empty { margin: 0; padding: 6px 8px; font-size: var(--text-caption); }
 
-/* Flat equal-footing peer tabs directly under the scope header: zero horizontal overflow from 320px to 640px */
-.dock-tabs {
+.dock-picker {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 3px;
+  align-self: flex-start;
+  gap: 6px;
+  max-width: 100%;
+  height: 30px;
+  flex-shrink: 0;
+  padding: 0 9px;
   margin-bottom: 6px;
-  border-radius: 10px;
-  background: var(--color-muted);
-  width: 100%;
-  box-sizing: border-box;
-  min-width: 0;
-  flex-shrink: 0;
-}
-.dock-tab {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  flex: 1 1 0;
-  min-width: 0;
-  height: 28px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--color-subtle);
-  font-size: var(--text-caption);
-  font-weight: var(--font-weight-regular);
-  line-height: var(--leading-snug);
-  white-space: nowrap;
-  overflow: hidden;
-  transition: background-color 120ms ease, color 120ms ease;
-}
-.dock-tab:hover:not(.is-active) { color: var(--color-text); }
-.dock-tab.is-active {
-  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
   color: var(--color-accent);
-  font-weight: var(--font-weight-semibold);
-  box-shadow: var(--shadow-control);
+  font-size: var(--text-body);
+  font-weight: var(--font-weight-medium);
 }
-.dock-tab-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+.dock-picker:hover { background: var(--color-accent-soft); }
+.dock-picker:focus-within { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.dock-picker select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
 }
-.dock-tab svg { flex-shrink: 0; }
-.dock-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dock-tab-count {
   display: inline-flex;
   align-items: center;
@@ -148,60 +125,9 @@
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
-.dock-tab.is-active .dock-tab-count {
+.dock-picker .dock-tab-count {
   background: var(--color-accent-soft);
   color: var(--color-accent);
-}
-/* Rough Cut (2 peers): generous single row (36px total nav height) with icon + label + count */
-.dock-tabs[data-count="2"] .dock-tab {
-  height: 30px;
-  gap: 5px;
-  padding: 0 10px;
-}
-/* Manga / chatHidden (5 peers): compact single row with zero truncation at 320px (290px track) */
-.dock-tabs[data-count="5"] .dock-tab {
-  padding: 0 5px;
-  gap: 3px;
-}
-.dock-tabs[data-count="5"] .dock-tab-icon {
-  display: none;
-}
-/* Anime / Project / Standard (6 peers): single horizontal row at >= 393px container */
-.dock-tabs[data-count="6"] {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 2px;
-}
-.dock-tabs[data-count="6"] .dock-tab {
-  padding: 0 4px;
-  gap: 3px;
-}
-.dock-tabs[data-count="6"] .dock-tab-icon {
-  display: none;
-}
-/* Narrow container (320px-416px dock, including default 360px): 6 peers become a symmetric 3x2 matrix (65px height) */
-@container dock (max-width: 392px) {
-  .dock-tabs[data-count="4"] .dock-tab-icon {
-    display: none;
-  }
-  .dock-tabs[data-count="6"] {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 3px;
-  }
-  .dock-tabs[data-count="6"] .dock-tab {
-    height: 28px;
-    padding: 0 6px;
-    gap: 4px;
-  }
-  .dock-tabs[data-count="6"] .dock-tab-icon {
-    display: inline-flex;
-  }
-}
-@container dock (max-width: 340px) {
-  .dock-tabs[data-count="5"] .dock-tab {
-    padding: 0 3px;
-    gap: 2px;
-  }
 }
 .dock-live-dot {
   width: 6px;
@@ -1043,7 +969,6 @@ button.dock-tag-pill-label:hover { color: var(--color-accent); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dock-tab { transition: none; }
   .dock-live-dot { animation: none; }
   .dock-card { transition: none; }
 }

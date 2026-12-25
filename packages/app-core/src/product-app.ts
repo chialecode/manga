@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { contextKey, createAppNotice, MangaError, ProfileConfigSchema, createId, validateCommandInput, type Actor, type AgentStreamEvent, type AsrEngineSelection, type CommandEnvelope, type CommandResult, type ContextId, type LocationLayout, type NoticeListener, type NoticePayload, type NoticeTopic, type ScopeGrant, type UpdateBusyReason, type VideoClipTaskView, type VideoClipView } from "@manga/contracts";
+import { contextKey, createAppNotice, MangaError, ProfileConfigSchema, createId, validateCommandInput, type Actor, type AgentStreamEvent, type AsrEngineSelection, type CommandEnvelope, type CommandResult, type ContextId, type LocationLayout, type NoticeListener, type NoticePayload, type NoticeTopic, type SiteKind, type ScopeGrant, type UpdateBusyReason, type VideoClipTaskView, type VideoClipView } from "@manga/contracts";
 import { MangaRuntime } from "@manga/kernel";
 import { DrizzleStore, acquireHostLock, releaseHostLock } from "@manga/storage-drizzle";
 import type { ChatMessage } from "@manga/model-protocol";
@@ -16,7 +16,6 @@ import { displayTitle } from "./works-service.ts";
 import { assertLocatorFits } from "./domain/media-anchors.ts";
 import { PluginService } from "./plugins/service.ts";
 import { ProviderRegistry } from "./providers/registry.ts";
-import { SpeechService } from "./providers/speech.ts";
 import { PluginRuntime, type PluginSpawner, type RuntimeLimits } from "./plugins/runtime.ts";
 import { TrustStore } from "./plugins/trust.ts";
 import { nodeSpawner } from "./plugins/spawn-node.ts";
@@ -217,8 +216,6 @@ export class MangaProductApp {
   readonly scan: ScanService;
   readonly plugins: PluginService;
   readonly providers: ProviderRegistry;
-  /** Reading aloud through a provider's speech service. */
-  readonly speech: SpeechService;
   readonly pluginRuntime: PluginRuntime;
   readonly acquisition: AcquisitionService;
   /** Enabled declarative (and optional host-registered) download search sources (ACQ-04, A-161). */
@@ -309,7 +306,14 @@ export class MangaProductApp {
       : new OfflinePrivacyLock(options.offlineLock);
     const rawFetch: FetchLike = options.netFetch ?? ((url, init) => fetch(url, init as RequestInit));
     const guardedFetch = createOfflineGuardedFetch(rawFetch, this.offlineLock);
+    const site = <K extends SiteKind>(kind: K) => this.featureEnabled("plugins") ? this.plugins.site(kind) : undefined;
+    const requireSite = <K extends SiteKind>(kind: K) => {
+      const binding = site(kind);
+      if (!binding) throw new MangaError("CAPABILITY_UNAVAILABLE", "请在设置的插件页安装并启用对应插件", { details: { pluginId: "manga.site-" + kind } });
+      return binding;
+    };
     this.update = new UpdateService({
+      source: () => site("updates"),
       store: this.store,
       layout: this.layout,
       buildInfo: this.buildInfo,
@@ -349,6 +353,7 @@ export class MangaProductApp {
     });
     this.projects.setBeforeDeleteHook((projectId) => this.drafts.abortForProject(projectId));
     this.research = new ResearchService(this.store, {
+      source: () => requireSite("webpage"),
       broker: new NetworkBroker({ fetch: guardedFetch, offlineLock: this.offlineLock, userAgent: `MANGA/${this.appVersion} (local reader)`, ...options.network }),
       featureOn: (featureId) => this.featureEnabled(featureId),
     });
@@ -374,7 +379,7 @@ export class MangaProductApp {
         }
       },
     });
-    this.providers = new ProviderRegistry({ plugins: this.plugins, ...(options.providers?.testOrigin ? { testOrigin: options.providers.testOrigin } : {}), ...(options.providers?.lookup ? { lookup: options.providers.lookup } : {}) });
+    this.providers = new ProviderRegistry({ plugins: this.plugins, pluginsEnabled: () => this.featureEnabled("plugins"), ...(options.providers?.testOrigin ? { testOrigin: options.providers.testOrigin } : {}), ...(options.providers?.lookup ? { lookup: options.providers.lookup } : {}) });
     this.acquisitionSources = new AcquisitionSourceRegistry({
       store: this.store,
       plugins: this.plugins,
@@ -385,12 +390,12 @@ export class MangaProductApp {
       ...(options.acquisitionSources ?? {}),
     });
     // The application itself is the credential host, so a changed key is read afresh.
-    this.speech = new SpeechService(this, () => { const settings = readRecordingSettings(this.store); return { connectionId: settings.speechConnectionId, voice: settings.speechVoice }; });
     this.scan = new ScanService({ store: this.store, host: scanHost(this) });
     const { engine: injectedEngine, rqbitPath, ...acquisitionOptions } = options.acquisition ?? {};
     const acquisitionStaging = path.join(this.layout.partitions.cache, "acquisition");
     this.acquisitionEngine = injectedEngine ?? createBuiltinAcquisitionEngine({
       executablePath: rqbitPath !== undefined ? rqbitPath : locateRqbit({ resourcesPath: options.resourcesPath }),
+      publicTrackers: () => site("trackers")?.trackers ?? [],
       stagingRoot: acquisitionStaging,
       offlineLock: this.offlineLock,
       ...(acquisitionOptions.network ? { network: acquisitionOptions.network } : {}),
@@ -404,6 +409,7 @@ export class MangaProductApp {
       this.log.record({ actorKind: "system", category: "backup", action: "migration", summaryKey: "log.migration", summaryParams: { from: this.store.migration.from, to: this.store.migration.to, covers: this.store.migration.coversImported }, outcome: "ok" });
     }
     const bangumiClient = new BangumiClient({
+      site: () => requireSite("bangumi"),
       fetch: guardedFetch,
       userAgent: bangumiUserAgent(this.appVersion),
       token: () => metadataToken(this, "bangumi"),
@@ -413,12 +419,13 @@ export class MangaProductApp {
     this.onlineProviders = [new BangumiProvider(bangumiClient, options.bangumi?.apiOrigin), ...(options.extraMetadataProviders ?? [])];
     this.metadata = new MetadataService({
       store: this.store, media: this.media, covers: this.covers, extras: this.extras,
-      providers: () => this.onlineProviders,
+      providers: () => site("bangumi") ? this.onlineProviders : this.onlineProviders.slice(1),
       credentials: { remove: (ref) => { this.store.sqlite.prepare("DELETE FROM credentials WHERE ref = ?").run(ref); } },
       notify: (topic, payload) => this.notify(topic, payload),
     });
     this.builtinDanmakuCredentials = options.danmaku?.credentials ?? null;
     this.dandan = new DandanClient({
+      site: () => requireSite("dandanplay"),
       fetch: guardedFetch,
       credentials: () => danmakuCredentials(this),
       userAgent: `MANGA/${this.appVersion} (local reader)`,
@@ -433,6 +440,7 @@ export class MangaProductApp {
     this.localAsr = options.localAsr;
     this.localAsr?.setIdleTimeoutMs?.(readRecordingSettings(this.store).localIdleMinutes * 60_000);
     this.asrModels = new AsrModelService({
+      source: () => site("asr"),
       appRoot: this.layout.appRoot,
       jobs: this.media.jobs,
       fetchImpl: guardedFetch as typeof fetch,
@@ -782,6 +790,7 @@ export class MangaProductApp {
     if (this.closed) return;
     this.closed = true;
     this.releaseBlockingWrites();
+    this.plugins.stopSites();
     this.update.dispose();
     this.noteFiles.dispose();
     for (const timer of this.mediaSweepTimers.splice(0)) clearTimeout(timer);
@@ -942,7 +951,11 @@ export class MangaProductApp {
     await this.runtime.applyProfile(next);
     this.store.setMeta("lastValidProfile", JSON.stringify(this.runtime.snapshot().lastValidProfile ?? next));
     if (featureId === "plugins") {
-      if (!enabled) this.acquisitionSources.cancelUnavailable();
+      if (!enabled) {
+        this.acquisitionSources.cancelUnavailable();
+        this.providers.cancelUnavailable();
+        this.plugins.stopSites();
+      }
       this.notify("acquisition.sourcesChanged", {});
     }
     this.notify("settings.changed", { featureId, enabled });

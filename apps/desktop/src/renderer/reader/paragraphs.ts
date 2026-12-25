@@ -89,13 +89,3 @@ export function layoutParagraphs(
   flushImagesUntil(length + 1);
   return pieces;
 }
-
-/** The text a layout renders, in order. It must equal the window's text for offsets to stay valid. */
-export function layoutText(pieces: ParagraphPiece[]): string {
-  let out = "";
-  for (const piece of pieces) {
-    if (piece.kind === "separator") out += piece.text;
-    else if (piece.kind === "paragraph") for (const part of piece.parts) if (part.kind === "text") out += part.text;
-  }
-  return out;
-}

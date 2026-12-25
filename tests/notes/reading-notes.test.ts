@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { NORMALIZATION_V1 } from "@manga/contracts";
 import { DrizzleStore } from "@manga/storage-drizzle";
 import { BASE_SCHEMA_SQL, PRODUCT_SCHEMA_VERSION, V2_SCHEMA_SQL, V3_SCHEMA_SQL, V4_SCHEMA_SQL } from "../../packages/storage-drizzle/src/sql.ts";
-import { applyNoteOp, buildEpubFixture, deriveShell, defaultShell, RAIL_WIDTH, reduceHover, initialHover, resolveTextLocator } from "@manga/app-core";
+import { applyNoteOp, buildEpubFixture, resolveTextLocator } from "@manga/app-core";
 import { startApp, tempProfile } from "../helpers/app.ts";
 
 const actorAgent = { kind: "agent" as const, id: "agent-1" };
@@ -206,31 +206,8 @@ describe("reading, notes and index", () => {
     app.close();
   });
 
-  it("keeps shell measure independent of the dock and delays overlay close", () => {
-    const preference = defaultShell();
-    const wide = deriveShell({ viewport: { width: 1600, height: 900 }, preference, hasDock: true, overlay: null });
-    expect(wide.sidebar).toBe("dock");
-    expect(wide.dock).toBe("dock");
-    expect(wide.mainWidth).toBeGreaterThanOrEqual(640);
-    expect(wide.measurePx).toBe(680);
-    const narrow = deriveShell({ viewport: { width: 800, height: 500 }, preference, hasDock: true, overlay: null });
-    expect(narrow.sidebar).toBe("hidden");
-    expect(narrow.dock).toBe("hidden");
-    expect(narrow.compact).toBe(true);
-    // The icon rail stays; the columns are the part that folds.
-    expect(narrow.mainWidth).toBe(800 - RAIL_WIDTH);
-    // A window that fits one column beside the main area folds the dock first and keeps the sidebar.
-    const middle = deriveShell({ viewport: { width: 1100, height: 900 }, preference, hasDock: true, overlay: null });
-    expect([middle.sidebar, middle.dock]).toEqual(["dock", "hidden"]);
-    expect(middle.mainWidth).toBeGreaterThanOrEqual(560);
-    expect(deriveShell({ viewport: { width: 1100, height: 900 }, preference, hasDock: true, overlay: "dock" }).dock).toBe("overlay");
-    const opened = reduceHover(initialHover(), { type: "enter", side: "sidebar", now: 0 });
-    const leaving = reduceHover(opened, { type: "leave", now: 10 });
-    expect(reduceHover(leaving, { type: "tick", now: 100 }).overlay).toBe("sidebar");
-    expect(reduceHover(reduceHover(leaving, { type: "enter", side: "sidebar", now: 20 }), { type: "tick", now: 400 }).overlay).toBe("sidebar");
-    expect(reduceHover(leaving, { type: "tick", now: 200 }).overlay).toBe(null);
+  it("keeps the existing block ID and assigns the next ID on a split", () => {
     const split = applyNoteOp({ schemaVersion: 2, blocks: [{ id: "b1", type: "paragraph", text: "甲乙丙丁" }] }, { type: "split", blockId: "b1", offset: 2 }, () => "b2");
     expect(split.blocks.map((block) => block.id)).toEqual(["b1", "b2"]);
-    expect(actorAgent.kind).toBe("agent");
   });
 });

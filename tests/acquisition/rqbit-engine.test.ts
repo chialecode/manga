@@ -1,3 +1,4 @@
+import { siteFixture } from "../helpers/sites.ts";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -18,7 +19,6 @@ import { locateRqbit } from "../../packages/app-core/src/acquisition/locate-rqbi
 import { appendMagnetTrackers, base32ToHex, hasCredentialedTracker } from "../../packages/app-core/src/acquisition/rqbit/bencode.ts";
 import { DEFAULT_METADATA_TIMEOUT_MS, type RqbitLiveStats } from "../../packages/app-core/src/acquisition/rqbit/client.ts";
 import {
-  DEFAULT_PUBLIC_TRACKERS,
   classifyMetadataError,
   createPoisonSwarmState,
   effectivePublicTrackers,
@@ -31,7 +31,6 @@ import {
   RqbitProcess,
   buildRqbitArgs,
 } from "../../packages/app-core/src/acquisition/rqbit/process.ts";
-import { errorKey } from "../../apps/desktop/src/renderer/lib/download-model.ts";
 import { LOOPBACK } from "../helpers/acquisition-rig.ts";
 import { startSwarm, type Swarm } from "../helpers/bt-swarm.ts";
 import { tmpDir } from "../helpers/plugin-fixtures.ts";
@@ -41,6 +40,8 @@ const closers: Array<() => Promise<unknown>> = [];
 afterEach(async () => {
   while (closers.length) await closers.pop()!().catch(() => undefined);
 });
+
+const DEFAULT_PUBLIC_TRACKERS = siteFixture("trackers").trackers;
 
 describe("rqbit parser, redaction, and configuration helpers", () => {
   it("parses v1 hex/base32 and hybrid magnets, drops web seeds/WebRTC trackers, and rejects pure BT v2", () => {
@@ -109,7 +110,7 @@ describe("rqbit parser, redaction, and configuration helpers", () => {
 
   it("injects public fallback trackers and DHT bootstrap addrs only when dht !== false, and never into BEP 27 private torrents", () => {
     // Public mode (`dht !== false`) uses curated public/ACG fallback trackers and extended DHT bootstrap routers.
-    const publicTrackers = effectivePublicTrackers({});
+    const publicTrackers = effectivePublicTrackers({ defaultTrackers: DEFAULT_PUBLIC_TRACKERS });
     expect(publicTrackers).toEqual(DEFAULT_PUBLIC_TRACKERS);
     expect(publicTrackers.length).toBeGreaterThanOrEqual(5);
     const publicArgs = buildRqbitArgs({ defaultOutputDir: "stage-out", dht: true }, null, false);
@@ -230,7 +231,6 @@ describe("rqbit parser, redaction, and configuration helpers", () => {
       code: "ENGINE",
       message: "connection reset",
     });
-    expect(errorKey("METADATA_TIMEOUT")).toBe("downloads.error.METADATA_TIMEOUT");
   });
 
   it("converts rqbit MiB/s speed, ETA duration, SOCKS5 URL validation, and redacts sensitive secrets", () => {

@@ -27,9 +27,6 @@ describe("providers.capabilities, providers.balance, and fetch/ocr services", ()
       nativeWebSearchAvailable: false,
       standaloneWebSearchAvailable: false,
       readUrlAvailable: false,
-      speechAvailable: false,
-      speechVoices: [],
-      streamingTtsAvailable: false,
       fetchAvailable: false,
       ocrAvailable: false,
       filesAvailable: false,
@@ -40,7 +37,7 @@ describe("providers.capabilities, providers.balance, and fetch/ocr services", ()
     const rig = await deepseekApp({
       add: {
         models: ["deepseek-flash", "deepseek-v4-pro"],
-        services: ["transcription", "speech", "search", "fetch", "ocr"],
+        services: ["transcription", "search", "fetch", "ocr"],
       },
     });
     closers.push(rig.close);
@@ -53,12 +50,6 @@ describe("providers.capabilities, providers.balance, and fetch/ocr services", ()
       nativeWebSearchAvailable: true,
       standaloneWebSearchAvailable: true,
       readUrlAvailable: true,
-      speechAvailable: true,
-      speechVoices: [
-        expect.objectContaining({ id: "stella" }),
-        expect.objectContaining({ id: "tide" }),
-      ],
-      streamingTtsAvailable: true,
       fetchAvailable: true,
       ocrAvailable: true,
       filesAvailable: true,
@@ -91,9 +82,6 @@ describe("providers.capabilities, providers.balance, and fetch/ocr services", ()
       nativeWebSearchAvailable: false,
       standaloneWebSearchAvailable: false,
       readUrlAvailable: false,
-      speechAvailable: false,
-      speechVoices: [],
-      streamingTtsAvailable: false,
       fetchAvailable: false,
       ocrAvailable: false,
       filesAvailable: false,

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { startMockDeepSeek } from "@manga/model-protocol";
 import { AsrEngine, capabilitiesForExternalInterface, type ExternalAsrConnectionConfig } from "../../packages/app-core/src/voice/engine/index.ts";
 
-/** DeepSeek recognition (`deepseek-asr@1`, AT-190): only the file, no hint, blocks of at most 110 s, limited retries, the seconds counted. */
+/** DeepSeek recognition (`deepseek-asr@1`, AT-189): only the file, no hint, blocks of at most 110 s, limited retries, the seconds counted. */
 
 const closers: Array<() => Promise<void>> = [];
 afterEach(async () => { while (closers.length) await closers.pop()!(); });
@@ -14,7 +14,7 @@ async function rig(options: Parameters<typeof startMockDeepSeek>[0] = {}) {
   const connection: ExternalAsrConnectionConfig = { id: "conn-ds", baseUrl: server.url, apiKey: "sk-synthetic", model: "deepseek-asr", transcriptionInterface: "deepseek_asr", onServiceUse: (use) => used.push(use.seconds) };
   const engine = new AsrEngine({ resolveConnection: (id) => (id === "conn-ds" ? connection : null), retryBaseMs: 5 });
   const asr = () => server.requests.filter((request) => request.path === "/v1/tools/asr");
-  return { server, engine, used, asr };
+  return { server, engine, used, asr, connection };
 }
 const seconds = (count: number) => new Float32Array(16_000 * count).fill(0.1);
 
@@ -34,6 +34,15 @@ describe("DeepSeek recognition", () => {
     }
     expect(used).toHaveLength(2);
     expect(result.appliedHint.kind).toBe("none");
+  });
+
+  it("stops before uploading the next block when the provider is disabled", async () => {
+    const { engine, connection, asr } = await rig();
+    const lifetime = new AbortController();
+    connection.providerSignal = lifetime.signal;
+    connection.onServiceUse = () => lifetime.abort();
+    await expect(engine.transcribe({ selection: { kind: "connection", connectionId: "conn-ds" }, audio: seconds(150) })).rejects.toBeTruthy();
+    expect(asr()).toHaveLength(1);
   });
 
   it("tries 429 and 503 twice more and reports a 400 at once, without another service", async () => {

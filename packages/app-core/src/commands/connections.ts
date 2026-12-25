@@ -1,6 +1,6 @@
 /** Model connections: listing, saving, probing and testing them. */
 import { MangaError, createId, type CommandEnvelope } from "@manga/contracts";
-import { completeText, streamText, transcribeAudio, transcribeChatAudio, transcribeDeepSeek, synthesizeDeepSeek, searchDeepSeek, fetchDeepSeekWeb, ocrDeepSeekDocument, normalizeBaseUrl, rejectCredentialUrl, syntheticWav, joinApiPath, type AiRuntimeId } from "@manga/model-protocol";
+import { completeText, streamText, transcribeAudio, transcribeChatAudio, transcribeDeepSeek, searchDeepSeek, fetchDeepSeekWeb, ocrDeepSeekDocument, normalizeBaseUrl, rejectCredentialUrl, syntheticWav, joinApiPath, type AiRuntimeId } from "@manga/model-protocol";
 import sharp from "sharp";
 import { applyProfile, effectiveProfile, forgetDetected, ModelProfileSchema, type ConnectionTestResult, type ModelProfile } from "@manga/contracts/models";
 import { failureOf, modelLimitsOf, parseLastTest } from "../model-probe.ts";
@@ -40,7 +40,7 @@ export function listConnections(app: ConnectionsHost) {
   if (!app.sealed) {
     try { clearStaleProviderFailures(app); } catch { /* read-only or closing store */ }
   }
-  const rows = app.store.sqlite.prepare("SELECT c.id, c.label, c.adapter_id, c.protocol, c.runtime, c.base_url, c.credential_ref, c.purpose, c.model_id, c.timeout_ms, c.verified_capabilities_json, c.profile_json, c.last_test_json, c.created_at, c.account_id, c.provider_model, a.provider_ref, a.label AS account_label FROM provider_connections c LEFT JOIN provider_accounts a ON a.id = c.account_id ORDER BY c.rowid").all() as Array<Record<string, string | number | null>>;
+  const rows = app.store.sqlite.prepare("SELECT c.id, c.label, c.adapter_id, c.protocol, c.runtime, c.base_url, c.credential_ref, c.purpose, c.model_id, c.timeout_ms, c.verified_capabilities_json, c.profile_json, c.last_test_json, c.created_at, c.account_id, c.provider_model, a.provider_ref, a.label AS account_label FROM provider_connections c LEFT JOIN provider_accounts a ON a.id = c.account_id WHERE c.purpose <> 'speech' ORDER BY c.rowid").all() as Array<Record<string, string | number | null>>;
   return rows.map((row) => {
     const verified = JSON.parse(String(row.verified_capabilities_json || "[]")) as string[];
     const providerEntry = row.provider_ref ? app.providers.get(String(row.provider_ref)) : undefined;
@@ -308,12 +308,11 @@ export async function secretFor(app: ConnectionsHost, connectionId: string, purp
 
 export async function testConnection(app: ConnectionsHost, envelope: CommandEnvelope, signal: AbortSignal) {
   app.assertWritable();
-  const input = envelope.input as { connectionId: string; capability: "text" | "tools" | "streaming" | "transcription" | "embedding" | "vision" | "speech" | "search" | "fetch" | "ocr" };
+  const input = envelope.input as { connectionId: string; capability: "text" | "tools" | "streaming" | "transcription" | "embedding" | "vision" | "search" | "fetch" | "ocr" };
   // A text model that can look at pictures is tested as text; a model kept only for pictures is its own kind of connection.
   const purpose: ModelPurposeName | ModelPurposeName[] = input.capability === "transcription" ? "transcription"
     : input.capability === "embedding" ? "embedding"
       : input.capability === "vision" ? ["text", "vision"]
-        : input.capability === "speech" ? "speech"
           : input.capability === "search" ? "search"
             : input.capability === "fetch" ? "fetch"
               : input.capability === "ocr" ? "ocr"
@@ -325,7 +324,7 @@ export async function testConnection(app: ConnectionsHost, envelope: CommandEnve
   const runtime = (row.runtime === "pi" ? "pi" : "native") as AiRuntimeId;
   const timeoutMs = row.timeout_ms;
   try {
-    if (input.capability === "speech" || input.capability === "search" || input.capability === "fetch" || input.capability === "ocr" || (input.capability === "transcription" && row.adapter_id === "deepseek-asr@1")) {
+    if (input.capability === "search" || input.capability === "fetch" || input.capability === "ocr" || (input.capability === "transcription" && row.adapter_id === "deepseek-asr@1")) {
       return await testService(app, row, apiKey, input.capability, signal, opened.providerSignal);
     }
     if (input.capability === "embedding") {
@@ -490,19 +489,16 @@ export function deleteConnection(app: ConnectionsHost, envelope: CommandEnvelope
   return { ok: true, credentialRemoved: own };
 }
 
-const SPEECH_TEST_TEXT = "你好，这是朗读测试。";
-
 /**
- * The test of a provider's recognition, speech or search: a built-in synthetic WAV, a fixed short sentence, a fixed word with one result. Only
+ * The test of a provider's recognition or search: a built-in synthetic WAV, a fixed word with one result. Only
  * when the person presses the button; the result is kept with the connection and the use is recorded like any other.
  */
-async function testService(app: ConnectionsHost, row: ConnectionRow, apiKey: string, kind: "transcription" | "speech" | "search" | "fetch" | "ocr", signal: AbortSignal, providerSignal?: AbortSignal) {
+async function testService(app: ConnectionsHost, row: ConnectionRow, apiKey: string, kind: "transcription" | "search" | "fetch" | "ocr", signal: AbortSignal, providerSignal?: AbortSignal) {
   const at = new Date().toISOString();
   const started = Date.now();
   const runSignal = providerSignal ?? signal;
   const unitFor = (serviceKind: typeof kind): "second" | "char" | "search" | "fetch" | "page" =>
     serviceKind === "transcription" ? "second"
-      : serviceKind === "speech" ? "char"
         : serviceKind === "fetch" ? "fetch"
           : serviceKind === "ocr" ? "page"
             : "search";
@@ -517,12 +513,6 @@ async function testService(app: ConnectionsHost, row: ConnectionRow, apiKey: str
       recordServiceUse(app, { connectionId: row.id, service: "transcription", task: "test", unit: "second", quantity: (heard.durationMs ?? 0) / 1000, status: "ok" });
       markCapability(app, row.id, "transcription");
       return save({ ok: true, latencyMs: Date.now() - started, service: { kind, detail: [...heard.text.trim()].slice(0, 40).join("") || "（没有识别出文字）" } });
-    }
-    if (kind === "speech") {
-      let bytes = 0;
-      const spoken = await synthesizeDeepSeek(row.base_url, apiKey, { text: SPEECH_TEST_TEXT, signal: runSignal, timeoutMs: row.timeout_ms, onChunk: (chunk) => { bytes += chunk.length; } });
-      recordServiceUse(app, { connectionId: row.id, service: "speech", task: "test", unit: "char", quantity: spoken.billedChars, status: "ok" });
-      return save({ ok: true, latencyMs: spoken.firstChunkMs ?? Date.now() - started, service: { kind, detail: `${(bytes / 48_000).toFixed(1)} s` } });
     }
     if (kind === "fetch") {
       const fetched = await fetchDeepSeekWeb({ baseUrl: row.base_url, apiKey, url: "https://example.com", signal: runSignal, timeoutMs: row.timeout_ms });

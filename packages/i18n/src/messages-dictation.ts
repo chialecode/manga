@@ -117,6 +117,7 @@ export const zhCNDictation = {
   "voice.model.hotwordNo": "词典在后处理生效",
   "voice.model.size": "约 {mb} MiB",
   "voice.model.license": "许可：{license}",
+  "voice.model.needSource": "请在插件页启用「离线语音模型下载」",
   "voice.model.download": "下载",
   "voice.model.pause": "暂停",
   "voice.model.resume": "继续下载",

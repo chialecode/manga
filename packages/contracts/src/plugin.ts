@@ -15,10 +15,10 @@ export const PLUGIN_PERMISSIONS = ["network", "files", "library-import"] as cons
 export type PluginPermission = (typeof PLUGIN_PERMISSIONS)[number];
 
 /** The places in the application a plugin can fill. A slot names one job, and the application decides who does it among the enabled plugins. */
-export const PLUGIN_SLOTS = ["acquisition.engine", "model.provider", "acquisition.source"] as const;
+export const PLUGIN_SLOTS = ["acquisition.engine", "model.provider", "acquisition.source", "site.integration"] as const;
 
 /** Slots a package fills by declaration alone, with no entry and no process: the host does the work through its own adapters (A-161). */
-export const DECLARATIVE_SLOTS: readonly PluginSlot[] = ["model.provider", "acquisition.source"];
+export const DECLARATIVE_SLOTS: readonly PluginSlot[] = ["model.provider", "acquisition.source", "site.integration"];
 export type PluginSlot = (typeof PLUGIN_SLOTS)[number];
 
 /** The parts of the interface a plugin turns on while it is enabled. */
@@ -31,6 +31,32 @@ export type PluginTrust = "first-party" | "user" | "unknown";
 const name = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/;
 const version = z.string().regex(/^\d{1,6}\.\d{1,6}\.\d{1,6}$/, "a version is three numbers: 1.2.3");
 const hasTraversalSegment = (relPath: string): boolean => relPath.split("/").some((segment) => segment === "." || segment === "..");
+
+const apiPath = z.string().max(256).regex(/^\/[a-zA-Z0-9][a-zA-Z0-9._/-]*$/);
+const itemPath = z.string().max(256).regex(/^\/[a-zA-Z0-9][a-zA-Z0-9._/-]*\/{id}(?:\/[a-zA-Z0-9._/-]+)?$/);
+// Each mapping reads one named path in the response. The host still validates the resulting payload.
+const fieldName = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/);
+const responseFields = z.record(fieldName, z.record(fieldName, z.array(fieldName).min(1).max(6)));
+const siteSchema = z.discriminatedUnion("kind", [
+  z.object({
+    responseFields,
+    kind: z.literal("bangumi"), origin: z.enum(["https://api.bgm.tv", "https://api.bangumi.tv"]),
+    paths: z.object({ search: apiPath, subject: itemPath, relations: itemPath, characters: itemPath,
+      staff: itemPath, character: itemPath, person: itemPath, episodes: apiPath }).strict(),
+  }).strict(),
+  z.object({
+    responseFields,
+    kind: z.literal("dandanplay"), origin: z.string().regex(/^https:\/\/api\.dandanplay\.(net|com|cn)$/),
+    paths: z.object({ match: apiPath, search: apiPath, bangumi: itemPath, comment: itemPath }).strict(),
+  }).strict(),
+  z.object({ kind: z.literal("asr"), baseUrl: z.string().regex(/^https:\/\/github\.com\/k2-fsa\/[a-z0-9-]+\/releases\/download\/[\w.-]+\/$/) }).strict(),
+  z.object({ kind: z.literal("webpage"), charThreshold: z.number().int().min(1).max(10000) }).strict(),
+  z.object({ kind: z.literal("trackers"), trackers: z.array(z.string().max(512).regex(/^(?:https?|udp):\/\/[a-zA-Z0-9.-]+(?::\d+)?\/[\w./-]*$/)).min(1).max(256) }).strict(),
+  z.object({ kind: z.literal("updates"), feedUrl: z.string().regex(/^https:\/\/github\.com\/MANGA\/manga\/releases\/[\w./-]+$/) }).strict(),
+]);
+export type SiteConfig = z.infer<typeof siteSchema>;
+export type SiteKind = SiteConfig["kind"];
+export type SiteBinding<K extends SiteKind> = Extract<SiteConfig, { kind: K }> & { signal: AbortSignal };
 
 export const PluginManifestSchema = z.object({
   format: z.literal(PLUGIN_FORMAT),
@@ -45,6 +71,7 @@ export const PluginManifestSchema = z.object({
   /** The file under the payload that runs in its own process; null for a package that only declares what it provides. */
   entry: z.string().min(1).max(200).nullable(),
   provides: z.array(z.object({ slot: z.enum(PLUGIN_SLOTS), id: z.string().min(1).max(64).regex(name) }).strict()).max(8),
+  site: siteSchema.optional(),
   facets: z.array(z.enum(PLUGIN_FACETS)).max(PLUGIN_FACETS.length),
   /** The provider file under the payload (`manga-provider-v1`); required by, and only allowed with, the `model.provider` slot. */
   provider: z.string().min(1).max(200).regex(/^(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+\.json$/).refine((value) => !hasTraversalSegment(value), "path traversal segments are not allowed").optional(),
@@ -57,6 +84,10 @@ export const PluginManifestSchema = z.object({
   if (dupes(manifest.provides.map((item) => `${item.slot}/${item.id}`))) ctx.addIssue({ code: "custom", message: "a slot is filled twice", path: ["provides"] });
   if (manifest.entry !== null && (!/^(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+\.(?:mjs|cjs|js)$/.test(manifest.entry) || hasTraversalSegment(manifest.entry))) ctx.addIssue({ code: "custom", message: "the entry is not a script inside the payload", path: ["entry"] });
   const declarative = manifest.provides.filter((item) => DECLARATIVE_SLOTS.includes(item.slot));
+  const site = manifest.provides.find((item) => item.slot === "site.integration");
+  if (site?.id !== manifest.site?.kind || (site && (manifest.id !== "manga.site-" + site.id || !manifest.permissions.includes("network")))) {
+    ctx.addIssue({ code: "custom", message: "site configuration, identity and network permission must match", path: ["site"] });
+  }
   const providesModel = manifest.provides.some((item) => item.slot === "model.provider");
   const providesSource = manifest.provides.some((item) => item.slot === "acquisition.source");
   if (manifest.entry === null && manifest.provides.length > declarative.length) ctx.addIssue({ code: "custom", message: "a package with no entry cannot fill a slot", path: ["provides"] });

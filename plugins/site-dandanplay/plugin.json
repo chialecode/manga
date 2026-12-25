@@ -1,0 +1,59 @@
+{
+  "manifest": {
+    "format": "manga-plugin-v1",
+    "id": "manga.site-dandanplay",
+    "name": "弹弹play",
+    "version": "1.0.0",
+    "publisher": {
+      "id": "manga",
+      "name": "MANGA"
+    },
+    "description": "匹配视频、搜索剧集和获取在线弹幕。",
+    "host": {
+      "min": "0.1.4"
+    },
+    "permissions": [
+      "network"
+    ],
+    "entry": null,
+    "provides": [
+      {
+        "slot": "site.integration",
+        "id": "dandanplay"
+      }
+    ],
+    "facets": [],
+    "site": {
+      "kind": "dandanplay",
+      "origin": "https://api.dandanplay.net",
+      "paths": {
+        "match": "/api/v2/match",
+        "search": "/api/v2/search/episodes",
+        "bangumi": "/api/v2/bangumi/bgmtv/{id}",
+        "comment": "/api/v2/comment/{id}"
+      },
+      "responseFields": {
+        "search": {
+          "animes": [
+            "animes"
+          ]
+        },
+        "match": {
+          "matches": [
+            "matches"
+          ]
+        },
+        "bangumi": {
+          "bangumi": [
+            "bangumi"
+          ]
+        },
+        "comment": {
+          "comments": [
+            "comments"
+          ]
+        }
+      }
+    }
+  }
+}

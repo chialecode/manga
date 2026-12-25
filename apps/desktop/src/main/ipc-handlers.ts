@@ -1,8 +1,8 @@
 import { app, dialog, ipcMain, safeStorage, shell, type BrowserWindow } from "electron";
 import fs from "node:fs";
 import path from "node:path";
-import { createAgentStreamCoalescer, persistPointer, type BuildInfo, type MangaProductApp, type resolveLaunchLayout, type SpeechStreamSession } from "@manga/app-core";
-import { AGENT_STREAM_CHANNEL, createId, LOCATION_PARTITIONS, SPEECH_IPC_CHANNELS } from "@manga/contracts";
+import { createAgentStreamCoalescer, persistPointer, type BuildInfo, type MangaProductApp, type resolveLaunchLayout } from "@manga/app-core";
+import { AGENT_STREAM_CHANNEL, createId, LOCATION_PARTITIONS } from "@manga/contracts";
 import { externalUrlAllowed } from "./permissions.ts";
 import { testHooks } from "./test-hooks.ts";
 import type { RecordingOverlay } from "./overlay.ts";
@@ -131,16 +131,6 @@ export async function revealResolvedPath(
   return "file";
 }
 
-function serializeSpeechError(error: unknown) {
-  const failure = error as { code?: unknown; message?: unknown; details?: unknown; retryable?: unknown };
-  return {
-    code: typeof failure.code === "string" ? failure.code : "UNKNOWN",
-    message: typeof failure.message === "string" ? failure.message : "",
-    retryable: failure.retryable === true,
-    details: failure.details && typeof failure.details === "object" ? failure.details as Record<string, unknown> : undefined,
-  };
-}
-
 export function registerMainIpcHandlers(input: {
   getWindow: () => BrowserWindow | undefined;
   getAppService: () => MangaProductApp | undefined;
@@ -154,7 +144,7 @@ export function registerMainIpcHandlers(input: {
   smoke: boolean;
   assertCaller: (event: Electron.IpcMainInvokeEvent) => void;
   onUpdateRestartFailed: () => void;
-}): { abortAllSpeech(): void; dispose(): void } {
+}): { dispose(): void } {
   const fromMainWindow = (event: Electron.IpcMainEvent) => {
     const win = input.getWindow();
     return Boolean(win && !win.isDestroyed() && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame);
@@ -178,18 +168,6 @@ export function registerMainIpcHandlers(input: {
     if (input.overlay.owns(event.sender)) input.overlay.requestStop();
   });
 
-  // Reading aloud (HTTP + incremental WS streaming): in-memory PCM only (VOICE-19).
-  const speaking = new Map<string, AbortController>();
-  type ActiveSpeechStream = {
-    controller: AbortController;
-    session: SpeechStreamSession | null;
-    pendingChunks: string[];
-    pendingFinish: boolean;
-    aborted: boolean;
-    finishing: boolean;
-    send: (message: Record<string, unknown>) => void;
-  };
-  const speechStreams = new Map<string, ActiveSpeechStream>();
   const stashedAttachments = new Set<string>();
   // Prune any orphaned composer attachment files left behind by an abrupt crash in an earlier session.
   try {
@@ -197,150 +175,12 @@ export function registerMainIpcHandlers(input: {
     if (fs.existsSync(staleDir)) fs.rmSync(staleDir, { recursive: true, force: true });
   } catch { /* best-effort startup cleanup */ }
 
-  const stopStreamById = (id: string) => {
-    const entry = speechStreams.get(id);
-    if (!entry) return;
-    entry.aborted = true;
-    entry.pendingChunks.length = 0;
-    entry.session?.abort();
-    entry.controller.abort();
-    speechStreams.delete(id);
-  };
-
-  const abortAllSpeech = () => {
-    for (const controller of speaking.values()) controller.abort();
-    speaking.clear();
-    for (const id of [...speechStreams.keys()]) stopStreamById(id);
-  };
-
   const cleanupAttachments = () => {
     for (const filePath of [...stashedAttachments]) {
       stashedAttachments.delete(filePath);
       try { fs.rmSync(filePath, { force: true }); } catch { /* already gone */ }
     }
   };
-
-  const finalizeStream = (id: string, entry: ActiveSpeechStream) => {
-    if (entry.aborted || entry.finishing || !entry.session) return;
-    entry.finishing = true;
-    void entry.session.finish()
-      .then((result) => {
-        if (!entry.aborted) entry.send({ kind: "end", result });
-      })
-      .catch((error: unknown) => {
-        if (!entry.aborted) entry.send({ kind: "error", error: serializeSpeechError(error) });
-      })
-      .finally(() => {
-        if (speechStreams.get(id) === entry) speechStreams.delete(id);
-      });
-  };
-
-  ipcMain.on(SPEECH_IPC_CHANNELS.speak, (event, id: unknown, request: unknown) => {
-    if (!fromMainWindow(event) || typeof id !== "string" || id.length > 64 || !request || typeof request !== "object") return;
-    const sender = event.sender;
-    const send = (message: Record<string, unknown>) => { if (!sender.isDestroyed()) sender.send(SPEECH_IPC_CHANNELS.speechEvent, { id, ...message }); };
-    const ask = request as { text?: unknown; voice?: unknown; connectionId?: unknown; task?: unknown; streaming?: unknown };
-    const appService = input.getAppService();
-    if (!appService || typeof ask.text !== "string" || ask.text.length > 200_000) {
-      send({ kind: "error", error: { code: "VALIDATION_ERROR", message: "nothing to read aloud" } });
-      return;
-    }
-    speaking.get(id)?.abort();
-    stopStreamById(id);
-    const controller = new AbortController();
-    speaking.set(id, controller);
-    const task = ask.task === "novel" || ask.task === "test" ? ask.task : "read-aloud";
-    void appService.speech.speak(
-      {
-        text: ask.text,
-        voice: typeof ask.voice === "string" ? ask.voice : null,
-        connectionId: typeof ask.connectionId === "string" ? ask.connectionId : null,
-        task,
-        streaming: ask.streaming === true,
-      },
-      (pcm) => send({ kind: "chunk", pcm }),
-      controller.signal,
-    )
-      .then((result) => send({ kind: "end", result }))
-      .catch((error: unknown) => send({ kind: "error", error: serializeSpeechError(error) }))
-      .finally(() => { if (speaking.get(id) === controller) speaking.delete(id); });
-  });
-
-  ipcMain.on(SPEECH_IPC_CHANNELS.speakStop, (event, id: unknown) => {
-    if (!fromMainWindow(event) || typeof id !== "string") return;
-    speaking.get(id)?.abort();
-    speaking.delete(id);
-    stopStreamById(id);
-  });
-
-  ipcMain.on(SPEECH_IPC_CHANNELS.streamStart, (event, id: unknown, request: unknown) => {
-    if (!fromMainWindow(event) || typeof id !== "string" || id.length > 64) return;
-    const sender = event.sender;
-    const send = (message: Record<string, unknown>) => { if (!sender.isDestroyed()) sender.send(SPEECH_IPC_CHANNELS.speechEvent, { id, ...message }); };
-    const appService = input.getAppService();
-    if (!appService) {
-      send({ kind: "error", error: { code: "LOCATION_UNAVAILABLE", message: "speech service unavailable" } });
-      return;
-    }
-    const ask = (request && typeof request === "object" ? request : {}) as { voice?: unknown; connectionId?: unknown; task?: unknown };
-    const task = ask.task === "novel" || ask.task === "test" ? ask.task : "read-aloud";
-    // Enforce single-active-reading across both HTTP and streaming WS sessions.
-    abortAllSpeech();
-    const controller = new AbortController();
-    const entry: ActiveSpeechStream = {
-      controller,
-      session: null,
-      pendingChunks: [],
-      pendingFinish: false,
-      aborted: false,
-      finishing: false,
-      send,
-    };
-    speechStreams.set(id, entry);
-    void appService.speech.startStream(
-      {
-        voice: typeof ask.voice === "string" ? ask.voice : null,
-        connectionId: typeof ask.connectionId === "string" ? ask.connectionId : null,
-        task,
-      },
-      (pcm) => { if (!entry.aborted) send({ kind: "chunk", pcm }); },
-      controller.signal,
-    ).then((session) => {
-      if (entry.aborted || speechStreams.get(id) !== entry) {
-        session.abort();
-        return;
-      }
-      entry.session = session;
-      for (const chunk of entry.pendingChunks.splice(0)) session.push(chunk);
-      if (entry.pendingFinish) finalizeStream(id, entry);
-    }).catch((error: unknown) => {
-      if (!entry.aborted) send({ kind: "error", error: serializeSpeechError(error) });
-      if (speechStreams.get(id) === entry) speechStreams.delete(id);
-    });
-  });
-
-  ipcMain.on(SPEECH_IPC_CHANNELS.streamPush, (event, id: unknown, request: unknown) => {
-    if (!fromMainWindow(event) || typeof id !== "string" || !request || typeof request !== "object") return;
-    const entry = speechStreams.get(id);
-    if (!entry || entry.aborted || entry.finishing) return;
-    const text = (request as { text?: unknown }).text;
-    if (typeof text !== "string" || !text || text.length > 200_000) return;
-    if (entry.session) entry.session.push(text);
-    else entry.pendingChunks.push(text);
-  });
-
-  ipcMain.on(SPEECH_IPC_CHANNELS.streamFinish, (event, id: unknown) => {
-    if (!fromMainWindow(event) || typeof id !== "string") return;
-    const entry = speechStreams.get(id);
-    if (!entry || entry.aborted) return;
-    entry.pendingFinish = true;
-    if (entry.session) finalizeStream(id, entry);
-  });
-
-  ipcMain.on(SPEECH_IPC_CHANNELS.streamStop, (event, id: unknown) => {
-    if (!fromMainWindow(event) || typeof id !== "string") return;
-    stopStreamById(id);
-  });
 
   ipcMain.handle("manga:stash-attachment", (event, raw: unknown) => {
     input.assertCaller(event);
@@ -498,11 +338,10 @@ export function registerMainIpcHandlers(input: {
   });
 
   const dispose = () => {
-    abortAllSpeech();
     detachAgentStream?.();
     streamCoalescer.dispose();
     cleanupAttachments();
   };
 
-  return { abortAllSpeech, dispose };
+  return { dispose };
 }

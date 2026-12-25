@@ -1,14 +1,16 @@
 import { z } from "zod";
+import { mapSiteResponse } from "../plugins/site-response.ts";
 import { MangaError } from "@manga/contracts";
 import { dandanHeaders, type DandanCredentials } from "./sign.ts";
 
-export const DANDAN_API_ORIGIN = "https://api.dandanplay.net";
 /** Domains a redirect may lead to. Anything else, and any plain-http address, is refused. */
 export const DANDAN_REDIRECT_DOMAINS = ["dandanplay.net", "dandanplay.com", "dandanplay.cn"];
 
 export type DandanFetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal; redirect?: "follow" | "manual" | "error" }) => Promise<Response>;
 
+type DandanSite = import("@manga/contracts").SiteBinding<"dandanplay">;
 export type DandanClientOptions = {
+  site: () => DandanSite;
   fetch: DandanFetch;
   /** Read for every request, so a change of credentials in the settings applies at once. `null` means there are none: no request is sent. */
   credentials: () => DandanCredentials | null | Promise<DandanCredentials | null>;
@@ -98,14 +100,12 @@ const underDomain = (host: string, domain: string) => host === domain || host.en
  */
 export class DandanClient {
   private readonly options: DandanClientOptions;
-  private readonly origin: URL;
   private blockedUntil = 0;
   /** Requests actually sent, for tests and for the budget of the real-contract check. */
   requests = 0;
 
   constructor(options: DandanClientOptions) {
     this.options = options;
-    this.origin = new URL(options.origin ?? DANDAN_API_ORIGIN);
   }
 
   private now(): number { return (this.options.now ?? Date.now)(); }
@@ -120,14 +120,18 @@ export class DandanClient {
     return (this.options.extraRedirectHosts ?? []).some((allowed) => allowed.toLowerCase() === url.host.toLowerCase());
   }
 
-  private async call<T>(method: "GET" | "POST", path: string, query: Record<string, string | number | boolean | undefined>, body: unknown, schema: z.ZodType<T>, signal?: AbortSignal): Promise<T> {
+  private async call<T>(method: "GET" | "POST", key: keyof DandanSite["paths"], query: Record<string, string | number | boolean | undefined>, body: unknown, schema: z.ZodType<T>, signal?: AbortSignal, id?: number): Promise<T> {
+    const site = this.options.site();
+    const origin = new URL(this.options.origin ?? site.origin);
+    const path = site.paths[key].replace("{id}", String(id));
+    signal = signal ? AbortSignal.any([signal, site.signal]) : site.signal;
     const credentials = await this.options.credentials();
     if (!credentials) throw new MangaError("CREDENTIAL_UNAVAILABLE", "danmaku needs the application credentials of the DanDanPlay open platform", { details: { reason: "no_credentials" } });
     const paused = this.pausedForMs();
     if (paused > 0) throw new MangaError("RATE_LIMITED", "the danmaku service asked for a pause", { retryable: false, details: { reason: "backoff", retryAfterMs: paused } });
-    if (this.origin.protocol !== "https:" && !this.options.allowHttp) throw new MangaError("FORBIDDEN", "only https addresses are allowed", { details: { reason: "scheme" } });
+    if (origin.protocol !== "https:" && !this.options.allowHttp) throw new MangaError("FORBIDDEN", "only https addresses are allowed", { details: { reason: "scheme" } });
 
-    const url = new URL(path, this.origin);
+    const url = new URL(path, origin);
     for (const [name, value] of Object.entries(query)) if (value !== undefined) url.searchParams.set(name, String(value));
     const timeout = AbortSignal.timeout(this.options.timeoutMs ?? 15_000);
     const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -186,7 +190,7 @@ export class DandanClient {
     const bytes = await this.readBody(response, limit, signal, timeout);
     let json: unknown;
     try { json = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new MangaError("PROVIDER_UNAVAILABLE", "the danmaku service sent something that is not JSON", { details: { reason: "bad_response" } }); }
-    const parsed = schema.safeParse(json);
+    const parsed = schema.safeParse(mapSiteResponse(json, site.responseFields[key]));
     if (!parsed.success) throw new MangaError("PROVIDER_UNAVAILABLE", "the danmaku service sent an answer in an unknown shape", { details: { reason: "bad_response" } });
     const answer = parsed.data as { success?: boolean; errorMessage?: string | null };
     if (answer.success === false) throw new MangaError("PROVIDER_UNAVAILABLE", answer.errorMessage?.trim().slice(0, 200) || "the danmaku service could not answer", { details: { reason: "rejected" } });
@@ -242,7 +246,7 @@ export class DandanClient {
 
   /** Match a file by its name and fingerprint: `fileHash` is the MD5 of the first 16 MiB, `videoDuration` is in seconds. */
   match(input: { fileName: string; fileHash: string; fileSize: number; videoDurationSec: number; mode?: "hashAndFileName" | "fileNameOnly" | "hashOnly" }, signal?: AbortSignal): Promise<DandanMatch> {
-    return this.call("POST", "/api/v2/match", {}, {
+    return this.call("POST", "match", {}, {
       fileName: input.fileName,
       fileHash: input.fileHash,
       fileSize: input.fileSize,
@@ -252,16 +256,16 @@ export class DandanClient {
   }
 
   searchEpisodes(anime: string, episode: number | undefined, signal?: AbortSignal): Promise<DandanSearch> {
-    return this.call("GET", "/api/v2/search/episodes", { anime, episode }, undefined, SearchSchema, signal);
+    return this.call("GET", "search", { anime, episode }, undefined, SearchSchema, signal);
   }
 
   /** The DanDanPlay show that a Bangumi subject maps to, with its episodes. */
   bangumiSubject(subjectId: number, signal?: AbortSignal): Promise<DandanBangumi> {
-    return this.call("GET", `/api/v2/bangumi/bgmtv/${subjectId}`, {}, undefined, BangumiSchema, signal);
+    return this.call("GET", "bangumi", {}, undefined, BangumiSchema, signal, subjectId);
   }
 
   /** The comments of one episode. `convert` is the network's own conversion: 0 none, 1 simplified, 2 traditional. */
   comments(episodeId: number, convert: 0 | 1 | 2, signal?: AbortSignal): Promise<DandanComments> {
-    return this.call("GET", `/api/v2/comment/${episodeId}`, { withRelated: true, chConvert: convert }, undefined, CommentsSchema, signal);
+    return this.call("GET", "comment", { withRelated: true, chConvert: convert }, undefined, CommentsSchema, signal, episodeId);
   }
 }

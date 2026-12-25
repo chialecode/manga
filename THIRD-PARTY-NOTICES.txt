@@ -83,7 +83,7 @@ Apache-2.0 / MIT:
 2. UPSTREAM NOTICE FILES FROM RUNTIME DEPENDENCIES
 ==============================================================================
 
-- es-toolkit 1.52.0 (transitive via mermaid)
+- es-toolkit 1.53.1 (transitive via mermaid)
   Upstream: https://github.com/toss/es-toolkit
   License: MIT
   Upstream NOTICE text reproduced verbatim below:

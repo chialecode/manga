@@ -1,3 +1,4 @@
+import { siteFixture } from "../helpers/sites.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -23,7 +24,7 @@ type Step = { endpoint: string; outcome: "ok" | "failed"; detail?: string };
 
 describe.skipIf(!enabled)("Bangumi API contract (live, read only)", () => {
   it("search, entry, relations, episodes, characters, staff and a cover still have the shape MANGA depends on", async (context) => {
-    const client = new BangumiClient({ fetch: (url, init) => fetch(url, init as RequestInit), userAgent: bangumiUserAgent("contract-test"), timeoutMs: 20_000, maxRetries: 1 });
+    const client = new BangumiClient({ site: () => siteFixture("bangumi"), fetch: (url, init) => fetch(url, init as RequestInit), userAgent: bangumiUserAgent("contract-test"), timeoutMs: 20_000, maxRetries: 1 });
     const steps: Step[] = [];
     const out = path.join(evidenceRunDir("live-bangumi"), "summary.json");
     const write = (status: "passed" | "blocked" | "failed", extra: Record<string, unknown> = {}) => {

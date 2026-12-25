@@ -524,12 +524,12 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     const conns = (s.settings?.connections as Array<Record<string, unknown>> | undefined) ?? [];
     const disabled = disabledToolsRef.current;
     const canSemantic = s.facets.has("semantic") && conns.some((item) => item.purpose === "embedding");
-    const canWebpage = s.facets.has("research") && origin.contextId !== null;
+    const canWebpage = capabilities?.webpageAvailable === true && s.facets.has("research") && origin.contextId !== null;
     const canWebSearch = webSearchAvailable(conns, activeConnectionRef.current as Record<string, unknown> | null, capabilities);
     const allowCommands: string[] = [];
     // The one 联网 switch (A-146) opens every outside lookup that can be reached here; semantic search keeps its own tick. A tool turned
     // off in 设置 › 智能体 (#157) is left out, so the switch still opens the others.
-    if (composer.allowNetwork && s.facets.has("metadata") && !disabled.has("metadata.search")) allowCommands.push("metadata.search");
+    if (composer.allowNetwork && capabilities?.metadataAvailable === true && s.facets.has("metadata") && !disabled.has("metadata.search")) allowCommands.push("metadata.search");
     if (composer.allowSemantic && canSemantic && !disabled.has("semantic.search")) allowCommands.push("semantic.search");
     if (composer.allowNetwork && canWebpage && !disabled.has("webpage.fetch")) allowCommands.push("webpage.fetch");
     if (composer.allowNetwork && canWebSearch && !disabled.has("web.search")) allowCommands.push("web.search");
@@ -690,10 +690,8 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     : hasAvailableTextModel(connections);
   const noModel = s.settings !== null && !hasAvailableText;
   const semantic = s.facets.has("semantic") && connections.some((item) => item.purpose === "embedding");
-  const webpage = s.facets.has("research") && shown.contextId !== null;
+  const webpage = capabilities?.webpageAvailable === true && s.facets.has("research") && shown.contextId !== null;
   const webSearch = webSearchAvailable(connections, activeConnection as Record<string, unknown> | null, capabilities);
-  const readAloudOn = capabilities ? capabilities.speechAvailable : speechAvailable(connections);
-  const streamingTts = Boolean(capabilities?.streamingTtsAvailable);
   const liveReader = useReaderContext();
   const mediaResourceId = shown.resourceId;
   const title = shown.page === "work" ? shown.label : shown.resourceTitle;
@@ -879,12 +877,10 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
     onEditUser: (runId, text) => editUser(runId, text),
     onPickFile: window.manga?.pick ? () => void pickFile() : undefined,
     onDropFiles: (files) => void dropFiles(files),
-    online: s.facets.has("metadata"),
+    online: capabilities?.metadataAvailable === true && s.facets.has("metadata"),
     semantic,
     webpage,
     webSearch,
-    readAloud: readAloudOn,
-    streamingTts,
     onAttach: (what) => void attachImage(what),
     onJumpNote: (note) => { if (note.resourceId && note.locator) void s.open.anchor({ resourceId: note.resourceId, resourceRevisionId: note.resourceRevisionId ?? undefined, locator: note.locator } as never); },
     onJumpVoice: (voice, source) => {
@@ -929,11 +925,6 @@ export function useAgent(surface: AgentSurface | null, options: { wide?: boolean
 /** Whether at least one usable text model is available (fixes #92 when a provider plugin is disabled). */
 export function hasAvailableTextModel(connections: Array<Record<string, unknown>>): boolean {
   return connections.some((item) => item.purpose === "text" && (item.account as { available?: boolean } | null | undefined)?.available !== false);
-}
-
-/** Whether answers and novels can be read aloud: a speech connection whose plugin is on. */
-export function speechAvailable(connections: Array<Record<string, unknown>>): boolean {
-  return connections.some((item) => item.purpose === "speech" && (item.account as { available?: boolean } | null | undefined)?.available !== false);
 }
 
 /**

@@ -22,14 +22,13 @@ import {
   resolveModelServerFeatures,
   type ProviderEntry,
 } from "../providers/registry.ts";
-import { readRecordingSettings } from "../voice/settings.ts";
 import { checkedProfile, type ConnectionsHost } from "./connections.ts";
 import { currentRuntime } from "./settings.ts";
 
-export type ProvidersHost = ConnectionsHost & Pick<MangaProductApp, "providers" | "plugins"> & Partial<Pick<MangaProductApp, "projects">>;
+export type ProvidersHost = ConnectionsHost & Pick<MangaProductApp, "providers" | "plugins" | "metadata" | "featureEnabled"> & Partial<Pick<MangaProductApp, "projects">>;
 
-const SERVICE_NAMES: Record<ProviderServiceKind, string> = { transcription: "语音识别", speech: "语音合成", search: "网页搜索", fetch: "网页抓取", ocr: "文档识别" };
-const SERVICE_PURPOSE: Record<ProviderServiceKind, "transcription" | "speech" | "search" | "fetch" | "ocr"> = { transcription: "transcription", speech: "speech", search: "search", fetch: "fetch", ocr: "ocr" };
+const SERVICE_NAMES: Record<ProviderServiceKind, string> = { transcription: "语音识别", search: "网页搜索", fetch: "网页抓取", ocr: "文档识别" };
+const SERVICE_PURPOSE: Record<ProviderServiceKind, "transcription" | "search" | "fetch" | "ocr"> = { transcription: "transcription", search: "search", fetch: "fetch", ocr: "ocr" };
 
 /** A model as an account can use it: the catalogue's entry, with what the service's own list says on top. */
 export type DiscoveredModel = {
@@ -59,9 +58,9 @@ export function listProviders(app: ProvidersHost) {
     priceNote: entry.file.priceNote ?? null,
     accountCapabilities: entry.file.accountCapabilities ?? [],
     models: entry.file.models.map((model) => ({ ...catalogModel(model), listed: false })),
-    services: entry.file.services.map((service) => ({ kind: service.kind, name: service.name, description: service.description, suggested: service.suggested, voices: service.voices ?? [] })),
+    services: entry.file.services.map((service) => ({ kind: service.kind, name: service.name, description: service.description, suggested: service.suggested })),
   }));
-  const accounts = (app.store.sqlite.prepare("SELECT a.id, a.provider_ref, a.label, a.created_at, a.credential_ref, (SELECT COUNT(*) FROM provider_connections c WHERE c.account_id = a.id) AS connections FROM provider_accounts a ORDER BY a.created_at, a.rowid").all() as Array<{ id: string; provider_ref: string; label: string; created_at: string; credential_ref: string | null; connections: number }>)
+  const accounts = (app.store.sqlite.prepare("SELECT a.id, a.provider_ref, a.label, a.created_at, a.credential_ref, (SELECT COUNT(*) FROM provider_connections c WHERE c.account_id = a.id AND c.purpose <> 'speech') AS connections FROM provider_accounts a ORDER BY a.created_at, a.rowid").all() as Array<{ id: string; provider_ref: string; label: string; created_at: string; credential_ref: string | null; connections: number }>)
     .map((row) => ({ id: row.id, providerRef: row.provider_ref, label: row.label, createdAt: row.created_at, credentialConfigured: Boolean(row.credential_ref), connections: Number(row.connections), available: Boolean(app.providers.get(row.provider_ref)) }));
   // A provider plugin that comes with the application or is installed but is off: the models page says where to turn it on.
   const pluginNames = new Map(app.plugins.list().plugins.map((plugin) => [plugin.id, plugin.name]));
@@ -101,7 +100,7 @@ export async function discoverModels(app: ProvidersHost, envelope: CommandEnvelo
   const key = await keyFor(app, input, entry.ref);
   const catalog = entry.file.models.map((model) => ({ ...catalogModel(model), listed: false }));
   if (entry.file.discovery !== "openai-models") return { ok: true as const, verified: false, models: catalog };
-  const tracked = app.providers.track(entry.ref, signal);
+  const tracked = app.providers.track(entry, signal);
   try {
     const modelsUrl = joinApiPath(entry.baseUrl, "/models");
     app.offlineLock.assertAllowed(modelsUrl, "provider-discovery");
@@ -262,7 +261,7 @@ export async function setAccountKey(app: ProvidersHost, envelope: CommandEnvelop
     if (account.credential_ref) app.store.sqlite.prepare("DELETE FROM credentials WHERE ref = ?").run(account.credential_ref);
   })();
   app.notify("settings.changed", {});
-  return { accountId: input.accountId, connections: Number((app.store.sqlite.prepare("SELECT COUNT(*) AS n FROM provider_connections WHERE account_id = ?").get(input.accountId) as { n: number }).n) };
+  return { accountId: input.accountId, connections: Number((app.store.sqlite.prepare("SELECT COUNT(*) AS n FROM provider_connections WHERE account_id = ? AND purpose <> 'speech'").get(input.accountId) as { n: number }).n) };
 }
 
 /** Removes an account and its key, once no connection uses it. */
@@ -271,20 +270,16 @@ export function deleteAccount(app: ProvidersHost, envelope: CommandEnvelope) {
   const input = envelope.input as { accountId: string };
   const account = app.store.sqlite.prepare("SELECT credential_ref FROM provider_accounts WHERE id = ?").get(input.accountId) as { credential_ref: string | null } | undefined;
   if (!account) throw new MangaError("NOT_FOUND", "account missing");
-  const used = Number((app.store.sqlite.prepare("SELECT COUNT(*) AS n FROM provider_connections WHERE account_id = ?").get(input.accountId) as { n: number }).n);
+  const used = Number((app.store.sqlite.prepare("SELECT COUNT(*) AS n FROM provider_connections WHERE account_id = ? AND purpose <> 'speech'").get(input.accountId) as { n: number }).n);
   if (used) throw new MangaError("VALIDATION_ERROR", "先删除这个账户下的连接，再删除账户", { details: { reason: "in_use", connections: used } });
   app.store.sqlite.transaction(() => {
+    app.store.sqlite.prepare("DELETE FROM provider_connections WHERE account_id = ? AND purpose = 'speech'").run(input.accountId);
     app.store.sqlite.prepare("DELETE FROM provider_accounts WHERE id = ?").run(input.accountId);
     if (account.credential_ref) app.store.sqlite.prepare("DELETE FROM credentials WHERE ref = ?").run(account.credential_ref);
   })();
   app.notify("settings.changed", {});
   return { ok: true, credentialRemoved: Boolean(account.credential_ref) };
 }
-
-const DEFAULT_SPEECH_VOICES = [
-  { id: "stella", name: "Stella（女声）" },
-  { id: "tide", name: "Tide（男声）" },
-];
 
 /**
  * Single main-process source of truth for active chat and provider capabilities (`providers.capabilities`, #92, A-151).
@@ -360,17 +355,6 @@ export function providerCapabilities(
   const standaloneWebSearchAvailable = availableRows.some((row) => row.purpose === "search");
   const webSearchAvailable = nativeWebSearchAvailable || standaloneWebSearchAvailable;
 
-  const availableSpeech = availableRows.filter((row) => row.purpose === "speech");
-  const preferredSpeechId = readRecordingSettings(app.store).speechConnectionId;
-  const speechConn = (preferredSpeechId ? availableSpeech.find((row) => row.id === preferredSpeechId) : undefined) ?? availableSpeech[0];
-  const speechAvailable = Boolean(speechConn);
-  const speechEntry = speechConn ? entryOf(speechConn) : undefined;
-  const declaredVoices = speechEntry?.file.services.find((service) => service.kind === "speech")?.voices;
-  const speechVoices = speechAvailable
-    ? (declaredVoices?.length ? declaredVoices.map((voice) => ({ id: voice.id, name: voice.name })) : DEFAULT_SPEECH_VOICES)
-    : [];
-  const streamingTtsAvailable = Boolean(speechConn && speechConn.adapter_id === "deepseek-tts@1");
-
   const fetchAvailable = availableRows.some((row) => row.purpose === "fetch");
   const ocrAvailable = availableRows.some((row) => row.purpose === "ocr");
 
@@ -382,14 +366,13 @@ export function providerCapabilities(
   });
 
   return {
+    metadataAvailable: app.metadata.providers().providers.some((item) => item.kind === "online" && item.enabled),
+    webpageAvailable: fetchAvailable || (app.featureEnabled("plugins") && Boolean(app.plugins.site("webpage"))),
     hasAvailableTextModel,
     webSearchAvailable,
     nativeWebSearchAvailable,
     standaloneWebSearchAvailable,
     readUrlAvailable,
-    speechAvailable,
-    speechVoices,
-    streamingTtsAvailable,
     fetchAvailable,
     ocrAvailable,
     filesAvailable,
@@ -458,7 +441,7 @@ export async function providerBalance(
       results.push({ accountId: row.id, providerRef: entry.ref, available: false, checkedAt: now, balances: [], error: "账户未配置密钥" });
       continue;
     }
-    const tracked = app.providers.track(entry.ref, signal);
+    const tracked = app.providers.track(entry, signal);
     try {
       app.offlineLock.assertAllowed(entry.baseUrl, "provider-balance");
       await app.providers.checkAddress(entry, entry.baseUrl);

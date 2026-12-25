@@ -65,13 +65,6 @@ export function setDanmakuSources(sources: readonly DanmakuSourceCount[]): void 
   if (!same) publish({ ...snapshot, sources });
 }
 
-/** For tests: forget what was loaded. */
-export function resetDanmakuSettings(): void {
-  snapshot = { settings: DEFAULT_DANMAKU_SETTINGS, credentials: "none", loaded: false, sources: [] };
-  settingsQueue.reset(DEFAULT_DANMAKU_SETTINGS);
-  loading = null;
-}
-
 /** The settings, loaded when the module is on. */
 export function useDanmakuSettings(moduleOn: boolean) {
   const current = useSyncExternalStore(subscribe, () => snapshot);

@@ -10,7 +10,7 @@ import { PROMPT_LIMIT_DEFAULT } from "./inputs-creative.ts";
 /** Saved floating recording overlay position. */
 export type RecordingOverlay = { x?: number; y?: number };
 
-/** Single source of truth for voice capture, dictation, and read-aloud settings shared by app-core and renderer. */
+/** Single source of truth for voice capture and dictation settings shared by app-core and renderer. */
 export type RecordingSettings = {
   /** `null` is the system default microphone. */
   deviceId: string | null;
@@ -42,12 +42,6 @@ export type RecordingSettings = {
   captureEngine: AsrEngineSelection | null;
   localIdleMinutes: number;
   retainDictationAudio24h: boolean;
-  /** The speech connection that reads aloud; `null` uses the first one there is. */
-  speechConnectionId: string | null;
-  /** The voice that reads aloud: `stella` (女声) or `tide` (男声). */
-  speechVoice: "stella" | "tide";
-  /** Whether reading a novel aloud first says what it may cost. */
-  novelCostHint: boolean;
 };
 
 /** Patch accepted by `settings.setRecording`: `null` in `promptCharsByConnection` or `overlay` clears back to default. */
@@ -83,7 +77,4 @@ export const DEFAULT_RECORDING_SETTINGS: RecordingSettings = {
   captureEngine: null,
   localIdleMinutes: 10,
   retainDictationAudio24h: false,
-  speechConnectionId: null,
-  speechVoice: "stella",
-  novelCostHint: true,
 };

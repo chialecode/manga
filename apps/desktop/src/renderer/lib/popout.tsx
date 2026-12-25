@@ -24,12 +24,7 @@ const openWindow: PopoutOpener = (kind) => {
   }
 };
 
-let opener: PopoutOpener = openWindow;
-
-/** Tests stand a window of their own in (an iframe's); `null` puts the app's back. */
-export function setPopoutOpener(next: PopoutOpener | null): void {
-  opener = next ?? openWindow;
-}
+const opener: PopoutOpener = openWindow;
 
 /** The windows of the popouts open now: listeners of `listenEverywhere` are on each of them as well. */
 const popoutWindows = new Set<Window>();

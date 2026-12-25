@@ -2,10 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { KEY_ACTIONS, recordingCodeToChord, type KeyTable } from "@manga/contracts/keys";
 import { FONT_PRESETS, type ReadingStylePatch, type ShellPreference } from "@manga/contracts/reading";
-import type { MessageKey, Translator } from "@manga/i18n";
+import type { Translator } from "@manga/i18n";
 import { NumberField } from "../components/number-field.tsx";
 import { useAsyncGuard } from "../hooks/use-async-guard.ts";
-import { asArray, attempt } from "../lib/api.ts";
 import { FONT_PRESET_LABEL, isPreset, useInstalledFonts } from "../reader/fonts.ts";
 import type { ComicSettings } from "../readers/comic-reader.tsx";
 import { SUBTITLE_FONT_STACKS } from "../readers/subtitle-model.ts";
@@ -18,19 +17,6 @@ import "../styles-settings-media.css";
 
 type T = Translator["t"];
 
-type ModuleRow = { featureId: string; moduleId: string; displayName: string; wanted: boolean; state: string; core: boolean; needs?: string[]; requiredBy?: string[] };
-type ProviderRow = { id: string; displayName: string; kind: "online" | "local"; namespace: string; enabled: boolean; credentialConfigured: boolean };
-
-const MODULE_STATES = new Set(["starting", "degraded", "failed", "stopping", "disabled", "stopped"]);
-
-function moduleStateLabel(t: T, row: ModuleRow, switching: boolean): string {
-  if (switching) return t("msettings.moduleSwitching");
-  if (!row.wanted) return t("msettings.moduleOff");
-  if (row.state === "active") return t("msettings.moduleOn");
-  return MODULE_STATES.has(row.state) ? t(`msettings.moduleState.${row.state}` as MessageKey) : t("msettings.moduleState.unknown");
-}
-
-/** The key as a person reads it: the physical key's name without the layout words. */
 export function keyLabel(code: string, t?: T): string {
   return code.replace(/^Key/, "").replace(/^Digit/, "").replace(/^Arrow/, "").replace(/^Numpad/, t ? `${t("msettings.keyNumpad")} ` : "Num ");
 }
@@ -68,62 +54,6 @@ function KeyField(props: { t: T; label: string; hint?: string; value: string; te
         {waiting ? props.t("msettings.keyPress") : <kbd>{keyLabel(props.value, props.t)}</kbd>}
       </button>
     </SettingsRow>
-  );
-}
-
-const moduleName = (t: T, row: ModuleRow): string => {
-  const key = `msettings.module.${row.featureId}` as MessageKey;
-  const name = t(key);
-  return name === key ? row.displayName : name;
-};
-
-/** The switches for the optional modules. A switch that cannot turn (another module needs it, or its start failed) says why and stays as it was. */
-export function Modules(props: { t: T; onChanged: () => Promise<void> | void }) {
-  const { t } = props;
-  const [rows, setRows] = useState<ModuleRow[] | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string>();
-  const guard = useAsyncGuard();
-  const load = useCallback(async () => {
-    const token = guard.next();
-    const result = await attempt<{ modules: ModuleRow[] }>("settings.getModules");
-    if (!guard.isCurrent(token)) return;
-    if (result.ok) setRows(asArray<ModuleRow>(result.value.modules));
-    else setProblem(result.error.message);
-  }, [guard]);
-  useEffect(() => { void load(); }, [load]);
-
-  async function toggle(row: ModuleRow) {
-    if (busy !== null) return;
-    setBusy(row.featureId);
-    setProblem(undefined);
-    const result = await attempt<{ modules: ModuleRow[] }>("settings.setModule", { featureId: row.featureId, enabled: !row.wanted });
-    if (!guard.isAlive()) return;
-    if (result.ok) setRows(asArray<ModuleRow>(result.value.modules));
-    else { setProblem(result.error.message); await load(); }
-    if (!guard.isAlive()) return;
-    setBusy(null);
-    await props.onChanged();
-  }
-
-  return (
-    <section className="msettings-section" data-testid="msettings-modules" aria-labelledby="msettings-modules-title">
-      <h3 id="msettings-modules-title">{t("msettings.modules")}</h3>
-      <p className="detail-muted">{t("msettings.modulesHint")}</p>
-      {rows === null && !problem ? <p role="status" className="detail-muted">{t("msettings.loading")}</p> : null}
-      <ul className="msettings-list">
-        {(rows ?? []).filter((row) => !row.core).map((row) => (
-          <li key={row.featureId} className="msettings-row">
-            <label>
-              <input type="checkbox" role="switch" data-testid={`module-${row.featureId}`} checked={row.wanted} disabled={busy !== null} aria-busy={busy === row.featureId} onChange={() => void toggle(row)} />
-              <span>{moduleName(t, row)}</span>
-            </label>
-            <span className="detail-muted" data-testid={`module-state-${row.featureId}`}>{moduleStateLabel(t, row, busy === row.featureId)}</span>
-          </li>
-        ))}
-      </ul>
-      {problem ? <p role="alert" className="review-error" data-testid="msettings-module-error">{t("msettings.moduleFailed", { message: problem })}</p> : null}
-    </section>
   );
 }
 
@@ -391,76 +321,5 @@ export function MediaPrefs(props: { t: T; facets: Set<string>; reading: ShellPre
         </>
       ) : null}
     </>
-  );
-}
-
-/** Metadata sources: each can be turned off, and the online one takes an optional token that is kept in the system's credential protection and never shown again. */
-export function Providers(props: { t: T; onError: (message: string) => void; onNotice: (message: string) => void }) {
-  const { t } = props;
-  const [rows, setRows] = useState<ProviderRow[] | null>(null);
-  const [tokens, setTokens] = useState<Record<string, string>>({});
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const guard = useAsyncGuard();
-  const callbacksRef = useRef({ onError: props.onError, onNotice: props.onNotice });
-  callbacksRef.current = { onError: props.onError, onNotice: props.onNotice };
-
-  const load = useCallback(async () => {
-    const token = guard.next();
-    const result = await attempt<{ providers: ProviderRow[] }>("metadata.providers");
-    if (!guard.isCurrent(token)) return;
-    if (result.ok) setRows(asArray<ProviderRow>(result.value.providers));
-    else callbacksRef.current.onError(result.error.message);
-  }, [guard]);
-  useEffect(() => { void load(); }, [load]);
-
-  async function save(row: ProviderRow, patch: { enabled?: boolean; token?: string; clear?: boolean }) {
-    if (busyId !== null) return;
-    setBusyId(row.id);
-    try {
-      let credentialHandle: string | undefined;
-      if (patch.token) {
-        const handle = await window.manga.stashSecret(patch.token);
-        if (!guard.isAlive()) return;
-        if (!handle) { callbacksRef.current.onError(t("msettings.failed", { message: t("msettings.credentialFailed") })); return; }
-        credentialHandle = handle;
-      }
-      const result = await attempt("metadata.setProvider", { providerId: row.id, enabled: patch.enabled ?? row.enabled, ...(credentialHandle ? { credentialHandle } : {}), ...(patch.clear ? { clearCredential: true } : {}) });
-      if (!guard.isAlive()) return;
-      if (!result.ok) { callbacksRef.current.onError(result.error.message); return; }
-      setTokens((current) => ({ ...current, [row.id]: "" }));
-      callbacksRef.current.onNotice(t("msettings.saved"));
-      await load();
-    } finally {
-      if (guard.isAlive()) setBusyId(null);
-    }
-  }
-
-  const online = (rows ?? []).filter((row) => row.kind === "online");
-  return (
-    <section className="msettings-section" data-testid="msettings-metadata" aria-labelledby="msettings-metadata-title">
-      <h3 id="msettings-metadata-title">{t("msettings.metadata")}</h3>
-      <p className="detail-muted">{t("msettings.metadataLocal")}</p>
-      {rows === null ? <p role="status" className="detail-muted">{t("msettings.loading")}</p> : null}
-      {online.map((row) => (
-        <div key={row.id} className="msettings-provider" data-testid={`provider-${row.id}`}>
-          <label className="msettings-check"><input type="checkbox" role="switch" data-testid={`provider-enabled-${row.id}`} disabled={busyId !== null} checked={row.enabled} onChange={(event) => void save(row, { enabled: event.target.checked })} />{row.displayName} · {t("msettings.providerEnabled")}</label>
-          <p className="detail-muted">{t("msettings.providerOnline")}</p>
-          <label className="msettings-field">
-            <span>{t("msettings.providerToken")}</span>
-            <input type="password" autoComplete="off" data-testid={`provider-token-${row.id}`} disabled={busyId !== null} value={tokens[row.id] ?? ""} onChange={(event) => setTokens((current) => ({ ...current, [row.id]: event.target.value }))} />
-          </label>
-          <p className="detail-muted">{t("msettings.providerTokenHint")}</p>
-          <div className="msettings-actions">
-            <button type="button" className="secondary-button" data-testid={`provider-token-save-${row.id}`} disabled={busyId !== null || !tokens[row.id]} onClick={() => void save(row, { token: tokens[row.id] })}>{t("msettings.providerTokenSave")}</button>
-            {row.credentialConfigured ? (
-              <>
-                <span className="detail-muted" data-testid={`provider-token-set-${row.id}`}>{t("msettings.providerTokenSet")}</span>
-                <button type="button" className="link-button" data-testid={`provider-token-clear-${row.id}`} disabled={busyId !== null} onClick={() => void save(row, { clear: true })}>{t("msettings.providerTokenClear")}</button>
-              </>
-            ) : null}
-          </div>
-        </div>
-      ))}
-    </section>
   );
 }

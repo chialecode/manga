@@ -64,6 +64,8 @@ export class NoteFiles {
   /** Follow what is saved: every committed note event queues a write. */
   attach(): void {
     this.off?.();
+    const pending = this.store.sqlite.prepare("SELECT value FROM schema_meta WHERE key GLOB 'packageNote:*'").all() as Array<{ value: string }>;
+    for (const note of pending) this.queue(note.value);
     this.off = this.store.onEvent((event) => {
       if (!event.type.startsWith("note.")) return;
       const objectId = event.payload.objectId;
@@ -98,7 +100,12 @@ export class NoteFiles {
   }
 
   private run(objectId: string): void {
-    try { this.sync(objectId); } catch (error) { this.onError(error instanceof Error ? error.message : String(error)); }
+    try {
+      this.sync(objectId);
+      this.store.sqlite.prepare("DELETE FROM schema_meta WHERE key = ?").run("packageNote:" + objectId);
+    } catch (error) {
+      this.onError(error instanceof Error ? error.message : String(error));
+    }
   }
 
   // ------------------------------------------------------------------ one note
@@ -132,12 +139,7 @@ export class NoteFiles {
       for (const record of records) this.drop(record.id);
       return records.length ? "removed" : "skipped";
     }
-    let place: ReturnType<WorkFolders["dirFor"]>;
-    try { place = this.folders.dirFor(target, "note"); } catch (error) {
-      for (const record of records) this.drop(record.id);
-      this.onError(error instanceof Error ? error.message : String(error));
-      return "skipped";
-    }
+    const place = this.folders.dirFor(target, "note");
     // One file for a note: the first record in the right folder is kept, any other is a leftover.
     const keep = records.find((record) => record.folder_id === place.folder.id);
     for (const record of records) if (record !== keep) this.drop(record.id);

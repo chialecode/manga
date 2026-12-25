@@ -25,7 +25,6 @@ const PURPOSE_KEY = {
   vision: "settings.purposeVision",
   transcription: "settings.purposeTranscription",
   embedding: "settings.purposeEmbedding",
-  speech: "settings.purposeSpeech",
   search: "settings.purposeSearch",
   fetch: "settings.purposeFetch",
   ocr: "settings.purposeOcr",

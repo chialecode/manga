@@ -29,4 +29,4 @@ Feature `whiteboard`；Facet `service`/`ui`；硬依赖 `manga.library`、`manga
 
 ## 5. 验证与未决
 
-自动：`tests/creative/whiteboard.test.ts`、`sort-key.test.ts`、`tests/shell/whiteboard-ui.test.tsx`（AT-26）。窗口：`creative-whiteboard`（添加卡片、鼠标拖动、重载后位置仍在、撤销）与 `creative-fit-*`；基准 `whiteboardOpenMs`、`whiteboardDragP95Ms`、`whiteboardZoomP95Ms`（500 张卡片，隐藏窗口，只含 DOM 提交，不含绘制）。限制：画布没有多人协作；没有自动排版以外的版式模板；触摸与手写输入未测。
+自动：`tests/creative/whiteboard.test.ts`、`sort-key.test.ts`。窗口：`creative-whiteboard`（添加卡片、鼠标拖动、重载后位置仍在、撤销）与 `creative-fit-*`；基准 `whiteboardOpenMs`、`whiteboardDragP95Ms`、`whiteboardZoomP95Ms`（500 张卡片，隐藏窗口，只含 DOM 提交，不含绘制）。限制：画布没有多人协作；没有自动排版以外的版式模板；触摸与手写输入未测。

@@ -84,14 +84,6 @@ describe("the library is what the library paths hold (AT-79)", () => {
       expect(fs.existsSync(path.join(dir, "丙系列", "第1话.txt"))).toBe(true);
     } finally { ctx.app.close(); }
   });
-
-  it("has no command that imports an arbitrary file or folder for the interface to offer: the interface only adds paths", async () => {
-    // The interface keeps no "import" entry (A-69). The commands that read a file stay, for tests, the Agent-free tools and the scan itself;
-    // what the person sees is added by a library path and a scan.
-    const ui = fs.readFileSync(path.resolve(import.meta.dirname, "../../apps/desktop/src/renderer/App.tsx"), "utf8");
-    expect(ui).not.toContain("ImportDialog");
-    expect(fs.existsSync(path.resolve(import.meta.dirname, "../../apps/desktop/src/renderer/pages/import-dialog.tsx"))).toBe(false);
-  });
 });
 
 describe("downloads are published into a library path (AT-79)", () => {

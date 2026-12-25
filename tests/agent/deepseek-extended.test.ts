@@ -4,7 +4,6 @@ import {
   aggregateServerToolSteps,
   classifyAgentError,
   completeText,
-  createDeepSeekTtsStream,
   deleteDeepSeekFile,
   extractExpiredFileIds,
   fetchDeepSeekBalance,
@@ -17,7 +16,6 @@ import {
   searchDeepSeekWeb,
   startMockDeepSeek,
   streamText,
-  stripMarkdownForSpeech,
   uploadDeepSeekFile,
   usesDeepSeekExtendedStream,
   type ServerToolEvent,
@@ -278,7 +276,7 @@ describe("DeepSeek Files API, flat file_id attachment, and expired file detectio
   });
 });
 
-describe("DeepSeek standalone tools: search, fetch, OCR, balance, pre-TTS markdown stripping, and WS TTS", () => {
+describe("DeepSeek standalone tools: search, fetch, OCR, balance", () => {
   it("supports search with siteIcon, needContent, and count up to 50", async () => {
     server = await startMockDeepSeek({});
     const found = await searchDeepSeekWeb({
@@ -340,92 +338,6 @@ describe("DeepSeek standalone tools: search, fetch, OCR, balance, pre-TTS markdo
     expect(balance.balances).toEqual([
       { currency: "CNY", totalBalance: "100.00", grantedBalance: "10.00", toppedUpBalance: "90.00" },
     ]);
-  });
-
-  it("strips code blocks, tables, math, citations, URLs, and formatting noise before TTS", () => {
-    const raw = [
-      "# 雾湾简介 [citation:1]",
-      "",
-      "这里有一句**重要的话**，参考 [官方文档](https://example.org/docs) 和 https://example.org/raw。",
-      "",
-      "```ts",
-      "const hidden = 42;",
-      "```",
-      "",
-      "| 列A | 列B |",
-      "| --- | --- |",
-      "| 1 | 2 |",
-      "",
-      "$$E = mc^2$$",
-      "",
-      "- 第一条 `inlineCode` 列表项[citation:2, 3]",
-    ].join("\n");
-    const cleaned = stripMarkdownForSpeech(raw);
-    expect(cleaned).toContain("雾湾简介");
-    expect(cleaned).toContain("这里有一句重要的话，参考 官方文档 和");
-    expect(cleaned).toContain("第一条 inlineCode 列表项");
-    expect(cleaned).not.toContain("const hidden");
-    expect(cleaned).not.toContain("https://");
-    expect(cleaned).not.toContain("[citation:");
-    expect(cleaned).not.toContain("| 列A |");
-    expect(cleaned).not.toContain("E = mc^2");
-    expect(cleaned).not.toContain("**");
-
-    // Iterative HTML stripping removes nested tags, whitespace end tags, comments, and `<script>` blocks
-    // while keeping plain text and math inequalities intact.
-    const htmlDirty = [
-      '保留<b>强调</b>与<span data-x="1 > 0">短语</span><br/>',
-      "前缀 <scr<script></script>ipt>中间</script > 后缀",
-      "<script>alert(1)</script > <!-- 隐藏注释 --> a < b 且 1 < 2",
-    ].join("\n");
-    const htmlClean = stripMarkdownForSpeech(htmlDirty);
-    expect(htmlClean).toContain("保留强调与短语");
-    expect(htmlClean).toContain("前缀 中间 后缀");
-    expect(htmlClean).toContain("a < b 且 1 < 2");
-    expect(htmlClean).not.toContain("<script");
-    expect(htmlClean).not.toContain("</script");
-    expect(htmlClean).not.toContain("alert(1)");
-    expect(htmlClean).not.toContain("隐藏注释");
-    expect(htmlClean).not.toMatch(/<\/?(?:b|span|br|script)\b/i);
-  });
-
-  it("streams 24 kHz 16-bit PCM incrementally over WebSocket TTS with odd-byte sample alignment", async () => {
-    server = await startMockDeepSeek({ key: "sk-ws-test" });
-    const received: Uint8Array[] = [];
-    const session = createDeepSeekTtsStream({
-      baseUrl: server.url,
-      apiKey: "sk-ws-test",
-      voice: "tide",
-      onChunk: (pcmChunk) => received.push(pcmChunk),
-    });
-    session.push("雾湾的灯塔，");
-    session.push("在黄昏亮起。");
-    const result = await session.finish();
-    expect(result.transport).toBe("ws");
-    expect(result.bytes).toBeGreaterThan(0);
-    expect(result.bytes % 2).toBe(0);
-    expect(result.firstChunkMs).not.toBeNull();
-    expect(received.length).toBeGreaterThan(0);
-    for (const chunk of received) expect(chunk.byteLength % 2).toBe(0);
-
-    // Async iterable consumption works as well.
-    const iterSession = createDeepSeekTtsStream({ baseUrl: server.url, apiKey: "sk-ws-test", voice: "stella" });
-    iterSession.push("星穹航路。");
-    const finishPromise = iterSession.finish();
-    let iteratedBytes = 0;
-    for await (const chunk of iterSession) {
-      expect(chunk.byteLength % 2).toBe(0);
-      iteratedBytes += chunk.byteLength;
-    }
-    const iterResult = await finishPromise;
-    expect(iteratedBytes).toBe(iterResult.bytes);
-    expect(iteratedBytes).toBeGreaterThan(0);
-
-    // Server finish error code rejects cleanly with refusal classification.
-    server.options.ttsWsErrorCode = "content_filter";
-    const errSession = createDeepSeekTtsStream({ baseUrl: server.url, apiKey: "sk-ws-test" });
-    errSession.push("测试拦截。");
-    await expect(errSession.finish()).rejects.toMatchObject({ details: { errorCode: "refusal" } });
   });
 
   it("classifies HTTP errors and server tool aggregations accurately", () => {

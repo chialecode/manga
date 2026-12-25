@@ -17,11 +17,8 @@ import {
   ScrollText,
   Settings,
   Sparkles,
-  Square,
   Trash2,
-  Volume2,
 } from "lucide-react";
-import { SPEECH_VOICES, type SpeechVoice } from "@manga/contracts";
 import type { MessageKey, Translator } from "@manga/i18n";
 import { attempt } from "../../lib/api.ts";
 import { localizeChatError } from "../../lib/chat-errors.ts";
@@ -29,14 +26,6 @@ import { noteSourceLabel, voiceSourceLabel } from "../../lib/chat-model.ts";
 import { isImeEvent } from "../../lib/ime.ts";
 import { formatClock } from "../../readers/video-model.ts";
 import type { StreamAgent, StreamItem, StreamNote, StreamUser, StreamVoice } from "../../hooks/use-session-stream.ts";
-import {
-  readAloud,
-  readAloudProblem,
-  setReadAloudVoice,
-  stripMarkdownForSpeech,
-  useReadAloud,
-  useReadAloudVoice,
-} from "../../voice/read-aloud.ts";
 import { collectSources, SourcesFooter } from "./citations.tsx";
 import { copyText } from "../../lib/clipboard.ts";
 import { ChatMarkdown } from "./markdown.tsx";
@@ -69,10 +58,6 @@ export type BubbleActions = {
   onOpenTrace?: (runId: string) => void;
   /** Called after a proposal is applied or rejected so the stream and workspace refresh. */
   onProposalChanged?: () => void;
-  /** Whether a finished answer can be read aloud: a speech connection is configured and its plugin is on. */
-  readAloud?: boolean;
-  /** Whether WebSocket streaming TTS is available on the active speech service. */
-  streamingTts?: boolean;
   /** Whether this conversation surface has a resource/work anchor that supports saving notes. */
   canSaveNote?: boolean;
 };
@@ -410,80 +395,6 @@ const UserBubble = memo(function UserBubble(props: { t: T; item: StreamUser; act
   );
 });
 
-/** 4-bar animated equalizer icon shown while an assistant reply is being read aloud. */
-function ReadingBars(props: { active: boolean }) {
-  return (
-    <svg className={`read-bars ${props.active ? "is-playing" : ""}`} width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-      <rect className="read-bar read-bar-1" x="1" y="4" width="2" height="6" rx="1" fill="currentColor" />
-      <rect className="read-bar read-bar-2" x="4.5" y="2" width="2" height="10" rx="1" fill="currentColor" />
-      <rect className="read-bar read-bar-3" x="8" y="5" width="2" height="5" rx="1" fill="currentColor" />
-      <rect className="read-bar read-bar-4" x="11.5" y="3" width="2" height="8" rx="1" fill="currentColor" />
-    </svg>
-  );
-}
-
-/**
- * Reads a finished answer aloud: only the answer's cleaned text (without Markdown syntax, code blocks, or URLs),
- * never its thinking or sources. Supports voice switching (`stella`/`tide`) and WebSocket streaming TTS when available.
- */
-function ReadAloudButton(props: { t: T; id: string; text: string; streamingTts?: boolean }) {
-  const { t } = props;
-  const state = useReadAloud();
-  const voice = useReadAloudVoice();
-  const owner = `answer:${props.id}`;
-  const mine = state.owner === owner;
-  const start = (overrideVoice?: SpeechVoice) => {
-    const cleaned = stripMarkdownForSpeech(props.text) || props.text;
-    const segments = cleaned.split(/\n{2,}/).filter((seg) => seg.trim().length > 0);
-    void readAloud.play({
-      owner,
-      segments: segments.length ? segments : [props.text],
-      task: "read-aloud",
-      voice: overrideVoice ?? voice,
-      streaming: props.streamingTts,
-    });
-  };
-  const cycleVoice = () => {
-    const nextIdx = (SPEECH_VOICES.indexOf(voice) + 1) % SPEECH_VOICES.length;
-    const nextVoice = SPEECH_VOICES[nextIdx]!;
-    setReadAloudVoice(nextVoice);
-    if (mine && (state.status === "playing" || state.status === "loading")) {
-      start(nextVoice);
-    }
-  };
-  const problem = mine && state.status === "error" ? readAloudProblem(state.error) : null;
-  if (problem) {
-    return (
-      <span className="read-aloud read-aloud-error" data-testid={`bubble-read-error-${props.id}`}>
-        <span className="bubble-error read-aloud-error-text" role="alert" title={t(problem.key as MessageKey)}>{t(problem.key as MessageKey)}</span>
-        {problem.retry ? <button type="button" className="bubble-action-btn" data-testid={`bubble-read-retry-${props.id}`} onClick={() => start()}><RotateCcw size={13} aria-hidden="true" /><span>{t("readAloud.retry")}</span></button> : null}
-      </span>
-    );
-  }
-  if (!mine || state.status === "idle") {
-    return (
-      <span className="read-aloud">
-        <button type="button" className="bubble-action-btn" data-testid={`bubble-read-${props.id}`} data-read-answer={props.id} title={t("readAloud.read")} onClick={() => start()}>
-          <Volume2 size={13} aria-hidden="true" />
-          <span>{t("readAloud.read")}</span>
-        </button>
-      </span>
-    );
-  }
-  const voiceLabel = t(`readAloud.voice.${voice}` as MessageKey);
-  return (
-    <span className="read-aloud" data-testid={`bubble-reading-${props.id}`} data-status={state.status}>
-      {state.status === "paused"
-        ? <button type="button" className="bubble-action-btn" data-testid={`bubble-read-resume-${props.id}`} onClick={() => readAloud.resume()}><Play size={13} aria-hidden="true" /><span>{t("readAloud.resume")}</span></button>
-        : <button type="button" className="bubble-action-btn is-active" data-testid={`bubble-read-pause-${props.id}`} onClick={() => readAloud.pause()}><ReadingBars active={state.status === "playing"} /><span>{state.status === "loading" ? t("readAloud.loading") : t("readAloud.pause")}</span></button>}
-      <button type="button" className="bubble-action-btn" data-testid={`bubble-read-voice-${props.id}`} aria-label={t("chat.action.voice")} title={`${t("chat.action.voice")} · ${voiceLabel}`} onClick={cycleVoice}>
-        <span>{voiceLabel}</span>
-      </button>
-      <button type="button" className="bubble-action-btn" data-testid={`bubble-read-stop-${props.id}`} onClick={() => readAloud.stop()}><Square size={12} aria-hidden="true" /><span>{t("readAloud.stop")}</span></button>
-    </span>
-  );
-}
-
 function formatCompactCount(n: number): string {
   if (n >= 1000) return `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}k`;
   return String(n);
@@ -569,7 +480,7 @@ const AgentBubble = memo(function AgentBubble(props: { t: T; item: StreamAgent; 
         </div>
       ) : null}
 
-      {/* Always reserve fixed-height action bar slot so streaming->done and read-aloud state transitions never shift bubble height (#91). */}
+      {/* Always reserve fixed-height action bar slot so streaming->done transitions never shift bubble height (#91). */}
       <div className="bubble-actions bubble-agent-actions" data-testid={`bubble-actions-${item.id}`} data-empty={!showActions ? "true" : undefined}>
         {showActions ? (
           <>
@@ -592,10 +503,6 @@ const AgentBubble = memo(function AgentBubble(props: { t: T; item: StreamAgent; 
               {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
               <span>{copied ? t("chat.action.copied") : t("chat.action.copy")}</span>
             </button>
-          ) : null}
-
-          {actions.readAloud && !live && item.text ? (
-            <ReadAloudButton t={t} id={item.id} text={item.text} streamingTts={actions.streamingTts} />
           ) : null}
 
           {canContinue ? (

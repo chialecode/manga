@@ -4,7 +4,7 @@ import { call, deepseekApp } from "../helpers/provider-fixture.ts";
 
 /**
  * The usage page with a provider's services (AT-192): an answer whose cost the service does not state is estimated from the provider's price
- * list and says so with the date its prices were checked; speech and searches are rows of their own; a run refused for want of balance says what to do.
+ * list and says so with the date its prices were checked; searches are rows of their own; a run refused for want of balance says what to do.
  */
 
 const closers: Array<() => Promise<void>> = [];
@@ -14,14 +14,13 @@ type Row = { kind: string; id: string; status: string; costUsd: number | null; e
 const usage = async (ctx: Awaited<ReturnType<typeof deepseekApp>>["ctx"]) => (await call(ctx, "usage.query", {})).value as { rows: Row[]; byModel: Array<{ key: string; runs: number }> };
 
 describe("usage of a provider's services", () => {
-  it("estimates the cost of an answer, lists speech and searches apart, and marks the estimates with the price date", async () => {
+  it("estimates the cost of an answer, lists searches apart, and marks the estimates with the price date", async () => {
     const rig = await deepseekApp({ mock: { answer: "好的。" } });
     closers.push(rig.close);
     const session = await call(rig.ctx, "conversation.new", { contextId: null });
     const sessionId = String((session.value as { sessionId: string }).sessionId);
     const sent = await call(rig.ctx, "agent.send", { sessionId, text: "你好" });
     await waitForRun(rig.ctx.app, rig.ctx.actor, rig.ctx.grant.handle, String((sent.value as { runId: string }).runId));
-    await rig.ctx.app.speech.speak({ text: "合成的朗读。" }, () => undefined, new AbortController().signal);
     const searched = await call(rig.ctx, "web.search", { query: "合成的查询" });
     expect(searched.status, JSON.stringify(searched)).toBe("ok");
 
@@ -30,11 +29,8 @@ describe("usage of a provider's services", () => {
     expect(run.costUsd).toBeGreaterThan(0);
     expect(run).toMatchObject({ estimated: true, pricesCheckedAt: "2026-11-14" });
 
-    const speech = found.rows.find((row) => row.service?.name === "speech")!;
-    expect(speech).toMatchObject({ kind: "service", estimated: true, pricesCheckedAt: "2026-11-14", service: { unit: "char" } });
-    expect(speech.costUsd).toBeCloseTo((speech.service!.quantity / 10_000) * 0.45, 8);
     expect(found.rows.find((row) => row.service?.name === "search")).toMatchObject({ kind: "service", service: { unit: "search", quantity: 1 } });
-    expect(found.byModel.map((item) => item.key)).toEqual(expect.arrayContaining(["service:speech", "service:search"]));
+    expect(found.byModel.map((item) => item.key)).toEqual(expect.arrayContaining(["service:search"]));
   });
 
   it("says a run failed for want of balance", async () => {

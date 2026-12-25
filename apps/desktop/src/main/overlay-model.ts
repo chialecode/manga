@@ -13,7 +13,6 @@ export const OVERLAY_STOP_HIT_X = 82;
 
 const MIN_VISIBLE_X = 36;
 const MIN_VISIBLE_Y = 18;
-const SILENT_LEVEL = 0.02;
 
 const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), Math.max(low, high));
 
@@ -88,43 +87,6 @@ export function parseOverlayState(value: unknown): OverlayState | null {
     label,
     strings: picked as OverlayState["strings"],
   };
-}
-
-export function formatOverlayClock(ms: number): string {
-  const s = Math.floor(Math.max(0, ms) / 1000);
-  const m = Math.floor(s / 60);
-  const h = Math.floor(m / 60);
-  const two = (n: number) => (n < 10 ? `0${n}` : `${n}`);
-  return (h ? `${h}:${two(m % 60)}` : `${m}`) + `:${two(s % 60)}`;
-}
-
-/**
- * Microphone icon color from input level:
- * - Silent (`level <= 0.02`) or `stopping`: light gray (`#9CA3AF`).
- * - `prefers-reduced-motion`: binary switch between `#9CA3AF` and primary `#AD3268`.
- * - Normal motion: continuous shade along `#DE6C9B` -> `#AD3268` -> `#84204D` as speech volume rises.
- */
-export function micColorForLevel(level: number, phase: "recording" | "stopping", reducedMotion = false): string {
-  if (phase === "stopping" || !(level > SILENT_LEVEL)) return "#9CA3AF";
-  if (reducedMotion) return "#AD3268";
-  const t = Math.min(1, Math.max(0, (level - SILENT_LEVEL) / 0.68));
-  const lerp = (a: number, b: number, u: number) => Math.round(a + (b - a) * u);
-  const hex = (n: number) => n.toString(16).padStart(2, "0").toUpperCase();
-  const [r, g, b] = t <= 0.5
-    ? [lerp(0xDE, 0xAD, t * 2), lerp(0x6C, 0x32, t * 2), lerp(0x9B, 0x68, t * 2)]
-    : [lerp(0xAD, 0x84, (t - 0.5) * 2), lerp(0x32, 0x20, (t - 0.5) * 2), lerp(0x68, 0x4D, (t - 0.5) * 2)];
-  return `#${hex(r)}${hex(g)}${hex(b)}`;
-}
-
-/** Accessible name & hover tooltip carrying status, clock, mode, audio retention, and local device label. */
-export function overlaySummary(state: OverlayState, displayedClock = formatOverlayClock(state.elapsedMs)): string {
-  const status = state.phase === "stopping" ? state.strings.stopping : state.strings.recording;
-  const mode = state.mode === "hold" ? state.strings.hold : state.strings.toggle;
-  const retention = state.retention === "keep" ? state.strings.keep : state.strings.discard;
-  const micLabel = state.strings.mic || "麦克风";
-  const parts = [`${status} ${displayedClock}`, mode, retention];
-  if (state.label) parts.push(`${micLabel}：${state.label}`);
-  return parts.join("，");
 }
 
 /**

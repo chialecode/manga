@@ -1,3 +1,4 @@
+import { siteFixture } from "../helpers/sites.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -30,7 +31,7 @@ describe("metadata regressions", () => {
   it("BangumiClient enforces concurrency cap via Lane, refuses non-GET/HEAD redirects & malformed Location, and maps body abort to CANCELLED", async () => {
     let active = 0;
     let maxActive = 0;
-    const laneClient = new BangumiClient({
+    const laneClient = new BangumiClient({ site: () => siteFixture("bangumi"),
       userAgent: "manga-test/1.0",
       concurrency: 2,
       fetch: async () => {
@@ -45,14 +46,14 @@ describe("metadata regressions", () => {
     expect(maxActive).toBeLessThanOrEqual(2);
 
     // POST redirect must be refused (search uses POST).
-    const postRedirect = new BangumiClient({
+    const postRedirect = new BangumiClient({ site: () => siteFixture("bangumi"),
       userAgent: "manga-test/1.0",
       fetch: async () => new Response("", { status: 302, headers: { location: "https://api.bgm.tv/v0/search/subjects" } }),
     });
     await expect(postRedirect.search({ keyword: "test" })).rejects.toMatchObject({ code: "FORBIDDEN" });
 
     // Malformed Location header produces typed FORBIDDEN, not uncaught TypeError.
-    const badLocation = new BangumiClient({
+    const badLocation = new BangumiClient({ site: () => siteFixture("bangumi"),
       userAgent: "manga-test/1.0",
       fetch: async () => new Response("", { status: 302, headers: { location: "http://[::1" } }),
     });
@@ -60,7 +61,7 @@ describe("metadata regressions", () => {
 
     // Abort mid-body stream maps to CANCELLED.
     const ac = new AbortController();
-    const abortClient = new BangumiClient({
+    const abortClient = new BangumiClient({ site: () => siteFixture("bangumi"),
       userAgent: "manga-test/1.0",
       fetch: async () => {
         const stream = new ReadableStream<Uint8Array>({

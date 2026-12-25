@@ -63,3 +63,6 @@ overrides:
   # Security fixes for transitive dependencies (dependency audit 2026-12-10; >= 7 days old).
   # GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff (css-what < 8.1.0 via linkedom/css-select; supersedes #234).
   "css-what@8": "8.1.0"
+  # Patched HTML traversal and template handling (2026-12-25). Recheck when linkedom and mermaid update.
+  "domutils": "4.1.0"
+  "es-toolkit@1": "1.53.1"

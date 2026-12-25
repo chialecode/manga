@@ -88,12 +88,6 @@ function ensureCompositionListeners(): void {
   }, true);
 }
 
-/** Test helper to reset module-level IME state cleanly between tests. */
-export function resetCompositionState(): void {
-  windowComposing = false;
-  compositionEndWaiters.clear();
-}
-
 function getTiptapDom(editor: Editor | null | undefined): HTMLElement | null {
   if (!editor || editor.isDestroyed) return null;
   try {

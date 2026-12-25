@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CommandEnvelopeSchema, ProfileConfigSchema, UntrustedCommandSchema, validateCommandInput } from "@manga/contracts";
-import { createTranslator } from "@manga/i18n";
 
-describe("contracts and i18n", () => {
+describe("contracts", () => {
   it("accepts previous Zod 3 command envelopes after Zod 4 upgrade", () => {
     const untrusted = UntrustedCommandSchema.parse({
       commandId: "notes.create",
@@ -38,13 +37,5 @@ describe("contracts and i18n", () => {
       preferredProviders: { "manga.library": ["manga.library"] },
     });
     expect(profile.preferredProviders["manga.library"]).toEqual(["manga.library"]);
-  });
-
-  it("interpolates Chinese messages and a test locale", () => {
-    const zh = createTranslator("zh-CN");
-    expect(zh.t("library.count", { count: 3 })).toBe("3 项");
-    expect(zh.formatNumber(1250)).toMatch(/1/);
-    const testLocale = createTranslator("qps-ploc");
-    expect(testLocale.t("tab.conversation")).toBe("[[对话]]");
   });
 });

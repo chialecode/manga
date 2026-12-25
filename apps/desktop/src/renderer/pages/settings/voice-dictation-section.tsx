@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, ChevronDown, ChevronRight, Play, Square } from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronRight } from "lucide-react";
 import {
   CHINESE_VARIANTS,
   DICTATION_INSERT_MODES,
@@ -9,7 +9,6 @@ import {
   type PolishMode,
 } from "@manga/contracts";
 import type { MessageKey, Translator } from "@manga/i18n";
-import { readAloud, readAloudProblem, useReadAloud } from "../../voice/read-aloud.ts";
 import type { RecordingPatch, RecordingSettings } from "../../voice/use-recorder.ts";
 import { SettingsRow, SettingsSection } from "./rows.tsx";
 
@@ -200,77 +199,6 @@ export function DictationSection(props: {
           </div>
         ) : null}
       </div>
-    </SettingsSection>
-  );
-}
-
-/** The speech connection, the voice, and a preview read with them. Stops its own preview when unmounted. */
-export function ReadAloudSection(props: {
-  t: T;
-  settings: RecordingSettings;
-  connections: VoiceConnection[];
-  save: (patch: RecordingPatch) => Promise<boolean>;
-  onGoto: (page: "models" | "shortcuts") => void;
-}) {
-  const { t, settings } = props;
-  const state = useReadAloud();
-  const previewing = state.owner === "preview:voice" && state.status !== "idle" && state.status !== "error";
-  const problem = state.owner === "preview:voice" && state.status === "error" ? readAloudProblem(state.error) : null;
-
-  useEffect(() => () => {
-    if (readAloud.getState().owner === "preview:voice") readAloud.stop();
-  }, []);
-
-  return (
-    <SettingsSection title={t("readAloud.section")} hint={t("readAloud.sectionHint")} testId="voice-read-aloud-section">
-      {props.connections.length === 0 ? (
-        <SettingsRow label={t("readAloud.connection")} hint={t("readAloud.noConnection")}>
-          <button type="button" className="secondary-button btn-sm" data-testid="voice-read-goto-models" onClick={() => props.onGoto("models")}>{t("voice.connectionOpen")}</button>
-        </SettingsRow>
-      ) : (
-        <>
-          <SettingsRow label={t("readAloud.connection")} htmlFor="voice-read-connection">
-            <select id="voice-read-connection" data-testid="voice-read-connection" value={settings.speechConnectionId ?? ""} onChange={(event) => void props.save({ speechConnectionId: event.target.value || null })}>
-              <option value="">{t("readAloud.connectionFirst")}</option>
-              {props.connections.map((connection) => <option key={connection.id} value={connection.id}>{connection.label}</option>)}
-            </select>
-          </SettingsRow>
-          <SettingsRow label={t("readAloud.voice")} htmlFor="voice-read-voice">
-            <select id="voice-read-voice" data-testid="voice-read-voice" value={settings.speechVoice} onChange={(event) => void props.save({ speechVoice: event.target.value as "stella" | "tide" })}>
-              <option value="stella">{t("readAloud.voice.stella")}</option>
-              <option value="tide">{t("readAloud.voice.tide")}</option>
-            </select>
-          </SettingsRow>
-          <SettingsRow label={t("readAloud.preview")} hint={problem ? undefined : t("readAloud.previewHint")}>
-            {previewing ? (
-              <button type="button" className="secondary-button btn-sm" data-testid="voice-read-preview-stop" onClick={() => readAloud.stop()}>
-                <Square size={12} aria-hidden="true" />
-                <span>{t("readAloud.stop")}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="secondary-button btn-sm"
-                data-testid="voice-read-preview"
-                onClick={() => void readAloud.play({ owner: "preview:voice", segments: [t("readAloud.previewText")], task: "test", voice: settings.speechVoice, ...(settings.speechConnectionId ? { connectionId: settings.speechConnectionId } : {}) })}
-              >
-                <Play size={12} aria-hidden="true" />
-                <span>{t("readAloud.previewPlay")}</span>
-              </button>
-            )}
-          </SettingsRow>
-          {problem ? (
-            <div className="settings-card-body">
-              <div className="settings-callout settings-callout-danger" role="alert">
-                {t(problem.key as MessageKey)}
-              </div>
-            </div>
-          ) : null}
-          <SettingsRow label={t("readAloud.novelHint")} htmlFor="voice-read-novel-hint">
-            <input id="voice-read-novel-hint" type="checkbox" role="switch" data-testid="voice-read-novel-hint" checked={settings.novelCostHint} onChange={(event) => void props.save({ novelCostHint: event.target.checked })} />
-          </SettingsRow>
-        </>
-      )}
     </SettingsSection>
   );
 }

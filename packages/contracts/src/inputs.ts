@@ -223,7 +223,7 @@ export const CommandInputs = {
   }).strict(),
   "connections.test": z.object({
     connectionId: id,
-    capability: z.enum(["text", "tools", "streaming", "transcription", "embedding", "vision", "speech", "search", "fetch", "ocr"]),
+    capability: z.enum(["text", "tools", "streaming", "transcription", "embedding", "vision", "search", "fetch", "ocr"]),
   }).strict(),
   /** Searches the web with the configured search service; for the Agent only when the person ticked "联网搜索" for the task. */
   "web.search": z.object({

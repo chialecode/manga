@@ -37,4 +37,4 @@ Feature `projects`；Facet `service`/`ui`；硬依赖 `manga.library`。创作�
 
 ## 5. 验证与未决
 
-自动：`tests/creative/projects.test.ts`、`project-package.test.ts`、`library-package-creative.test.ts`、`tests/shell/projects-ui.test.tsx`、`project-package-ui.test.tsx`、`tests/library/schema-v9-migration.test.ts`，对应 AT-25、AT-28 往返部分；窗口观察 `creative-reach-projects`、`creative-project-tabs`、`creative-project-package`。人工检查与已知限制见[实现现状](../delivery/status.md)与`needs-user` issue。未决：项目包是否可选择附带媒体（需求允许，目前不附带，只带可读快照）。
+自动：`tests/creative/projects.test.ts`、`project-package.test.ts`、`library-package-creative.test.ts`、`tests/library/schema-v9-migration.test.ts`，对应 AT-25、AT-28 往返部分；窗口观察 `creative-reach-projects`、`creative-project-tabs`、`creative-project-package`。人工检查与已知限制见[实现现状](../delivery/status.md)与`needs-user` issue。未决：项目包是否可选择附带媒体（需求允许，目前不附带，只带可读快照）。

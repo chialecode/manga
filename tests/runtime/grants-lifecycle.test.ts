@@ -47,46 +47,6 @@ describe("grants and lifecycle", () => {
     app.close();
   });
 
-  it("registers and revokes the React UI facet on the real start/stop chain", async () => {
-    const { app } = await startApp();
-    expect(app.uiFacets.has("agent")).toBe(true);
-    expect(app.uiFacets.has("library")).toBe(true);
-    await app.runtime.applyProfile({
-      profileId: "profile",
-      revision: 2,
-      enabledFeatures: ["library", "notes", "settings", "inventory"],
-      disabledFeatures: ["agent"],
-      preferredProviders: {},
-    });
-    expect(app.uiFacets.has("agent")).toBe(false);
-    expect(app.runtime.gateway.has("agent.send")).toBe(false);
-    await app.runtime.applyProfile({
-      profileId: "profile",
-      revision: 3,
-      enabledFeatures: ["library", "notes", "settings", "inventory", "agent"],
-      disabledFeatures: [],
-      preferredProviders: {},
-    });
-    expect(app.uiFacets.has("agent")).toBe(true);
-    app.close();
-  });
-
-  it("survives 50 start/stop cycles without leaking UI facets", async () => {
-    const { app } = await startApp();
-    for (let i = 0; i < 50; i += 1) {
-      await app.runtime.applyProfile({
-        profileId: "profile",
-        revision: i + 2,
-        enabledFeatures: i % 2 === 0 ? ["library", "notes", "settings", "inventory"] : ["library", "notes", "settings", "inventory", "agent"],
-        disabledFeatures: i % 2 === 0 ? ["agent"] : [],
-        preferredProviders: {},
-      });
-    }
-    expect(app.uiFacets.has("library")).toBe(true);
-    expect(app.runtime.resourceTotals().subscription ?? 0).toBeGreaterThan(0);
-    app.close();
-  });
-
   it("lets UI and Agent create the same note command through one service", async () => {
     const { app, actor, grant } = await startApp();
     const ui = await app.call(actor, { commandId: "notes.create", idempotencyKey: "ui-note", input: { title: "from-ui", text: "ui" } }, grant.handle);

@@ -35,4 +35,4 @@ Feature `embeds`；Facet `service`/`ui`；硬依赖 `manga.library`，不依赖�
 
 ## 5. 验证与未决
 
-自动：`tests/creative/embeds.test.ts`、`tests/shell/embed-ui.test.tsx`（AT-28）、`library-package-creative.test.ts`（往返）。窗口：`creative-embeds-in-note`（在笔记里嵌入白板、快照标记、删除源后的状态）。限制：窗口里只检查了笔记里的嵌入，白板与导图里嵌入的显示由组件测试覆盖；嵌入内容是只读视图，不支持就地编辑；不提供“复制为新对象”。
+自动：`tests/creative/embeds.test.ts`、`library-package-creative.test.ts`（往返）。窗口：`creative-embeds-in-note`（在笔记里嵌入白板、快照标记、删除源后的状态）。限制：窗口里只检查了笔记里的嵌入，白板与导图里嵌入的显示由组件测试覆盖；嵌入内容是只读视图，不支持就地编辑；不提供“复制为新对象”。

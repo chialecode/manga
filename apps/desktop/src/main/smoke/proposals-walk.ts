@@ -247,7 +247,7 @@ export async function runProposalObservations(input: {
         const dock = ${DOCK};
         if (!dock) return false;
         const chatTab = dock.querySelector('[data-testid="dock-tab-chat"]');
-        if (chatTab && chatTab.getAttribute("aria-selected") !== "true") { chatTab.click(); return false; }
+        if (chatTab && !chatTab.selected) { chatTab.selected = true; chatTab.parentElement.dispatchEvent(new Event("change", { bubbles: true })); return false; }
         const area = dock.querySelector('[data-testid="agent-composer"]');
         if (!area) return false;
         const set = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")?.set;

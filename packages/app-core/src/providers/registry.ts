@@ -24,6 +24,7 @@ function isPrivateProviderHost(hostname: string): boolean {
  * and what is under way is cancelled. Requests go only to the https hosts the provider file declares, never to a private address.
  */
 export type ProviderEntry = {
+  signal: AbortSignal;
   ref: string;
   pluginId: string;
   file: ProviderFile;
@@ -34,6 +35,7 @@ export type ProviderEntry = {
 
 export type ProviderRegistryOptions = {
   plugins: PluginService;
+  pluginsEnabled?: () => boolean;
   /** Tests and the packaged walkthroughs only: every provider is served from this origin (the fake service on this machine). Never set in a product build. */
   testOrigin?: string;
   lookup?: (host: string) => Promise<string[]>;
@@ -44,6 +46,7 @@ export const providerUnavailable = (ref: string) => new MangaError("PROVIDER_UNA
 
 export class ProviderRegistry {
   private readonly o: ProviderRegistryOptions;
+  private readonly lifetimes = new Map<string, { file: ProviderFile; controller: AbortController }>();
   private readonly inflight = new Map<string, Set<AbortController>>();
 
   constructor(options: ProviderRegistryOptions) {
@@ -51,9 +54,17 @@ export class ProviderRegistry {
   }
 
   list(): ProviderEntry[] {
+    if (this.o.pluginsEnabled?.() === false) return [];
     return this.o.plugins.providerFilesEnabled().map(({ pluginId, file }) => {
       const test = this.o.testOrigin;
-      return { ref: providerRef(pluginId, file.id), pluginId, file, baseUrl: test ?? file.baseUrl, hosts: test ? [...file.hosts, new URL(test).hostname] : file.hosts };
+      const ref = providerRef(pluginId, file.id);
+      let lifetime = this.lifetimes.get(ref);
+      if (lifetime?.file !== file) {
+        lifetime?.controller.abort(providerUnavailable(ref));
+        lifetime = { file, controller: new AbortController() };
+        this.lifetimes.set(ref, lifetime);
+      }
+      return { ref, signal: lifetime.controller.signal, pluginId, file, baseUrl: test ?? file.baseUrl, hosts: test ? [...file.hosts, new URL(test).hostname] : file.hosts };
     });
   }
 
@@ -95,7 +106,9 @@ export class ProviderRegistry {
    * A signal for one call on a provider's behalf: aborted when the caller's is, and when the provider stops being available while the call is under way.
    * `release` must be called when the call is over.
    */
-  track(ref: string, signal?: AbortSignal): { signal: AbortSignal; release: () => void } {
+  track(entry: ProviderEntry, signal?: AbortSignal): { signal: AbortSignal; release: () => void } {
+    const ref = entry.ref;
+    signal = signal ? AbortSignal.any([signal, entry.signal]) : entry.signal;
     const controller = new AbortController();
     const onAbort = () => controller.abort(signal?.reason);
     if (signal?.aborted) controller.abort(signal.reason);
@@ -116,6 +129,11 @@ export class ProviderRegistry {
   /** After a plugin changed: what is under way for a provider that is no longer available is cancelled. Returns how many calls were cancelled. */
   cancelUnavailable(): number {
     const available = new Set(this.list().map((entry) => entry.ref));
+    for (const [ref, lifetime] of this.lifetimes) {
+      if (available.has(ref)) continue;
+      lifetime.controller.abort(providerUnavailable(ref));
+      this.lifetimes.delete(ref);
+    }
     let cancelled = 0;
     for (const [ref, set] of this.inflight) {
       if (available.has(ref)) continue;

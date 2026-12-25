@@ -70,7 +70,7 @@ export function ProvidersPage(props: { t: T; onError: (message: string) => void;
         </SettingsSection>
 
         <SettingsSection title={t("sources.section.online")} bare>
-          {rows === null ? <SettingsEmpty text={t("msettings.loading")} /> : online.map((row) => {
+          {rows === null ? <SettingsEmpty text={t("msettings.loading")} /> : !online.length ? <SettingsEmpty text={t("sources.install")} /> : online.map((row) => {
             const draft = tokens[row.id] ?? "";
             const hasDraft = draft.length > 0;
             const switchId = `provider-enabled-${row.id}`;

@@ -53,7 +53,9 @@ pnpm dev
 
 **2 · Link your local folders.** Open **Settings › Library** and authorize the folders containing your novels, comics, or anime. MANGA indexes them in place without moving or altering original files.
 
-**3 · Read, capture, and connect models on demand.** Open any title to take tagged notes in the right dock; whenever you want AI assistance, web search, or read-aloud, add your own provider keys under **Settings › Models**.
+**3 · Read, capture, and connect models on demand.** Open any title to take tagged notes in the right dock; whenever you want AI assistance or web search, add your own provider keys under **Settings › Models**.
+
+Use **Settings › Plugins** to install or remove Bangumi, DanDanPlay, web clipping, speech model downloads, public trackers, online updates, DeepSeek and DMHY individually. The right dock menu switches between notes, screenshots, clips, recordings and chat.
 
 ## Features
 
@@ -111,7 +113,7 @@ A built-in BitTorrent engine and clean transfer queue let you download directly 
 ### Also
 
 - **Anime playback, subtitles & danmaku**: Local video player with crisp ASS subtitle rendering, optional DanDanPlay danmaku matching, A-B clip saving, and a 7-source rough-cut clip bin.
-- **Offline voice dictation & read-aloud**: Fully local speech recognition with custom ACG term correction so your voice never leaves the machine, plus optional text read-aloud.
+- **Offline voice dictation**: Fully local speech recognition with custom ACG term correction so your voice never leaves the machine.
 - **Instant light preview**: Open a standalone local video or comic via `--manga-light` in a split second without loading the full library, plugins, or AI runtime.
 - **In progress**: Core reading, anchored notes, creative studio, auditable AI proposals, offline dictation, and built-in downloads are all merged on `main`; public signed installers and cross-platform support remain in progress—see [Implementation Status (zh-CN)](docs/delivery/status.md) and [Roadmap & Acceptance (zh-CN)](docs/delivery/roadmap-and-acceptance.md).
 

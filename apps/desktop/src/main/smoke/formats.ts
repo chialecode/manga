@@ -174,7 +174,7 @@ export async function runFormatsSmoke(appService: MangaProductApp, grant: string
   // What the dock showed: the focused tab, the dock's open page and the conversation's title (the draft belongs to that conversation).
   const dockState = () => js<Record<string, unknown>>(view, `(() => ({
     focused: document.querySelector('[data-testid="tab"][data-focused="true"]')?.getAttribute("data-kind") ?? null,
-    dockTab: document.querySelector('[data-testid="shell-dock"] [data-testid^="dock-tab-"][aria-selected="true"]')?.getAttribute("data-testid") ?? null,
+    dockTab: document.querySelector('[data-testid="shell-dock"] [data-testid="dock-tabs"] option:checked')?.getAttribute("data-testid") ?? null,
     title: (document.querySelector('[data-testid="shell-dock"] [data-testid="conversation-title"]')?.textContent ?? null)?.slice(0, 40) ?? null,
   }))()`).catch(() => null);
   const dockBefore = await dockState();

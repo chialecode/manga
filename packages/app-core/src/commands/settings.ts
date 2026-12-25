@@ -27,7 +27,7 @@ import type { CoreCommandHost } from "./shared.ts";
 /** What these commands use of the application. */
 export type SettingsHost = CoreCommandHost & Partial<Pick<MangaProductApp, "appVersion" | "buildInfo" | "update">>;
 
-export function settingsModule(app: SettingsHost & Pick<MangaProductApp, "plugins" | "projects" | "comics" | "grants" | "requireModule" | "resolvePathFor">): MangaModule {
+export function settingsModule(app: SettingsHost & Pick<MangaProductApp, "plugins" | "metadata" | "featureEnabled" | "projects" | "comics" | "grants" | "requireModule" | "resolvePathFor">): MangaModule {
   return defineModule({
     manifest: {
       moduleId: "manga.settings",

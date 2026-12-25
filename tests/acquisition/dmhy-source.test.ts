@@ -142,7 +142,7 @@ async function bootWithDmhy(options: { testOrigin?: string; lookup?: (host: stri
   const ctx = await startApp({
     profileRoot: tempProfile(),
     options: {
-      appVersion: "0.1.0",
+      appVersion: "0.1.4",
       plugins: { firstPartyKeys: [{ publicKey: publisher.publicKey, label: publisher.label }] },
       acquisitionSources: { minIntervalMs: 0, ...options },
     },

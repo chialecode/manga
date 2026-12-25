@@ -15,6 +15,12 @@ import { LOCAL_PROVIDER, type ResourceExtras } from "./extras.ts";
 import type { LocalFields } from "./local-file.ts";
 
 export const METADATA_MODULE = "manga.metadata";
+function bindLifetime(provider: OnlineProvider, signal?: AbortSignal) {
+  const lifetime = provider.lifetime;
+  if (!lifetime) return signal;
+  return signal ? AbortSignal.any([signal, lifetime]) : lifetime;
+}
+
 const SETTINGS_KEY = "metadata.providers";
 const IMAGE_TTL_MS = 6 * 60 * 60_000;
 const SIMILAR_LIMIT = 8;
@@ -108,7 +114,7 @@ function snapshotOf(detail: SubjectDetail): StoredSnapshot {
 
 export class MetadataService {
   private readonly deps: MetadataDeps;
-  private readonly previews = new Map<string, { detail: SubjectDetail; at: number }>();
+  private readonly previews = new Map<string, { detail: SubjectDetail; lifetime?: AbortSignal; at: number }>();
   private candidateWrites = 0;
 
   constructor(deps: MetadataDeps) {
@@ -206,6 +212,7 @@ export class MetadataService {
     }
     try {
       const image = await provider.image(url, signal);
+      signal?.throwIfAborted();
       const ext = image.mediaType === "image/png" ? "png" : image.mediaType === "image/webp" ? "webp" : image.mediaType === "image/gif" ? "gif" : image.mediaType === "image/avif" ? "avif" : "jpg";
       const name = `${key}.${ext}`;
       writeFileAtomic(path.join(dir, name), image.bytes);
@@ -249,6 +256,10 @@ export class MetadataService {
     const limit = Math.min(25, Math.max(1, input.limit ?? 10));
     const enabled = this.deps.providers().filter((provider) => this.isEnabled(provider.id) && (!input.providerIds?.length || input.providerIds.includes(provider.id)));
     if (!enabled.length) throw new MangaError("CAPABILITY_UNAVAILABLE", "no online metadata source is turned on");
+    // Replacing a work’s candidates is atomic across the sources participating in this search.
+    for (const provider of mode === "single" ? enabled.slice(0, 1) : enabled) {
+      signal = bindLifetime(provider, signal);
+    }
     const searchId = createId("srch");
     const failures: SearchOutcome["failures"] = [];
     const gathered: Array<{ provider: OnlineProvider; hits: SearchHit[] }> = [];
@@ -277,6 +288,7 @@ export class MetadataService {
     const flatHits = ordered.flatMap(({ provider, hits }) => hits.map((hit) => ({ provider, hit })));
     const imageLane = new Lane(AVATAR_PARALLEL);
     const images = await Promise.all(flatHits.map(({ provider, hit }) => imageLane.run(() => this.candidateImage(provider, hit.imageUrl, signal), signal)));
+    if (signal?.aborted) throw new MangaError("CANCELLED", "the search was cancelled");
     for (let i = 0; i < flatHits.length; i += 1) {
       const { provider, hit } = flatHits[i]!;
       const image = images[i] ?? null;
@@ -360,7 +372,7 @@ export class MetadataService {
     const key = `${provider.id}:${externalId}`;
     const cached = this.previews.get(key);
     this.previews.delete(key);
-    if (cached && Date.now() - cached.at < PREVIEW_TTL_MS) return cached.detail;
+    if (cached && cached.lifetime === provider.lifetime && Date.now() - cached.at < PREVIEW_TTL_MS) return cached.detail;
     return provider.detail(externalId, signal);
   }
 
@@ -378,14 +390,30 @@ export class MetadataService {
     }
   }
 
+  /** Once a snapshot is committed, failure to download optional details cannot make it stale. */
+  private async supplementSnapshot(workId: string, provider: OnlineProvider, detail: SubjectDetail, signal?: AbortSignal, keepCover?: boolean) {
+    const warnings = [...detail.warnings];
+    let cover;
+    let credits;
+    try {
+      cover = await this.fetchCover(workId, provider, detail, signal, keepCover);
+      if (cover.warning) warnings.push(cover.warning);
+      credits = await this.saveCredits(workId, provider, detail.externalId, signal);
+      warnings.push(...credits.warnings);
+    } catch {
+      warnings.push("the cover or credits could not be updated");
+    }
+    return { cover, credits, warnings };
+  }
+
   async link(envelope: CommandEnvelope, input: { workId: string; providerId: string; externalId: string; candidateId?: string; keepFields?: MetadataFieldKey[]; keepCover?: boolean }, signal?: AbortSignal): Promise<Record<string, unknown>> {
     const work = this.store.sqlite.prepare("SELECT id FROM works WHERE id = ?").get(input.workId);
     if (!work) throw new MangaError("NOT_FOUND", "work missing");
     const provider = this.provider(input.providerId);
-    const detail = await this.detailFor(provider, input.externalId, signal);
-    signal?.throwIfAborted();
+    const bound = bindLifetime(provider, signal);
+    const detail = await this.detailFor(provider, input.externalId, bound);
+    bound?.throwIfAborted();
     const now = new Date().toISOString();
-    const warnings = [...detail.warnings];
     const mutations = this.writeSnapshotMutations(input.workId, provider, detail, now, input.candidateId ? "user_selected_candidate" : "user_entered_id", this.keepOverride(input.workId, input.keepFields));
     mutations.push({ sql: "UPDATE metadata_candidates SET state = CASE WHEN external_id = ? THEN 'chosen' ELSE 'rejected' END WHERE work_id = ? AND provider_id = ? AND state = 'open'", params: [input.externalId, input.workId, provider.id] });
     this.store.commit({
@@ -394,10 +422,7 @@ export class MetadataService {
       idempotencyKey: envelope.idempotencyKey, commandId: envelope.commandId,
       result: { workId: input.workId, providerId: provider.id, externalId: input.externalId },
     });
-    const cover = await this.fetchCover(input.workId, provider, detail, signal, input.keepCover);
-    if (cover.warning) warnings.push(cover.warning);
-    const credits = await this.saveCredits(input.workId, provider, detail.externalId, signal);
-    warnings.push(...credits.warnings);
+    const { cover, credits, warnings } = await this.supplementSnapshot(input.workId, provider, detail, bound, input.keepCover);
     this.deps.notify("work.updated", { workId: input.workId, reason: "linked" });
     return { workId: input.workId, providerId: provider.id, externalId: input.externalId, namespace: provider.namespace, fetchedAt: now, sourceUrl: detail.sourceUrl, episodes: detail.episodes.length, related: detail.related.length, cover, credits, warnings };
   }
@@ -433,25 +458,17 @@ export class MetadataService {
       const stored = this.store.sqlite.prepare("SELECT snapshot_json, fetched_at FROM metadata_snapshots WHERE work_id = ? AND provider_id = ?").get(input.workId, link.provider_id) as { snapshot_json: string; fetched_at: string | null } | undefined;
       try {
         const provider = this.provider(link.provider_id);
-        const detail = await this.detailFor(provider, link.external_id, signal);
-        signal?.throwIfAborted();
+        const bound = bindLifetime(provider, signal);
+        const detail = await this.detailFor(provider, link.external_id, bound);
+        bound?.throwIfAborted();
         const now = new Date().toISOString();
         const changed = stored?.snapshot_json !== JSON.stringify(snapshotOf(detail));
         this.store.commit({
           mutations: this.writeSnapshotMutations(input.workId, provider, detail, now, link.match_basis ?? "user_selected_candidate", this.keepOverride(input.workId, input.keepFields)),
           events: [{ type: "work.refreshed", payload: { workId: input.workId, providerId: provider.id } }],
         });
-        // A better remote cover may be added; the work's cover only moves while it is still automatic.
-        const cover = await this.fetchCover(input.workId, provider, detail, signal, input.keepCover);
-        const credits = await this.saveCredits(input.workId, provider, detail.externalId, signal);
-        refreshed.push({
-          providerId: provider.id,
-          externalId: link.external_id,
-          fetchedAt: now,
-          changed,
-          warnings: [...detail.warnings, ...(cover.warning ? [cover.warning] : []), ...credits.warnings],
-          credits,
-        });
+        const { credits, warnings } = await this.supplementSnapshot(input.workId, provider, detail, bound, input.keepCover);
+        refreshed.push({ providerId: provider.id, externalId: link.external_id, fetchedAt: now, changed, credits, warnings });
       } catch (error) {
         if (signal?.aborted) throw new MangaError("CANCELLED", "the refresh was cancelled");
         stale.push({ providerId: link.provider_id, externalId: link.external_id, fetchedAt: stored?.fetched_at ?? null, error: failureOf(link.provider_id, error) });
@@ -481,6 +498,7 @@ export class MetadataService {
     const work = input.workId ? this.store.sqlite.prepare("SELECT media_kind FROM works WHERE id = ?").get(input.workId) as { media_kind: WorkMediaKind } | undefined : undefined;
     if (input.workId && !work) throw new MangaError("NOT_FOUND", "work missing");
     const provider = this.onlineProvider(input.providerId);
+    signal = bindLifetime(provider, signal);
     // A missing entry is the source's 404, shown as "no such entry" rather than as a failure of the source.
     const hit = provider.lookup ? await provider.lookup(parsed.externalId, signal) : toHit(provider, await provider.detail(parsed.externalId, signal));
     const image = await this.candidateImage(provider, hit.imageUrl, signal);
@@ -511,9 +529,10 @@ export class MetadataService {
       externalId = link.external_id;
     }
     const linked = this.store.sqlite.prepare("SELECT external_id FROM work_links WHERE work_id = ? AND provider_id = ? AND link_state = 'linked'").get(input.workId, provider.id) as { external_id: string } | undefined;
+    signal = bindLifetime(provider, signal);
     const detail = await provider.detail(externalId, signal);
     signal?.throwIfAborted();
-    this.previews.set(`${provider.id}:${detail.externalId}`, { detail, at: Date.now() });
+    this.previews.set(`${provider.id}:${detail.externalId}`, { detail, lifetime: provider.lifetime, at: Date.now() });
     while (this.previews.size > 8) this.previews.delete(this.previews.keys().next().value as string);
 
     const projection = parseProjection(work.projection_json);
@@ -606,6 +625,7 @@ export class MetadataService {
       }
     }, signal)));
 
+    signal?.throwIfAborted();
     const mutations: Mutation[] = [...stored];
     if (characters) {
       mutations.push({ sql: "DELETE FROM subject_characters WHERE work_id = ? AND provider_id = ?", params: [workId, provider.id] });

@@ -61,13 +61,7 @@ export const ASR_MODEL_CATALOG: readonly AsrCatalogModel[] = [
     archiveBytes: 878_702_423,
     archiveSha256: "393f8a14e2f5fb96746aaab342997a40641001fbd5bf9592a080a8329178ee96",
     topLevelDirectory: "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25",
-    sources: [
-      {
-        id: "github",
-        label: "GitHub Releases",
-        url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2",
-      },
-    ],
+    sources: [],
     requiredFiles: [
       {
         path: "conv_frontend.onnx",
@@ -122,13 +116,7 @@ export const ASR_MODEL_CATALOG: readonly AsrCatalogModel[] = [
     archiveBytes: 187_693_225,
     archiveSha256: "257936ea9a64cbe33200274e6367fc26d373ff6ca58b996b15108ffd6b9f6148",
     topLevelDirectory: "sherpa-onnx-sense-voice-funasr-nano-int8-2025-12-17",
-    sources: [
-      {
-        id: "github",
-        label: "GitHub Releases",
-        url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-funasr-nano-int8-2025-12-17.tar.bz2",
-      },
-    ],
+    sources: [],
     requiredFiles: [
       {
         path: "model.int8.onnx",
@@ -159,13 +147,7 @@ export const ASR_MODEL_CATALOG: readonly AsrCatalogModel[] = [
     archiveBytes: 841_730_611,
     archiveSha256: "eb43d7ccc2e86b243f6a03b7df361033dda66db9523d1a92bf6aca2b50c9476b",
     topLevelDirectory: "sherpa-onnx-funasr-nano-int8-2025-12-30",
-    sources: [
-      {
-        id: "github",
-        label: "GitHub Releases",
-        url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-funasr-nano-int8-2025-12-30.tar.bz2",
-      },
-    ],
+    sources: [],
     requiredFiles: [
       {
         path: "encoder_adaptor.int8.onnx",

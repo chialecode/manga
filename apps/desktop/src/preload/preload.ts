@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { AgentStreamEvent, AppNotice, SpeechStreamPushRequest, SpeechStreamStartRequest } from "@manga/contracts";
+import type { AgentStreamEvent, AppNotice } from "@manga/contracts";
 
 ipcRenderer.setMaxListeners(50);
 
@@ -70,18 +70,6 @@ contextBridge.exposeInMainWorld("manga", {
   quit: () => ipcRenderer.invoke("manga:quit"),
   // Only the metadata source's own pages open, in the system browser; the main process decides.
   openExternal: (url: string) => ipcRenderer.invoke("manga:open-external", url),
-  // Reading aloud: the PCM (24 kHz, 16-bit, mono) of a request comes back in pieces, then its end or failure.
-  speak: (id: string, request: { text: string; voice?: string; connectionId?: string; task?: "read-aloud" | "novel" | "test"; streaming?: boolean }) => ipcRenderer.send("manga:speak", id, request),
-  stopSpeaking: (id: string) => ipcRenderer.send("manga:speak-stop", id),
-  speechStreamStart: (id: string, request?: SpeechStreamStartRequest) => ipcRenderer.send("manga:speech-stream-start", id, request ?? {}),
-  speechStreamPush: (id: string, request: SpeechStreamPushRequest) => ipcRenderer.send("manga:speech-stream-push", id, request),
-  speechStreamFinish: (id: string) => ipcRenderer.send("manga:speech-stream-finish", id),
-  speechStreamStop: (id: string) => ipcRenderer.send("manga:speech-stream-stop", id),
-  onSpeech: (listener: (message: { id: string; kind: "chunk" | "end" | "error"; pcm?: Uint8Array; result?: unknown; error?: { code: string; message: string; retryable?: boolean; details?: Record<string, unknown> } }) => void) => {
-    const handler = (_event: unknown, message: { id: string; kind: "chunk" | "end" | "error" }) => listener(message);
-    ipcRenderer.on("manga:speech", handler);
-    return () => { ipcRenderer.removeListener("manga:speech", handler); };
-  },
   // The floating recording box: the app window publishes the recording state, the box can ask to stop.
   overlay: {
     publish: (state: unknown) => ipcRenderer.send("manga:overlay-publish", state),

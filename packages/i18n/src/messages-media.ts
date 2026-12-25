@@ -155,7 +155,7 @@ export const zhCNMedia = {
   "match.mode.multi": "同时搜索全部来源",
   "match.search": "搜索",
   "match.searching": "正在搜索…",
-  "match.off": "在线资料来源已在设置中关闭",
+  "match.off": "请在设置中安装并启用相应插件，确认在线资料来源已开启",
   "match.offline": "来源暂时不可用，稍后再试",
   "match.failed": "搜索失败：{message}",
   "match.cachedKept": "已保存的资料不受影响。",

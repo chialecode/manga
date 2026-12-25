@@ -113,7 +113,9 @@ function hasExplicitDuckPlayback(store: DrizzleStore): boolean {
 }
 
 export function readRecordingSettings(store: DrizzleStore): RecordingSettings {
-  const { duckPlaybackExplicit, ...settings } = read<StoredRecordingSettings>(store, RECORDING_KEY, DEFAULT_RECORDING_SETTINGS);
+  const { duckPlaybackExplicit, speechVoice, speechConnectionId, novelCostHint, ...settings } = read<StoredRecordingSettings & {
+    speechVoice?: unknown; speechConnectionId?: unknown; novelCostHint?: unknown;
+  }>(store, RECORDING_KEY, DEFAULT_RECORDING_SETTINGS);
   // Existing profiles wrote the previous default `"lower"` whenever any recording setting was saved; treat unconfirmed `"lower"` as `"none"` (A-141).
   const duckPlayback = settings.duckPlayback === "lower" && duckPlaybackExplicit !== true ? "none" : settings.duckPlayback;
   return { ...settings, duckPlayback, overlay: normalizeOverlay(settings.overlay) };

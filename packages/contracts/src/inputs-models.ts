@@ -171,7 +171,7 @@ export type ConnectionTestResult = {
   capabilities?: string[];
   /** What the service said about its own limits, when it did. */
   detected?: { contextWindow?: number; maxOutput?: number };
-  /** For a provider service (speech, recognition, search, fetch, OCR): what the test got back. */
+  /** For a provider service (recognition, search, fetch, OCR): what the test got back. */
   service?: { kind: (typeof PROVIDER_SERVICE_KINDS)[number]; detail: string };
   failure?: { category: ConnectionFailure; status?: number; detail?: string };
 };

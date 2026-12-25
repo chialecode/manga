@@ -79,6 +79,48 @@ const search = async (ctx: App, input: Record<string, unknown>) => ok<Outcome>(a
 const isSearch = (item: { method: string; path: string }) => item.method === "POST" && item.path.startsWith("/v0/search/subjects");
 
 describe.skipIf(mediaPrerequisitesAbsent)("searching, picking and linking an entry", () => {
+  it("retains existing candidates if the site is disabled during a new search", async () => {
+    let disable = false;
+    const ctx = await boot({ options: { netFetch: async (url, init) => {
+      if (disable && url.includes("/search/subjects")) {
+        await ctx.app.plugins.disable("manga.site-bangumi");
+        throw new Error("site disabled during search");
+      }
+      return fetch(url, init);
+    } } });
+    try {
+      const { workId } = await comicWork(ctx);
+      const input = { workId, query: "Synthetic" };
+      const original = await search(ctx, input);
+      expect(original.results.length).toBeGreaterThan(0);
+      disable = true;
+      const interrupted = await run(ctx, "metadata.search", input);
+      expect(interrupted.error?.code).toBe("CANCELLED");
+      expect(ctx.app.metadata.candidates(workId).candidates.map((item) => item.id)).toEqual(original.results.map((item) => item.id));
+    } finally { ctx.app.close(); }
+  });
+
+  it("keeps the previous snapshot when Bangumi is disabled between the subject and its relations", async () => {
+    let disable = false;
+    const ctx = await boot({ options: { netFetch: async (url, init) => {
+      if (disable && url.endsWith("/101/subjects")) {
+        await ctx.app.plugins.disable("manga.site-bangumi");
+        throw new Error("site disabled during refresh");
+      }
+      return fetch(url, init);
+    } } });
+    try {
+      const { workId } = await comicWork(ctx);
+      ok(await run(ctx, "metadata.link", { workId, providerId: "bangumi", externalId: "101" }));
+      const snapshot = () => ctx.app.store.sqlite.prepare("SELECT snapshot_json, fetched_at FROM metadata_snapshots WHERE work_id = ?").get(workId);
+      const before = snapshot();
+      disable = true;
+      const result = ok(await run(ctx, "metadata.refresh", { workId }));
+      expect(result.refreshed).toEqual([]);
+      expect(snapshot()).toEqual(before);
+    } finally { ctx.app.close(); }
+  });
+
   it("asks Bangumi politely, keeps the candidates, and lets the user choose one", async () => {
     const ctx = await boot();
     try {

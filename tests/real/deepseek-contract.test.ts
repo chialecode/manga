@@ -4,7 +4,6 @@ import { deflateSync } from "node:zlib";
 import { afterAll, describe, expect, it } from "vitest";
 import type { AgentStreamEvent, ProviderCapabilities, StreamAgent, StreamItem, StreamUser } from "@manga/contracts";
 import {
-  createDeepSeekTtsStream,
   deleteDeepSeekFile,
   fetchDeepSeekBalance,
   fetchDeepSeekWeb,
@@ -12,10 +11,7 @@ import {
   ocrDeepSeekDocument,
   searchDeepSeek,
   searchDeepSeekWeb,
-  speechBilledChars,
   streamText,
-  synthesizeDeepSeek,
-  transcribeDeepSeek,
   uploadDeepSeekFile,
   type AiRuntimeId,
   type ChatMessage,
@@ -154,40 +150,7 @@ function syntheticPng(): string {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]).toString("base64");
 }
 
-/** 16-bit mono PCM at `rate` wrapped in a WAV header. */
-function wav(pcm: Uint8Array, rate: number): Uint8Array {
-  const header = Buffer.alloc(44);
-  header.write("RIFF", 0); header.writeUInt32LE(36 + pcm.length, 4); header.write("WAVE", 8); header.write("fmt ", 12);
-  header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22); header.writeUInt32LE(rate, 24); header.writeUInt32LE(rate * 2, 28);
-  header.writeUInt16LE(2, 32); header.writeUInt16LE(16, 34); header.write("data", 36); header.writeUInt32LE(pcm.length, 40);
-  return new Uint8Array(Buffer.concat([header, Buffer.from(pcm)]));
-}
-
-/** How alike two Chinese texts are, by their Han characters only: 1 − edit distance / the longer length. */
-function similarity(a: string, b: string): number {
-  const x = [...a.replace(/[^\p{Script=Han}]/gu, "")];
-  const y = [...b.replace(/[^\p{Script=Han}]/gu, "")];
-  if (!x.length && !y.length) return 1;
-  let previous = Array.from({ length: y.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= x.length; i += 1) {
-    const current = [i];
-    for (let j = 1; j <= y.length; j += 1) current[j] = Math.min(previous[j]! + 1, current[j - 1]! + 1, previous[j - 1]! + (x[i - 1] === y[j - 1] ? 0 : 1));
-    previous = current;
-  }
-  return 1 - previous[y.length]! / Math.max(x.length, y.length);
-}
-
-async function speak(text: string) {
-  take();
-  const chunks: Uint8Array[] = [];
-  const started = Date.now();
-  const spoken = await synthesizeDeepSeek(BASE, key(), { text, voice: "stella", timeoutMs: 120_000, onChunk: (pcm) => chunks.push(pcm) });
-  return { pcm: new Uint8Array(Buffer.concat(chunks)), ...spoken, ms: Date.now() - started };
-}
-
 const LOOKUP = { name: "lookup", description: "Look up one fact about a fictional character by step number. Call it for step 1, then 2, then 3, one call per reply, before answering.", parameters: { type: "object", properties: { step: { type: "integer" } }, required: ["step"] } };
-const SENTENCE = "星穹航路的灯塔在黄昏时亮起，守夜人把航线记在一本旧册子上。";
-const LONG = "海风吹过安静的港口，渔船一艘接着一艘回到码头。老船长坐在石阶上，慢慢讲起年轻时在远洋遇到的风暴与星光。孩子们围在他身边，听得忘了时间。".repeat(16);
 
 describe.skipIf(!enabled)("DeepSeek, the real service", () => {
   it("answers as the plugin expects, within the request budget", { timeout: 900_000 }, async () => {
@@ -253,22 +216,6 @@ describe.skipIf(!enabled)("DeepSeek, the real service", () => {
     const max = await chat({ messages: [{ role: "user", content: "17 × 23 等于多少？只回答数字。" }], reasoningEffort: "max" });
     record("effort-max", /391/.test(max.text) ? "ok" : "failed", shape(max));
 
-    // (7) A sentence spoken and recognised back.
-    const short = await speak(SENTENCE);
-    take();
-    const heard = await transcribeDeepSeek(BASE, key(), { bytes: wav(short.pcm, 24_000), fileName: "sentence.wav", mimeType: "audio/wav", timeoutMs: 120_000 });
-    const roundTrip = similarity(SENTENCE, heard.text);
-    record("speech-round-trip", roundTrip >= 0.8 ? "ok" : "failed", { billedChars: short.billedChars, expectedBilled: speechBilledChars(SENTENCE), pcmBytes: short.pcm.length, firstChunkMs: short.firstChunkMs, ms: short.ms, similarity: Number(roundTrip.toFixed(3)), durationMs: heard.durationMs });
-
-    // (8) About 2,000 billed characters, streamed; (9) about 100 s of it recognised in one block.
-    const long = await speak(LONG);
-    const seconds = long.pcm.length / 48_000;
-    record("speech-long", long.firstChunkMs !== null ? "ok" : "failed", { billedChars: long.billedChars, firstChunkMs: long.firstChunkMs, ms: long.ms, seconds: Number(seconds.toFixed(1)) });
-    const hundred = long.pcm.subarray(0, Math.min(long.pcm.length, 100 * 48_000));
-    take();
-    const block = await transcribeDeepSeek(BASE, key(), { bytes: wav(hundred, 24_000), fileName: "long.wav", mimeType: "audio/wav", timeoutMs: 180_000 });
-    record("asr-100s", block.text.length > 0 ? "ok" : "failed", { seconds: Number((hundred.length / 48_000).toFixed(1)), wavBytes: hundred.length + 44, textChars: block.text.length, durationMs: block.durationMs, similarity: Number(similarity(LONG.slice(0, block.text.length + 20), block.text).toFixed(3)) });
-
     // (10) Two web searches.
     for (const query of ["虚构城市 雾湾", "灯塔 守夜人 历史"]) {
       take();
@@ -277,17 +224,14 @@ describe.skipIf(!enabled)("DeepSeek, the real service", () => {
       record("web-search", "ok", { results: found.results.length, truncated: found.truncated, ms: Date.now() - started, fields: Object.keys(found.results[0] ?? {}).sort() });
     }
 
-    // (11) Failures: a wrong key, a model that is not there, an empty text to speak.
+    // (11) Failures: a wrong key, a model that is not there.
     take();
     const wrongKey = await fetch(`${BASE}/chat/completions`, { method: "POST", headers: { authorization: "Bearer sk-wrong-synthetic", "content-type": "application/json" }, body: JSON.stringify({ model: MODEL, messages: [{ role: "user", content: "hi" }], max_tokens: 8 }) });
     take();
     const noModel = await fetch(`${BASE}/chat/completions`, { method: "POST", headers: { authorization: `Bearer ${key()}`, "content-type": "application/json" }, body: JSON.stringify({ model: "deepseek-does-not-exist", messages: [{ role: "user", content: "hi" }], max_tokens: 8 }) });
-    take();
-    const empty = await fetch(`${BASE}/v1/tools/tts`, { method: "POST", headers: { authorization: `Bearer ${key()}`, "content-type": "application/json" }, body: JSON.stringify({ text: "", voice_id: "stella", format: "pcm" }) });
-    record("errors", "ok", { wrongKey: wrongKey.status, noModel: noModel.status, emptySpeech: empty.status });
+    record("errors", "ok", { wrongKey: wrongKey.status, noModel: noModel.status });
     expect(wrongKey.status).toBe(401);
     expect([400, 404, 422]).toContain(noModel.status);
-    expect([400, 422]).toContain(empty.status);
   });
 
   it("installs the bundled DeepSeek plugin in MangaProductApp, discovers and adds models, reopens the profile, and passes connection probes", { timeout: 300_000 }, async () => {
@@ -321,7 +265,7 @@ describe.skipIf(!enabled)("DeepSeek, the real service", () => {
         providerRef: "manga.provider-deepseek/deepseek",
         credentialHandle: ctx.app.stashSecret(key()),
         models: ["deepseek-flash", "deepseek-v4-pro"],
-        services: ["transcription", "speech", "search"],
+        services: ["transcription", "search"],
         verified: true,
       });
       expect(added.verified).toBe(true);
@@ -346,7 +290,7 @@ describe.skipIf(!enabled)("DeepSeek, the real service", () => {
       expect(probed.ok).toBe(true);
       expect(probed.capabilities).toEqual(expect.arrayContaining(["streaming", "tools", "vision"]));
 
-      for (const service of ["transcription", "speech", "search"] as const) {
+      for (const service of ["transcription", "search"] as const) {
         const conn = rows.find((row) => row.purpose === service)!;
         take(1);
         const tested = await callApp<{ ok: boolean; latencyMs?: number; failure?: unknown }>(reopened, "connections.test", { connectionId: conn.id, capability: service });
@@ -405,7 +349,7 @@ describe.skipIf(!enabled)("DeepSeek, the real service", () => {
     }
   });
 
-  it("exercises extended DeepSeek dialect, PI search parity, Files API, fetch, OCR, balance, and WS TTS live", { timeout: 600_000 }, async () => {
+  it("exercises extended DeepSeek dialect, PI search parity, Files API, fetch, OCR, balance live", { timeout: 600_000 }, async () => {
     // (E1) Account balance (record only availability & currency codes, never monetary amounts).
     take();
     const balStarted = Date.now();
@@ -519,38 +463,6 @@ describe.skipIf(!enabled)("DeepSeek, the real service", () => {
     record("ocr-pdf", ocr.text.includes("42") ? "ok" : "failed", { ms: Date.now() - ocrStart, pages: ocr.pages.length, textChars: ocr.text.length, usage: ocr.usage });
     expect(ocr.text).toContain("42");
 
-    // (E8) HTTP TTS with `tide` voice + live WebSocket streaming TTS (`wss://api.deepseek.com/v1/tools/tts`).
-    take();
-    let tideBytes = 0;
-    const tideStart = Date.now();
-    const tide = await synthesizeDeepSeek(BASE, key(), { text: "雾湾灯塔。", voice: "tide", timeoutMs: 60_000, onChunk: (pcmChunk) => { tideBytes += pcmChunk.length; } });
-    record("speech-tide", tideBytes > 0 ? "ok" : "failed", { billedChars: tide.billedChars, pcmBytes: tideBytes, firstChunkMs: tide.firstChunkMs, ms: Date.now() - tideStart });
-    expect(tideBytes).toBeGreaterThan(0);
-
-    take();
-    const wsChunks: Uint8Array[] = [];
-    const wsStart = Date.now();
-    const wsSession = createDeepSeekTtsStream({
-      baseUrl: BASE,
-      apiKey: key(),
-      voice: "stella",
-      timeoutMs: 60_000,
-      onChunk: (pcmChunk) => wsChunks.push(pcmChunk),
-    });
-    wsSession.push("星穹航路的灯塔，");
-    wsSession.push("在黄昏时亮起。");
-    const wsDone = await wsSession.finish();
-    record("speech-ws-stream", wsDone.bytes > 0 ? "ok" : "failed", {
-      transport: wsDone.transport,
-      billedChars: wsDone.billedChars,
-      chunks: wsChunks.length,
-      pcmBytes: wsDone.bytes,
-      firstChunkMs: wsDone.firstChunkMs,
-      ms: Date.now() - wsStart,
-    });
-    expect(wsDone.bytes).toBeGreaterThan(0);
-    expect(wsDone.bytes % 2).toBe(0);
-    expect(wsDone.firstChunkMs).not.toBeNull();
   });
 
   it("runs full ProductApp end-to-end DeepSeek upgrade suite live against real api.deepseek.com", { timeout: 900_000 }, async () => {
@@ -581,7 +493,7 @@ describe.skipIf(!enabled)("DeepSeek, the real service", () => {
         providerRef: "manga.provider-deepseek/deepseek",
         credentialHandle: ctx.app.stashSecret(key()),
         models: ["deepseek-flash", "deepseek-v4-pro"],
-        services: ["transcription", "speech", "search", "fetch", "ocr"],
+        services: ["transcription", "search", "fetch", "ocr"],
         verified: false,
       });
       const byModel = new Map(added.connections.filter((c) => c.purpose === "text").map((c) => [c.modelId, c.id]));
@@ -598,8 +510,6 @@ describe.skipIf(!enabled)("DeepSeek, the real service", () => {
         nativeWebSearchAvailable: true,
         standaloneWebSearchAvailable: true,
         readUrlAvailable: true,
-        speechAvailable: true,
-        streamingTtsAvailable: true,
         fetchAvailable: true,
         ocrAvailable: true,
         filesAvailable: true,
@@ -829,7 +739,7 @@ describe.skipIf(!enabled)("DeepSeek, the real service", () => {
       });
       expect(v4Agent.text.length).toBeGreaterThan(0);
 
-      // (P7) ProductApp standalone services: web.search (needContent + siteIcon), webpage.fetch (deepseek), ocr.recognize, HTTP TTS (stella & tide) + ASR, WS SpeechService.startStream.
+      // (P7) ProductApp standalone services: web.search (needContent + siteIcon), webpage.fetch (deepseek), ocr.recognize.
       take(1);
       const appSearch = await callApp<{ results: Array<{ url: string; title: string; siteIcon?: string; content?: string }> }>("web.search", {
         query: "DeepSeek API",
@@ -856,73 +766,21 @@ describe.skipIf(!enabled)("DeepSeek, the real service", () => {
       expect(appOcr.text).toContain("42");
       expect(appOcr.pages.length).toBeGreaterThanOrEqual(1);
 
-      // HTTP TTS stella & tide via ProductApp SpeechService + ASR round-trip.
-      take(3);
-      const stellaPcm: Uint8Array[] = [];
-      const stellaRes = await ctx.app.speech.speak(
-        { text: `## 标题\n\n${SENTENCE}`, voice: "stella", task: "read-aloud" },
-        (chunk) => stellaPcm.push(chunk),
-        new AbortController().signal,
-      );
-      const tidePcm: Uint8Array[] = [];
-      const tideRes = await ctx.app.speech.speak(
-        { text: "雾湾灯塔。", voice: "tide", task: "read-aloud" },
-        (chunk) => tidePcm.push(chunk),
-        new AbortController().signal,
-      );
-      const stellaBytes = Buffer.concat(stellaPcm);
-      const tideBytes = Buffer.concat(tidePcm);
-      expect(stellaBytes.length).toBeGreaterThan(0);
-      expect(tideBytes.length).toBeGreaterThan(0);
-      const asrRound = await transcribeDeepSeek(BASE, key(), {
-        bytes: wav(new Uint8Array(stellaBytes), 24_000),
-        fileName: "e2e-stella.wav",
-        mimeType: "audio/wav",
-        timeoutMs: 120_000,
-      });
-      const asrSim = similarity(SENTENCE, asrRound.text);
-      expect(asrSim).toBeGreaterThanOrEqual(0.75);
-
-      // WS streaming TTS via ProductApp SpeechService.startStream.
-      take(1);
-      const wsPcm: Uint8Array[] = [];
-      const wsSess = await ctx.app.speech.startStream(
-        { voice: "stella", task: "read-aloud" },
-        (chunk) => wsPcm.push(chunk),
-        new AbortController().signal,
-      );
-      wsSess.push("星穹航路的灯塔，");
-      wsSess.push("在黄昏时亮起。");
-      const wsFin = await wsSess.finish();
-      expect(wsFin.transport).toBe("ws");
-      expect(wsFin.bytes).toBeGreaterThan(0);
-      expect(wsFin.bytes % 2).toBe(0);
-      expect(wsFin.firstChunkMs).not.toBeNull();
-
       const usageRows = ctx.app.store.sqlite
         .prepare("SELECT service, COUNT(*) AS n FROM service_usage WHERE status = 'ok' GROUP BY service")
         .all() as Array<{ service: string; n: number }>;
       const usageMap = Object.fromEntries(usageRows.map((r) => [r.service, Number(r.n)]));
-      record("e2e-services-tts-ocr-fetch", "ok", {
+      record("e2e-services-ocr-fetch", "ok", {
         searchResults: appSearch.results.length,
         searchHasSiteIcon: Boolean(appSearch.results[0]?.siteIcon),
         searchContentChars: appSearch.results[0]?.content?.length ?? 0,
         fetchTextLength: appFetch.page.chars,
         fetchSource: appFetch.source,
         ocrPages: appOcr.pages.length,
-        stellaBytes: stellaBytes.length,
-        stellaBilled: stellaRes.billedChars,
-        tideBytes: tideBytes.length,
-        tideBilled: tideRes.billedChars,
-        asrSimilarity: Number(asrSim.toFixed(3)),
-        wsTransport: wsFin.transport,
-        wsBytes: wsFin.bytes,
-        wsFirstChunkMs: wsFin.firstChunkMs,
         serviceUsage: usageMap,
       });
       expect(usageMap.fetch).toBeGreaterThanOrEqual(1);
       expect(usageMap.ocr).toBeGreaterThanOrEqual(1);
-      expect(usageMap.speech).toBeGreaterThanOrEqual(3);
     } finally {
       ctx.app.close();
       fs.rmSync(sampleDir, { recursive: true, force: true });

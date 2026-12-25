@@ -40,10 +40,6 @@ export type ChatViewProps = ChatDeps & {
   webpage?: boolean;
   /** Whether the 联网 switch can search the web; when not, its hover text says why. */
   webSearch?: boolean;
-  /** Whether finished answers can be read aloud. */
-  readAloud?: boolean;
-  /** Whether WebSocket streaming TTS is available on the active speech service. */
-  streamingTts?: boolean;
   onAttach: (what: "page" | "frame") => void;
   onJumpNote?: (note: StreamNote) => void;
   onJumpVoice?: (voice: StreamVoice, source?: StreamVoice["sources"][number]) => void;
@@ -140,12 +136,8 @@ export function useChatView(props: ChatViewProps) {
       void latestRef.current.chat.stream.reload();
       latestRef.current.props.bump();
     },
-    readAloud: props.readAloud ?? false,
-    streamingTts: props.streamingTts ?? false,
     canSaveNote: chat.noteable,
   }), [
-    props.readAloud,
-    props.streamingTts,
     chat.noteable,
     Boolean(props.onRegenerate),
     Boolean(props.onContinue),

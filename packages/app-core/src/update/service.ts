@@ -84,7 +84,6 @@ export function retainInstaller(cacheDir: string, build: BuildInfo, database: st
   }
 }
 
-export const DEFAULT_GITHUB_FEED_URL = "https://github.com/release-owner/manga/releases/latest/download";
 
 /** The desktop supplies electron-updater; the service owns settings, trust, saving and recovery. */
 export type UpdateInstallerDownloader = (input: {
@@ -112,6 +111,7 @@ export type UpdateServiceOptions = {
   appUpdateConfigPath?: string;
   packaged?: boolean;
   installDirectory?: string;
+  source?: () => import("@manga/contracts").SiteBinding<"updates"> | undefined;
   feedUrl?: string;
   /** Allow `http://127.0.0.1` / `http://localhost` for loopback test servers (unless `requireHttps` is `true`). */
   allowLoopbackHttp?: boolean;
@@ -153,6 +153,8 @@ export class UpdateService {
   private verifyPublisherSignatureFn?: (installerPath: string) => Promise<string | null>;
 
   private feedUrl: string;
+  private readonly source: UpdateServiceOptions["source"];
+  private requestSignal = new AbortController().signal;
   private allowLoopbackHttp: boolean;
   private requireHttps: boolean;
   private publicKeys: ReadonlyArray<{ publicKey: string; label: string }>;
@@ -205,8 +207,9 @@ export class UpdateService {
     this.downloadInstallerFn = options.downloadInstaller;
     this.verifyPublisherSignatureFn = options.verifyPublisherSignature;
 
-    this.feedUrl = (options.feedUrl ?? process.env.MANGA_UPDATE_FEED_URL ?? DEFAULT_GITHUB_FEED_URL).trim();
-    this.allowLoopbackHttp = options.allowLoopbackHttp ?? (process.env.MANGA_UPDATE_ALLOW_HTTP === "1" || Boolean(process.env.MANGA_UPDATE_FEED_URL));
+    this.source = options.source;
+    this.feedUrl = (options.feedUrl ?? "").trim();
+    this.allowLoopbackHttp = options.allowLoopbackHttp ?? false;
     this.requireHttps = options.requireHttps ?? (process.env.MANGA_UPDATE_REQUIRE_HTTPS === "1");
     this.publicKeys = options.publicKeys ?? RELEASE_UPDATE_PUBLIC_KEYS;
 
@@ -583,7 +586,7 @@ export class UpdateService {
         method: "GET",
         headers: { ...this.userAgentHeader(), ...init.headers },
         redirect: "manual",
-        signal: AbortSignal.any([this.lifecycle.signal, AbortSignal.timeout(120_000)]),
+        signal: AbortSignal.any([this.requestSignal, AbortSignal.timeout(120_000)]),
       });
       if (![301, 302, 303, 307, 308].includes(response.status)) return response;
       const location = response.headers.get("location");
@@ -678,14 +681,21 @@ export class UpdateService {
     if (this.checkInFlight) {
       return this.checkInFlight;
     }
-    const work = this.doCheck({ manual, download: options.download }).finally(() => {
+    const source = this.feedUrl ? undefined : this.source?.();
+    const feedUrl = this.feedUrl || source?.feedUrl;
+    if (!feedUrl) {
+      if (manual) throw new MangaError("UPDATE_UNAVAILABLE", "请在插件页启用 MANGA 在线更新");
+      return this.status();
+    }
+    this.requestSignal = source ? AbortSignal.any([this.lifecycle.signal, source.signal]) : this.lifecycle.signal;
+    const work = this.doCheck({ manual, feedUrl, download: options.download }).finally(() => {
       this.checkInFlight = null;
     });
     this.checkInFlight = work;
     return work;
   }
 
-  private async doCheck(options: { manual: boolean; download?: boolean }): Promise<UpdateStatus> {
+  private async doCheck(options: { feedUrl: string; manual: boolean; download?: boolean }): Promise<UpdateStatus> {
     // Keep a verified pending release stable until it is installed or rejected. A later feed must not
     // replace its version/notes while the receipt still refers to the earlier installer.
     if (this.installTriggered || this.state === "ready") return this.status();
@@ -694,7 +704,7 @@ export class UpdateService {
     this.store.setMeta(META_LAST_CHECKED, checkedAt);
 
     // 1. Validate feed URL security (must be HTTPS unless loopback test override is active).
-    const feedCheck = this.validateUrlSecurity(this.feedUrl);
+    const feedCheck = this.validateUrlSecurity(options.feedUrl);
     if (!feedCheck.ok) {
       return this.rejectWithVerifyFailure(feedCheck.reason, feedCheck.message);
     }
@@ -864,7 +874,7 @@ export class UpdateService {
           manifest,
           baseUrl: baseHref,
           signature: suppliedSignature,
-          signal: this.lifecycle.signal,
+          signal: this.requestSignal,
           onProgress: (bytes, _total, differential) => {
             this.downloadedBytes = Math.max(0, Math.round(bytes));
             this.usedDifferential = differential;

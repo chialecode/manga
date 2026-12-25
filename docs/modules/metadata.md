@@ -7,6 +7,8 @@
 | 需求 / 设计依据 | META-01—03、LIB-02；[外部扩展设计 3.3](../design/external-providers-and-acquisition.md#33-首个实现bangumi)、[领域模型](../design/domain-model.md) |
 | 包与公开入口 | `packages/app-core/src/metadata`；命令 `metadata.providers`、`setProvider`、`search`、`candidates`、`link`、`unlink`、`refresh`、`related`、`findMissing`，以及 `metadata.resolveRef`、`metadata.preview`、`metadata.characters`；库命令 `works.setOverride`、`covers.list/select/lock/fromImage/handles` |
 
+联网访问由 [Bangumi 站点插件](plugins.md)提供，未启用时可读本地资料和历史快照。插件切换会使旧预览失效。
+
 ## 1. 责任与依赖
 
 拥有元数据来源注册（`OnlineProvider` 接口：`search`/`detail`/`image`/`pageUrl`）、搜索与候选、作品—条目关联、抓取快照、字段投影与封面候选。不拥有作品身份（本地作品 ID 独立于站点 ID）、封面的最终选择（归资料库 `covers.*`）和进度。Feature `metadata`；Facet `service`/`ui`；硬依赖 `manga.library`；可整体关闭，关闭后只剩本地来源。

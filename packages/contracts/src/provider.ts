@@ -13,7 +13,6 @@ export const PROVIDER_FILE_MAX_BYTES = 64 * 1024;
 export const PROVIDER_ADAPTERS = [
   "openai-chat-completions",
   "deepseek-asr@1",
-  "deepseek-tts@1",
   "deepseek-search@1",
   "deepseek-fetch@1",
   "deepseek-ocr@1",
@@ -23,18 +22,16 @@ export type ProviderAdapter = (typeof PROVIDER_ADAPTERS)[number];
 /** The service kinds a provider can offer besides chat models, and the adapters that serve each. */
 export const PROVIDER_SERVICE_ADAPTERS = {
   transcription: ["deepseek-asr@1"],
-  speech: ["deepseek-tts@1"],
   search: ["deepseek-search@1"],
   fetch: ["deepseek-fetch@1"],
   ocr: ["deepseek-ocr@1"],
 } as const;
-export const PROVIDER_SERVICE_KINDS = ["transcription", "speech", "search", "fetch", "ocr"] as const;
+export const PROVIDER_SERVICE_KINDS = ["transcription", "search", "fetch", "ocr"] as const;
 export type ProviderServiceKind = keyof typeof PROVIDER_SERVICE_ADAPTERS;
 
 /** Service wire interface names implemented by the host protocol layer. */
 export const PROVIDER_SERVICE_INTERFACES = [
   "deepseek_asr",
-  "deepseek_tts",
   "deepseek_search",
   "deepseek_fetch",
   "deepseek_ocr",
@@ -54,10 +51,6 @@ export const PROVIDER_MODEL_SERVER_FEATURES = [
   "latest_reminder",
 ] as const;
 export type ProviderModelServerFeature = (typeof PROVIDER_MODEL_SERVER_FEATURES)[number];
-
-/** Voices offered for read-aloud speech synthesis. */
-export const SPEECH_VOICES = ["stella", "tide"] as const;
-export type SpeechVoice = (typeof SPEECH_VOICES)[number];
 
 export const PROVIDER_DIALECTS = ["deepseek"] as const;
 export type ProviderDialect = (typeof PROVIDER_DIALECTS)[number];
@@ -102,25 +95,21 @@ export type ProviderModel = z.infer<typeof ProviderModelSchema>;
 
 export const ProviderServiceSchema = z.object({
   kind: z.enum(PROVIDER_SERVICE_KINDS),
-  adapter: z.enum(["deepseek-asr@1", "deepseek-tts@1", "deepseek-search@1", "deepseek-fetch@1", "deepseek-ocr@1"]),
+  adapter: z.enum(["deepseek-asr@1", "deepseek-search@1", "deepseek-fetch@1", "deepseek-ocr@1"]),
   name: text(80),
   description: z.string().max(300).default(""),
   /** The service's own limits, for the host to keep under. */
   limits: z.object({
     uploadBytes: z.number().int().positive().optional(),
     seconds: z.number().int().positive().optional(),
-    billedChars: z.number().int().positive().optional(),
-    requestBytes: z.number().int().positive().optional(),
     queryChars: z.number().int().positive().optional(),
     results: z.number().int().positive().optional(),
     urlChars: z.number().int().positive().optional(),
     pages: z.number().int().positive().optional(),
   }).strict().default({}),
-  /** For speech: the voices, the first being the default. */
-  voices: z.array(z.object({ id: slug, name: text(40) }).strict()).max(16).optional(),
   suggested: z.boolean().default(true),
-  /** Unit of the price: seconds of audio, billed characters, successful searches, page fetches, or OCR pages. */
-  price: PriceSchema.extend({ unit: z.enum(["second", "char", "search", "fetch", "page"]) }).strict().optional(),
+  /** Unit of the price: seconds of audio, successful searches, page fetches, or OCR pages. */
+  price: PriceSchema.extend({ unit: z.enum(["second", "search", "fetch", "page"]) }).strict().optional(),
 }).strict();
 export type ProviderService = z.infer<typeof ProviderServiceSchema>;
 
@@ -252,13 +241,12 @@ export type ProviderFileRef = z.infer<typeof ProviderFileRefSchema>;
 /** Main-process single source of truth for active chat and provider capabilities (`providers.capabilities`). */
 export const ProviderCapabilitiesSchema = z.object({
   hasAvailableTextModel: z.boolean(),
+  metadataAvailable: z.boolean(),
+  webpageAvailable: z.boolean(),
   webSearchAvailable: z.boolean(),
   nativeWebSearchAvailable: z.boolean(),
   standaloneWebSearchAvailable: z.boolean(),
   readUrlAvailable: z.boolean(),
-  speechAvailable: z.boolean(),
-  speechVoices: z.array(z.object({ id: z.string().min(1), name: z.string().min(1) }).strict()),
-  streamingTtsAvailable: z.boolean(),
   fetchAvailable: z.boolean(),
   ocrAvailable: z.boolean(),
   filesAvailable: z.boolean(),

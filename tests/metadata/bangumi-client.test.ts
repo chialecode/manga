@@ -1,3 +1,4 @@
+import { siteFixture } from "../helpers/sites.ts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { BangumiClient, bangumiUserAgent, isPrivateHost, normalizeSubject, type FetchLike } from "../../packages/app-core/src/metadata/bangumi.ts";
 import { startFakeBangumi, type FakeBangumi } from "../helpers/fake-bangumi.ts";
@@ -9,7 +10,7 @@ beforeAll(async () => { fake = await startFakeBangumi(); });
 afterAll(async () => { await fake.stop(); });
 
 const real: FetchLike = (url, init) => fetch(url, init as RequestInit);
-const client = (extra: Partial<ConstructorParameters<typeof BangumiClient>[0]> = {}) => new BangumiClient({ fetch: real, userAgent: bangumiUserAgent("1.2.3"), ...fake.clientOptions, ...extra });
+const client = (extra: Partial<ConstructorParameters<typeof BangumiClient>[0]> = {}) => new BangumiClient({ site: () => siteFixture("bangumi"), fetch: real, userAgent: bangumiUserAgent("1.2.3"), ...fake.clientOptions, ...extra });
 const codeOf = async (work: Promise<unknown>) => work.then(() => "no error", (error: { code?: string; details?: { reason?: string } }) => `${error.code}${error.details?.reason ? `:${error.details.reason}` : ""}`);
 
 describe("which addresses the client may talk to", () => {
@@ -29,7 +30,7 @@ describe("which addresses the client may talk to", () => {
   it("refuses plain http, unknown hosts and private addresses before sending anything", async () => {
     let sent = 0;
     const counting: FetchLike = async () => { sent += 1; return new Response("{}"); };
-    const strict = new BangumiClient({ fetch: counting, userAgent: "ua", allowedHosts: ["api.bgm.tv", "10.0.0.5"] });
+    const strict = new BangumiClient({ site: () => siteFixture("bangumi"), fetch: counting, userAgent: "ua", allowedHosts: ["api.bgm.tv", "10.0.0.5"] });
     expect(await codeOf(strict.image("http://lain.bgm.tv/a.png"))).toBe("FORBIDDEN:scheme");
     expect(await codeOf(strict.image("https://evil.example/a.png"))).toBe("FORBIDDEN:host_not_allowed");
     expect(await codeOf(strict.image("https://10.0.0.5/a.png"))).toBe("FORBIDDEN:private_address");
@@ -43,14 +44,14 @@ describe("which addresses the client may talk to", () => {
       hops.push(url);
       return new Response(null, { status: 302, headers: { location: target(url) } });
     };
-    const toPrivate = new BangumiClient({ fetch: redirecting(() => "https://169.254.169.254/latest/meta-data"), userAgent: "ua", allowedHosts: ["api.bgm.tv", "lain.bgm.tv"] });
+    const toPrivate = new BangumiClient({ site: () => siteFixture("bangumi"), fetch: redirecting(() => "https://169.254.169.254/latest/meta-data"), userAgent: "ua", allowedHosts: ["api.bgm.tv", "lain.bgm.tv"] });
     expect(await codeOf(toPrivate.image("https://lain.bgm.tv/a.png"))).toBe("FORBIDDEN:redirect_blocked");
     expect(hops).toEqual(["https://lain.bgm.tv/a.png"]);
     hops.length = 0;
-    const toOther = new BangumiClient({ fetch: redirecting(() => "https://evil.example/a.png"), userAgent: "ua", allowedHosts: ["lain.bgm.tv"] });
+    const toOther = new BangumiClient({ site: () => siteFixture("bangumi"), fetch: redirecting(() => "https://evil.example/a.png"), userAgent: "ua", allowedHosts: ["lain.bgm.tv"] });
     expect(await codeOf(toOther.image("https://lain.bgm.tv/a.png"))).toBe("FORBIDDEN:redirect_blocked");
     hops.length = 0;
-    const loop = new BangumiClient({ fetch: redirecting((url) => `${url}x`), userAgent: "ua", allowedHosts: ["lain.bgm.tv"] });
+    const loop = new BangumiClient({ site: () => siteFixture("bangumi"), fetch: redirecting((url) => `${url}x`), userAgent: "ua", allowedHosts: ["lain.bgm.tv"] });
     expect(await codeOf(loop.image("https://lain.bgm.tv/a"))).toBe("PROVIDER_UNAVAILABLE:redirect_loop");
     expect(hops.length).toBeLessThanOrEqual(4);
   });
@@ -62,7 +63,7 @@ describe("which addresses the client may talk to", () => {
       if (url.startsWith("https://api.bgm.tv/")) return new Response(null, { status: 302, headers: { location: "https://lain.bgm.tv/v0/subjects/7" } });
       return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
     };
-    const authed = new BangumiClient({ fetch: fetchLike, userAgent: "ua", token: () => "synthetic-token", maxRetries: 0 });
+    const authed = new BangumiClient({ site: () => siteFixture("bangumi"), fetch: fetchLike, userAgent: "ua", token: () => "synthetic-token", maxRetries: 0 });
     await codeOf(authed.subject(7));
     expect(seen.map((item) => item.url)).toEqual(["https://api.bgm.tv/v0/subjects/7", "https://lain.bgm.tv/v0/subjects/7"]);
     expect(seen[0]!.authorization).toBe("Bearer synthetic-token");
@@ -100,7 +101,7 @@ describe("which addresses the client may talk to", () => {
         return request as never;
       },
     };
-    const desktop = new BangumiClient({ fetch: createNetFetch(net), userAgent: "ua", token: () => "synthetic-token", maxRetries: 0 });
+    const desktop = new BangumiClient({ site: () => siteFixture("bangumi"), fetch: createNetFetch(net), userAgent: "ua", token: () => "synthetic-token", maxRetries: 0 });
     // An allowed redirect is followed and its answer is checked like any other (this empty one fails the schema, not the network),
     // and the token stays with the first API host.
     expect(await codeOf(desktop.subject(7))).toBe("PROVIDER_UNAVAILABLE:schema");
@@ -112,7 +113,7 @@ describe("which addresses the client may talk to", () => {
     expect(await codeOf(desktop.image("https://lain.bgm.tv/a.png"))).toBe("FORBIDDEN:redirect_blocked");
     expect(asked.map((item) => item.url)).toEqual(["https://lain.bgm.tv/a.png"]);
     // Without the adapter's manual path, a redirect would look like a network failure.
-    const plain = new BangumiClient({ fetch: (url, init) => net.fetch(url, init as RequestInit), userAgent: "ua", maxRetries: 0 });
+    const plain = new BangumiClient({ site: () => siteFixture("bangumi"), fetch: (url, init) => net.fetch(url, init as RequestInit), userAgent: "ua", maxRetries: 0 });
     expect(await codeOf(plain.image("https://lain.bgm.tv/a.png"))).toBe("PROVIDER_UNAVAILABLE:network");
   });
 });
@@ -170,7 +171,7 @@ describe("what the client sends and accepts", () => {
     fake.script((item) => item.path === "/v0/subjects/9", { status: 429, headers: { "retry-after": "20" } });
     const controller = new AbortController();
     const started = Date.now();
-    const pending = codeOf(new BangumiClient({ fetch: real, userAgent: "ua", ...fake.clientOptions, sleep: undefined }).subject(9, controller.signal));
+    const pending = codeOf(new BangumiClient({ site: () => siteFixture("bangumi"), fetch: real, userAgent: "ua", ...fake.clientOptions, sleep: undefined }).subject(9, controller.signal));
     setTimeout(() => controller.abort(), 80);
     expect(await pending).toBe("CANCELLED");
     expect(Date.now() - started).toBeLessThan(2000);

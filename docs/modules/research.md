@@ -7,6 +7,8 @@
 | 需求 / 设计依据 | CRE-06、SEARCH-01、AT-30、ACQ-03；[领域模型](../design/domain-model.md)、[外部扩展设计](../design/external-providers-and-acquisition.md) |
 | 包与公开入口 | `packages/app-core/src/creative/research.ts`、`extract.ts`、`packages/app-core/src/net/broker.ts`；命令 `research.search`、`webpage.fetch`、`webpage.list`、`webpage.get`、`webpage.delete`、`excerpt.create`、`list`、`get`、`update`、`delete`、`follow`；界面 `apps/desktop/src/renderer/pages/projects/research/` |
 
+本地抓取公开网页需要启用[网页抓取插件](plugins.md)。已存摘录和网页版本可离线查阅。
+
 ## 1. 责任与依赖
 
 拥有两件事：对个人材料的统一搜索，以及网页摘录。网页以版本保存（同一地址内容变了就多一个版本），摘录指向其中一个版本，所以摘录永远说的是取下来那一刻页面的内容。不拥有被搜到的作品、笔记、录音与它们的索引（归各自模块）。
@@ -33,4 +35,4 @@ Feature `research`；Facet `service`/`ui`；硬依赖 `manga.library`，不依�
 
 ## 5. 验证与未决
 
-自动：`tests/creative/research.test.ts`、`tests/net/broker.test.ts`、`tests/shell/research-ui.test.tsx`（AT-30、AT-47 的网络部分）。窗口：`creative-research`（本地搜索、对受控服务器取页与摘录）。限制：只能取一个给定地址，不爬取链接；需要登录或脚本渲染的页面取不到正文；没有内置搜索引擎；PDF 与图片不被识别为网页。
+自动：`tests/creative/research.test.ts`、`tests/net/broker.test.ts`。窗口：`creative-research`（本地搜索、对受控服务器取页与摘录）。限制：只能取一个给定地址，不爬取链接；需要登录或脚本渲染的页面取不到正文；没有内置搜索引擎；PDF 与图片不被识别为网页。

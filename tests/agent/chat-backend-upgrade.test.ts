@@ -18,7 +18,7 @@ afterEach(async () => {
 
 async function boot(
   mock: NonNullable<Parameters<typeof deepseekApp>[0]>["mock"] = {},
-  add: { models: string[]; services: string[] } = { models: ["deepseek-flash"], services: ["search", "fetch", "ocr", "speech"] },
+  add: { models: string[]; services: string[] } = { models: ["deepseek-flash"], services: ["search", "fetch", "ocr"] },
 ) {
   const rig = await deepseekApp({ mock, add });
   closers.push(rig.close);

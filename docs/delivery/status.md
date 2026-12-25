@@ -1,14 +1,16 @@
 # 实现现状
 
-核对日期：2026-12-12。用例定义与需求追踪矩阵仅在[交付计划](roadmap-and-acceptance.md)维护；本页提供精简的当前实现概览、验证基线与 9 项 POC 追踪。正在做与待做的事项见 GitHub Issues（需要用户决定、人工检查、授权与外部配置的事项带 `needs-user` 标签，A-138）。
+核对日期：2026-12-25。用例定义与需求追踪矩阵仅在[交付计划](roadmap-and-acceptance.md)维护；本页提供精简的当前实现概览、验证基线与 9 项 POC 追踪。正在做与待做的事项见 GitHub Issues（需要用户决定、人工检查、授权与外部配置的事项带 `needs-user` 标签，A-138）。
 
 > **详录与历史台账**：原单文件里的完整历史合并记录（旧记录 5–旧记录 28）、14 项能力完整演进明细、30 项性能基准表、动画支持矩阵、真实服务与真实库试验、依赖选型记录、实现默认项、已处理审查发现、人工检查历史与原 LOOP 去向已拆分至 [实现详录、性能基准与历史台账](benchmarks-and-history.md)（正文零删减）。
 
-当前全部基本功能 MVP、单一工作区、右侧平级情境停靠栏、独立视频片段与 7 源粗剪素材箱、Schema v22 内置受管 `rqbit v9.1.0` BitTorrent 下载与声明式 `acquisition.source`（随包可选 DMHY 插件）、应用内离线听写、DeepSeek 声明式插件与朗读、轻量打开（`--manga-light`）及正式版更新退路均已合入 `main`；此后按 issue 驱动的小 PR 持续演进（A-138），尚未对外发布正式 GitHub Release，产品验收没有任何一项被自动标为通过（DeepSeek 插件批次的人工检查 H-112—H-123 仍为 not-run，见 旧记录 63、旧记录 64）。
+当前全部基本功能 MVP、单一工作区、右侧下拉式情境停靠栏、独立视频片段与 7 源粗剪素材箱、Schema v22 内置受管 `rqbit v9.1.0` BitTorrent 下载与声明式 `acquisition.source`（随包可选 DMHY 插件）、应用内离线听写、DeepSeek 声明式插件与可选站点插件、轻量打开（`--manga-light`）及正式版更新退路已在当前源码实现；此后按 issue 驱动的小 PR 持续演进（A-138），尚未对外发布正式 GitHub Release，产品验收没有任何一项被自动标为通过（DeepSeek 插件批次的人工检查 H-112—H-123 仍为 not-run，见 旧记录 63、旧记录 64）。
+
+本次变更（A-165）将六个站点功能拆为[独立插件](../modules/plugins.md)，移除语音合成与界面单测。下方历史门禁记录对应当时的版本，本次人工验收待执行。
 
 ## 已实现的能力
 
-“已实现”指当前 `main` 已包含对应实现并附自动化验证状态；人工检查未执行的，产品验收保持 `not-run`。各领域完整演进明细与逐项测试列表见[已实现能力详录](benchmarks-and-history.md#capability-history)。
+“已实现”指当前源码已包含对应实现并附自动化验证状态；人工检查未执行的，产品验收保持 `not-run`。各领域完整演进明细与逐项测试列表见[已实现能力详录](benchmarks-and-history.md#capability-history)。
 
 | 能力 | 当前状态摘要 | 验证状态 |
 | --- | --- | --- |
@@ -23,9 +25,9 @@
 | 语音听写与录音定位 | 物理右 `Alt` 应用内六处输入听写（按住说话 / 双击免提 / `Esc` 取消）、`DictationCapsule` 与 10 s 恢复原文 `DictationPill`、`SilenceTrimmer` + 随包 GTCRN 降噪 + 独立 `asr-host` `utilityProcess`（`sherpa-onnx` 离线 CPU 推理）与三款 Apache-2.0 按需下载模型、二次元词库音近替换、四道防线润色；录音笔记 + Silero VAD + `116×36` 紧凑悬浮框 | 自动化（252 对纠错回归集召回 `0.9521`、误改 `0%`）与打包观察 passed；真麦与外网模型下载手感 not-run（旧记录 56、旧记录 62） |
 | 轻量打开 | 极薄 `main.cjs` 按 `--manga-light` 路由至独立 `light-main.cjs` + `@manga/app-core/light`（静态与打包双重隔离数据库/插件/Agent/更新器）；轻量视频与漫画查看、`<应用数据根>\light\` 摘要进度存储、零联网与按用户 `HKCU` 21 扩展名“打开方式”注册 | 自动化、45 项 `light` 打包观察与 `installer` 注册表快照检查 passed；人工检查 not-run（旧记录 61） |
 | 资源库与壳 | 资源库路径后台 worker 扫描与指纹重连、库外资源隔离、`progress_furthest` 跨上下文最远进度、作品主页（含「搜索资源」一键跳转下载检索）与删除条目保留内容；19 个共享设计系统设置页（PR `旧记录 240`/`旧记录 243`/`旧记录 244`/`旧记录 246`/`旧记录 265`，含独立“设置 › 下载”）、记录/日志/用量与快捷任务 | 自动化与窗口观察 passed；视觉评审与手感 not-run（旧记录 57、旧记录 58、旧记录 62） |
-| 工作区 | 单一多栏工作区（`dockview-react` 1–4 栏与无重载拖移视频）、类 Obsidian 36 px 顶栏与常驻托盘、平铺项目侧栏（A-157）、右侧平级情境停靠栏（按作品/项目/创作对象/粗剪自适应切换，一键直插白板/导图/文稿与批量打标，A-159）、可移出小窗口 | 自动化、窗口观察与 9 项工作区基准 passed；视觉与跨屏手感 not-run（旧记录 59、旧记录 62） |
+| 工作区 | 单一多栏工作区（`dockview-react` 1–4 栏与无重载拖移视频）、类 Obsidian 36 px 顶栏与常驻托盘、平铺项目侧栏（A-157）、右侧下拉式情境停靠栏（按作品/项目/创作对象/粗剪自适应切换，一键直插白板/导图/文稿与批量打标，A-159）、可移出小窗口 | 自动化、窗口观察与 9 项工作区基准 passed；视觉与跨屏手感 not-run（旧记录 59、旧记录 62） |
 | 创作工作区与粗剪 | 项目材料与项目包、独立全幅标签页（`@xyflow/react` 白板、`d3-hierarchy` 导图、多版本/6 类建议文稿、三者互嵌）、材料搜寻与受限网页抓取；7 源粗剪素材箱（`roughcut.candidates`）、关键帧刻度吸附、15 类切点核对与 FFmpeg 无转码逐段拼接 | 自动化与 `creative` 打包观察 passed；真模型生成与成片手感 not-run（旧记录 57、旧记录 58） |
-| 插件、下载、提供者与更新 | Ed25519 签名插件包与独立 `utilityProcess`；默认启用的内置可启停 BitTorrent 下载模块（受管 `rqbit v9.1.0` Apache-2.0、Schema v22 队列/作品关联/50+ 公共 Tracker 加速、“设置 › 下载”，A-160）与声明式下载来源槽 `acquisition.source`（随包可选 DMHY 插件与双层智能分面筛选，A-161）；随包声明式 DeepSeek 插件（按清单 `serverFeatures` 声明对话/思考/搜索/ASR/TTS/`deepseek-fetch@1`/`deepseek-ocr@1`）、KaTeX/Mermaid/PrismJS 渲染与小说/回答朗读；按用户 NSIS 正式版安装、`electron-updater` + Ed25519 分离签名、连续两次启动失败退路与每周只读 `Release Build Check` | 自动化、打包观察、回环 BT 与离线 DMHY 夹具、`installer` 真实 NSIS 升级/回退演练与 DeepSeek 真实契约 passed；公网下载与更新手感 not-run（旧记录 57、旧记录 61、旧记录 63） |
+| 插件、下载、提供者与更新 | Ed25519 签名插件包与独立 `utilityProcess`；默认启用的内置可启停 BitTorrent 下载模块（受管 `rqbit v9.1.0` Apache-2.0、Schema v22 队列/作品关联/50+ 公共 Tracker 加速、“设置 › 下载”，A-160）与声明式下载来源槽 `acquisition.source`（随包可选 DMHY 插件与双层智能分面筛选，A-161）；随包声明式 DeepSeek 插件（按清单 `serverFeatures` 声明对话/思考/搜索/ASR/`deepseek-fetch@1`/`deepseek-ocr@1`）、KaTeX/Mermaid/PrismJS 渲染；按用户 NSIS 正式版安装、`electron-updater` + Ed25519 分离签名、连续两次启动失败退路与每周只读 `Release Build Check` | 自动化、打包观察、回环 BT 与离线 DMHY 夹具、`installer` 真实 NSIS 升级/回退演练与 DeepSeek 真实契约 passed；公网下载与更新手感 not-run（旧记录 57、旧记录 61、旧记录 63） |
 
 ## 当前事实
 

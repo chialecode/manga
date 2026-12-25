@@ -308,13 +308,29 @@ div.bubble-sources ol, .bubble-citations ol { margin: 4px 0 0; padding-left: 20p
   .work-head .detail-cover { width: 84px; }
   .credit-grid { grid-template-columns: minmax(0, 1fr); }
 }
-.match-preview { display: flex; flex-direction: column; gap: 10px; font-size: var(--text-body); }
-.match-table-wrap { overflow-x: auto; max-width: 100%; }
-.match-table { width: 100%; border-collapse: collapse; font-size: var(--text-caption); }
-.match-table :where(th, td) { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--color-border); overflow-wrap: anywhere; }
-.match-table thead th { color: var(--color-subtle); font-weight: var(--font-weight-medium); }
-.match-table tbody th { font-weight: var(--font-weight-semibold); white-space: nowrap; }
-.match-table tr[data-protected="true"] { background: var(--color-muted); }
+.modal-dialog.match-dialog { width: min(820px, calc(100vw - 32px)); }
+.match-dialog .modal-body { container: match / inline-size; }
+.match-dialog .match-actions { width: 100%; justify-content: flex-end; flex-wrap: wrap; }
+.match-dialog .match-actions .link-button { order: -1; margin-right: auto; }
+.match-preview { display: grid; gap: 6px; overflow-wrap: anywhere; font-size: var(--text-body); }
+.match-preview p { margin: 0; }
+.match-field { display: grid; gap: 8px; padding-block: 14px; }
+.match-field + .match-field { border-top: 1px solid var(--color-border); }
+.match-field-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.match-field-head .rp-check { margin-left: auto; align-items: center; gap: 5px; font-size: var(--text-caption); }
+.match-field-head input { margin: 0; accent-color: var(--color-accent); }
+.match-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.match-values[data-stacked="true"] { grid-template-columns: minmax(0, 1fr); }
+@container match (max-width: 540px) {
+  .match-values { grid-template-columns: minmax(0, 1fr); }
+}
+.match-value { min-width: 0; padding: 9px 12px; border-radius: 8px; background: var(--color-muted); }
+.match-value[data-selected="true"] { background: var(--color-accent-soft); }
+.match-source { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; font-size: var(--text-caption); color: var(--color-subtle); }
+.match-value[data-selected="true"] .match-source, .match-value .match-expand { color: var(--color-accent-deep); }
+.match-value-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; user-select: text; }
+.match-value-text[data-expanded="false"] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+.match-expand { margin-top: 5px; }
 .match-cover { display: block; border-radius: 4px; border: 1px solid var(--color-border); }
 .match-warn { margin: 0; padding: 6px 10px; border-radius: 8px; color: var(--color-danger-text); background: var(--color-danger-soft); font-size: var(--text-caption); }
 .note-page-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
@@ -613,6 +629,3 @@ div.bubble-sources ol, .bubble-citations ol { margin: 4px 0 0; padding-left: 20p
 .rate-input:hover, .rate-input:focus { border-color: var(--color-border); background: var(--color-surface); }
 .rate-input[aria-invalid="true"] { border-color: var(--color-danger); }
 .rate-new .rate-input { width: 7ch; text-align: left; }
-
-/* Reading an answer aloud: the controls stay on a single fixed-height row in the bubble's action bar (#91). */
-.read-aloud { display: inline-flex; align-items: center; gap: 3px; flex-wrap: nowrap; height: 26px; flex-shrink: 0; }

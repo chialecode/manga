@@ -43,7 +43,6 @@ function ScrollButton(props: { label: string; streaming?: boolean; onPin?: () =>
 /** Where each conversation was scrolled to, kept while another one is shown (the other mode's, a settings round trip) and put back when it returns. */
 const scrollMemory = new Map<string, { top: number; atBottom: boolean }>();
 const NEAR_BOTTOM_PX = 8;
-export const resetScrollMemory = (): void => scrollMemory.clear();
 
 /**
  * Remembers where the conversation was scrolled to and puts it back when it is shown again. A conversation read from its newest message
@@ -234,7 +233,7 @@ function VirtualRows(props: ListProps) {
   // use-stick-to-bottom follows growth a frame later (its resize observer sits on an ancestor of the measured rows and waits a frame):
   // a list that was at the bottom is put back there before this commit is painted, so it never shows a frame off the bottom. That is
   // also after a row is measured taller than its estimate (the rows' total size changes, the items do not).
-  // Only an explicit upward move unpins; height changes from read-aloud, KaTeX, Mermaid, or <details> never unpin (fixes #91).
+  // Only an explicit upward move unpins; height changes from KaTeX, Mermaid, or <details> never unpin (fixes #91).
   const totalSize = virtualizer.getTotalSize();
   useLayoutEffect(() => {
     const node = scrollRef.current;

@@ -1,24 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { exportLibraryPackage, previewLibraryPackage } from "../../packages/app-core/src/domain/library-package.ts";
 import { startApp, tempProfile } from "../helpers/app.ts";
-import { DEFAULT_SHELL_PREFERENCE } from "@manga/contracts";
-import { readShell } from "../../packages/app-core/src/reading-service.ts";
 
 describe("package preview", () => {
-  it("keeps legacy reading preferences and persists a font change", async () => {
-    const { app, actor, grant } = await startApp();
-    try {
-      const legacy = JSON.parse(JSON.stringify(DEFAULT_SHELL_PREFERENCE));
-      delete legacy.reading.fontFamily;
-      legacy.reading.fontSizePx = 26;
-      app.store.sqlite.prepare("INSERT OR REPLACE INTO config(key, revision, value_json) VALUES ('shell.layout', 1, ?)").run(JSON.stringify(legacy));
-      expect(readShell(app.store).reading).toMatchObject({ fontFamily: "sans", fontSizePx: 26 });
-      const result = await app.call(actor, { commandId: "settings.setShell", idempotencyKey: "font-choice", input: { reading: { fontFamily: "serif" } } }, grant.handle);
-      expect(result.status).toBe("ok");
-      expect(readShell(app.store).reading).toMatchObject({ fontFamily: "serif", fontSizePx: 26 });
-    } finally { app.close(); }
-  });
-
   it("previews a package with reading progress and identifies the exact conflict", async () => {
     const { app, actor, grant } = await startApp();
     try {

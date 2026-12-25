@@ -18,7 +18,6 @@ import type { Elsewhere } from "../elsewhere.ts";
 import { useServices } from "../services.tsx";
 import { useTabEnv, type TabEnv } from "../tab-env.tsx";
 import { useWorkspaceValue } from "../context.tsx";
-import { speechAvailable } from "../agent.tsx";
 
 type Locator = { kind?: string; pageId?: string; region?: unknown; startMs?: number; endMs?: number; partId?: string; range?: { start: number; end: number } };
 type Launched = {
@@ -133,13 +132,6 @@ function NovelBody({ env }: { env: TabEnv }) {
         onBookmark={() => void novel.addBookmark()}
         onRemoveBookmark={(bookmarkId) => void novel.removeBookmark(bookmarkId)}
         onOpenBookmark={(bookmark) => void novel.openBookmark(bookmark as never)}
-        readAloud={{
-          available: speechAvailable((s.settings?.connections as Array<Record<string, unknown>> | undefined) ?? []),
-          costHint: s.recorder.settings.novelCostHint !== false,
-          voice: s.recorder.settings.speechVoice,
-          ...(s.recorder.settings.speechConnectionId ? { connectionId: s.recorder.settings.speechConnectionId } : {}),
-          onCostHintOff: () => void s.recorder.saveSettings({ novelCostHint: false }),
-        }}
       />
     </div>
   );

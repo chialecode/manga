@@ -167,13 +167,6 @@ export function sessionSurface(sessionId: string, contextId: string | null, labe
   return { contextId, scope: effectiveScope, sessionId, page: "agent", ...(label ? { label } : {}), draftKey: draftKeyOf(contextId, `session:${sessionId}`) };
 }
 
-/** Whether the surface is the same conversation as another: a change of surface that is not one keeps the pane's session and run. */
-export function sameSurface(a: AgentSurface | null, b: AgentSurface | null): boolean {
-  if (a === b) return true;
-  if (!a || !b) return false;
-  return a.draftKey === b.draftKey && a.contextId === b.contextId && scopeKey(a.scope) === scopeKey(b.scope);
-}
-
 /**
  * Contextual right-dock scope metadata derived for ANY focused tab, including full-screen `conversation` and `roughcut` tabs.
  * `contextId` preserves the active project workspace even when `scope` binds to a work/resource so target dialogs

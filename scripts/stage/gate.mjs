@@ -5,15 +5,16 @@ import { spawnSync } from "node:child_process";
 import { fingerprintKeysOf, loadGate, readJson, repoRoot as root, runDir, stageFingerprints } from "./lib.mjs";
 
 /**
- * node scripts/stage.mjs gate: the whole stage gate in one command, in the order that finds a failure soonest (quality gates 2):
- *
- *   dependency audit → verify (without its test run) → test → package → installer → bench → report → package until the consecutive passes are reached → report
- *
+ * The default gate covers dependency audit, verification, tests, packaged walks and their report.
+ * --full adds the isolated installer rehearsal and performance measurements required for release.
  * A step whose result in the run directory is passed and current for the inputs it depends on (gate.json fingerprintOf) is not run again, so after a
  * change to the bench's own code only the bench and the report run, and after a change to the tests only the tests. The first failure stops the gate.
- * The bench comes before the second and third package runs: it is the slowest step to fail, and a failure there would make them stale anyway.
  * What ran, what was kept and how long each step took go to gate-run.json in the run directory (not evidence; the report does not read it).
  */
+const args = process.argv.slice(2);
+if (args.length > 1 || (args.length && args[0] !== "--full")) throw new Error("usage: node scripts/stage.mjs gate [--full]");
+const full = args.includes("--full");
+const scope = full ? "full" : "standard";
 const config = loadGate();
 const evidence = runDir();
 const startedAt = new Date();
@@ -25,8 +26,8 @@ const record = (name, outcome, ms = 0) => {
   console.log(`[gate] ${name}: ${outcome}${ms ? ` (${Math.round(ms / 1000)} s)` : ""}`);
 };
 const finish = (status) => {
-  fs.writeFileSync(path.join(evidence, "gate-run.json"), `${JSON.stringify({ status, at: startedAt.toISOString(), seconds: Math.round((Date.now() - startedAt.getTime()) / 1000), steps }, null, 2)}\n`);
-  console.log(JSON.stringify({ status, check: "stage-gate", steps: steps.map((step) => `${step.name}:${step.outcome}`) }));
+  fs.writeFileSync(path.join(evidence, "gate-run.json"), `${JSON.stringify({ status, scope, at: startedAt.toISOString(), seconds: Math.round((Date.now() - startedAt.getTime()) / 1000), steps }, null, 2)}\n`);
+  console.log(JSON.stringify({ status, check: "stage-gate", scope, steps: steps.map((step) => `${step.name}:${step.outcome}`) }));
   process.exit(status === "passed" ? 0 : 1);
 };
 /** Whether every named result is passed and was made from the inputs it depends on, as they are now. */
@@ -74,9 +75,9 @@ run("dependency audit", ["scripts/deps.mjs", "--audit"]);
 run("verify", ["scripts/verify.mjs", "--skip-tests"]);
 run("test", ["scripts/stage.mjs", "test"], { results: ["cases.json", "test-run.json"] });
 run("package", ["scripts/stage.mjs", "package"], { results: ["package.json", "scenarios.json"] });
-run("installer", ["scripts/stage.mjs", "installer"], { results: ["installer.json"] });
-run("bench", ["scripts/stage.mjs", "bench"], { results: ["bench.json"] });
-{
+if (full) {
+  run("installer", ["scripts/stage.mjs", "installer"], { results: ["installer.json"] });
+  run("bench", ["scripts/stage.mjs", "bench"], { results: ["bench.json"] });
   // Where the bench's time went (bench.json records.sectionSeconds), slowest first: the next place to make the gate faster.
   const sections = readJson(evidence, "bench.json")?.records?.sectionSeconds;
   const last = steps.at(-1);
@@ -100,5 +101,5 @@ if (realPlacesNow.length) {
   record("real places", `written by a step: ${realPlacesNow.join("; ")}`);
   finish("failed");
 }
-run("report", ["scripts/stage.mjs", "report"]);
+run("report", ["scripts/stage.mjs", "report", ...(full ? [] : ["--standard"])]);
 finish("passed");

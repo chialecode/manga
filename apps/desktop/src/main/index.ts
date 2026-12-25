@@ -326,6 +326,7 @@ async function bootService(): Promise<void> {
     ...(smoke && process.env.MANGA_SMOKE_BT_LOOPBACK === "1" ? { acquisition: { network: { dht: false, lsd: false, natUpnp: false, natPmp: false } } } : {}),
     ...(cliHoldWriteMs > 0 ? { holdWriteMs: cliHoldWriteMs } : {}),
     update: {
+      ...(smoke && process.env.MANGA_UPDATE_FEED_URL ? { feedUrl: process.env.MANGA_UPDATE_FEED_URL, allowLoopbackHttp: true } : {}),
       installDirectory: app.isPackaged ? path.dirname(process.execPath) : undefined,
       onInstallFailed: () => {
         saved = false;
@@ -377,6 +378,7 @@ async function bootService(): Promise<void> {
       appUpdateConfigPath: path.join(process.resourcesPath, "app-update.yml"),
       userDataPath: layout.partitions.runtime,
       baseCachePath: layout.partitions.cache,
+      ...(smoke && process.env.MANGA_UPDATE_FEED_URL ? { feedUrl: process.env.MANGA_UPDATE_FEED_URL, allowLoopbackHttp: true } : {}),
       installDirectory: app.isPackaged ? path.dirname(process.execPath) : undefined,
       isPackaged: app.isPackaged,
       runtime: true,
@@ -553,7 +555,6 @@ if (!quitForUpdateFlag) void app.whenReady().then(async () => {
     },
   });
 
-  window.webContents.on("did-start-navigation", () => { ipc.abortAllSpeech(); });
   window.on("closed", () => {
     ipc.dispose();
     destroyWindowTray();

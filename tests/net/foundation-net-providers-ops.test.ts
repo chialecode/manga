@@ -6,7 +6,6 @@ import { recordsList } from "../../packages/app-core/src/ops/records.ts";
 import { REDACTED_PATH, REDACTED_SECRET, redactDeep, redactText, SECRET_KEY } from "../../packages/app-core/src/ops/redact.ts";
 import { sessionStream } from "../../packages/app-core/src/ops/stream.ts";
 import { usageQuery } from "../../packages/app-core/src/ops/usage.ts";
-import { splitForSpeech } from "../../packages/app-core/src/providers/speech.ts";
 import { recordServiceUse } from "../../packages/app-core/src/providers/usage.ts";
 import { startApp } from "../helpers/app.ts";
 import { call, deepseekApp } from "../helpers/provider-fixture.ts";
@@ -62,19 +61,7 @@ describe("net/address & NetworkBroker security (F-17, F-30)", () => {
   });
 });
 
-describe("providers: speech & web-search & usage (F-15, F-29)", () => {
-  it("splits long speech text in linear time and handles limit=1 safely", () => {
-    const huge = "这是一句非常长的话".repeat(10_000);
-    const t0 = performance.now();
-    const parts = splitForSpeech(huge, 10_000);
-    expect(performance.now() - t0).toBeLessThan(1000);
-    expect(parts.length).toBeGreaterThan(10);
-    expect(parts.every((p) => p.length > 0)).toBe(true);
-
-    const tiny = splitForSpeech("汉字a", 1);
-    expect(tiny).toEqual(["汉", "字", "a"]);
-  });
-
+describe("providers: web-search & usage (F-15, F-29)", () => {
   it("maps mid-flight plugin disable on web.search to PROVIDER_UNAVAILABLE and estimates cost for partially billed error rows", async () => {
     const rig = await deepseekApp({ mock: { delayMs: 250 } });
     closers.push(rig.close);
@@ -90,18 +77,17 @@ describe("providers: speech & web-search & usage (F-15, F-29)", () => {
 
     // Re-enable plugin to verify recordServiceUse computes cost_usd when quantity > 0 even if status === "error".
     await call(rig.ctx, "plugin.enable", { pluginId: "demo.provider" });
-    const speechConn = rig.ctx.app.speech.connection()!;
     recordServiceUse(rig.ctx.app, {
-      connectionId: speechConn.id,
-      service: "speech",
-      task: "read-aloud",
-      unit: "char",
+      connectionId: rig.connection("search")!,
+      service: "search",
+      task: "research",
+      unit: "search",
       quantity: 1000,
       status: "error",
       errorCode: "CANCELLED",
     });
     const row = rig.ctx.app.store.sqlite
-      .prepare("SELECT cost_usd, quantity, status FROM service_usage WHERE service = 'speech' ORDER BY rowid DESC LIMIT 1")
+      .prepare("SELECT cost_usd, quantity, status FROM service_usage WHERE service = 'search' ORDER BY rowid DESC LIMIT 1")
       .get() as { cost_usd: number | null; quantity: number; status: string };
     expect(row.status).toBe("error");
     expect(row.quantity).toBe(1000);

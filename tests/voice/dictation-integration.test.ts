@@ -563,11 +563,6 @@ describe("voice dictation end-to-end integration", () => {
     expect((autoFailedStart.error?.details as { reason?: string } | undefined)?.reason).toBe("model_load_failed");
     expect(whisperRequests).toBe(whisperBefore);
     expect(chatAudioServer.requestCount()).toBe(chatBefore);
-
-    // Shortcut conflict guard: binding recording holdKey to AltRight conflicts with global.dictationHold ("RightAlt")
-    const conflictRes = await call("settings.setRecording", { holdKey: "AltRight" });
-    expect(conflictRes.status).toBe("error");
-    expect(conflictRes.error?.code).toBe("VALIDATION_ERROR");
   });
 
   // Installs a model archive through Windows' own tar.exe (bsdtar); GNU tar on the Linux CI lists entries in another format.

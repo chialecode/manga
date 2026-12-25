@@ -23,7 +23,6 @@ vi.mock("electron", () => ({
 import { parsePickRequest, revealResolvedPath } from "../../apps/desktop/src/main/ipc-handlers.ts";
 import { beginLaunch, guardPaths, prepareRollback, type RollbackPlan } from "../../apps/desktop/src/main/launch-guard.ts";
 import { createNetFetch, type NetLike } from "../../apps/desktop/src/main/net-fetch.ts";
-import { createWindowTray, type TrayLike, type TrayWindowLike } from "../../apps/desktop/src/main/tray.ts";
 import { createOpenTracker, createSecondInstanceQueue } from "../../apps/desktop/src/main/light/open-queue.ts";
 import { pruneStaleUpdateHelperFiles } from "../../apps/desktop/src/main/detached-installer.ts";
 import { runInstallLocal } from "../../scripts/stage/install-local.mjs";
@@ -212,71 +211,6 @@ describe("net-fetch stream safety and header filtering", () => {
       res.emit("end");
       res.emit("error", new Error("late-error"));
     }).not.toThrow();
-  });
-});
-
-describe("tray restoration on aborted quit", () => {
-  it("ensureActive recreates tray after menu quit when quit is aborted, and stops after dispose", () => {
-    let created = 0;
-    let destroyed = 0;
-    let quitClick: (() => void) | undefined;
-    const win: TrayWindowLike = Object.assign(new EventEmitter(), {
-      isDestroyed: () => false,
-      isVisible: () => true,
-      isMinimized: () => false,
-      isFocused: () => true,
-      show: vi.fn(),
-      showInactive: vi.fn(),
-      hide: vi.fn(),
-      restore: vi.fn(),
-      focus: vi.fn(),
-      blur: vi.fn(),
-      setSkipTaskbar: vi.fn(),
-    });
-    const tray = createWindowTray({
-      window: win,
-      channel: "release",
-      packaged: true,
-      resourcesPath: "resources",
-      platform: "win32",
-      existsSync: () => true,
-      createTray: () => {
-        created += 1;
-        let isDestroyed = false;
-        const instance: TrayLike = {
-          setToolTip: vi.fn(),
-          setContextMenu: vi.fn(),
-          on: vi.fn(),
-          destroy: () => { isDestroyed = true; destroyed += 1; },
-          isDestroyed: () => isDestroyed,
-        };
-        return instance;
-      },
-      buildMenu: (template) => {
-        const quitItem = template.find((item) => typeof item.click === "function" && item.label?.includes("退出"));
-        quitClick = quitItem?.click as (() => void) | undefined;
-        return null;
-      },
-      onQuit: vi.fn(),
-    });
-
-    expect(tray.isActive()).toBe(true);
-    expect(created).toBe(1);
-    expect(quitClick).toBeTypeOf("function");
-    quitClick!();
-    expect(tray.isActive()).toBe(false);
-    expect(destroyed).toBe(1);
-
-    // Quit aborted (e.g. install-on-quit failed): ensureActive restores the tray icon.
-    expect(tray.ensureActive()).toBe(true);
-    expect(tray.isActive()).toBe(true);
-    expect(created).toBe(2);
-
-    // Permanent disposal prevents recreation.
-    tray.dispose();
-    expect(tray.isActive()).toBe(false);
-    expect(tray.ensureActive()).toBe(false);
-    expect(created).toBe(2);
   });
 });
 

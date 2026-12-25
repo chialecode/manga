@@ -33,4 +33,4 @@ Feature `semantic`；Facet `service`/`ui`；硬依赖 `manga.library`。向量�
 
 ## 5. 验证与未决
 
-自动：`tests/semantic/chunk.test.ts`、`semantic.test.ts`（`vec0` 与 JavaScript 两条路径各一套同样的用例）、`tests/shell/semantic-ui.test.tsx`（AT-31）。基准（服务层，1 万个片）：`semanticSearchP95Ms` 与 `semanticFallbackP95Ms`，见[实现现状](../delivery/status.md)。限制：只支持 OpenAI 兼容的 Embedding 服务；不索引文稿与网页全文；没有混合排序（全文与向量的合并排序）；跨语言检索的质量取决于所选模型，未实测。
+自动：`tests/semantic/chunk.test.ts`、`semantic.test.ts`（`vec0` 与 JavaScript 两条路径各一套同样的用例）。基准（服务层，1 万个片）：`semanticSearchP95Ms` 与 `semanticFallbackP95Ms`，见[实现现状](../delivery/status.md)。限制：只支持 OpenAI 兼容的 Embedding 服务；不索引文稿与网页全文；没有混合排序（全文与向量的合并排序）；跨语言检索的质量取决于所选模型，未实测。

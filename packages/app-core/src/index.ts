@@ -1,6 +1,5 @@
 export { MangaProductApp, type ProductAppOptions } from "./product-app.ts";
 export { createAgentStreamCoalescer, type AgentStreamCoalescer, type LiveRunExtras } from "./ops/live-extras.ts";
-export type { SpeechStreamSession } from "./providers/speech.ts";
 export { AGENT_COMMANDS, AGENT_OPT_IN_COMMANDS, NOTE_CONTENT_COMMANDS, OWNER_COMMANDS } from "./commands/access.ts";
 export { PORTABLE_MARKER_FILE, detectPortableRoot, resolveLaunchLayout, persistPointer, defaultPointerPath, channelFolderName, type LaunchRequest } from "./locations.ts";
 export {
@@ -53,7 +52,7 @@ export { loadVecExtension } from "./semantic/service.ts";
 export { WorkFolders, safeName, type WorkFile, type WorkFolder, type WorkFileKind } from "./work-folders.ts";
 export { ScreenshotService, embedPngText, readPngText, pngSize, type ScreenshotView } from "./screenshots.ts";
 export { VideoClipService } from "./video-clips.ts";
-export { DandanClient, DANDAN_API_ORIGIN, type DandanClientOptions } from "./danmaku/client.ts";
+export { DandanClient, type DandanClientOptions } from "./danmaku/client.ts";
 export { dandanSignature, dandanHeaders, type DandanCredentials } from "./danmaku/sign.ts";
 export { DanmakuService, cacheTtlMs, CACHE_TTL, REFRESH_MIN_MS } from "./danmaku/service.ts";
 export { parseComments, sourceOf } from "./danmaku/parse.ts";
@@ -104,7 +103,6 @@ export {
   type VerifyReleaseInstallerResult,
 } from "./update/signature.ts";
 export {
-  DEFAULT_GITHUB_FEED_URL,
   DEFAULT_UPDATE_INITIAL_DELAY_MS,
   DEFAULT_UPDATE_INTERVAL_MS,
   UpdateService,

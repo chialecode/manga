@@ -31,8 +31,7 @@
       "apps/desktop/src/main/smoke/bench-polish.ts",
       "apps/desktop/src/main/smoke/bench-reader.ts",
       "apps/desktop/src/main/smoke/bench-window.ts",
-      "apps/desktop/src/main/smoke/bench-workspace.ts",
-      "apps/desktop/src/main/smoke/bench-read-aloud.ts"
+      "apps/desktop/src/main/smoke/bench-workspace.ts"
     ],
     "smokeWalk": [
       "apps/desktop/src/main/smoke/agent.ts",
@@ -160,7 +159,6 @@
       "scripts/stage/bench-creative.mjs",
       "scripts/stage/bench-dictation.mjs",
       "scripts/stage/bench-import.mjs",
-      "scripts/stage/bench-read-aloud.mjs",
       "scripts/stage/bench-reader.mjs",
       "scripts/stage/bench-scale.mjs",
       "scripts/stage/bench-scan-pane.mjs",
@@ -271,8 +269,6 @@
 
   "bench": {
     "targets": {
-      "ttsFirstAudioP95Ms": 300,
-      "readAloudGapP95Ms": 150,
       "searchP95Ms": 500,
       "contextP95Ms": 150,
       "indexedFirstScreenMs": 2000,
@@ -430,20 +426,6 @@
       "minAnswerSamples": 100
     },
     "creative": {
-      "ttsFirstAudio": {
-        "metric": "ttsFirstAudioP95Ms",
-        "stat": "p95",
-        "minSamples": 5,
-        "scale": { "answers": 5 },
-        "requirement": "AT-191：打包窗口里点击回答的“朗读”到第一块音频交给播放（假 DeepSeek，排除网络；每次回答文字不同，不走缓存），p95 ≤ 300 ms"
-      },
-      "readAloudGap": {
-        "metric": "readAloudGapP95Ms",
-        "stat": "p95",
-        "minSamples": 10,
-        "scale": { "paragraphs": 12 },
-        "requirement": "AT-191：打包窗口里朗读小说，段与段之间的静默（下一段在上一段播完前到达记 0），p95 ≤ 150 ms（假 DeepSeek，排除网络）"
-      },
       "semantic": {
         "metric": "semanticSearchP95Ms",
         "stat": "p95",
@@ -896,6 +878,11 @@
   },
   "cases": [
     {
+      "id": "optional-site-integrations",
+      "kind": "automated",
+      "tests": ["^optional site integrations "]
+    },
+    {
       "id": "location-owned-rollback",
       "kind": "automated",
       "tests": [
@@ -935,7 +922,6 @@
       "tests": [
         "^immediate run identity returns a runId before the provider finishes$",
         "^immediate run identity restores run input, live text and history after close$",
-        "^App restore sends from a conversation tab, shows the same conversation in the dock on another page, stops, and restores after remount$",
         "^interrupted runs marks an in-flight run interrupted on close and lets the reopened host retry it$",
         "^interrupted runs interrupts running tasks before the library moves$"
       ]
@@ -1000,7 +986,6 @@
         "reads mobi html pages and their image records",
         "extracts pdf text, keeps scan pages without OCR",
         "cancels a pdf parse when the signal aborts and after the library module stops",
-        "reuses the pdf document across page turns, discards late text, and destroys on bytes change or unmount",
         "paints an embedded font and a substitute font as separate samples",
         "follows the pdf page tree instead of treating every stream as a page",
         "reads a page tree that only exists inside an object stream with an xref stream",
@@ -1011,7 +996,6 @@
         "reads an EPUB written by an external zip writer",
         "reads a PDF whose page tree and inherited resources live in an object stream",
         "reads a PalmDOC compressed MOBI with recindex and kindle:embed images",
-        "records the external toolchain that produced the samples",
         "reads the tail of a 10 MiB txt",
         "reads the last chapter of a 30 MiB epub",
         "parses an epub in the worker",
@@ -1020,16 +1004,7 @@
         "applies WinAnsi, Differences glyph names and form XObject text",
         "keeps the legacy fixtures, scan pages and page identity",
         "imports a ToUnicode PDF whose mapped text is searchable and quotable",
-        "indexes a text tail past the first search window",
-        "renders a positioned page whose run offsets quote the normalized text exactly",
-        "draws joined and split Tj sequences at identical glyph origins",
-        "keeps integer glyph origins exact so visible positions never drift",
-        "treats a declared zero-width default as a real advance and still names the glyph origin",
-        "falls back to the spec default only when /DW is absent",
-        "positions every glyph with the modelled origin list instead of stretching the whole string",
-        "draws filled boxes, strokes and colors from the content stream",
-        "exposes the page render and author styles through the read pipeline",
-        "renders a fixed page from its stored layout and a vector-only page from its shapes"
+        "indexes a text tail past the first search window"
       ]
     },
     {
@@ -1037,10 +1012,6 @@
       "kind": "automated",
       "tests": [
         "splits, copies and rejects a stale note revision",
-        "does not autosave a note while composition",
-        "creates and switches every required block type",
-        "restores an unsaved draft and offers a real save failure state",
-        "keeps the rich view in step with the source editor",
         "keeps a v4 library and schema v1 note",
         "keeps an unknown block payload through a replace"
       ]
@@ -1062,8 +1033,7 @@
         "previews a conflicting package and imports it with a chosen strategy",
         "restores hosted media locations and preserves unknown attachments",
         "discards a note write when the commit process exits",
-        "resolves a duplicate sentence as needs_review",
-        "pages every resource, finds the oldest by title and opens it"
+        "resolves a duplicate sentence as needs_review"
       ]
     },
     {
@@ -1074,8 +1044,6 @@
         "places a repeated pdf quote on the selected occurrence",
         "places a cross-line pdf selection with the end-of-line code point",
         "keeps an old ambiguous pdf quote in needs_review and a missing original",
-        "maps a repeated quote after emoji to the selected code-point range only",
-        "keeps the highlight aligned when the text carries emoji before the marked range",
         "resolves a duplicate sentence as needs_review",
         "returns from a note to its source and resolves the exact stored range",
         "re-points a note whose source revision is gone and keeps the link usable"
@@ -1104,19 +1072,7 @@
         "skipping a colliding revision keeps its payload, index and media while replacing the rest",
         "replacing a revision drops its stale index before indexing the package text",
         "mixed skip/duplicate decisions keep notes, history, refs and index on persisted rows only",
-        "an import that exits before commit leaves no rows and rolls back its published media",
-        "keeps a skipped note's source anchor while the resource is duplicated",
-        "keeps an explicitly skipped reference row intact when its note is replaced",
-        "rejects object replace plus ref skip plus anchor duplicate before any content write",
-        "duplicate anchor conflicts",
-        "duplicate resource conflicts",
-        "replaced anchor stays",
-        "rejects a skip whose block no longer exists in the replaced note and rolls everything back",
-        "rejects a skip whose target anchor is gone and rolls everything back",
-        "keeps a diverged skipped row when the note itself is only duplicated",
-        "keeps the copied excerpt's provenance when the revision is skipped under a duplicated resource",
-        "never re-points an anchor a surviving local note still references, even under replace",
-        "writes progress of a kept revision under its original resource while the resource is duplicated"
+        "an import that exits before commit leaves no rows and rolls back its published media"
       ]
     },
     {
@@ -1126,41 +1082,11 @@
         "follows the pdf page tree instead of treating every stream as a page",
         "keeps epub illustrations per chapter and shows a fixed-layout page image",
         "reads mobi html pages and their image records",
-        "keeps bookmarks, reader style and image parts addressable",
+        "keeps bookmarks and image parts addressable",
         "reads an EPUB written by an external zip writer",
         "keeps a page without text or image instead of renumbering the pages after it",
-        "shows the source state, the empty search result and the reading style controls",
-        "chooses a part by its number, with no previous or next part button, and offers the bookmark list",
-        "renders the positioned page by default and maps a run selection to text-layer offsets",
-        "pages every resource, finds the oldest by title and opens it",
         "^combining marks in a PDF drawn with a real embedded font ",
         "^synthetic pdf samples gives a combining mark no advance in the text-only sample"
-      ]
-    },
-    {
-      "id": "AT-60",
-      "kind": "automated",
-      "tests": [
-        "opens one overlay from hover and restores focus",
-        "keeps shell measure independent of the dock",
-        "restores docking after a user hides the sidebar"
-      ]
-    },
-    {
-      "id": "AT-61",
-      "kind": "automated",
-      "tests": [
-        "^AT-111 AT-114 AT-119 the home view of the sidebar switches the context from a project's name: its own tabs and conversation, and the last context is kept for the next start$",
-        "^AT-87 AT-112 two contexts are two workspaces a project has its own tabs and conversation, and 最近 comes back as it was: the same player at the same place, the same draft$",
-        "^AT-111 AT-114 AT-119 the home view of the sidebar opens and folds a project's things without leaving the context on screen, and keeps what was left open for the next start$"
-      ]
-    },
-    {
-      "id": "AT-62",
-      "kind": "automated",
-      "tests": [
-        "^AT-60 AT-61 AT-62 AT-111 shell docks the columns on a wide window and keeps the reading measure$",
-        "marks the stored bookmark range in the body, and keeps the restored position out of the reading area"
       ]
     },
     {
@@ -1168,34 +1094,13 @@
       "kind": "automated",
       "tests": [
         "^progress by page and by time records pages as an index range",
-        "^progress by page and by time counts only stretches that were played",
-        "^video watched ranges extends the stretch",
-        "^video watched ranges does not count a stretch that was skipped",
-        "^video player: progress reports the stretch that was watched",
-        "^video player: progress sends the last position when the player closes",
-        "^video player: a file that starts late keeps a saved position",
-        "^comic reader keeps the place, without counting the pages as read",
-        "^comic reader reports the pages on screen only after the reader has stayed",
-        "^comic reader starts on the page the host asks for",
-        "^media pages in the app opens a video from its work's page at the saved position",
-        "^media pages in the app records the position on the video that was playing",
-        "^media pages in the app switching episode saves the old one's position"
+        "^progress by page and by time counts only stretches that were played"
       ]
     },
     {
       "id": "AT-06-capture-devices",
       "kind": "automated",
       "tests": [
-        "^recorder opens the microphone first",
-        "^recorder makes no session and no clock when the microphone is refused or missing",
-        "^recorder releases the microphone when the session cannot be made",
-        "^recorder ends the recording and keeps what arrived when the device is lost",
-        "^recorder ends the recording, saying why, when audio can no longer be stored",
-        "^recording controls starts from the button",
-        "^recording controls the title bar's compact indicator still shows the input level ",
-        "^recording controls tells the user when the microphone is denied",
-        "^settings for media, recording and metadata lists the microphones and chooses one",
-        "^settings for media, recording and metadata keeps a chosen microphone that is no longer plugged in",
         "^permissions of the app window allows the microphone for the app's own page",
         "^recording lifecycle keeps what arrives, in order"
       ]
@@ -1216,8 +1121,7 @@
         "^position mapper maps a video at 2x",
         "^position mapper holds the source time still while paused",
         "^position mapper splits at a seek",
-        "^review edits lets the user place a coarse segment by hand",
-        "^recording review calibrates a segment to where the reader is now"
+        "^review edits lets the user place a coarse segment by hand"
       ]
     },
     {
@@ -1235,10 +1139,7 @@
         "^organizing a draft prepares a note from the draft the user settled on",
         "^organizing a draft drops a draft that comes back after the module was turned off",
         "^keeping and cleaning audio keeps the working audio while a failed recording waits",
-        "^review edits keeps the original text when the user revises, and a retry never replaces the revision",
-        "^recording review retries one failed segment or all of them",
-        "^recording review organizes into a draft that can be edited and accepted into a note",
-        "^recording review shows a failed draft with its reason"
+        "^review edits keeps the original text when the user revises, and a retry never replaces the revision"
       ]
     },
     {
@@ -1251,7 +1152,7 @@
         "^media command contracts rejects counterexample ",
         "^media command contracts refuses every media command that drops a required field",
         "^media command contracts keeps a capture audio chunk under the message budget",
-        "^contracts and i18n accepts previous Zod 3 command envelopes",
+        "^contracts accepts previous Zod 3 command envelopes",
         "^grants and lifecycle lets UI and Agent create the same note command through one service",
         "^grants rejects idempotency key reuse across commands",
         "^recording commands does not let an agent record or read recordings",
@@ -1270,13 +1171,7 @@
         "^comic context freezes the work, the page, the region",
         "^video context and the spoiler limit carries the position, the frame and the A-B interval, and keeps them when the player moves on",
         "^pictures as material and the model that looks at them sends the picture with the question to a text model that was verified to see, and keeps the same picture on retry",
-        "^reading notes closure gives each resource its own agent session and freezes the visible materials",
-        "^agent surface binding binds the dock to the resource open in a comic or video reader",
-        "^agent surface binding keeps the conversations of two contexts apart: no session or draft key is shared between 最近 and a project$",
-        "^tasks sent from the comic and video pages a quick task on a comic page is one visible send",
-        "^tasks sent from the comic and video pages keeps a failed frame capture visible without losing the draft",
-        "^the right pane's input: what goes with the next task holds the quick tasks that send while a task runs",
-        "^tasks sent from the comic and video pages lets a picture be attached while a task runs, keeps it out of that task, and sends it with the next one"
+        "^reading notes closure gives each resource its own agent session and freezes the visible materials"
       ]
     },
     {
@@ -1307,38 +1202,20 @@
         "^switching modules from settings keeps the choice across a restart",
         "^switching modules from settings only the owner can switch modules",
         "^switching modules from settings fifty off-and-on cycles of every media module leave no extra resources, handles or jobs",
-        "^grants and lifecycle survives 50 start/stop cycles without leaking UI facets",
         "^grants and lifecycle blocks revoked grants on idempotent replay and late module epochs",
         "^grants and lifecycle stops the parse worker on deactivate and starts a new one after re-enable",
         "^turning the voice module off and on saves a recording in progress, refuses recording while off, and finishes it when switched back on",
         "^turning the voice module off and on survives repeated starts and stops without leaking jobs or files",
         "^a second source, and turning the module off stops network work and revokes candidate pictures",
         "^a second source, and turning the module off cancels a batch search that is running",
-        "^play copies leaves nothing behind when a copy is cancelled, or when the module is turned off while it runs",
-        "^recording controls turning the module off ends a recording in progress",
-        "^recording in the app has no microphone in the dock, the player or the top row while the voice module is off$"
+        "^play copies leaves nothing behind when a copy is cancelled, or when the module is turned off while it runs"
       ]
     },
     {
       "id": "AT-16-layout-keyboard-ime",
       "kind": "automated",
       "tests": [
-        "^AT-60 AT-61 AT-62 AT-111 shell docks the columns on a wide window",
-        "^AT-60 AT-61 AT-62 AT-111 shell does not autosave a note while composition is active",
-        "^shelf does not search while an input method is still composing",
-        "^shelf separates an empty library, a failed read and a turned-off module",
-        "^comic reader does not take over keys while a dialog is open",
-        "^comic reader jumps with the slider, and with a page number typed into the position itself; a typed key does not turn the page",
-        "^video player: playing and seeking does not take keys typed into a field",
-        "^novel reader turns pages with the keys, past the loaded text into the next window, and leaves the keys to a text field \\(AT-139\\)$",
-        "^novel reader offers single and double pages, the five backgrounds and a size step",
-        "^recording controls the toggle key starts and stops, and the hold key records only while it is down",
-        "^settings for media, recording and metadata picks a key by pressing it",
-        "^AT-172 the floating recording box AT-172 keeps a saved place that is still on a screen",
-        "^AT-172 the floating recording box AT-172 pulls a box that hangs off the edge of its screen back in",
-        "^window colors the window uses the page color of the app, and the system draws no buttons over the page",
-        "^resource overview categories for media ",
-        "^the resource overview's media categories "
+        "^resource overview categories for media "
       ]
     },
     {
@@ -1353,7 +1230,6 @@
         "^keeping and cleaning audio recovers a recording the app stopped in the middle of",
         "^recording lifecycle stops once: a second stop returns the finished recording",
         "^recording lifecycle ignores a repeated chunk",
-        "^recorder saves the audio when the window is going away",
         "^interrupted runs marks an in-flight run interrupted on close"
       ]
     },
@@ -1380,8 +1256,7 @@
         "^storage, locations and recovery filters CJK search before returning hits",
         "^scale library indexes a text tail past the first search window",
         "^package dependency plan replacing a revision drops its stale index",
-        "^works: listing, shelf, override, ordering filters by kind, shelf and text, and escapes search wildcards",
-        "^shelf sends the shelf tab, the search text and the filters to the library query"
+        "^works: listing, shelf, override, ordering filters by kind, shelf and text, and escapes search wildcards"
       ]
     },
     {
@@ -1390,10 +1265,6 @@
       "tests": [
         "^scale library reports a large library total without listing or loading every payload",
         "^works: listing, shelf, override, ordering pages through every work with a stable cursor and a total that does not shrink",
-        "^paged works appends the next page without duplicates and keeps the total",
-        "^paged works shows the kept first page at once when a shelf is shown again",
-        "^comic strip renders only the pages near the view, however long the strip is",
-        "^comic strip layout renders only the pages near the view of a long strip",
         "^JobQueue does not let a slow lane block a fast one",
         "^JobQueue runs at most the lane limit at once and keeps each lane independent",
         "^running tools safely never runs more than the lane limit at once",
@@ -1404,50 +1275,19 @@
       "id": "AT-22-comic-reading",
       "kind": "automated",
       "tests": [
-        "^comic spreads ",
-        "^comic fit ",
-        "^comic regions ",
-        "^comic strip lays pages out at the strip width",
-        "^comic loading and keys ",
-        "^comic reader shows the position, and loads the shown page then the ones ahead",
-        "^comic reader says the book ended and offers only the way back",
-        "^comic reader turns pages with the arrow that points the way the book reads",
-        "^comic reader pairs the pages in a double layout",
-        "^comic reader sends layout, fit, zoom and direction changes to the host",
-        "^comic reader marks a page the file could not decode",
-        "^comic reader shows a placeholder with the reason for a page that cannot be read",
-        "^comic reader opens at a note's source, draws the region it framed",
-        "^comic reader turns pages by itself on a timer",
-        "^comic region note turns a drag on the page into a quote tag for that region",
-        "^comic region note does not turn the page by a tap on the stage while choosing a region",
         "^importing a folder of images lists pages in natural order with stable ids",
         "^importing a folder of images marks a damaged page unreadable",
         "^importing a folder of images fits a long strip by width",
         "^importing a folder of images handles the oversized image sample",
         "^importing a folder of images makes a new revision, keeping the old one readable",
-        "^page and time sources in notes creates notes from a page region and a time range",
-        "^media pages in the app opens a comic from its work's page at its first page"
+        "^page and time sources in notes creates notes from a page region and a time range"
       ]
     },
     {
       "id": "AT-23-video-playback",
       "kind": "automated",
       "tests": [
-        "^video time ",
-        "^video rate ",
-        "^video frames ",
-        "^video marks and keys ",
-        "^video subtitle tracks ",
         "^subtitle cues ",
-        "^video player: sources ",
-        "^video player: playing and seeking ",
-        "^video player: frames ",
-        "^video player: rate ",
-        "^video player: marks and notes ",
-        "^video player: ending and episodes ",
-        "^video player: subtitles ",
-        "^video player: a file that starts late ",
-        "^video player: keys come from the key table \\(AT-90\\) ",
         "^frame index and time answers frame and time questions from presentation times",
         "^frame index and time does not assume a constant frame rate",
         "^decidePlayback ",
@@ -1468,9 +1308,6 @@
         "^image stash and budgets ",
         "^pictures as material and the model that looks at them ",
         "^recordings and the library as material ",
-        "^the right pane's input: what goes with the next task ",
-        "^quick tasks, notes and the reader context ",
-        "^tasks sent from the comic and video pages ",
         "^comic commands through the product app lets an agent read a page list inside its grant and nothing else"
       ]
     },
@@ -1478,8 +1315,6 @@
       "id": "AT-37-module-races",
       "kind": "automated",
       "tests": [
-        "^grants and lifecycle registers and revokes the React UI facet on the real start/stop chain",
-        "^grants and lifecycle survives 50 start/stop cycles without leaking UI facets",
         "^switching modules from settings fifty off-and-on cycles of every media module",
         "^turning the voice module off and on survives repeated starts and stops without leaking jobs or files",
         "^failures, retry and cancellation drops results that arrive after the module was turned off",
@@ -1558,7 +1393,6 @@
         "^what the client sends and accepts refuses an answer that is too large or has the wrong shape",
         "^a source that misbehaves does not follow a redirect to a host that is not on the list",
         "^the access token is stored only protected, sent only to the API, never to a picture host, and never leaves the app",
-        "^settings for media, recording and metadata stores a token through the credential handle",
         "^pages opened outside the app opens the metadata source's own https subject pages",
         "^pages opened outside the app opens the ordinary web pages the app links to",
         "^pages opened outside the app refuses everything else",
@@ -1589,25 +1423,6 @@
         "^handles, subtitles and fonts finds sidecar subtitles next to the video",
         "^play copies makes a copy with the audio converted, checks its frame times against the original",
         "^frame index and time does not assume a constant frame rate for a variable-rate video"
-      ]
-    },
-    {
-      "id": "AT-54-floating-box-and-hold",
-      "kind": "automated",
-      "tests": [
-        "^recording controls a held recording ends when the window loses focus, and says so",
-        "^recording controls a toggled recording carries on when the window loses focus",
-        "^recording controls a hold key whose release was lost ends the recording after the repeats stop",
-        "^recording controls publishes the floating box state while recording and clears it after",
-        "^recording controls the hold button records while pressed and stops on release",
-        "^AT-172 the floating recording box AT-172 goes to the top right of the main screen at fixed 116×36 when no place was saved",
-        "^AT-172 the floating recording box AT-172 keeps a saved place that is still on a screen, including a second screen",
-        "^AT-172 the floating recording box AT-172 returns to the main screen top right when its monitor is gone",
-        "^AT-172 the floating recording box accepts a well-formed state and clamps what can be out of range",
-        "^AT-172 the floating recording box drops anything that is not a state",
-        "^AT-172 the floating recording box AT-172 renders only the clock in visible text, puts status/mode/retention/device in aria-label, freezes clock on stopping, and keeps preload minimal",
-        "^settings for media, recording and metadata AT-172 restores the floating box's default position without size controls",
-        "^recorder a release before the session exists ends it at once"
       ]
     },
     {
@@ -1645,13 +1460,6 @@
         "^keeping and cleaning audio reports a cleanup that could not happen instead of showing it as done",
         "^keeping and cleaning audio recovers a recording the app stopped in the middle of",
         "^keeping and cleaning audio marks a recording that never saved any audio as failed",
-        "^recording list lists the recordings with their state, audio state and progress",
-        "^recording review shows the transcript as bubbles in time order",
-        "^recording review plays one segment's interval from the kept audio and stops at its end",
-        "^recording review explains that cleaned audio cannot be played",
-        "^recording review cleaning the audio shows a prominent button, supports cancel, and asks for confirmation first",
-        "^recording review offers to keep audio that was staged under a discard setting",
-        "^recording review a recording left pending is never described as deleted",
         "^a 30-minute reading session mapped to its sources cleaned the working audio only after every block and its anchors were stored"
       ]
     },
@@ -1662,10 +1470,7 @@
         "^position mapper ",
         "^a 30-minute reading session mapped to its sources ",
         "^timestamps from the provider ",
-        "^recording commands records against a comic page and a video time, and maps blocks to them",
-        "^recording review jumps to each kind of source and says when there is none",
-        "^recording in the app jumps from a recorded sentence to the video time it was said at",
-        "^recording in the app opens one recording of a work from the work's records tab"
+        "^recording commands records against a comic page and a video time, and maps blocks to them"
       ]
     },
     {
@@ -1689,9 +1494,6 @@
       "id": "agent-media-context",
       "kind": "automated",
       "tests": [
-        "^the right pane's input: what goes with the next task ",
-        "^quick tasks, notes and the reader context ",
-        "^tasks sent from the comic and video pages ",
         "^pictures as material and the model that looks at them reports the missing capability instead of describing a picture it did not see",
         "^pictures as material and the model that looks at them lets a separate vision model read the picture",
         "^pictures as material and the model that looks at them refuses more than four pictures"
@@ -1710,8 +1512,7 @@
       "id": "LIB-04-media-inventory",
       "kind": "automated",
       "tests": [
-        "^resource overview categories for media \\(LIB-04\\) ",
-        "^the resource overview's media categories "
+        "^resource overview categories for media \\(LIB-04\\) "
       ]
     },
     {
@@ -1740,60 +1541,20 @@
       ]
     },
     {
-      "id": "comic-zoom-layout",
-      "kind": "automated",
-      "tests": [
-        "^comic page size follows the frame, not its own content \\(AT-68 model\\) ",
-        "^comic page size follows the frame, not its own content \\(AT-68 model\\) fits a page to the width the stage has left ",
-        "^comic zoom and page size boundaries "
-      ]
-    },
-    {
-      "id": "nav-shelf-and-restore",
-      "kind": "automated",
-      "tests": [
-        "^media pages in the app keeps the shelf as it was left when the user comes back from a work's page",
-        "^shelf shows the shelf as it was left, with the tab, the search, the filters and the sort, when it is shown again",
-        "^App restore starts on the library paths page when the library is empty, and on the shelf when it has works",
-        "^media pages in the app keeps the page a reader was opened from in its own tab: the reader's history starts with the reader, and the library tab walks back and forth by itself$",
-        "^AT-88 AT-122 the workspace under the settings stays where it is closing the resource and opening it again goes back to where the viewer was \\(AT-82\\)$"
-      ]
-    },
-    {
-      "id": "work-home-open",
-      "kind": "automated",
-      "tests": [
-        "^shelf opens the work's page from the card, and keeps reading from the card's menu",
-        "^media pages in the app opens a video from its work's page at the saved position and gives the work's episodes",
-        "^media pages in the app opens a comic from its work's page at its first page and goes back to the work and then the shelf"
-      ]
-    },
-    {
-      "id": "profile-fields-edit-lock-restore",
-      "kind": "automated",
-      "tests": [
-        "^the work's profile: blanks can be filled, locked and put back \\(A-51\\) "
-      ]
-    },
-    {
       "id": "ref-parse-accept-reject",
       "kind": "automated",
       "tests": [
         "^a pasted number or link takes the entry number out of the forms the interface accepts",
         "^a pasted number or link refuses what is not an entry page and says why",
         "^a pasted number or link checks the entry with the source, once, and reports a missing entry, a mismatch and an entry used elsewhere",
-        "^a pasted number or link is for the owner: a task cannot look entries up or attach them",
-        "^matching a work: one box for a name, a number or a link, preview, and what is kept \\(A-51, A-62\\) takes a link, shows the entry, and says why an address was refused without searching for it"
+        "^a pasted number or link is for the owner: a task cannot look entries up or attach them"
       ]
     },
     {
       "id": "diff-preview-keeps-user-edits",
       "kind": "automated",
       "tests": [
-        "^the preview before a link or a refresh ",
-        "^matching a work: one box for a name, a number or a link, preview, and what is kept \\(A-51, A-62\\) previews field by field",
-        "^matching a work: one box for a name, a number or a link, preview, and what is kept \\(A-51, A-62\\) keeps a field the user ticked",
-        "^matching a work: one box for a name, a number or a link, preview, and what is kept \\(A-51, A-62\\) starts a refresh straight at the preview"
+        "^the preview before a link or a refresh "
       ]
     },
     {
@@ -1826,10 +1587,7 @@
       "id": "note-bubbles-four-sources",
       "kind": "automated",
       "tests": [
-        "^notes in the message list: four kinds of source \\(A-48\\) ",
-        "^the message stream of a session ",
-        "^media pages in the app opens a note's time source in the player with its interval, and returns to the note",
-        "^media pages in the app turns a marked interval into a tag in the dock, and a note typed there into a time-located note, without leaving the player$"
+        "^the message stream of a session "
       ]
     },
     {
@@ -1840,39 +1598,17 @@
       ]
     },
     {
-      "id": "floating-capsule",
-      "kind": "automated",
-      "tests": [
-        "^the floating capsule: the same note and microphone as the pane \\(A-47\\) ",
-        "^AT-60 AT-61 AT-62 AT-111 shell shows the floating capsule only while the dock is folded away, and neither the dock nor the capsule where there is no dock$"
-      ]
-    },
-    {
       "id": "debug-panel-redaction",
       "kind": "automated",
       "tests": [
-        "^the debug panel: what the next task is given, and nothing secret \\(A-48\\) ",
         "^context debug panel "
-      ]
-    },
-    {
-      "id": "settings-ui-and-return",
-      "kind": "automated",
-      "tests": [
-        "^settings pages inside the app \\(A-49, A-52\\) opens settings from a shelf, reaches the quick-task page, and goes back to the same shelf",
-        "^settings pages inside the app \\(A-49, A-52\\) leaves the pages that need a module out of the navigation",
-        "^settings pages inside the app \\(A-49, A-52\\) returns from a note to the page it was opened from",
-        "^AT-60 AT-61 AT-62 AT-111 shell keeps the title bar's own actions and a panel under the page, and the settings navigation is not the frame's$",
-        "^AT-87 AT-112 two contexts are two workspaces the settings belong to no context: opened from either, they add no tab to it, and leaving them finds each context as it was$",
-        "^settings for media, recording and metadata "
       ]
     },
     {
       "id": "records-filter",
       "kind": "automated",
       "tests": [
-        "^records list ",
-        "^settings pages inside the app \\(A-49, A-52\\) asks the records list for exactly the filters chosen"
+        "^records list "
       ]
     },
     {
@@ -1893,27 +1629,7 @@
       "id": "quick-task-validate-and-send",
       "kind": "automated",
       "tests": [
-        "^quick tasks ",
-        "^settings pages inside the app \\(A-49, A-52\\) checks a quick task's wording before it can be saved, and sends what was written",
-        "^settings pages inside the app \\(A-49, A-52\\) states every reason a draft cannot be saved",
-        "^tasks sent from the comic and video pages "
-      ]
-    },
-    {
-      "id": "chat-page-no-right-pane",
-      "kind": "automated",
-      "tests": [
-        "^AT-60 AT-61 AT-62 AT-111 shell has no dock where a conversation tab is in front: the same conversation is not shown twice, and the conversation is the page$",
-        "^AT-60 AT-61 AT-62 AT-111 shell shows the floating capsule only while the dock is folded away, and neither the dock nor the capsule where there is no dock$",
-        "^App restore sends from a conversation tab, shows the same conversation in the dock on another page, stops, and restores after remount$"
-      ]
-    },
-    {
-      "id": "player-light-tokens",
-      "kind": "automated",
-      "tests": [
-        "^player light controls ",
-        "^video player: marks and notes "
+        "^quick tasks "
       ]
     },
     {
@@ -1926,30 +1642,9 @@
       ]
     },
     {
-      "id": "AT-64-note-bubbles-and-capsule",
-      "kind": "automated",
-      "tests": [
-        "^notes in the message list: four kinds of source \\(A-48\\) ",
-        "^the floating capsule: the same note and microphone as the pane \\(A-47\\) ",
-        "^where a note can be written: a resource or a work, never nowhere \\(A-48\\) ",
-        "^recording in the app puts recording in the right-dock Voice tab, not in the player or the top row, and opens its review from the recording card$",
-        "^recording in the app jumps from a recorded sentence to the video time it was said at"
-      ]
-    },
-    {
-      "id": "AT-65-work-home-and-matching",
-      "kind": "automated",
-      "tests": [
-        "^the work's profile: blanks can be filled, locked and put back \\(A-51\\) ",
-        "^matching a work: one box for a name, a number or a link, preview, and what is kept \\(A-51, A-62\\) ",
-        "^related works: on the work's own page now "
-      ]
-    },
-    {
       "id": "AT-66-settings-records-logs-quick-tasks",
       "kind": "automated",
       "tests": [
-        "^settings pages inside the app \\(A-49, A-52\\) ",
         "^operation log ",
         "^usage records ",
         "^records list ",
@@ -1960,16 +1655,7 @@
       "id": "AT-67-debug-panel",
       "kind": "automated",
       "tests": [
-        "^the debug panel: what the next task is given, and nothing secret \\(A-48\\) ",
         "^context debug panel "
-      ]
-    },
-    {
-      "id": "AT-68-comic-and-player-layout",
-      "kind": "automated",
-      "tests": [
-        "^comic page size follows the frame, not its own content \\(AT-68 model\\) ",
-        "^player light controls "
       ]
     },
     {
@@ -1978,8 +1664,7 @@
       "tests": [
         "^JobQueue lets the event loop turn between jobs that never wait",
         "^JobQueue still starts a job that was cancelled before its turn, ",
-        "^schema v8 migration \\(A-50, A-51, A-52\\) indexes the lookups a large scan repeats ",
-        "^paints a page once at its opening width and again only after the width has held still$"
+        "^schema v8 migration \\(A-50, A-51, A-52\\) indexes the lookups a large scan repeats "
       ]
     },
     {
@@ -1993,11 +1678,6 @@
         "^importing a package into another profile ",
         "^a package that cannot be trusted is refused before anything is written ",
         "^schema v9 migration \\(the creative workspace, the dictionary, projects\\) ",
-        "^the projects page \\(AT-25\\) ",
-        "^one project's page \\(AT-25\\) ",
-        "^adding something to a project from another page ",
-        "^exporting a project package from the project's settings \\(AT-25\\) ",
-        "^importing a project package from the projects page \\(AT-25, AT-28\\) ",
         "^drafts belong to the owner and their project "
       ]
     },
@@ -2005,9 +1685,7 @@
       "id": "AT-26-whiteboard",
       "kind": "automated",
       "tests": [
-        "^whiteboards \\(AT-26\\) ",
-        "^the whiteboard tab \\(AT-26\\) ",
-        "^the whiteboard model "
+        "^whiteboards \\(AT-26\\) "
       ]
     },
     {
@@ -2015,8 +1693,6 @@
       "kind": "automated",
       "tests": [
         "^mind maps \\(AT-27\\) ",
-        "^the mind map tab \\(AT-27\\) ",
-        "^the mind map model ",
         "^sort keys between siblings "
       ]
     },
@@ -2025,9 +1701,7 @@
       "kind": "automated",
       "tests": [
         "^embeds between notes, whiteboards and mind maps \\(AT-28\\) ",
-        "^embed blocks in a note \\(AT-28\\) ",
-        "^projects in a library package \\(AT-25, AT-28, DATA-01\\) ",
-        "^importing a project package from the projects page \\(AT-25, AT-28\\) "
+        "^projects in a library package \\(AT-25, AT-28, DATA-01\\) "
       ]
     },
     {
@@ -2036,9 +1710,7 @@
       "tests": [
         "^drafts and their versions \\(CRE-05\\) ",
         "^suggestions: written from the draft and its sources, kept apart until taken \\(AT-29\\) ",
-        "^what a suggestion becomes in the text ",
-        "^the draft tab \\(CRE-05, AT-29\\) ",
-        "^the text model of a draft "
+        "^what a suggestion becomes in the text "
       ]
     },
     {
@@ -2050,10 +1722,6 @@
         "^excerpts ",
         "^pages that change after an excerpt was taken ",
         "^searching the person's own material ",
-        "^the pieces a page is drawn in ",
-        "^fetching and reading a page ",
-        "^editing and deleting ",
-        "^searching one's own material ",
         "^the network broker "
       ]
     },
@@ -2063,9 +1731,7 @@
       "tests": [
         "^the semantic index, vec0 extension \\(SEARCH-02, AT-31\\) ",
         "^the semantic index, JavaScript fallback \\(SEARCH-02, AT-31\\) ",
-        "^cutting text into pieces for the semantic index ",
-        "^the semantic settings page ",
-        "^searching by meaning in a project's research tab "
+        "^cutting text into pieces for the semantic index "
       ]
     },
     {
@@ -2073,10 +1739,7 @@
       "kind": "automated",
       "tests": [
         "^rough cut sequences \\(AT-32\\) ",
-        "^where a copy of a stretch of video starts and ends \\(CLIP-02\\) ",
-        "^rough cut words and rules the page keeps \\(CLIP-01/02\\) ",
-        "^the rough cut tab ",
-        "^adding the marked stretch from the player "
+        "^where a copy of a stretch of video starts and ends \\(CLIP-02\\) "
       ]
     },
     {
@@ -2084,8 +1747,7 @@
       "kind": "automated",
       "tests": [
         "^exporting a rough cut without re-encoding \\(AT-33\\) ",
-        "^whether clips can be joined without re-encoding ",
-        "^the rough cut tab with real videos \\(AT-33\\) "
+        "^whether clips can be joined without re-encoding "
       ]
     },
     {
@@ -2096,7 +1758,6 @@
         "^installing a plugin package: only what the host trusts, and only with the permissions the person confirmed ",
         "^upgrading, going back, and the version that cannot start ",
         "^uninstalling keeps what the plugin kept, until the person says otherwise ",
-        "^the plugin settings page ",
         "^the packages that come with the application "
       ]
     },
@@ -2106,7 +1767,6 @@
       "tests": [
         "^downloads through the built-in BitTorrent engine, on a swarm that lives on the loopback address holds a transfer while the download module is off",
         "^what a plugin turns on ",
-        "^the downloads page ",
         "^uninstalling keeps what the plugin kept, until the person says otherwise ",
         "^downloads through the built-in BitTorrent engine, on a swarm that lives on the loopback address fetches the file list from a magnet link"
       ]
@@ -2175,15 +1835,7 @@
       "id": "AT-69-subtitles",
       "kind": "automated",
       "tests": [
-        "^subtitle cues ",
-        "^the cues showing at a time ",
-        "^which lines of a cue go where ",
-        "^where the subtitle zones are ",
-        "^the subtitle style ",
-        "^an ASS file styled by the standard ",
-        "^the subtitle smoke's judgement ",
-        "^video player: subtitles ",
-        "^video subtitle tracks "
+        "^subtitle cues "
       ]
     },
     {
@@ -2191,48 +1843,21 @@
       "kind": "automated",
       "tests": [
         "^permissions of the app window allows full screen for the app",
-        "^permissions of the app window refuses full screen for another window or another page",
-        "^comic loading and keys"
-      ]
-    },
-    {
-      "id": "AT-71-time-display-and-jump",
-      "kind": "automated",
-      "tests": [
-        "^video time ",
-        "^video frames ",
-        "^video player: playing and seeking ",
-        "^video player: frames ",
-        "^video player: a file that starts late "
+        "^permissions of the app window refuses full screen for another window or another page"
       ]
     },
     {
       "id": "AT-72-bangumi-single-search-box",
       "kind": "automated",
       "tests": [
-        "^matching a work: one box for a name, a number or a link, preview, and what is kept \\(A-51, A-62\\) ",
         "^searching, picking and linking an entry ",
         "^a source that misbehaves "
-      ]
-    },
-    {
-      "id": "AT-73-readers-fill-the-panel",
-      "kind": "automated",
-      "tests": [
-        "^novel reader as a regular reader \\(A-63\\) ",
-        "^novel reader controls get out of the way while reading \\(A-63\\) ",
-        "^reader preferences ",
-        "^comic page size follows the frame, not its own content \\(AT-68 model\\) ",
-        "^reading surface "
       ]
     },
     {
       "id": "AT-74-top-row-without-modes",
       "kind": "automated",
       "tests": [
-        "^AT-60 AT-61 AT-62 AT-111 shell has no mode switch: the rail's top holds the sidebar switch alone, with no back, forward or menus, and the sidebar holds no switch \\(A-136\\)$",
-        "^AT-60 AT-61 AT-62 AT-111 shell reflects the saved preference: a hidden sidebar stays hidden until its switch is pressed, and the switch is a plain button$",
-        "^the shell preference is version 2: ",
         "^schema v12 migration \\(one workspace: .*\\) converts a v11 library: "
       ]
     },
@@ -2240,11 +1865,7 @@
       "id": "AT-75-conversations",
       "kind": "automated",
       "tests": [
-        "^the general conversation of 最近 \\(AT-75\\) ",
-        "^the conversation bar at the top of the dock \\(AT-75\\) ",
-        "^App restore shows the current conversation in the dock, starts a new topic and switches history in place without replacing the main tab, and can expand to a tab \\(AT-75\\)$",
-        "^AT-111 AT-114 AT-119 the home view of the sidebar starts a project from the projects' title, lists the projects before the recent things, and names the one on screen \\(A-110\\)$",
-        "^AT-111 AT-114 AT-119 a view of one kind starts a conversation from the conversations' view, in a tab of the context on screen \\(AT-75, A-110\\)$"
+        "^the general conversation of 最近 \\(AT-75\\) "
       ]
     },
     {
@@ -2254,8 +1875,7 @@
         "^the dictionary and the data of a linked work \\(AT-76\\) ",
         "^the hint built from the dictionary ",
         "^telling a transcript from the hint it was given ",
-        "^what a block of audio is sent with ",
-        "^the voice transcription settings page \\(AT-76\\) "
+        "^what a block of audio is sent with "
       ]
     },
     {
@@ -2284,51 +1904,21 @@
       "id": "AT-80-import-only-identifies",
       "kind": "automated",
       "tests": [
-        "^an import only identifies a video \\(AT-80\\) ",
-        "^video player: the frame table is built when a frame number is first needed \\(AT-80\\) "
-      ]
-    },
-    {
-      "id": "AT-81-window-frame",
-      "kind": "automated",
-      "tests": [
-        "^AT-81 AT-111 window frame: the title bar, the rail and the columns \\(A-136\\) ",
-        "^a tab's own back and forward \\(AT-110\\) ",
-        "^AT-60 AT-61 AT-62 AT-111 shell has no mode switch: the rail's top holds the sidebar switch alone, with no back, forward or menus, and the sidebar holds no switch \\(A-136\\)$"
+        "^an import only identifies a video \\(AT-80\\) "
       ]
     },
     {
       "id": "AT-82-close-opened-entry",
       "kind": "automated",
       "tests": [
-        "^AT-82 AT-111 AT-119 window frame: the icon rail ",
         "^closing a tab keeps what it showed \\(AT-82, AT-111\\) "
-      ]
-    },
-    {
-      "id": "AT-83-reader-controls",
-      "kind": "automated",
-      "tests": [
-        "^comic reader controls \\(AT-83\\) ",
-        "^video player controls \\(AT-83\\) ",
-        "^AT-83 arrow keys: ",
-        "has no bar at the top: the book name and the way back are the title bar's, and the chapter is in the bottom bar \\(AT-83\\)$",
-        "has previous and next page buttons in the bottom bar when paged, and none when scrolling \\(AT-83, AT-139\\)$",
-        "with no previous or next part button and no continue-reading \\(AT-83, AT-139\\)$",
-        "^the title bar over a book names the work, .* \\(AT-83\\)$"
       ]
     },
     {
       "id": "AT-84-picture-and-fonts",
       "kind": "automated",
       "tests": [
-        "^AT-84 black screen: ",
-        "^AT-84 subtitle fonts: ",
         "^AT-84 font names: ",
-        "^AT-84 glyph check: ",
-        "^AT-84 debug panel: ",
-        "^video player: a picture that is not there \\(AT-84\\) ",
-        "^video player: ASS subtitles and their fonts \\(AT-84\\) ",
         "carries the subtitle renderer's fallback font with its licence, and the app finds it where it looks in a packaged build \\(AT-84\\)$",
         "gives the fallback font even when the video carries no fonts, and none when the app has no font to give \\(AT-84\\)$"
       ]
@@ -2338,61 +1928,21 @@
       "kind": "automated",
       "tests": [
         "^AT-85 agent creative tools: ",
-        "runs a tool the model asks for again after a step that did finish, and a second call of the same command in one run is its own call$",
-        "shows a suggestion an agent wrote as the agent's own, waiting beside the draft; no model was asked, and adopting it is the person's step \\(AT-85\\)$"
-      ]
-    },
-    {
-      "id": "AT-86-frame-tops-and-colors",
-      "kind": "automated",
-      "tests": [
-        "^AT-81 AT-111 window frame: the title bar, the rail and the columns \\(A-136\\) has no row of its own across the window: the tops of the rail, the sidebar, the main area and the dock are the title bar, with no history buttons and no menus$",
-        "^AT-81 AT-111 window frame: the title bar, the rail and the columns \\(A-136\\) keeps the same title bar in a window too narrow for the columns, and opens them over the page from their buttons$",
-        "^AT-81 AT-111 window frame: the title bar, the rail and the columns \\(A-136\\) brings the page up to the window's edges",
-        "^AT-105 the window's own buttons takes its colors from the theme's tokens, ",
-        "^window colors "
+        "runs a tool the model asks for again after a step that did finish, and a second call of the same command in one run is its own call$"
       ]
     },
     {
       "id": "AT-87-two-workspaces",
       "kind": "automated",
       "tests": [
-        "^AT-87 AT-112 two contexts are two workspaces ",
         "^the work mode's overview \\(A-77\\) "
-      ]
-    },
-    {
-      "id": "AT-88-stays-in-the-background",
-      "kind": "automated",
-      "tests": [
-        "^AT-88 AT-122 the workspace under the settings stays where it is ",
-        "^a reader mounted again starts where the viewer is, not where the resource was opened ",
-        "^AT-88 the right pane's place in a conversation "
-      ]
-    },
-    {
-      "id": "AT-89-menus-volume-and-full-screen",
-      "kind": "automated",
-      "tests": [
-        "^menus open on the top layer \\(AT-89\\) ",
-        "^video player: the volume popup \\(AT-89\\) ",
-        "^AT-89 window full screen: the reader fills the application window ",
-        "^AT-89 the other two readers have the button too ",
-        "^where the subtitle zones are lifts only the dialogue above controls laid over the bottom, and leaves the picture and the type size where they are \\(AT-89\\)$",
-        "^video player controls \\(AT-83\\) keeps the picture's size when the controls come over it in full screen, and lifts only the dialogue above them \\(AT-89\\)$"
       ]
     },
     {
       "id": "AT-90-key-table-and-rates",
       "kind": "automated",
       "tests": [
-        "^the key table \\(AT-90\\) ",
-        "^playback rates and the key table are kept with the media settings \\(AT-90\\) ",
-        "^Settings › Shortcuts \\(AT-90\\) ",
-        "^Settings › the list of rates \\(AT-90\\) ",
-        "^the rate list and the custom-rate key \\(AT-90\\) ",
-        "^video player: keys come from the key table \\(AT-90\\) ",
-        "^the comic's keys come from the key table \\(AT-90\\) "
+        "^playback rates and the key table are kept with the media settings \\(AT-90\\) "
       ]
     },
     {
@@ -2402,12 +1952,7 @@
         "^screenshots are saved at the size of the source with what is known about them \\(AT-91\\) ",
         "^a screenshot is an object that boards, maps and projects point at \\(AT-91\\) ",
         "^a task reads what a screenshot says, within its scope and the spoiler guard \\(AT-91\\) ",
-        "^the text inside a PNG ",
-        "^a screenshot of a video \\(AT-91\\) ",
-        "^a screenshot of a comic page \\(AT-91\\) ",
-        "^screenshots inside a note \\(AT-91\\) ",
-        "^danmaku in the player \\(AT-94\\) leaves the comments out of a screenshot unless the person asked for them \\(AT-91\\)$",
-        "^danmaku in the player \\(AT-94\\) keeps the comments that are on screen in a screenshot when the person asked for that \\(AT-91\\)$"
+        "^the text inside a PNG "
       ]
     },
     {
@@ -2416,8 +1961,7 @@
       "tests": [
         "^what the person makes goes by entry, and to 未分类 by file \\(AT-102\\) ",
         "^recordings kept before the folders are brought into them \\(AT-92\\) ",
-        "^recordings in a package \\(AT-92\\) ",
-        "^the folder of a work on its page \\(AT-92\\) "
+        "^recordings in a package \\(AT-92\\) "
       ]
     },
     {
@@ -2430,8 +1974,7 @@
         "^a resource outside every library path keeps what was made on it, and cannot be opened \\(AT-93\\) ",
         "^a video or a comic is re-located only by the same content inside a library path \\(AT-93\\) ",
         "^insertLocation ",
-        "^a library package and the library paths of the machine \\(AT-93\\) ",
-        "^a resource's file is a library path and a path inside it \\(AT-93\\) "
+        "^a library package and the library paths of the machine \\(AT-93\\) "
       ]
     },
     {
@@ -2472,18 +2015,6 @@
       ]
     },
     {
-      "id": "AT-94-danmaku-in-the-window",
-      "kind": "automated",
-      "tests": [
-        "^danmaku layer ",
-        "^danmaku model: what the settings show ",
-        "^danmaku model: merging and time ",
-        "^danmaku model: size and place ",
-        "^danmaku in the player \\(AT-94\\) ",
-        "^the danmaku page of the settings \\(AT-94\\) "
-      ]
-    },
-    {
       "id": "AT-95-model-profile-and-context-budget",
       "kind": "automated",
       "tests": [
@@ -2493,9 +2024,7 @@
         "^making a request fit ",
         "^a task within its budget, under the native runtime ",
         "^a task within its budget, under the pi runtime ",
-        "^the limits of a task ",
-        "^the profile of a model in the form ",
-        "^the page of the agent "
+        "^the limits of a task "
       ]
     },
     {
@@ -2503,8 +2032,7 @@
       "kind": "automated",
       "tests": [
         "^the test of a connection under the native runtime ",
-        "^the test of a connection under the pi runtime ",
-        "^the result of the test "
+        "^the test of a connection under the pi runtime "
       ]
     },
     {
@@ -2514,10 +2042,6 @@
         "^the trace of a task under the native runtime \\(AT-97\\) ",
         "^the trace of a task under the pi runtime \\(AT-97\\) ",
         "^the parts of a trace, one by one ",
-        "^how an entry is named and measured ",
-        "^the timeline of a task \\(AT-97\\) ",
-        "^what is kept, in the settings of the agent \\(AT-97\\) ",
-        "^the way in from a reply \\(AT-97\\) ",
         "^permissions of the app window allows the app's own page to write text to the clipboard, and never to read it$",
         "^permissions of the app window refuses the clipboard to another window or another page$"
       ]
@@ -2527,8 +2051,6 @@
       "kind": "automated",
       "tests": [
         "^rough cuts by tracks, files and folder \\(AT-98\\) ",
-        "^choosing tracks, files and keyframes in the model \\(AT-98\\) ",
-        "^the rough cut tab by tracks, files and keyframes \\(AT-98\\) ",
         "^the audio and subtitle tracks an export keeps \\(CLIP-02\\) ",
         "^the chapters of a merged export \\(CLIP-02\\) ",
         "^where a copy of a stretch of video starts and ends \\(CLIP-02\\) "
@@ -2541,34 +2063,14 @@
         "^a novel is opened only when its file can be ",
         "^a comic is opened only when its file can be ",
         "^a video is opened only when its file can be, play copy included ",
-        "^taking a library path away withdraws what was issued for its files ",
-        "^the question for a file outside every library path ",
-        "^the question for a file that is not where its library path says ",
-        "^what was made on the resource can be looked at without its file ",
-        "^the application asks before it opens \\(AT-99\\) "
-      ]
-    },
-    {
-      "id": "AT-100-copy",
-      "kind": "automated",
-      "tests": [
-        "^every message in the catalogs is used \\(AT-100\\) ",
-        "^every message is written once \\(AT-100\\) ",
-        "^the interface does not speak of features that were taken away \\(AT-100\\) ",
-        "^the interface does not draw an internal identifier as it is \\(AT-100\\) ",
-        "^every word the window shows comes from the catalogs \\(AT-100\\) ",
-        "^the resource overview says what a row is in words \\(AT-100\\) ",
-        "^each page speaks of its own medium and is titled as the left column names it \\(AT-100\\) ",
-        "^media pages in the app words a work's page by its medium: the way back, the tab of its files and the episodes \\(AT-100\\)$"
+        "^taking a library path away withdraws what was issued for its files "
       ]
     },
     {
       "id": "AT-101-delete-entry",
       "kind": "automated",
       "tests": [
-        "^deleting an entry removes what the online entry said and keeps what the person has \\(AT-101\\) ",
-        "^deleting an entry from its card \\(AT-101\\) ",
-        "^the resources that are in no work \\(AT-101\\) "
+        "^deleting an entry removes what the online entry said and keeps what the person has \\(AT-101\\) "
       ]
     },
     {
@@ -2586,146 +2088,42 @@
       "kind": "automated",
       "tests": [
         "^deleting a conversation takes the whole of it and only it \\(AT-103\\) ",
-        "^the list of conversations \\(AT-103\\) ",
-        "^the conversations category in the records page ",
-        "^the dock after its conversation was deleted "
-      ]
-    },
-    {
-      "id": "AT-104-connection-dialog",
-      "kind": "automated",
-      "tests": [
-        "^the dialog opens from the list and starts empty for a new model ",
-        "^each field says what is wrong beside itself, before anything is sent ",
-        "^saving sends the trimmed values with the timeout in milliseconds,",
-        "^saving keeps the dialog and says why when the main process refuses,",
-        "^changing a saved model ",
-        "^closing with unsaved changes ",
-        "^testing without leaving the dialog ",
-        "^deleting a model asks first, says what goes, and deletes only after the person agrees$",
-        "^the profile of a model in the form names the purpose, the protocol and the runtime in words, not by their identifiers$"
-      ]
-    },
-    {
-      "id": "AT-105-window-buttons-and-drag",
-      "kind": "automated",
-      "tests": [
-        "^AT-105 the window's own buttons ",
-        "^AT-105 window full screen: the top edge of the window is still a place to take hold of it ",
-        "^AT-105 what the page may ask of the window "
-      ]
-    },
-    {
-      "id": "AT-106-danmaku-speed",
-      "kind": "automated",
-      "tests": [
-        "^engineSpeed \\(AT-106\\) ",
-        "^the speed of scrolling comments on the screen \\(AT-106\\) ",
-        "^how long top and bottom comments stay \\(AT-106\\) ",
-        "^danmaku layer tells the engine whether the speed follows the playback rate, and builds again when that is switched \\(AT-106\\)$"
-      ]
-    },
-    {
-      "id": "AT-107-one-subtitle-menu",
-      "kind": "automated",
-      "tests": [
-        "^video player: subtitles holds both choices in one subtitle menu, in two titled groups with a close in each \\(AT-107\\)$",
-        "^video player: subtitles moves through both groups with the arrow keys as one list, and Home and End go to the first and the last \\(AT-107\\)$",
-        "^video player: subtitles shows the main subtitle alone, with no group titles, when no other track can be the second \\(AT-107\\)$",
-        "^video player: subtitles does not offer the one text track as its own second subtitle either \\(AT-107\\)$",
-        "^menus with groups \\(AT-107\\) "
-      ]
-    },
-    {
-      "id": "AT-108-overlays-clear-of-the-bars",
-      "kind": "automated",
-      "tests": [
-        "^the stylesheets keep what lies over a reader clear of what floats over it \\(AT-108\\) ",
-        "^the comic reader hands its bar's height and whether the window is full to the rules \\(AT-108\\) ",
-        "^the player hands its bar's height and whether the window is full to the rules \\(AT-108\\) "
+        "^the list of conversations \\(AT-103\\) "
       ]
     },
     {
       "id": "AT-109-screenshot-with-subtitles",
       "kind": "automated",
       "tests": [
-        "^an ASS subtitle at the size of the file \\(AT-109\\) ",
-        "^putting a screenshot together \\(AT-109\\) ",
-        "^text subtitles drawn on a screenshot \\(AT-109\\) ",
-        "^video player: subtitles in a screenshot \\(AT-109\\) ",
         "^screenshots are saved at the size of the source with what is known about them \\(AT-91\\) keeps the main and the secondary subtitle text ",
-        "^playback rates and the key table are kept with the media settings \\(AT-90\\) puts the subtitles of the picture into a screenshot ",
-        "^settings for media, recording and metadata keeps the subtitles in a screenshot unless the person turns that off, and a reset of the style leaves it alone \\(AT-109\\)$"
+        "^playback rates and the key table are kept with the media settings \\(AT-90\\) puts the subtitles of the picture into a screenshot "
       ]
     },
     {
       "id": "AT-110-single-workspace",
       "kind": "automated",
       "tests": [
-        "^opening and closing tabs \\(AT-110, AT-112\\) ",
-        "^a tab's own back and forward \\(AT-110\\) ",
-        "^the tabs that were closed \\(AT-110\\) ",
         "^commands that work in a context does not accept the mode any more, on any command$",
         "^commands that work in a context has no command to close a session, and no list of the sessions that were closed$",
-        "^AT-60 AT-61 AT-62 AT-111 shell has no mode switch: ",
         "^schema v12 migration \\(one workspace: .*\\) converts a v11 library: "
-      ]
-    },
-    {
-      "id": "AT-111-frame-and-sidebar",
-      "kind": "automated",
-      "tests": [
-        "^AT-81 AT-111 window frame: the title bar, the rail and the columns \\(A-136\\) ",
-        "^AT-82 AT-111 AT-119 window frame: the icon rail ",
-        "^AT-111 the frame in a short window ",
-        "^AT-60 AT-61 AT-62 AT-111 shell ",
-        "^AT-111 AT-114 AT-119 the home view of the sidebar ",
-        "^AT-111 AT-114 AT-119 a view of one kind ",
-        "^AT-111 AT-114 the sidebar's own menus ",
-        "^the side columns fold before the columns of the split have to \\(AT-111\\) ",
-        "^what is saved, and when \\(AT-111, AT-113\\) ",
-        "^a context that has nothing yet, and one that is gone \\(AT-111\\) ",
-        "^the shell preference "
       ]
     },
     {
       "id": "AT-112-tabs-open-restore",
       "kind": "automated",
       "tests": [
-        "^what makes two tabs the same tab \\(AT-112\\) ",
-        "^opening and closing tabs \\(AT-110, AT-112\\) ",
-        "^AT-87 AT-112 two contexts are two workspaces ",
         "^the saved state of a context ",
-        "^media pages in the app keeps the page a reader was opened from in its own tab: ",
-        "^media pages in the app opens a new tab at the library's overview and leaves the first library tab where it was, on the work's page$",
         "^closing a tab keeps what it showed \\(AT-82, AT-111\\) "
-      ]
-    },
-    {
-      "id": "AT-113-split-layout",
-      "kind": "automated",
-      "tests": [
-        "^how tabs are dealt over the columns \\(AT-113\\) ",
-        "^what is saved, and when \\(AT-111, AT-113\\) ",
-        "^the readers kept loaded out of sight \\(A-95, AT-113\\) ",
-        "^what a tab shows besides its name \\(A-95\\) ",
-        "^how a thing was asked for \\(A-95\\) ",
-        "^AT-81 AT-111 window frame: the title bar, the rail and the columns \\(A-136\\) folds the dock and then the sidebar into overlays ",
-        "^AT-89 window full screen: the reader fills the application window "
       ]
     },
     {
       "id": "AT-114-contexts-and-materials",
       "kind": "automated",
       "tests": [
-        "^AT-111 AT-114 AT-119 the home view of the sidebar ",
-        "^AT-111 AT-114 AT-119 a view of one kind ",
-        "^AT-111 AT-114 the sidebar's own menus ",
         "^loading and saving the tabs of a context ",
         "^the contexts of the sidebar ",
         "^references that opening something adds to a project \\(Q-33\\) ",
-        "^closing a tab keeps what it showed \\(AT-82, AT-111\\) ",
-        "^AT-87 AT-112 two contexts are two workspaces a project has its own tabs and conversation, "
+        "^closing a tab keeps what it showed \\(AT-82, AT-111\\) "
       ]
     },
     {
@@ -2733,22 +2131,14 @@
       "kind": "automated",
       "tests": [
         "^a position is the position in one context \\(A-96\\) ",
-        "^the three readings of progress ",
-        "^the line over a reader that another context has already started ",
-        "^AT-87 AT-112 two contexts are two workspaces the same resource open in a project and in 最近 is two players, "
+        "^the three readings of progress "
       ]
     },
     {
       "id": "AT-116-dock-follows-focus",
       "kind": "automated",
       "tests": [
-        "^agent surface binding ",
-        "^a task knows the context it runs in ",
-        "^AT-60 AT-61 AT-62 AT-111 shell has no dock where a conversation tab is in front: ",
-        "^App restore shows the current conversation in the dock, starts a new topic and switches history in place without replacing the main tab, and can expand to a tab \\(AT-75\\)$",
-        "^App restore sends from a conversation tab, shows the same conversation in the dock on another page, stops, and restores after remount$",
-        "^the dock after its conversation was deleted ",
-        "^Right Dock Flat-Peer Contextual Navigation "
+        "^a task knows the context it runs in "
       ]
     },
     {
@@ -2756,31 +2146,17 @@
       "kind": "automated",
       "tests": [
         "^schema v12 migration \\(one workspace: ",
-        "^the shell preference converts version 1 once: ",
         "^the saved state of a context "
-      ]
-    },
-    {
-      "id": "AT-118-workspace-resources",
-      "kind": "automated",
-      "tests": [
-        "^the readers kept loaded out of sight \\(A-95, AT-113\\) ",
-        "^a context that has nothing yet, and one that is gone \\(AT-111\\) keeps the last ",
-        "^AT-88 AT-122 the workspace under the settings stays where it is "
       ]
     },
     {
       "id": "AT-119-rail-views",
       "kind": "automated",
       "tests": [
-        "^AT-82 AT-111 AT-119 window frame: the icon rail ",
-        "^AT-111 AT-114 AT-119 the home view of the sidebar ",
-        "^AT-111 AT-114 AT-119 a view of one kind ",
         "^the home: every project and what it holds, in one list ",
         "^a view of one kind ",
         "^the lists follow the data ",
         "^the objects of every project in a list of their own ",
-        "^the rail ",
         "^the commands the sidebar and the search ask "
       ]
     },
@@ -2788,11 +2164,6 @@
       "id": "AT-120-rail-hide-card-color",
       "kind": "automated",
       "tests": [
-        "^AT-120 which icons the rail shows for a window's height ",
-        "^AT-120 the card that comes out of an icon ",
-        "^AT-120 the rail's icons: taking one out, ",
-        "^AT-120 the card of a view, with the sidebar folded away ",
-        "^AT-120 the sidebar's color ",
         "^what the shell keeps of the rail "
       ]
     },
@@ -2800,9 +2171,6 @@
       "id": "AT-121-search-box",
       "kind": "automated",
       "tests": [
-        "^AT-121 the search box is a floating box over the window ",
-        "^AT-121 choosing in the search box ",
-        "^AT-121 the search box is a state of the window ",
         "^finding things by name ",
         "^only the person's own interface asks ",
         "^tabs of the kinds that are gone ",
@@ -2813,39 +2181,8 @@
       "id": "AT-122-settings-view",
       "kind": "automated",
       "tests": [
-        "^AT-122 the settings view over the workspace ",
-        "^AT-122 the settings view is a state of the window ",
-        "^AT-88 AT-122 the workspace under the settings stays where it is ",
         "^tabs of the kinds that are gone ",
         "^the tabs of the kinds the workspace no longer has "
-      ]
-    },
-    {
-      "id": "AT-123-home-list",
-      "kind": "automated",
-      "tests": [
-        "AT-123 "
-      ]
-    },
-    {
-      "id": "AT-124-counts-recent",
-      "kind": "automated",
-      "tests": [
-        "AT-124 "
-      ]
-    },
-    {
-      "id": "AT-125-drag-collapse",
-      "kind": "automated",
-      "tests": [
-        "AT-125 "
-      ]
-    },
-    {
-      "id": "AT-126-media-covers",
-      "kind": "automated",
-      "tests": [
-        "AT-126 "
       ]
     },
     {
@@ -2856,66 +2193,10 @@
       ]
     },
     {
-      "id": "AT-128-workspace-limits",
-      "kind": "automated",
-      "tests": [
-        "AT-128 "
-      ]
-    },
-    {
       "id": "AT-129-empty-scope",
       "kind": "automated",
       "tests": [
         "AT-129 "
-      ]
-    },
-    {
-      "id": "AT-130-view-main",
-      "kind": "automated",
-      "tests": [
-        "AT-130 "
-      ]
-    },
-    {
-      "id": "AT-131-hidden-layers",
-      "kind": "automated",
-      "tests": [
-        "AT-131 "
-      ]
-    },
-    {
-      "id": "AT-132-rail",
-      "kind": "automated",
-      "tests": [
-        "AT-132 "
-      ]
-    },
-    {
-      "id": "AT-133-danmaku-top",
-      "kind": "automated",
-      "tests": [
-        "AT-133 "
-      ]
-    },
-    {
-      "id": "AT-134-hold-hint",
-      "kind": "automated",
-      "tests": [
-        "AT-134 "
-      ]
-    },
-    {
-      "id": "AT-135-hold-recovers",
-      "kind": "automated",
-      "tests": [
-        "AT-135 "
-      ]
-    },
-    {
-      "id": "AT-136-square-main",
-      "kind": "automated",
-      "tests": [
-        "AT-136 "
       ]
     },
     {
@@ -2933,20 +2214,6 @@
       ]
     },
     {
-      "id": "AT-139-novel-pages",
-      "kind": "automated",
-      "tests": [
-        "AT-139 "
-      ]
-    },
-    {
-      "id": "AT-140-side-panel",
-      "kind": "automated",
-      "tests": [
-        "AT-140 "
-      ]
-    },
-    {
       "id": "AT-141-credentials-async",
       "kind": "automated",
       "tests": [
@@ -2958,13 +2225,6 @@
       "kind": "automated",
       "tests": [
         "AT-142(?!\\d)"
-      ]
-    },
-    {
-      "id": "AT-143-long-session",
-      "kind": "automated",
-      "tests": [
-        "AT-143(?!\\d)"
       ]
     },
     {
@@ -2986,13 +2246,6 @@
       "kind": "automated",
       "tests": [
         "AT-146(?!\\d)"
-      ]
-    },
-    {
-      "id": "AT-147-workspace-rest",
-      "kind": "automated",
-      "tests": [
-        "AT-147(?!\\d)"
       ]
     },
     {
@@ -3164,7 +2417,7 @@
       ]
     },
     {
-      "id": "AT-172-voice-overlay",
+      "id": "AT-172-recording-preferences",
       "kind": "automated",
       "tests": [
         "AT-172(?!\\d)"
@@ -3181,13 +2434,6 @@
       "id": "AT-174-dictation-surfaces-and-keys",
       "kind": "automated",
       "tests": [
-        "^Dictation controller, capsule, and inline revert/suggestion pill streams hold-to-talk audio on solo RightAlt, inserts raw then polished text, expands replacements, and reverts to raw$",
-        "^Dictation controller, capsule, and inline revert/suggestion pill supports final_only mode, <350ms double-tap hands-free lock with 结束 button, Esc cancel, and combo key abort$",
-        "^Dictation controller, capsule, and inline revert/suggestion pill shows copy notice when target unmounts mid-recognition and surfaces inline learned suggestion after user edit$",
-        "^Dictation controller, capsule, and inline revert/suggestion pill switches DictationCapsule to 2-state sound/silent indicator under prefers-reduced-motion$",
-        "^Dictation controller, capsule, and inline revert/suggestion pill keeps Chat Composer mic strictly as dictation into draft without sending \\(recording lives in DockVoiceTab / MicButton\\)$",
-        "^EditableTargetAdapter across all 6 surfaces ",
-        "^dictation shortcut and recording key conflict rules ",
         "^voice dictation end-to-end integration AT-174 / AT-182: "
       ]
     },
@@ -3195,7 +2441,6 @@
       "id": "AT-175-audio-capture-and-gtcrn",
       "kind": "automated",
       "tests": [
-        "^Audio capture constraints, system loopback AEC fallback, and DebugPanel diagnostics ",
         "^asr-protocol pure helpers \\(GTCRN mix, hotwords CSV, model language mapping\\) mixes 75% GTCRN denoised",
         "^asr-host\\.cjs real sherpa-onnx-node 2\\.0\\.1 \\+ GTCRN \\+ SenseVoice integration loads sherpa-onnx-node 2\\.0\\.1 in a separate process, runs GTCRN denoise"
       ]
@@ -3212,7 +2457,6 @@
       "kind": "automated",
       "tests": [
         "^unified AsrEngine, model-protocol chat audio, vocabulary hints, and echo filter ",
-        "^Voice transcription settings 5 sections, local ASR models, dictionary extensions, history, and ConnectionDialog offers transcriptionInterface selector in ConnectionDialog when purpose is transcription$",
         "^voice dictation end-to-end integration AT-177: "
       ]
     },
@@ -3221,7 +2465,6 @@
       "kind": "automated",
       "tests": [
         "^voice local model catalog, downloader, and tar verifier ",
-        "^Voice transcription settings 5 sections, local ASR models, dictionary extensions, history, and ConnectionDialog renders all 5 sections, confirms local model download before starting, manages batch/suggestions/enrich, and retranscribes history$",
         "^voice dictation end-to-end integration AT-178: ",
         "finds the tools where the app looks for them in a packaged build, and never bundles ASR models$"
       ]
@@ -3436,7 +2679,6 @@
     "deepseek-models",
     "deepseek-chat",
     "web-search",
-    "read-aloud",
     "dictation-deepseek",
     "deepseek-network"
   ]

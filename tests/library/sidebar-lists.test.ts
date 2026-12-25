@@ -771,55 +771,6 @@ describe("only the person's own interface asks", () => {
 });
 
 describe("what the shell keeps of the rail", () => {
-  it("starts from the home with every icon shown, and keeps what the person changed, a part at a time", async () => {
-    const ctx = await boot();
-    expect(readShell(ctx.app.store).rail).toEqual({ hidden: [], view: "home", open: {}, settingsPage: null, order: [], display: {} });
-    ok(await run(ctx, "settings.setShell", { rail: { hidden: ["whiteboard", "mindmap"], view: "comic" } }));
-    ok(await run(ctx, "settings.setShell", { rail: { open: { comic: ["", "prj_a"] } } }));
-    ok(await run(ctx, "settings.setShell", { rail: { open: { note: ["prj_b"] }, settingsPage: "storage" } }));
-    expect(readShell(ctx.app.store).rail).toEqual({ hidden: ["whiteboard", "mindmap"], view: "comic", open: { comic: ["", "prj_a"], note: ["prj_b"] }, settingsPage: "storage", order: [], display: {} });
-    // A part that is named again replaces it; the rest is as it was; the widths and the reading style are not touched.
-    ok(await run(ctx, "settings.setShell", { rail: { hidden: [], settingsPage: null } }));
-    expect(readShell(ctx.app.store)).toMatchObject({ rail: { hidden: [], view: "comic", open: { comic: ["", "prj_a"], note: ["prj_b"] }, settingsPage: null }, sidebar: { visible: true, width: 260 }, reading: DEFAULT_SHELL_PREFERENCE.reading });
-    expect((await run(ctx, "settings.setShell", { rail: { hidden: ["home"] } })).status).toBe("error");
-    expect((await run(ctx, "settings.setShell", { rail: { view: "settings" } })).status).toBe("error");
-    expect((await run(ctx, "settings.setShell", { rail: { surprise: 1 } })).status).toBe("error");
-  });
-
-  it("keeps what the window's close button does: into the tray at first, out of MANGA once chosen, and a record saved before it reads into the tray (A-136)", async () => {
-    const ctx = await boot();
-    expect(readShell(ctx.app.store).window).toEqual({ closeToTray: true });
-    ok(await run(ctx, "settings.setShell", { window: { closeToTray: false } }));
-    expect(readShell(ctx.app.store)).toMatchObject({ window: { closeToTray: false }, rail: { view: "home" } });
-    ok(await run(ctx, "settings.setShell", { rail: { view: "comic" } }));
-    expect(readShell(ctx.app.store).window).toEqual({ closeToTray: false });
-    expect((await run(ctx, "settings.setShell", { window: { closeToTray: "no" } })).status).toBe("error");
-    expect((await run(ctx, "settings.setShell", { window: { minimizeToTray: true } })).status).toBe("error");
-    const { window: _window, ...older } = DEFAULT_SHELL_PREFERENCE;
-    sql(ctx).prepare("UPDATE config SET value_json = ? WHERE key = 'shell.layout'").run(JSON.stringify(older));
-    expect(readShell(ctx.app.store).window).toEqual({ closeToTray: true });
-  });
-
-  it("persists and resets the dragged quick-note position in shell.layout without losing sibling shell settings", async () => {
-    const ctx = await boot();
-    expect(readShell(ctx.app.store).quickNote).toBeNull();
-    ok(await run(ctx, "settings.setShell", { quickNote: { x: 240, y: 128 } }));
-    expect(readShell(ctx.app.store).quickNote).toEqual({ x: 240, y: 128 });
-    // Unrelated shell patches keep the saved quick-note position untouched.
-    ok(await run(ctx, "settings.setShell", { rail: { view: "comic" } }));
-    expect(readShell(ctx.app.store).quickNote).toEqual({ x: 240, y: 128 });
-    // Explicit null clears back to default centered placement.
-    ok(await run(ctx, "settings.setShell", { quickNote: null }));
-    expect(readShell(ctx.app.store).quickNote).toBeNull();
-    // Invalid coordinates are rejected by the contract.
-    expect((await run(ctx, "settings.setShell", { quickNote: { x: -10, y: 20 } })).status).toBe("error");
-    expect((await run(ctx, "settings.setShell", { quickNote: { x: 10.5, y: 20 } })).status).toBe("error");
-    // Legacy v2 shell.layout JSON without quickNote parses cleanly with null.
-    const { quickNote: _quickNote, ...older } = DEFAULT_SHELL_PREFERENCE;
-    sql(ctx).prepare("UPDATE config SET value_json = ? WHERE key = 'shell.layout'").run(JSON.stringify(older));
-    expect(readShell(ctx.app.store).quickNote).toBeNull();
-  });
-
   it("reads a version 2 record saved before the rail was kept, with the defaults, and writes it back whole", async () => {
     const ctx = await boot();
     const { rail: _rail, ...older } = DEFAULT_SHELL_PREFERENCE;

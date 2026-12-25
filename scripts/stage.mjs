@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { runStageReport, runStageTest } from "./stage/test.mjs";
 
 // node scripts/stage.mjs gate|test|bench|package|installer|install-local|release|report
-// gate runs the whole gate in the order that fails soonest and skips a step whose result is still current (scripts/stage/gate.mjs).
+// gate --full adds installation and performance checks. The release report always needs both.
 // The stage is "issue-driven" (A-138); the gate definition is scripts/stage/gate.json.
 // Output goes to dist/evidence-runs/<run>/ (run = STAGE_RUN or "current"); only the chosen final results are
 // copied to docs/evidence/gate/ by hand.
@@ -30,7 +30,7 @@ try {
   else if (command === "installer") process.exitCode = script("installer", restArgs);
   else if (command === "install-local") process.exitCode = script("install-local", restArgs);
   else if (command === "release") process.exitCode = script("release", restArgs);
-  else if (command === "report") process.exitCode = runStageReport();
+  else if (command === "report") process.exitCode = runStageReport(restArgs.includes("--standard") ? "standard" : "full");
   else {
     console.error(usage);
     process.exitCode = 2;

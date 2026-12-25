@@ -5,8 +5,8 @@ import { defineConfig } from "vitest/config";
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
-// FFmpeg/ffprobe tests that can safely run with bounded concurrency (`maxWorkers: 4`), keeping pure mock/jsdom tests
-// (`tests/shell/media-flows.test.tsx`, `tests/video/video-regressions.test.ts`) in the main unit projects.
+// FFmpeg/ffprobe tests that can safely run with bounded concurrency (`maxWorkers: 4`), keeping mock tests
+// (`tests/video/video-regressions.test.ts`) in the main unit projects.
 const MEDIA_PARALLEL_TESTS = [
   "tests/agent/agent-media-native.test.ts",
   "tests/agent/media-context.test.ts",
@@ -20,7 +20,6 @@ const MEDIA_PARALLEL_TESTS = [
   "tests/media/media-regressions.test.ts",
   "tests/metadata/local-file.test.ts",
   "tests/metadata/metadata-commands.test.ts",
-  "tests/shell/roughcut-ui.test.tsx",
   "tests/video/video-commands.test.ts",
 ];
 
@@ -51,7 +50,7 @@ const SPECIAL_TESTS = [
 ];
 const SPECIAL_SET = new Set(SPECIAL_TESTS);
 
-// Classify `.test.ts` files outside special projects: any file using jsdom, module mocks, global stubs,
+// Classify `.test.ts` files outside special projects: any file using module mocks, global stubs,
 // `process.env` mutation, or `process.chdir` stays in `unit-isolated` (`isolate: true`), while clean Node
 // files run in `unit-node` (`isolate: false`, ~35% faster module reuse across files in a worker).
 function collectIsolatedTsTests(): string[] {
@@ -69,9 +68,7 @@ function collectIsolatedTsTests(): string[] {
       const rel = path.relative(rootDir, full).replaceAll("\\", "/");
       if (SPECIAL_SET.has(rel)) continue;
       const text = fs.readFileSync(full, "utf8");
-      const firstLine = text.slice(0, text.indexOf("\n") === -1 ? text.length : text.indexOf("\n"));
-      const needsIsolation = firstLine.includes("@vitest-environment jsdom")
-        || /\bvi\.(mock|doMock|hoisted|resetModules|stubGlobal|stubEnv)\b/.test(text)
+      const needsIsolation = /\bvi\.(mock|doMock|hoisted|resetModules|stubGlobal|stubEnv)\b/.test(text)
         || /process\.env\.[A-Z0-9_]+\s*=|delete\s+process\.env\./.test(text)
         || /\bprocess\.chdir\b/.test(text);
       if (needsIsolation) out.push(rel);
@@ -83,11 +80,8 @@ function collectIsolatedTsTests(): string[] {
 
 const ISOLATED_TS_TESTS = collectIsolatedTsTests();
 
-// Environment per file: tests that need a DOM declare `/** @vitest-environment jsdom */` in their first line.
 export default defineConfig({
-  oxc: { jsx: { runtime: "automatic" } },
   test: {
-    setupFiles: ["tests/helpers/setup-dom.ts"],
     globalSetup: ["tests/helpers/global-temp.ts"],
     environment: "node",
     testTimeout: 60_000,
@@ -98,7 +92,7 @@ export default defineConfig({
     // The test processes keep WebAssembly code instead of collecting it; the app runs on Electron's own V8, not this Node.
     execArgv: ["--no-wasm-code-gc"],
     // Non-subprocess files run in parallel on half the logical processors (10 on the development machine, 2 on a CI runner):
-    // with headroom so a test that waits for a render is not starved.
+    // Leave headroom for native workers.
     fileParallelism: true,
     maxWorkers: "50%",
     projects: [
@@ -108,7 +102,6 @@ export default defineConfig({
           name: "voice-long",
           include: VOICE_LONG_TESTS,
           isolate: false,
-          setupFiles: [],
           sequence: { groupOrder: 0 },
         },
       },
@@ -119,7 +112,6 @@ export default defineConfig({
           include: ["tests/**/*.test.ts"],
           exclude: [...SPECIAL_TESTS, ...ISOLATED_TS_TESTS],
           isolate: false,
-          setupFiles: [],
           sequence: { groupOrder: 0 },
         },
       },
@@ -127,7 +119,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "unit-isolated",
-          include: ["tests/**/*.test.tsx", ...ISOLATED_TS_TESTS],
+          include: ISOLATED_TS_TESTS,
           exclude: SPECIAL_TESTS,
           isolate: true,
           sequence: { groupOrder: 0 },

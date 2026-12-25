@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ProposalCard } from "./inputs-proposals.ts";
 import type { SourceLocator } from "./location.ts";
-import type { SpeechVoice, WebSearchItem } from "./provider.ts";
+import type { WebSearchItem } from "./provider.ts";
 
 export const AgentRunStatusSchema = z.enum([
   "queued",
@@ -332,53 +332,4 @@ export type AgentRunActionResult = {
   status: AgentRunStatus;
   inputText: string;
   previousRunId?: string;
-};
-
-/** IPC channels and payloads for HTTP and WebSocket streaming read-aloud TTS. */
-export const SPEECH_IPC_CHANNELS = {
-  speak: "manga:speak",
-  speakStop: "manga:speak-stop",
-  speechEvent: "manga:speech",
-  streamStart: "manga:speech-stream-start",
-  streamPush: "manga:speech-stream-push",
-  streamFinish: "manga:speech-stream-finish",
-  streamStop: "manga:speech-stream-stop",
-} as const;
-
-export type SpeechRequest = {
-  text: string;
-  voice?: SpeechVoice;
-  connectionId?: string;
-  task?: "read-aloud" | "novel" | "test";
-  /** When true, prefers WebSocket streaming TTS when the active speech service supports it. */
-  streaming?: boolean;
-};
-
-export type SpeechStreamStartRequest = {
-  voice?: SpeechVoice;
-  connectionId?: string;
-  task?: "read-aloud" | "novel" | "test";
-};
-
-export type SpeechStreamPushRequest = {
-  text: string;
-};
-
-export type SpeechEvent = {
-  id: string;
-  kind: "chunk" | "end" | "error";
-  pcm?: Uint8Array;
-  result?: {
-    billedChars?: number;
-    cached?: boolean;
-    firstChunkMs?: number | null;
-    bytes?: number;
-    transport?: "http" | "ws";
-  };
-  error?: {
-    code: string;
-    message: string;
-    retryable?: boolean;
-    details?: Record<string, unknown>;
-  };
 };

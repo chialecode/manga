@@ -19,14 +19,13 @@ import {
   type EditableTargetHandle,
 } from "./editable-target.ts";
 import type { CapsuleAnchor, DictationUiStage } from "./dictation-capsule.tsx";
-import { createDictationHotkeyController, DOUBLE_TAP_MS, HOLD_MIN_MS } from "./dictation-hotkey.ts";
+import { createDictationHotkeyController } from "./dictation-hotkey.ts";
 import type { PillState } from "./dictation-pill.tsx";
 import { openMicrophone, type MicCaptureOptions } from "./mic.ts";
 import { encodePcmBase64 } from "./pcm-encoding.ts";
 import type { MicHandle } from "./recorder.ts";
 import type { RecordingSettings } from "./use-recorder.ts";
 
-export { DOUBLE_TAP_MS, HOLD_MIN_MS };
 export const PILL_TTL_MS = 10_000;
 export const MAX_DICTATION_MS = 300_000;
 

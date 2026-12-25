@@ -9,7 +9,6 @@ import type {
   OcrResult,
   ProviderBalanceInfo,
   ProviderFileRef,
-  SpeechVoice,
   WebFetchResult,
   WebSearchItem,
 } from "@manga/contracts";
@@ -25,7 +24,6 @@ export type {
   OcrResult,
   ProviderBalanceInfo,
   ProviderFileRef,
-  SpeechVoice,
   WebFetchResult,
   WebSearchItem,
 };
@@ -252,35 +250,4 @@ export type DeepSeekBalanceResult = {
   available: boolean;
   checkedAt: string;
   balances: ProviderBalanceInfo[];
-};
-
-export type DeepSeekTtsWsOptions = {
-  baseUrl: string;
-  apiKey: string;
-  voice?: SpeechVoice;
-  format?: "pcm" | "opus";
-  filterMarkdown?: boolean;
-  signal?: AbortSignal;
-  timeoutMs?: number;
-  onChunk?: (pcm: Uint8Array) => void;
-};
-
-export type DeepSeekTtsWsResult = {
-  bytes: number;
-  billedChars: number;
-  firstChunkMs: number | null;
-  transport: "ws";
-};
-
-export type DeepSeekTtsWsSession = {
-  /** Enqueues a text chunk for incremental synthesis (buffered until the WebSocket opens). */
-  push(textChunk: string): void;
-  /** Signals no further text will be sent and resolves once all audio frames and server finish confirmation arrive. */
-  finish(): Promise<DeepSeekTtsWsResult>;
-  /** Cancels the stream immediately and closes the socket. */
-  abort(): void;
-  /** Resolves with final synthesis metrics when the stream completes. */
-  readonly done: Promise<DeepSeekTtsWsResult>;
-  /** Async iterator yielding aligned 24 kHz 16-bit mono PCM chunks as they arrive. */
-  [Symbol.asyncIterator](): AsyncIterator<Uint8Array>;
 };

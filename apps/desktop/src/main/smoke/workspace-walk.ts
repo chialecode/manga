@@ -1094,7 +1094,7 @@ async function walkDock(env: WorkspaceEnv, opened: Opened): Promise<void> {
       const shellDock = document.querySelector('[data-testid="shell-dock"]');
       const dock = shellDock?.querySelector('[data-testid="dock-panel"]');
       const tabs = dock?.querySelector('[data-testid="dock-tabs"]');
-      const peers = [...(tabs?.querySelectorAll('[role="tab"]') ?? [])].map((el) => el.getAttribute("data-testid") ?? "");
+      const peers = [...(tabs?.querySelectorAll('option') ?? [])].map((el) => el.getAttribute("data-testid") ?? "");
       return {
         mode: dock?.getAttribute("data-dock-mode") ?? null,
         width: Math.round(shellDock?.getBoundingClientRect().width ?? 0),
@@ -1143,7 +1143,7 @@ async function walkDock(env: WorkspaceEnv, opened: Opened): Promise<void> {
     if (!animeWorkScope || animeDock.mode !== "work") problems.push(`anime opened inside project did not bind dock to work scope (${JSON.stringify(animeDock)})`);
     if (JSON.stringify(animeDock.peers) !== JSON.stringify(expectedPeers)) problems.push(`anime right dock peers are ${JSON.stringify(animeDock.peers)}, expected ${JSON.stringify(expectedPeers)}`);
     if (animeDock.hasBridge) problems.push("anime right dock unexpectedly rendered workBridge / open-project-chat");
-    if (animeDock.tabsOverflow) problems.push("anime 6-peer dock tab strip overflowed horizontally at 320px");
+    if (animeDock.tabsOverflow) problems.push("anime dock selector overflowed horizontally at 320px");
     if (videoReady && !clipSavedInDock) problems.push("saving an A-B interval via selection-bubble-save-clip did not surface in Anime's 片段 tab");
   }
   // The dock follows the tabs, and the tabs are not the settings or the search: the dock's tab strip has neither kind. The settings view takes the window and the dock

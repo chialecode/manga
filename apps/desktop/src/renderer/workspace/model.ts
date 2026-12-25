@@ -139,25 +139,6 @@ export function distribute<T>(items: readonly T[], columns: number): T[][] {
 }
 
 type GridNode = { type?: string; data?: unknown };
-/**
- * The groups of a dock layout in reading order — left to right, top to bottom — read from its serialisation. A column's number (Ctrl+1 … Ctrl+4) is its
- * place in this order.
- */
-export function gridOrder(layout: unknown): string[] {
-  const root = ((layout as { grid?: { root?: GridNode } } | null)?.grid?.root) ?? null;
-  const out: string[] = [];
-  const walk = (node: GridNode | null | undefined) => {
-    if (!node) return;
-    if (node.type === "leaf") {
-      const id = (node.data as { id?: unknown } | undefined)?.id;
-      if (typeof id === "string") out.push(id);
-      return;
-    }
-    if (Array.isArray(node.data)) for (const child of node.data) walk(child as GridNode);
-  };
-  walk(root);
-  return out;
-}
 
 /** The panels of each group of a layout, in the order the layout lists them. */
 export function groupPanels(layout: unknown): Array<{ id: string; panels: string[] }> {

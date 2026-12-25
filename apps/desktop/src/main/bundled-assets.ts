@@ -40,7 +40,14 @@ export const REQUIRED_ASSETS = [
 ] as const;
 
 /** The plugin packages a packaged application carries; a development build offers the ones built into `dist/plugins`. */
-export const PACKAGED_PLUGIN_ASSETS = ["plugin:manga.provider-deepseek", "plugin:manga.source-dmhy"] as const;
+export const PACKAGED_PLUGIN_ASSETS = ["plugin:manga.provider-deepseek", "plugin:manga.source-dmhy",
+  "plugin:manga.site-bangumi",
+  "plugin:manga.site-dandanplay",
+  "plugin:manga.site-asr",
+  "plugin:manga.site-webpage",
+  "plugin:manga.site-trackers",
+  "plugin:manga.site-updates",
+] as const;
 
 export function sha256File(file: string): string {
   const hash = createHash("sha256");

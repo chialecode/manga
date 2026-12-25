@@ -1,3 +1,4 @@
+import { siteFixture } from "../helpers/sites.ts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MangaError } from "@manga/contracts";
 import { DandanClient, dandanHeaders, dandanSignature } from "@manga/app-core";
@@ -11,7 +12,7 @@ beforeEach(async () => {
 });
 afterEach(async () => { await server.stop(); });
 
-const client = (overrides: Partial<ConstructorParameters<typeof DandanClient>[0]> = {}) => new DandanClient({
+const client = (overrides: Partial<ConstructorParameters<typeof DandanClient>[0]> = {}) => new DandanClient({ site: () => siteFixture("dandanplay"),
   fetch: (url, init) => fetch(url, init as RequestInit),
   credentials: () => FAKE_CREDENTIALS,
   userAgent: "MANGA/test",
@@ -151,7 +152,7 @@ describe("redirects (AT-94)", () => {
       new Response(JSON.stringify({ count: 1, comments: [{ p: "1,1,16777215,1", m: "跳转后" }] }), { status: 200 }),
       new Response(null, { status: 302, headers: { location: "http://api.dandanplay.net/comments/900102.json" } }),
     ];
-    const release = new DandanClient({ fetch: async (url, init) => { seen.push({ url, headers: init?.headers ?? {} }); return answers.shift()!; }, credentials: () => FAKE_CREDENTIALS, userAgent: "MANGA/test", now: () => clock });
+    const release = new DandanClient({ site: () => siteFixture("dandanplay"), fetch: async (url, init) => { seen.push({ url, headers: init?.headers ?? {} }); return answers.shift()!; }, credentials: () => FAKE_CREDENTIALS, userAgent: "MANGA/test", now: () => clock });
     expect((await release.comments(900102, 0)).comments[0]!.m).toBe("跳转后");
     expect(seen[0]!.url.startsWith("https://api.dandanplay.net/api/v2/comment/900102")).toBe(true);
     expect(Object.keys(seen[0]!.headers)).toEqual(expect.arrayContaining(["X-AppId", "X-Timestamp", "X-Signature"]));

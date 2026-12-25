@@ -414,7 +414,7 @@ export async function runCreativeSmoke(input: { appService: MangaProductApp; gra
     const cutShown = picked && await waitForTestId(view, "rc-view", "data-testid", "rc-view", 8000);
     // Verify Rough Cut contextual right dock defaults to 片段 Clip Bin, lists the standalone clip, and one-click + 加入粗剪 live-updates rc-clips via roughcut.changed.
     const binShown = cutShown
-      && await waitUntil(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-panel"]')?.getAttribute("data-dock-mode") === "roughcut" && document.querySelector('[data-testid="shell-dock"] [data-testid="dock-tab-clip"]')?.getAttribute("aria-selected") === "true" && Boolean(document.querySelector('[data-testid="dock-roughcut-clips-pane"]'))`, 6000);
+      && await waitUntil(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-panel"]')?.getAttribute("data-dock-mode") === "roughcut" && document.querySelector('[data-testid="shell-dock"] [data-testid="dock-tab-clip"]')?.selected && Boolean(document.querySelector('[data-testid="dock-roughcut-clips-pane"]'))`, 6000);
     const clipCandId = `clip:${clipFromApi.clip.id}`;
     const clipsBeforeBin = cutShown ? await count('[data-testid="rc-clips"] > li') : 0;
     const binCardShown = binShown && await waitUntil(view, `Boolean(document.querySelector('[data-testid="dock-rc-add-${clipCandId}"]'))`, 6000);

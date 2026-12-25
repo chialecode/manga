@@ -4,10 +4,6 @@ import type {
   AppNotice,
   BuildInfo,
   Channel,
-  SpeechEvent,
-  SpeechRequest,
-  SpeechStreamPushRequest,
-  SpeechStreamStartRequest,
 } from "@manga/contracts";
 import { announceCommand } from "./lists-changed.ts";
 
@@ -86,15 +82,6 @@ export interface MangaHost {
   quit?(): Promise<void>;
   /** Only pages on the allow list open, in the system browser. */
   openExternal?(url: string): Promise<boolean>;
-  /** Reading aloud: PCM comes back through `onSpeech` in pieces, then the end or the failure. */
-  speak?(id: string, request: Omit<SpeechRequest, "voice"> & { voice?: string }): void;
-  stopSpeaking?(id: string): void;
-  onSpeech?(listener: (message: SpeechEvent) => void): () => void;
-  /** Optional WebSocket streaming TTS hooks wired by the desktop main/preload bridge. */
-  speechStreamStart?(id: string, request: SpeechStreamStartRequest): void;
-  speechStreamPush?(id: string, request: SpeechStreamPushRequest): void;
-  speechStreamFinish?(id: string): void;
-  speechStreamStop?(id: string): void;
   /** Optional real-time agent stream channel wired by the desktop main/preload bridge. */
   onAgentStream?(listener: (event: AgentStreamEvent) => void): () => void;
   /** Optional helper to turn a dropped/pasted File into a validated main-process pathHandle. */

@@ -17,7 +17,7 @@ import { startApp } from "../helpers/app.ts";
 import { seedVideo } from "../helpers/media-seed.ts";
 import { inLibrary, requireSamples, samplePath } from "../helpers/samples.ts";
 import { mediaPrerequisitesAbsent } from "../helpers/prerequisites.ts";
-import { DEFAULT_LIGHT_BOUNDS, fileArgument, placeWindow, readWindowState, writeWindowState } from "../../apps/desktop/src/main/light/window-state.ts";
+import { fileArgument } from "../../apps/desktop/src/main/light/window-state.ts";
 
 /**
  * Light open's media service (READ-05, A-128): it answers the full app's commands under the same names and in the same shapes, refuses every
@@ -263,19 +263,6 @@ describe("light open's positions and windows (AT-167, AT-168, AT-170)", () => {
     fs.writeFileSync(file, JSON.stringify({ version: 1, positions: { [key]: { kind: "comic", pageId: pages[2], pageIndex: 2, pageCount: 3, finished: false, at: new Date().toISOString() } } }));
     expect(new LightPositions(file).resume(key, pages)).toEqual({ pageId: pages[2] });
     expect(fs.readFileSync(file, "utf8")).not.toMatch(/IMG_|家族旅行|pageId/);
-  });
-
-  it("opens 960×600 first, then where the last window was, one step down and right for each open window, and back on a screen", () => {
-    const file = path.join(scratch("light-window"), "window.json");
-    expect(readWindowState(file)).toBeNull();
-    expect(DEFAULT_LIGHT_BOUNDS).toMatchObject({ width: 960, height: 600 });
-    const screen = [{ x: 0, y: 0, width: 1920, height: 1080 }];
-    expect(placeWindow(DEFAULT_LIGHT_BOUNDS, screen, 0)).toEqual({ width: 960, height: 600 });
-    writeWindowState(file, { x: 100, y: 80, width: 1000, height: 700, maximized: false });
-    const saved = readWindowState(file)!;
-    expect(placeWindow(saved, screen, 0)).toEqual({ x: 100, y: 80, width: 1000, height: 700 });
-    expect(placeWindow(saved, screen, 2)).toEqual({ x: 156, y: 136, width: 1000, height: 700 });
-    expect(placeWindow({ ...saved, x: 4000, y: 80 }, screen, 0)).toEqual({ x: 460, y: 190, width: 1000, height: 700 });
   });
 
   it("finds the file after --manga-light and skips Chromium's own switches", () => {

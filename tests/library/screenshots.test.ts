@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PackagePreviewSchema } from "@manga/contracts";
-import { embedPngText, pngSize, readPngText } from "@manga/app-core";
+import { embedPngText, importLibraryPackage, pngSize, readPngText } from "@manga/app-core";
 import { startApp, tempProfile } from "../helpers/app.ts";
 import { picture } from "../helpers/fake-bangumi.ts";
 import { seedComic, seedVideo } from "../helpers/media-seed.ts";
@@ -133,6 +133,60 @@ describe("screenshots and notes in a library package", () => {
       expect(preview).toMatchObject({ conflicts: [], counts: { matchingResources: 1 } });
       expect(target.app.store.sqlite.prepare("SELECT id FROM resources").all()).toEqual([{ id: existing.resourceId }]);
     } finally { source.app.close(); target.app.close(); }
+  });
+
+  it("exports pending originals and resumes note files after an interruption before the first move", async () => {
+    const source = await startApp();
+    const target = await startApp();
+    try {
+      const { resourceId } = seedVideo(source.app, { title: "恢复" });
+      const shot = ok(await run(source, "screenshot.save", { resourceId, data: await png(16, 9), video: { positionMs: 200 } })).screenshot as Shot;
+      ok(await run(source, "notes.create", { resourceId, title: "恢复", text: "中断前的笔记" }));
+      const dir = tempProfile();
+      ok(await run(source, "library.exportPackage", { pathHandle: source.app.registerPath("export", dir) }));
+      const stop = vi.spyOn(target.app.store, "maybeCrash").mockImplementation((point) => {
+        if (point === "before-work-move") throw new Error("interrupted");
+      });
+      expect(() => importLibraryPackage(target.app.store, dir, { queueNote: (id) => target.app.noteFiles.queue(id) })).toThrow("interrupted");
+      stop.mockRestore();
+      const copy = tempProfile();
+      ok(await run(target, "library.exportPackage", { pathHandle: target.app.registerPath("export", copy) }));
+      const manifest = JSON.parse(fs.readFileSync(path.join(copy, "manifest.json"), "utf8"));
+      expect(fs.readFileSync(path.join(copy, "attachments", manifest.screenshots[0].attachment))).toEqual(fs.readFileSync(source.app.screenshots.pathOf(shot.id)));
+    } finally { source.app.close(); target.app.close(); }
+    const restarted = await startApp({ profileRoot: target.profileRoot });
+    try {
+      restarted.app.noteFiles.flush();
+      const note = restarted.app.store.sqlite.prepare("SELECT id FROM work_files WHERE kind = 'note'").get() as { id: string };
+      expect(fs.readFileSync(restarted.app.workFolders.pathOf(note.id)!, "utf8")).toContain("中断前的笔记");
+    } finally { restarted.app.close(); }
+  });
+
+  it("keeps a skipped screenshot with its resource when duplicating the work", async () => {
+    const ctx = await startApp();
+    try {
+      const { workId, resourceId } = seedVideo(ctx.app, { title: "归属" });
+      const shot = ok(await run(ctx, "screenshot.save", { resourceId, data: await png(16, 9), video: { positionMs: 200 } })).screenshot as Shot;
+      const dir = tempProfile();
+      ok(await run(ctx, "library.exportPackage", { pathHandle: ctx.app.registerPath("export", dir) }));
+      const folders = ctx.app.workFolders;
+      const folder = folders.absolute(folders.folderFor({ resourceId })!);
+      const parked = folder + ".parked";
+      fs.renameSync(folder, parked);
+      fs.writeFileSync(folder, "occupied");
+      ok(await run(ctx, "package.importResolved", {
+        pathHandle: ctx.app.registerPath("directory", dir), strategy: "replace",
+        decisions: [{ kind: "work", id: workId, action: "duplicate" }, { kind: "screenshot", id: shot.id, action: "skip" }],
+      }));
+      expect(folders.resumeMoves().pending).toBe(1);
+      fs.unlinkSync(folder);
+      fs.renameSync(parked, folder);
+      expect(folders.resumeMoves().pending).toBe(0);
+      const owner = ctx.app.store.sqlite.prepare("SELECT work_id AS id FROM resources WHERE id = ?").get(resourceId) as { id: string };
+      expect(owner.id).not.toBe(workId);
+      expect(ctx.app.screenshots.list({ workId: owner.id }).items).toMatchObject([{ id: shot.id, available: true }]);
+      expect(ctx.app.workFolders.file(shot.fileId)?.workId).toBe(owner.id);
+    } finally { ctx.app.close(); }
   });
 
   it("rejects a missing screenshot or mismatched dimensions without creating a folder or committing partial rows", async () => {

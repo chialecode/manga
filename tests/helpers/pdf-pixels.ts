@@ -32,17 +32,3 @@ export async function renderPdfPage(bytes: Uint8Array, scale = 4): Promise<{ ctx
     await task.destroy().catch(() => undefined);
   }
 }
-
-/** True when two rasters match and the first is not a blank white box. */
-export function samePaintedRegion(ctx: SKRSContext2D, left: [number, number, number, number], right: [number, number, number, number]): boolean {
-  const a = ctx.getImageData(...left).data;
-  const b = ctx.getImageData(...right).data;
-  if (a.length !== b.length) return false;
-  let different = 0;
-  let ink = 0;
-  for (let index = 0; index < a.length; index += 1) {
-    if (a[index] !== b[index]) different += 1;
-    if (a[index] !== 255) ink += 1;
-  }
-  return different === 0 && ink > 0;
-}

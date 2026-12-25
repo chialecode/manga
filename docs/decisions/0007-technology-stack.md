@@ -28,7 +28,7 @@ MANGA 采用成熟的界面、编辑、存储和工程基础，减少通用基�
 | 运行时校验 | Zod 4 | IPC、工具与资料包；升级时验证现有 Zod 3 契约 |
 | ZIP 资料包 | JSZip | 校验路径、实际解压量、条目数与内存预算；ZIP 支持不等于 EPUB 支持 |
 | 构建与桌面打包 | Vite + @vitejs/plugin-react + Electron Forge / plugin-vite + electron-builder（NSIS 安装包） + electron-updater（正式版更新） | 验证原生模块 ABI、重建、asar 与离线资产；正式版更新只经内置 Ed25519 公钥校验通过后才允许执行 |
-| 单元与组件测试 | Vitest + Testing Library / user-event + jsdom | 既有 node:test 在覆盖迁移前保留 |
+| 非 UI 单元与集成测试 | Vitest | A-165，界面用打包烟测与人工走查验证 |
 | 浏览器烟测 | playwright-core | Electron 宿主、原生 IME 与真实设备另测 |
 | AI runtime 与模型协议适配 | 自研适配器 + PI（@earendil-works/pi-ai） | BYOK；首版两种实现均须实际接入，可在设置切换；运行时身份独立于 API 协议/模型/连接，工具授权与 Agent 业务规则由 MANGA 宿主管理 |
 | 实时 ASR 传输 | ws | 需要 WebSocket 时接入；文件转录接口独立实现，不强制实时服务 |

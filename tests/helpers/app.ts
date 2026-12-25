@@ -3,6 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { MangaProductApp, TestVault, type ProductAppOptions } from "@manga/app-core";
 import { syntheticWav } from "@manga/model-protocol";
+import type { SiteKind } from "@manga/contracts";
+import { sitePackage, sitePublisher } from "./sites.ts";
 import { testTempRoot } from "./global-temp.ts";
 
 let seq = 0;
@@ -21,10 +23,15 @@ export function tempProfile(): string {
   return mkdtempSync(path.join(testTempRoot(), "manga-test-"));
 }
 
-export async function startApp(overrides: { useParseWorker?: boolean; profileRoot?: string; hostId?: string; options?: Partial<ProductAppOptions> } = {}) {
+export async function startApp(overrides: { sites?: SiteKind[]; useParseWorker?: boolean; profileRoot?: string; hostId?: string; options?: Partial<ProductAppOptions> } = {}) {
   seq += 1;
   const profileRoot = overrides.profileRoot ?? tempProfile();
+  const sites = new Set(overrides.sites);
+  if (overrides.options?.bangumi) sites.add("bangumi");
+  if (overrides.options?.danmaku) sites.add("dandanplay");
+  if (overrides.options?.network) sites.add("webpage");
   const app = new MangaProductApp({
+    appVersion: "0.1.4",
     profileRoot,
     channel: "test",
     documentsDir: path.join(profileRoot, "documents"),
@@ -33,9 +40,13 @@ export async function startApp(overrides: { useParseWorker?: boolean; profileRoo
     vault: new TestVault("test-vault"),
     useParseWorker: overrides.useParseWorker,
     ...overrides.options,
+    ...(sites.size ? { plugins: { ...overrides.options?.plugins, firstPartyKeys: [sitePublisher] } } : {}),
   });
   await app.start();
   startedApps.add(app);
+  for (const kind of sites) {
+    if (!app.plugins.site(kind)) await app.plugins.install(sitePackage(kind), ["network"]);
+  }
   const actor = { kind: "user" as const, id: "tester" };
   const grant = app.issueOwnerGrant(actor);
   return { app, actor, grant, profileRoot };

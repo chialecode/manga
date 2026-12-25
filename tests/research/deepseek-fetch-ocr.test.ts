@@ -1,10 +1,15 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OcrResult } from "@manga/contracts";
 import { call, deepseekApp } from "../helpers/provider-fixture.ts";
 import { tmpDir } from "../helpers/plugin-fixtures.ts";
+
+vi.mock("../../packages/app-core/src/net/address.ts", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../packages/app-core/src/net/address.ts")>(),
+  defaultLookup: async (host: string) => host === "example.org" ? ["93.184.216.34"] : ["127.0.0.1"],
+}));
 
 const closers: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -112,6 +117,7 @@ describe("upgraded web.search, deepseek-fetch@1 (webpage.fetch), and ocr.recogni
   it("blocks credentialed and private/local URLs from reaching DeepSeek /v1/tools/fetch (SSRF & secret leak protection)", async () => {
     const rig = await deepseekApp({
       add: { models: ["deepseek-flash"], services: ["fetch"] },
+      app: { network: {} },
     });
     closers.push(rig.close);
 

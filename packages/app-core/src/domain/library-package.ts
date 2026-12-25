@@ -183,12 +183,14 @@ function* exportSteps(store: DrizzleStore, destDir: string, options: PackageExpo
     throw new MangaError("CANCELLED", "the export was cancelled");
   };
   cancelled();
+  const copiedAttachments = new Map<string, string>();
   if (fs.existsSync(store.attachmentsDir)) {
     for (const name of fs.readdirSync(store.attachmentsDir)) {
       yield;
       if (name.startsWith(".import-")) continue;
       PackageAttachmentNameSchema.parse(name);
       const source = checkedFile(store.attachmentsDir, name);
+      copiedAttachments.set(source, name);
       const dest = path.join(attachmentsDir, name);
       fs.copyFileSync(source, dest, fs.constants.COPYFILE_EXCL);
       const bytes = fs.statSync(dest).size;
@@ -313,6 +315,12 @@ function* exportSteps(store: DrizzleStore, destDir: string, options: PackageExpo
     const source = folders.pathOf(file_id);
     if (!source) {
       screenshots.push({ ...shot, attachment: null });
+      continue;
+    }
+    // A committed screenshot may still be waiting for its move from attachments to works.
+    const pending = copiedAttachments.get(path.resolve(source));
+    if (pending) {
+      screenshots.push({ ...shot, attachment: pending });
       continue;
     }
     const attachment = createId("shot") + ".png";
@@ -750,6 +758,7 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
     const skippedWork = new Set<string>();
     const skippedResource = keptResource;
     const skippedObject = new Set<string>();
+    const movedResources: string[] = [];
     // An explicit `skip` on a reference is a caller decision to keep the library's own row untouched.
     // A replaced object would delete that row and re-derive the public link from the package payload,
     // silently dropping the decision and the kept row's own fields (mode, block, layout). The row is
@@ -831,6 +840,9 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
         const action = actionOr("resource", row.id);
         if (action === "skip" && hasRow(store, "resources", row.id)) { skippedResource.add(row.id); continue; }
         const workId = row.work_id ? (workIds.get(row.work_id) ?? row.work_id) : null;
+        if (action === "replace" && store.sqlite.prepare("SELECT 1 FROM resources WHERE id = ? AND work_id IS NOT ?").get(row.id, workId)) {
+          movedResources.push(row.id);
+        }
         const columns = "resources(id, work_id, kind, title, aliases_json, created_at, ordinal_label, ordinal_number, ordinal_type, sort_key, left_work_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)";
         const ordinal = [row.ordinal_label ?? null, row.ordinal_number ?? null, row.ordinal_type ?? null, row.sort_key ?? "", row.left_work_at ?? null];
         if (action === "replace") run(`INSERT OR REPLACE INTO ${columns}`, row.id, workId, row.kind, row.title, row.aliases_json, row.created_at, ...ordinal);
@@ -1356,6 +1368,13 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
         published.push(target);
         created.push(target);
       }
+      // Commit pending work with its rows so a stop before the first move is recoverable.
+      if (movedResources.length) store.setMeta("packageResources:" + jobId, JSON.stringify(movedResources));
+      for (const id of noteObjectIds) {
+        if (skippedObject.has(id)) continue;
+        const target = objectIds.get(id) ?? id;
+        store.setMeta("packageNote:" + target, target);
+      }
       maybeCrash("publish");
       maybeCrash("commit");
       const now = new Date().toISOString();
@@ -1372,7 +1391,7 @@ export function importLibraryPackageResolved(store: DrizzleStore, sourceDir: str
       try { store.sqlite.exec("ROLLBACK"); } catch { /* ignore */ }
       throw error;
     }
-    if (shotNames.size) new WorkFolders(store).resumeMoves();
+    if (shotNames.size || movedResources.length) new WorkFolders(store).resumeMoves();
     for (const id of noteObjectIds) if (!skippedObject.has(id)) options.queueNote?.(objectIds.get(id) ?? id);
     return manifest;
   } catch (error) {

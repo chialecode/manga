@@ -1,5 +1,4 @@
 import workletUrl from "./pcm-worklet.ts?worker&url";
-import { readAloud } from "./read-aloud.ts";
 import type { MicHandle } from "./recorder.ts";
 
 const SAMPLE_RATE = 16_000;
@@ -45,10 +44,6 @@ export function subscribeMicDiagnostics(listener: () => void): () => void {
   };
 }
 
-export function resetMicDiagnostics(): void {
-  setMicDiagnostics(null);
-}
-
 function errorName(error: unknown): string {
   if (error instanceof TypeError) return "TypeError";
   if (error && typeof error === "object" && "name" in error) return String((error as { name: unknown }).name);
@@ -62,8 +57,6 @@ function errorName(error: unknown): string {
  * when unsupported. Applied `track.getSettings()` are recorded for the debug panel.
  */
 export async function openMicrophone(deviceId: string | null, options?: MicCaptureOptions): Promise<MicHandle> {
-  // Dictation and recording pause a reading aloud; it waits to be continued by hand.
-  readAloud.pauseForCapture();
   const baseEcho = options?.echoCancellation ?? true;
   const wantedEcho: boolean | "all" = options?.systemLoopbackAec ? "all" : baseEcho;
   const noiseSuppression = options?.browserNoiseSuppression ?? false;

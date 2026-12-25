@@ -65,6 +65,7 @@ export type SubjectDetail = {
 
 /** An online source of work metadata. Bangumi is the first; tests plug in a second one to prove a source can be swapped. */
 export interface OnlineProvider {
+  readonly lifetime?: AbortSignal;
   readonly id: string;
   readonly displayName: string;
   /** Identity space of the external ids, e.g. `bangumi:subject`. */
@@ -93,6 +94,7 @@ function kindOf(subject: Pick<BangumiSubject, "type" | "platform">): WorkMediaKi
 }
 
 export class BangumiProvider implements OnlineProvider {
+  get lifetime(): AbortSignal { return this.client.lifetime; }
   readonly id = BANGUMI_PROVIDER_ID;
   readonly displayName = "Bangumi 番组计划";
   readonly namespace = BANGUMI_NAMESPACE;

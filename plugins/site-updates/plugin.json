@@ -1,0 +1,31 @@
+{
+  "manifest": {
+    "format": "manga-plugin-v1",
+    "id": "manga.site-updates",
+    "name": "MANGA 在线更新",
+    "version": "1.0.0",
+    "publisher": {
+      "id": "manga",
+      "name": "MANGA"
+    },
+    "description": "从 GitHub Releases 检查并下载正式版更新。安装前由 MANGA 验签。",
+    "host": {
+      "min": "0.1.4"
+    },
+    "permissions": [
+      "network"
+    ],
+    "entry": null,
+    "provides": [
+      {
+        "slot": "site.integration",
+        "id": "updates"
+      }
+    ],
+    "facets": [],
+    "site": {
+      "kind": "updates",
+      "feedUrl": "https://github.com/release-owner/manga/releases/latest/download"
+    }
+  }
+}

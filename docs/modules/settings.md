@@ -7,6 +7,8 @@
 | 需求 / 设计依据 | UI-04、DATA-04、DATA-05、MODEL-01/04/05、READ-03、READ-04、AGENT-07 |
 | 包与公开入口 | `packages/app-core`；`settings.get`、`settings.skipAi`、`settings.proposeLocations`、`settings.applyLocations`、`settings.recoverJobs`、`settings.setRuntime`、`settings.setLayout`、`connections.*` |
 
+自动或手动检查新版本需要启用[在线更新插件](plugins.md)。
+
 ## 1. 责任与依赖
 
 拥有位置配置、启动指针展示、模型连接摘要与凭据引用。不保存明文凭据。无模型时跳过 AI 仍进入应用。
@@ -21,7 +23,7 @@
 - **设置 › 阅读与播放：** 编辑倍速列表（0.25—4，最多两位小数，不重复，自动排序，1× 固定保留）、自定义倍速、按住 → 的临时倍速；随媒体设置保存。
 - **设置 › 弹幕：** 见[弹幕模块](danmaku.md)。
 - **设置 › 智能体：** 步数与时长上限、调用追踪的模式（完整/只记大小）、保留天数与大小上限、占用与一键清除。
-- **AI 功能与模型：** 每个连接的每个模型的配置与“测试连接”结果，见[Agent 模块](agent.md)；添加与编辑在弹窗里（A-90）：`pages/settings/connection-dialog.tsx`，页面（`models-page.tsx`）只有列表与“添加模型”，没有常驻表单。弹窗用现有的 `components/modal.tsx`（Radix Dialog），分“连接”（地址、模型、密钥、协议、用途、运行时、超时）与“模型能力”（上下文、输出、输入类型、能力、推理等级，只对文本与视觉用途显示）两组；保存前逐字段校验，错误显示在字段旁、弹窗不关；编辑时密钥框留空表示不改；保存后可以直接测试，结果同时显示在弹窗与列表里；有未保存的修改时关闭、删除连接都先确认；列表里的用途、协议、运行时显示中文名称（`tests/agent/connection-dialog.test.tsx`、`models-page.test.tsx`）。
+- **AI 功能与模型：** 每个连接的每个模型的配置与“测试连接”结果，见[Agent 模块](agent.md)；添加与编辑在弹窗里（A-90）：`pages/settings/connection-dialog.tsx`，页面（`models-page.tsx`）只有列表与“添加模型”，没有常驻表单。弹窗用现有的 `components/modal.tsx`（Radix Dialog），分“连接”（地址、模型、密钥、协议、用途、运行时、超时）与“模型能力”（上下文、输出、输入类型、能力、推理等级，只对文本与视觉用途显示）两组；保存前逐字段校验，错误显示在字段旁、弹窗不关；编辑时密钥框留空表示不改；保存后可以直接测试，结果同时显示在弹窗与列表里；有未保存的修改时关闭、删除连接都先确认；列表里的用途、协议、运行时显示中文名称。
 - **位置：** 位置分区新增 `works`（作品内容），与其他分区一样可以改位置，迁移时随之移动。
 
 ## 3. Agent 与界面

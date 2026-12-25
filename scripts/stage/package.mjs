@@ -285,7 +285,7 @@ function startWalkDeepSeek() {
 }
 // What the fake DeepSeek saw during the walk: nothing while the plugin was off; the thinking of each tool step sent back within the turn; the built-in
 // search offered under 联网搜索 and its calls sent back in the next round, the web.search tool never beside it and not offered without the tick; recognition
-// sent only the audio file; speech and the search service were asked.
+// sent only the audio file; the search service were asked.
 function deepseekTraffic(fake, marks) {
   const problems = [];
   const all = fake.requests;
@@ -305,7 +305,6 @@ function deepseekTraffic(fake, marks) {
   const asr = all.filter((request) => request.path.endsWith("/v1/tools/asr"));
   if (!asr.length) problems.push("recognition was never asked");
   if (asr.some((request) => JSON.stringify(request.fields ?? []) !== JSON.stringify(["file"]))) problems.push("recognition was sent more than the audio file");
-  if (all.filter((request) => request.path.endsWith("/v1/tools/tts")).length < 2) problems.push("speech was asked fewer than twice");
   if (!all.some((request) => request.path.endsWith("/v1/tools/search"))) problems.push("the search service was never asked");
   return { status: problems.length === 0 ? "passed" : "failed", detail: { requests: all.length, chats: chats.length, asr: asr.length, problems } };
 }

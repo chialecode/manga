@@ -166,16 +166,6 @@ export function registerDraftBridge(bridge: DraftTabBridge): () => void {
   return draftStore.register(bridge.draftId, bridge);
 }
 
-/** Synchronously reads the mounted Whiteboard bridge for `boardId`, or null when unmounted. */
-export function getWhiteboardBridge(boardId: string | null | undefined): WhiteboardTabBridge | null {
-  return whiteboardStore.get(boardId);
-}
-
-/** Synchronously reads the mounted Mindmap bridge for `mapId`, or null when unmounted. */
-export function getMindmapBridge(mapId: string | null | undefined): MindmapTabBridge | null {
-  return mindmapStore.get(mapId);
-}
-
 /** Synchronously reads the mounted Draft bridge for `draftId`, or null when unmounted. */
 export function getDraftBridge(draftId: string | null | undefined): DraftTabBridge | null {
   return draftStore.get(draftId);
@@ -197,11 +187,4 @@ export function useMindmapBridge(mapId: string | null | undefined): MindmapTabBr
 export function useDraftBridge(draftId: string | null | undefined): DraftTabBridge | null {
   const getSnapshot = () => draftStore.get(draftId);
   return useSyncExternalStore(draftStore.subscribe, getSnapshot, getSnapshot);
-}
-
-/** Clears all registered creative tab bridges (intended for unit test isolation). */
-export function resetCreativeTabBridge(): void {
-  whiteboardStore.reset();
-  mindmapStore.reset();
-  draftStore.reset();
 }

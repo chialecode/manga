@@ -157,30 +157,8 @@ describe("the saved state of a context", () => {
   });
 });
 
-describe("the layouts of the views (version 2)", () => {
+describe("workspace state migration", () => {
   const some = (id: string, kind: string, target: Record<string, unknown> = {}) => tab(id, { kind, target });
-  it("puts each kind of tab in its feature view, and the overview, a project and the records of every kind in the home only", () => {
-    expect(viewOfTab(some("a", "reader", { mediaKind: "video" }))).toBe("video");
-    expect(viewOfTab(some("a", "reader", {}))).toBe("novel");
-    expect(viewOfTab(some("a", "library", { page: "comic" }))).toBe("comic");
-    expect(viewOfTab(some("a", "library", { page: "work", kind: "video" }))).toBe("video");
-    expect(viewOfTab(some("a", "library", { page: "work" }))).toBeNull();
-    expect(viewOfTab(some("a", "library", { page: "overview" }))).toBeNull();
-    expect(viewOfTab(some("a", "note"))).toBe("note");
-    expect(viewOfTab(some("a", "records", { type: "note" }))).toBe("note");
-    expect(viewOfTab(some("a", "records", { type: "conversation" }))).toBe("conversation");
-    expect(viewOfTab(some("a", "records", { type: "all" }))).toBeNull();
-    for (const kind of ["whiteboard", "mindmap", "draft", "roughcut"]) {
-      expect(viewOfTab(some("a", kind))).toBe(kind);
-      expect(viewOfTab(some("a", "objects", { kind }))).toBe(kind);
-    }
-    expect(viewOfTab(some("a", "conversation"))).toBe("conversation");
-    expect(viewOfTab(some("a", "downloads"))).toBe("downloads");
-    expect(viewOfTab(some("a", "project"))).toBeNull();
-    expect(viewOfTab(some("a", "hologram"))).toBeNull();
-    expect([...WORKSPACE_FEATURE_VIEWS].sort()).toEqual([...HIDEABLE_RAIL_VIEWS].sort());
-  });
-
   it("reads a version 1 state as version 2: its layout is the home's, each feature view has its kind in one column, and no tab is lost", () => {
     const v1 = {
       version: 1, preset: "two", layout: { grid: { orientation: "HORIZONTAL" } }, focusedTab: "v2",
@@ -215,78 +193,6 @@ describe("the layouts of the views (version 2)", () => {
     expect(harder.state.views.video!.preset).toBe("two");
     expect(harder.state.layout).toEqual(big.layout);
     expect(trimWorkspaceState(big, 500).state.layout).toBeNull();
-  });
-});
-
-describe("the shell preference", () => {
-  it("is version 2: a sidebar and a dock, the context to come back to, what the close button does, quick-note position, and no mode", () => {
-    expect(ShellPreferenceSchema.parse(DEFAULT_SHELL_PREFERENCE)).toEqual(DEFAULT_SHELL_PREFERENCE);
-    expect(Object.keys(DEFAULT_SHELL_PREFERENCE).sort()).toEqual(["dock", "lastContext", "popouts", "quickNote", "rail", "reading", "sidebar", "spoilerGuard", "version", "window"]);
-    expect(ShellPreferenceSchema.safeParse({ ...DEFAULT_SHELL_PREFERENCE, mode: "creator" }).success).toBe(false);
-    expect(ShellPreferenceSchema.safeParse({ ...DEFAULT_SHELL_PREFERENCE, version: 1 }).success).toBe(false);
-    // Records saved before `quickNote` existed default cleanly to `null` (default centered placement).
-    const { quickNote: _ignored, ...withoutQuickNote } = DEFAULT_SHELL_PREFERENCE;
-    expect(ShellPreferenceSchema.parse(withoutQuickNote).quickNote).toBeNull();
-    expect(ShellPreferenceSchema.parse({ ...DEFAULT_SHELL_PREFERENCE, quickNote: { x: 140, y: 96 } }).quickNote).toEqual({ x: 140, y: 96 });
-    expect(() => validateCommandInput("settings.setShell", { quickNote: { x: 140, y: 96 } })).not.toThrow();
-    expect(() => validateCommandInput("settings.setShell", { quickNote: null })).not.toThrow();
-    for (const bad of [{ x: -1, y: 10 }, { x: 12.5, y: 10 }, { x: 10, y: 99_999 }, { x: 10, y: 10, extra: 1 }]) {
-      expect(() => validateCommandInput("settings.setShell", { quickNote: bad }), JSON.stringify(bad)).toThrow();
-    }
-  });
-
-  it("keeps where each tool window was left (A-149): a record saved before them reads with none, and a place is whole screen pixels", () => {
-    const { popouts: _none, ...before } = DEFAULT_SHELL_PREFERENCE;
-    expect(ShellPreferenceSchema.parse(before).popouts).toEqual({});
-    const left = { x: -1600, y: 120, width: 420, height: 640 };
-    expect(ShellPreferenceSchema.parse({ ...DEFAULT_SHELL_PREFERENCE, popouts: { chat: left } }).popouts).toEqual({ chat: left });
-    expect(() => validateCommandInput("settings.setShell", { popouts: { note: { x: 10, y: 20, width: 460, height: 260 } } })).not.toThrow();
-    for (const bad of [{ chat: { x: 1.5, y: 0, width: 400, height: 400 } }, { chat: { x: 0, y: 0, width: 40, height: 400 } }, { dock: { x: 0, y: 0, width: 400, height: 400 } }, { chat: { x: 0, y: 0, width: 400, height: 400, extra: 1 } }]) {
-      expect(() => validateCommandInput("settings.setShell", { popouts: bad }), JSON.stringify(bad)).toThrow();
-    }
-  });
-
-  it("reads a record a newer version wrote: what it does not know is dropped and the rest is kept, not reset to the defaults", () => {
-    const saved = { ...DEFAULT_SHELL_PREFERENCE, spoilerGuard: true, sidebar: { visible: false, width: 320 }, lastContext: "prj_a" };
-    expect(readShellPreference(saved)).toEqual(saved);
-    // A field at the top and one inside a part, as a newer version adds them.
-    const newer = { ...saved, toolbar: { pinned: true }, reading: { ...saved.reading, theme: "night", glyphs: "wide" }, popouts: { chat: { x: 10, y: 20, width: 420, height: 640, docked: true } } };
-    expect(ShellPreferenceSchema.safeParse(newer).success).toBe(false);
-    expect(readShellPreference(newer)).toEqual({ ...saved, reading: { ...saved.reading, theme: "night" }, popouts: { chat: { x: 10, y: 20, width: 420, height: 640 } } });
-    // A value it does not know inside a part takes that field's default, or leaves its list; the rest of the part stays.
-    expect(readShellPreference({ ...saved, dock: { visible: false, width: 400, tab: "whiteboard" } })).toEqual({ ...saved, dock: { visible: false, width: 400 } });
-    expect(readShellPreference({ ...saved, reading: { ...saved.reading, theme: "sepia", fontSizePx: 22 } })).toEqual({ ...saved, reading: { ...saved.reading, fontSizePx: 22 } });
-    const rail = { hidden: ["video"], view: "note", open: { note: ["", "prj_a"] }, settingsPage: "agent", order: ["note", "comic"], display: { comic: "list" } };
-    expect(readShellPreference({
-      ...saved,
-      rail: { hidden: ["video", "gallery"], view: "note", open: { note: ["", "prj_a"], gallery: [""] }, settingsPage: "agent", order: ["note", "gallery", "comic"], display: { comic: "list", gallery: "list" } },
-    })).toEqual({ ...saved, rail });
-    expect(readShellPreference({ ...saved, rail: { ...rail, view: "gallery" } })).toEqual({ ...saved, rail: { ...rail, view: "home" } });
-    // A part that does not read as a whole takes the part's default.
-    expect(readShellPreference({ ...saved, sidebar: "wide" })).toEqual({ ...saved, sidebar: DEFAULT_SHELL_PREFERENCE.sidebar });
-    expect(readShellPreference({ ...saved, popouts: { note: { x: 1, y: 2, width: 460, height: 260 }, chat: { x: 1 } } })).toEqual(saved);
-    // Keys from the saved text are only ever dropped, never followed into the prototype.
-    const tricky = JSON.parse(`{"__proto__": {"polluted": true}, "spoilerGuard": true, "reading": {"__proto__": {"polluted": true}}, "extra": 1}`) as Record<string, unknown>;
-    const read = readShellPreference({ ...DEFAULT_SHELL_PREFERENCE, ...tricky, reading: { ...DEFAULT_SHELL_PREFERENCE.reading, ...(tricky.reading as object) } });
-    expect(read).toEqual({ ...DEFAULT_SHELL_PREFERENCE, spoilerGuard: true });
-    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
-    // Not a version 2 record: nothing is kept.
-    for (const other of [{ ...saved, version: 3 }, { ...saved, version: 1 }, null, [], "shell", 2]) expect(readShellPreference(other), JSON.stringify(other)).toBeNull();
-  });
-
-  it("converts version 1 once: the columns of the entertainment mode, widths held inside the new limits", () => {
-    const old = ShellPreferenceV1Schema.parse({
-      version: 1, mode: "creator", spoilerGuard: true,
-      layouts: {
-        enthusiast: { focus: false, left: { visible: true, width: 160 }, right: { visible: false, width: 720 } },
-        creator: { focus: true, left: { visible: false, width: 300 }, right: { visible: true, width: 400 } },
-      },
-      reading: DEFAULT_SHELL_PREFERENCE.reading,
-    });
-    const next = shellFromV1(old, "prj_a");
-    expect(ShellPreferenceSchema.parse(next)).toEqual(next);
-    expect(next).toMatchObject({ version: 2, spoilerGuard: true, lastContext: "prj_a", sidebar: { visible: true, width: 200 }, dock: { visible: false, width: 640 } });
-    expect(shellFromV1(old, null).lastContext).toBeNull();
   });
 });
 
@@ -333,65 +239,6 @@ describe("the commands the sidebar and the search ask", () => {
     refuses("workspace.items", { view: "note", contextId: null, groupId: "" });
     refuses("workspace.items", { view: "conversation", contextId: null, conversationFilter: "invalid" });
     refuses("workspace.objects", { kind: "note" });
-  });
-});
-
-describe("the rail", () => {
-  it("has the home and the ten kinds a person may take out, and every kind a list holds has its own view", () => {
-    expect(RAIL_VIEWS[0]).toBe("home");
-    expect(RAIL_VIEWS.slice(1)).toEqual([...HIDEABLE_RAIL_VIEWS]);
-    expect(HIDEABLE_RAIL_VIEWS).toHaveLength(10);
-    expect(HIDEABLE_RAIL_VIEWS).not.toContain("home");
-    for (const type of SIDEBAR_ITEM_TYPES) expect(itemTypeOfView(type), type).toBe(type);
-    expect(itemTypeOfView("home")).toBeNull();
-    expect(itemTypeOfView("downloads")).toBeNull();
-    expect(RAIL_VIEWS).not.toContain("settings");
-  });
-
-  it("keeps the person's order of the icons and fits in the ones it does not name at their default place (A-108)", () => {
-    expect(railOrder([])).toEqual([...HIDEABLE_RAIL_VIEWS]);
-    // Each icon it does not name goes right after the nearest one before it in the default order.
-    expect(railOrder(["note", "conversation"])).toEqual(["note", "whiteboard", "mindmap", "draft", "roughcut", "downloads", "conversation", "novel", "comic", "video"]);
-    expect(railOrder(["roughcut", "conversation", "novel", "comic", "video", "note", "whiteboard", "mindmap", "draft"])).toEqual(["roughcut", "downloads", "conversation", "novel", "comic", "video", "note", "whiteboard", "mindmap", "draft"]);
-    // A move among the icons in sight: before the one now at that place; the hidden ones keep theirs.
-    const visible = ["conversation", "novel", "comic", "note"] as const;
-    expect(moveRailView([], visible, "note", 0)).toEqual(["note", "conversation", "novel", "comic", "video", "whiteboard", "mindmap", "draft", "roughcut", "downloads"]);
-    expect(moveRailView([], visible, "conversation", 3)).toEqual(["novel", "comic", "video", "note", "conversation", "whiteboard", "mindmap", "draft", "roughcut", "downloads"]);
-    expect(moveRailView([], visible, "comic", 1)).toEqual(["conversation", "comic", "novel", "video", "note", "whiteboard", "mindmap", "draft", "roughcut", "downloads"]);
-    // A saved v2 shell preference without the new fields reads with their defaults.
-    expect(ShellPreferenceSchema.parse({ ...DEFAULT_SHELL_PREFERENCE, rail: { hidden: [], view: "home", open: {}, settingsPage: null } }).rail).toMatchObject({ order: [], display: {} });
-    expect(applyRailPatch(DEFAULT_RAIL_PREFERENCE, { display: { comic: "list" } }).display).toEqual({ comic: "list" });
-    expect(applyRailPatch({ ...DEFAULT_RAIL_PREFERENCE, display: { comic: "list" } }, { display: { video: "list" } }).display).toEqual({ comic: "list", video: "list" });
-  });
-
-  it("is kept whole with its defaults, and changed by a patch that names only what changes", () => {
-    expect(RailPreferenceSchema.parse({})).toEqual(DEFAULT_RAIL_PREFERENCE);
-    expect(RailPreferenceSchema.parse({ hidden: ["video"], view: "video", open: { video: ["", "prj_a"] }, settingsPage: "storage" }))
-      .toEqual({ hidden: ["video"], view: "video", open: { video: ["", "prj_a"] }, settingsPage: "storage", order: [], display: {} });
-    // A patch has no defaults, or naming one part would reset the others.
-    expect(RailPatchSchema.parse({})).toEqual({});
-    expect(RailPatchSchema.parse({ view: "note" })).toEqual({ view: "note" });
-    expect(RailPatchSchema.parse({ settingsPage: null })).toEqual({ settingsPage: null });
-    for (const bad of [{ hidden: ["home"] }, { hidden: ["settings"] }, { view: "settings" }, { open: { settings: [] } }, { settingsPage: "" }, { extra: 1 }, { order: ["home"] }, { display: { note: "list" } }, { display: { comic: "grid" } }]) {
-      expect(RailPatchSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
-      expect(RailPreferenceSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
-    }
-    expect(ShellPreferenceSchema.parse({ ...DEFAULT_SHELL_PREFERENCE, rail: undefined })).toEqual(DEFAULT_SHELL_PREFERENCE);
-    // Right dock flat-peer tabs and Rough Cut dock tab persist via settings.setShell({ dock: { tab, roughcutTab } }) with forward/backward compat.
-    for (const tab of ["chat", "all", "conversation", "note", "voice", "screenshot", "clip"] as const) {
-      expect(ShellPreferenceSchema.parse({ ...DEFAULT_SHELL_PREFERENCE, dock: { ...DEFAULT_SHELL_PREFERENCE.dock, tab } }).dock.tab).toBe(tab);
-      expect(() => validateCommandInput("settings.setShell", { dock: { tab } })).not.toThrow();
-    }
-    for (const roughcutTab of ["clip", "chat"] as const) {
-      expect(ShellPreferenceSchema.parse({ ...DEFAULT_SHELL_PREFERENCE, dock: { ...DEFAULT_SHELL_PREFERENCE.dock, roughcutTab } }).dock.roughcutTab).toBe(roughcutTab);
-      expect(() => validateCommandInput("settings.setShell", { dock: { roughcutTab } })).not.toThrow();
-    }
-    expect(readShellPreference({ ...DEFAULT_SHELL_PREFERENCE, dock: { visible: true, width: 360, tab: "clip", roughcutTab: "future" } }))
-      .toEqual({ ...DEFAULT_SHELL_PREFERENCE, dock: { visible: true, width: 360, tab: "clip" } });
-    expect(ShellPreferenceSchema.safeParse({ ...DEFAULT_SHELL_PREFERENCE, dock: { ...DEFAULT_SHELL_PREFERENCE.dock, tab: "unknown" } }).success).toBe(false);
-    expect(ShellPreferenceSchema.safeParse({ ...DEFAULT_SHELL_PREFERENCE, dock: { ...DEFAULT_SHELL_PREFERENCE.dock, roughcutTab: "unknown" } }).success).toBe(false);
-    expect(() => validateCommandInput("settings.setShell", { dock: { tab: "unknown" } })).toThrow();
-    expect(() => validateCommandInput("settings.setShell", { dock: { roughcutTab: "unknown" } })).toThrow();
   });
 });
 

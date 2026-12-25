@@ -577,7 +577,19 @@ export class WorkFolders {
     const rows = this.store.sqlite.prepare("SELECT id, kind, from_path, to_path FROM file_moves WHERE state = 'pending' AND kind IN ('work-move', 'folder-rename', 'note-remove') ORDER BY created_at, rowid").all() as Array<{ id: string; kind: string; from_path: string; to_path: string }>;
     let done = 0;
     for (const row of rows) if (this.finishMove(row.id, row.kind, row.from_path, row.to_path)) done += 1;
-    return { done, pending: rows.length - done };
+    // Skipped screenshots follow their resource when an import assigns it to a new work.
+    const imports = this.store.sqlite.prepare("SELECT key, value FROM schema_meta WHERE key GLOB 'packageResources:*'").all() as Array<{ key: string; value: string }>;
+    let pending = rows.length - done;
+    for (const entry of imports) {
+      try {
+        this.settle({ resourceIds: JSON.parse(entry.value) });
+        this.store.sqlite.prepare("DELETE FROM schema_meta WHERE key = ?").run(entry.key);
+      } catch {
+        // The import is committed. Keep this batch for the next start if its directory is unavailable.
+        pending += 1;
+      }
+    }
+    return { done, pending };
   }
 
   private finishMove(journal: string, kind: string, from: string, to: string): boolean {

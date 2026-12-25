@@ -35,8 +35,3 @@ export function installIntent(target: Window = window): () => void {
 export function behindIntent(now: number = Date.now()): boolean {
   return behindAt !== null && now - behindAt < WINDOW_MS;
 }
-
-/** For tests. */
-export function resetIntent(): void {
-  behindAt = null;
-}

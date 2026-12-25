@@ -16,7 +16,7 @@ import { Recording } from "../settings-media.tsx";
 import "../../styles-settings-media.css";
 import { DictionaryEditor } from "./dictionary-editor.tsx";
 import { SettingsPage, SettingsRow, SettingsSection } from "./rows.tsx";
-import { DictationSection, ReadAloudSection, type VoiceConnection } from "./voice-dictation-section.tsx";
+import { DictationSection, type VoiceConnection } from "./voice-dictation-section.tsx";
 import { VoiceEnginesSection } from "./voice-engines-section.tsx";
 import { VoiceHistorySection } from "./voice-history-section.tsx";
 
@@ -26,7 +26,6 @@ type PromptView = { text: string; included: string[]; total: number; cut: number
 const JUMP_SECTIONS: ReadonlyArray<{ id: string; testId: string; labelKey: MessageKey }> = [
   { id: "dictation", testId: "voice-dictation-section", labelKey: "voice.section.dictation" },
   { id: "engines", testId: "voice-engines-section", labelKey: "voice.section.engines" },
-  { id: "readAloud", testId: "voice-read-aloud-section", labelKey: "readAloud.section" },
   { id: "audio", testId: "voice-audio-section", labelKey: "voice.section.audio" },
   { id: "dictionary", testId: "voice-dictionary", labelKey: "voice.dictionary" },
   { id: "history", testId: "voice-history-section", labelKey: "voice.section.history" },
@@ -34,7 +33,7 @@ const JUMP_SECTIONS: ReadonlyArray<{ id: string; testId: string; labelKey: Messa
 
 /**
  * Settings › Voice Transcription: organized into Dictation, Recognition Engines (local offline models + external connections),
- * Read Aloud, Audio & Recording, Dictionary, and Dictation History, with a sticky in-page jump bar keeping all 6 sections mounted.
+ * Audio & Recording, Dictionary, and Dictation History, with a sticky in-page jump bar keeping all 5 sections mounted.
  */
 export function VoicePage(props: {
   t: T;
@@ -51,7 +50,6 @@ export function VoicePage(props: {
   const allConnections = (props.settings?.connections as VoiceConnection[] | undefined) ?? [];
   const connections = allConnections.filter((connection) => connection.purpose === "transcription");
   const textConnections = allConnections.filter((connection) => connection.purpose === "text" || connection.purpose === "vision");
-  const speechConnections = allConnections.filter((connection) => connection.purpose === "speech");
 
   const [prompt, setPrompt] = useState<PromptView | null>(null);
   const [previewWork, setPreviewWork] = useState<string | null>(null);
@@ -96,7 +94,7 @@ export function VoicePage(props: {
 
   useEffect(() => {
     const off = window.manga?.onNotice?.((notice) => {
-      if (notice.topic === "asrModel.changed" || notice.topic === "job.changed") void loadModels();
+      if (notice.topic === "asrModel.changed" || notice.topic === "plugin.changed" || notice.topic === "job.changed") void loadModels();
       if (notice.topic === "dictation.changed") void loadHistory();
     });
     return () => { off?.(); };
@@ -175,14 +173,6 @@ export function VoicePage(props: {
         onGoto={props.onGoto}
         onError={props.onError}
         onNotice={props.onNotice}
-      />
-
-      <ReadAloudSection
-        t={t}
-        settings={settings}
-        connections={speechConnections}
-        save={props.recording.save}
-        onGoto={props.onGoto}
       />
 
       <SettingsSection title={t("voice.section.audio")} hint={t("voice.section.audioHint")} testId="voice-audio-section">

@@ -336,7 +336,8 @@ export function VoiceEnginesSection(props: {
                               type="button"
                               className="primary-button btn-sm"
                               data-testid={`voice-model-download-${model.modelId}`}
-                              disabled={actionBusy}
+                              disabled={actionBusy || !model.sources?.length}
+                              title={model.sources?.length ? undefined : t("voice.model.needSource")}
                               onClick={() => setConfirmingModel({ model, sourceId: model.sources?.[0]?.id ?? "" })}
                             >
                               {t("voice.model.download")}
@@ -369,7 +370,7 @@ export function VoiceEnginesSection(props: {
                         ) : null}
                         {model.state === "paused" ? (
                           <>
-                            <button type="button" className="primary-button btn-sm" data-testid={`voice-model-resume-${model.modelId}`} disabled={actionBusy} onClick={() => void runModelAction(model.modelId, "asrModel.download", { modelId: model.modelId, confirmed: true })}>{t("voice.model.resume")}</button>
+                            <button type="button" className="primary-button btn-sm" data-testid={`voice-model-resume-${model.modelId}`} disabled={actionBusy || !model.sources?.length} title={model.sources?.length ? undefined : t("voice.model.needSource")} onClick={() => void runModelAction(model.modelId, "asrModel.download", { modelId: model.modelId, confirmed: true })}>{t("voice.model.resume")}</button>
                             <button type="button" className="ghost-button btn-sm" data-testid={`voice-model-cancel-${model.modelId}`} disabled={controlBusyModelId === model.modelId || actionBusy} onClick={() => void runModelControl(model.modelId, "asrModel.cancel")}>{t("voice.model.cancel")}</button>
                           </>
                         ) : null}
