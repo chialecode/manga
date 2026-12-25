@@ -33,7 +33,7 @@ import {
 import { DockNotesTab } from "./dock-notes-tab.tsx";
 import { DockRoughcutClipsTab } from "./dock-roughcut-clips-tab.tsx";
 import { DockScreenshotsTab } from "./dock-screenshots-tab.tsx";
-import { conversationsInFilter, effectiveFilterMode, recordsFilter, ScopeFilterSelect, shouldShowScopeFilter, type DockCardFocus, type DockRoughcutTarget } from "./dock-shared.tsx";
+import { conversationsInFilter, effectiveFilterMode, recordsFilter, ScopeFilterSelect, type DockCardFocus, type DockRoughcutTarget } from "./dock-shared.tsx";
 import { DockVoiceTab } from "./dock-voice-tab.tsx";
 import { useScopeRecordCounts, type DockRecordFilterMode } from "./use-scope-records.ts";
 import "../styles-dock-creative.css";
@@ -616,8 +616,6 @@ export function DockPanel(props: {
   }, []);
 
   const heading = scopeHeadingText(t, dockScope);
-  const showScopeSelect = shouldShowScopeFilter(dockScope);
-  const showAssetControls = isAssetTab && (showScopeSelect || canBatch);
   const roughcutBinVersion = (props.roughcutVersion ?? 0) + effectiveRecordsVersion + s.listsVersion;
   const creativeTargetTitle = isWhiteboard
     ? (whiteboardBridge?.title || dockScope.activeObjectTitle || t("embed.untitled"))
@@ -766,28 +764,43 @@ export function DockPanel(props: {
         </div>
       ) : null}
 
-      <label className="dock-picker">
-        <TabIcon tab={effectiveTab} />
-        <span>{t(TAB_LABEL[effectiveTab])}</span>
-        {tabCount(effectiveTab) > 0 ? <span className="dock-tab-count">{formatTabCount(tabCount(effectiveTab))}</span> : null}
-        {isRecording ? <span className="dock-live-dot" data-testid="dock-voice-live-dot" aria-hidden="true" /> : null}
-        <ChevronDown size={14} aria-hidden="true" />
-        <select
-          data-testid="dock-tabs"
-          aria-label={t("dock.tabs.label")}
-          value={effectiveTab}
-          onChange={(event) => selectTab(event.currentTarget.value as PeerTab)}
-        >
-          {visibleTabs.map((tab) => {
-            const count = tabCount(tab);
-            return (
-              <option key={tab} value={tab} data-testid={"dock-tab-" + tab}>
-                {t(TAB_LABEL[tab])}{count > 0 ? " (" + formatTabCount(count) + ")" : ""}
-              </option>
-            );
-          })}
-        </select>
-      </label>
+      <div className="dock-asset-controls" data-testid="dock-asset-controls">
+        <label className="dock-picker">
+          <TabIcon tab={effectiveTab} />
+          <span className="truncate">{t(TAB_LABEL[effectiveTab])}</span>
+          {tabCount(effectiveTab) > 0 ? <span className="dock-tab-count">{formatTabCount(tabCount(effectiveTab))}</span> : null}
+          {isRecording ? <span className="dock-live-dot" data-testid="dock-voice-live-dot" aria-hidden="true" /> : null}
+          <ChevronDown size={14} aria-hidden="true" />
+          <select
+            data-testid="dock-tabs"
+            aria-label={t("dock.tabs.label")}
+            value={effectiveTab}
+            onChange={(event) => selectTab(event.currentTarget.value as PeerTab)}
+          >
+            {visibleTabs.map((tab) => {
+              const count = tabCount(tab);
+              return (
+                <option key={tab} value={tab} data-testid={"dock-tab-" + tab}>
+                  {t(TAB_LABEL[tab])}{count > 0 ? " (" + formatTabCount(count) + ")" : ""}
+                </option>
+              );
+            })}
+          </select>
+        </label>
+        {isAssetTab ? <ScopeFilterSelect t={t} dockScope={dockScope} mode={filterMode} onChange={setFilterMode} /> : null}
+        {canBatch ? (
+          <button
+            type="button"
+            className={`dock-filter-chip dock-batch-toggle ${batchActive ? "is-active" : ""}`}
+            data-testid="dock-batch-toggle"
+            aria-pressed={batchActive}
+            onClick={toggleBatchMode}
+          >
+            <CheckSquare size={12} aria-hidden="true" />
+            <span>{batchActive ? t("dock.batch.done") : t("dock.batch.toggle")}</span>
+          </button>
+        ) : null}
+      </div>
 
       <div
         role="region"
@@ -815,24 +828,6 @@ export function DockPanel(props: {
           )
         ) : (
           <div className="dock-tab-pane" data-testid="dock-assets">
-            {showAssetControls ? (
-              <div className="dock-asset-controls" data-testid="dock-asset-controls">
-                <ScopeFilterSelect t={t} dockScope={dockScope} mode={filterMode} onChange={setFilterMode} />
-                {canBatch ? (
-                  <button
-                    type="button"
-                    className={`dock-filter-chip dock-batch-toggle ${batchActive ? "is-active" : ""}`}
-                    data-testid="dock-batch-toggle"
-                    aria-pressed={batchActive}
-                    onClick={toggleBatchMode}
-                  >
-                    <CheckSquare size={12} aria-hidden="true" />
-                    <span>{batchActive ? t("dock.batch.done") : t("dock.batch.toggle")}</span>
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-
             {(availableTags.length > 0 || selectedTag) ? (
               <div
                 className="dock-tag-filter-bar"

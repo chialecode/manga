@@ -82,25 +82,42 @@
 .dock-project-option:hover { background: var(--color-accent-soft); color: var(--color-accent); }
 .dock-popover-empty { margin: 0; padding: 6px 8px; font-size: var(--text-caption); }
 
+.dock-asset-controls {
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  gap: 6px;
+  min-width: 0;
+  margin-bottom: 8px;
+}
+.dock-asset-controls > :is(.dock-picker, .dock-scope-filter, .dock-batch-toggle) {
+  height: 28px;
+  border-radius: 8px;
+  padding: 0 8px;
+}
+.dock-asset-controls > :focus-visible,
+.dock-add-project-btn:focus-visible,
+.dock-picker:has(select:focus-visible) {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
 .dock-picker {
   position: relative;
   display: flex;
   align-items: center;
-  align-self: flex-start;
+  flex: 1 1 auto;
+  min-width: 0;
   gap: 6px;
-  max-width: 100%;
-  height: 30px;
-  flex-shrink: 0;
-  padding: 0 9px;
-  margin-bottom: 6px;
   border: 1px solid var(--color-border);
-  border-radius: 8px;
-  color: var(--color-accent);
+  background: var(--color-surface);
+  color: var(--color-text);
   font-size: var(--text-body);
   font-weight: var(--font-weight-medium);
 }
+.dock-picker > svg { flex-shrink: 0; color: var(--color-accent); }
+.dock-picker > svg:last-of-type { margin-left: auto; color: var(--color-subtle); }
 .dock-picker:hover { background: var(--color-accent-soft); }
-.dock-picker:focus-within { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.dock-scope-filter { flex-shrink: 0; max-width: 36%; }
 .dock-picker select {
   position: absolute;
   inset: 0;
@@ -342,10 +359,6 @@
 .dock-mention-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dock-mention-cross { color: var(--color-subtle); font-style: italic; flex-shrink: 0; }
 .dock-mention-empty { margin: 0; padding: 12px 10px; text-align: center; font-size: var(--text-caption); }
-
-/* Asset tabs shared toolbar row (scope filter + multi-select toggle) */
-.dock-asset-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex-shrink: 0; min-width: 0; }
-.dock-scope-filter { flex-shrink: 0; max-width: 100%; padding: 3px 6px; font-size: var(--text-caption); }
 
 /* The unified list of 全部: one line per thing, the kind pill (the sidebar's, A-103) at the row's end */
 .dock-all-list { list-style: none; margin: 0; gap: 2px; }
@@ -805,9 +818,8 @@ button.dock-tag-pill-label:hover { color: var(--color-accent); }
 .dock-batch-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   flex-shrink: 0;
-  margin-left: auto;
 }
 .dock-batch-check {
   width: 14px;
