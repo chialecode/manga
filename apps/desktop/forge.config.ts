@@ -76,7 +76,7 @@ export default {
   packagerConfig: {
     asar: {
       // Native files, the worker bundles, and the whole canvas and sherpa-onnx packages (utilityProcess loads sherpa-onnx-node + sherpa-onnx-win-x64 outside app.asar).
-      unpack: "{**/{.**,**}/**/{*.node,*.dll,icudtl.dat,parse-worker.cjs,vad-worker.cjs,asr-host.cjs},**/node_modules/@napi-rs/**,**/node_modules/sherpa-onnx-node/**,**/node_modules/sherpa-onnx-win-x64/**}",
+      unpack: "{**/{.**,**}/**/{*.node,*.dll,icudtl.dat,parse-worker.cjs,vad-worker.cjs,asr-host.cjs},**/node_modules/@napi-rs/**,**/node_modules/sherpa-onnx-node/**,**/node_modules/sherpa-onnx-win-x64/**,**/node_modules/electron-libmpv/**}",
     },
     name: BRAND,
     appVersion: packageVersion,
@@ -103,6 +103,12 @@ export default {
         throw new Error("sherpa-onnx-win-x64 prebuild missing; run pnpm install");
       }
       copyModules(buildPath, ["sharp", "@napi-rs/canvas", "sqlite-vec", "electron-updater"]);
+      const mpvFrom = path.join(repoRoot, "node_modules/electron-libmpv");
+      const mpvTo = path.join(buildPath, "node_modules/electron-libmpv");
+      mkdirSync(path.join(mpvTo, "build/Release"), { recursive: true });
+      for (const file of ["index.js", "package.json", "LICENSE.md", "build/Release/electron-libmpv.node"]) {
+        cpSync(path.join(mpvFrom, file), path.join(mpvTo, file));
+      }
       for (const name of ["parse-worker.cjs", "vad-worker.cjs", "asr-host.cjs"]) {
         const worker = path.join(desktopRoot, ".vite/build", name);
         if (!existsSync(worker)) throw new Error(`${name} missing after Vite build`);
@@ -116,7 +122,7 @@ export default {
       for (const output of result.outputPaths) {
         const resources = path.join(output, "resources");
         stageUnpackedSpeechRuntime(resources);
-        stageBundledAssets(resources, { rendererDir: path.join(desktopRoot, ".vite/renderer/main_window"), buildDir: path.join(desktopRoot, ".vite/build") });
+        stageBundledAssets(resources, { buildDir: path.join(desktopRoot, ".vite/build") });
         // The plugins that come with the application are signed with the first party's key at this point; without the key the package is not made.
         await stageBundledPlugins(resources, { appVersion: packageVersion });
         const channel = "release";

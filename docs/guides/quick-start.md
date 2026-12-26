@@ -26,6 +26,7 @@ pnpm install --frozen-lockfile
 
 ```powershell
 node scripts/tools/fetch-ffmpeg.mjs         # FFmpeg 8.1 LGPL（探测、重封装、播放副本、无转码粗剪）
+node scripts/tools/fetch-mpv.mjs            # MPV 0.42.0 LGPL（原文件播放）
 node scripts/tools/fetch-subtitle-font.mjs  # Noto Sans CJK 简体中文子集（ASS 默认回退字体）
 node scripts/tools/fetch-silero-vad.mjs     # Silero VAD 人声筛选模型
 node scripts/tools/fetch-gtcrn.mjs          # GTCRN 16 kHz 语音增强模型
@@ -76,6 +77,6 @@ node scripts/quick-gate.mjs        # 变更驱动的日常快速门禁
 | 现象 | 排查与处理 |
 | --- | --- |
 | 首次 `pnpm dev` 提示缺少原生模块或 SQLite ABI 不匹配 | 确认使用 Node 24.19+ 且不要手工替换 `node_modules/` 下的 `better-sqlite3` 文件；重新执行 `node scripts/verify-electron-sqlite.mjs` 查看具体原因。 |
-| 播放视频提示无 FFmpeg、粗剪不可用或 ASS 中文显示方块 | 执行第 2 节中的 `fetch-ffmpeg.mjs` 与 `fetch-subtitle-font.mjs`，确认 `dist/tools/` 下工具完整；也可通过 `MANGA_FFMPEG_DIR` 指定已存在的 LGPL FFmpeg 目录。 |
+| 播放器提示运行时缺失、粗剪不可用或 ASS 中文显示方块 | 执行第 2 节中的 `fetch-mpv.mjs`、`fetch-ffmpeg.mjs` 和 `fetch-subtitle-font.mjs`，确认 `dist/tools/` 下工具完整；也可通过 `MANGA_FFMPEG_DIR` 指定已存在的 LGPL FFmpeg 目录。 |
 | 希望彻底重置本地试用数据 | 使用 `pnpm dev --isolated` 启动后，关闭应用并删除 `dist/desktop/development/` 即可回到全新初始状态，不影响常规通道数据。 |
 | 更新后连续启动失败 | 正式版第三次启动会自动弹出回退向导，提供经 `SHA-512` 双重核验的「回到上一版」并恢复更新前自动备份的数据库，旧库会改名留存以便人工核查。 |

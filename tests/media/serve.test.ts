@@ -121,14 +121,18 @@ describe("serveMedia over a file", () => {
 
     const expiring = timed.issue({ kind: "file", path: file, mediaType: "video/mp4" }, { moduleId: "manga.video" }, { ttlMs: 500 });
     expect((await serveMedia(timedEnv, request(expiring.url))).status).toBe(200);
+    expect(timed.isActive(expiring.handle)).toBe(true);
     now += 501;
+    expect(timed.isActive(expiring.handle)).toBe(false);
     expect((await serveMedia(timedEnv, request(expiring.url))).status).toBe(404);
 
     expect(handles.revokeSubject("copy-1")).toBe(1);
+    expect(handles.isActive(live.handle)).toBe(false);
     expect((await serveMedia(env, request(live.url))).status).toBe(404);
 
     const again = handles.issue({ kind: "file", path: file, mediaType: "video/mp4" }, { moduleId: "manga.video" });
     handles.bumpGeneration("manga.video");
+    expect(handles.isActive(again.handle)).toBe(false);
     expect((await serveMedia(env, request(again.url))).status).toBe(404);
     // A handle issued after the bump works again: the module was restarted, the old capability stays dead.
     const fresh = handles.issue({ kind: "file", path: file, mediaType: "video/mp4" }, { moduleId: "manga.video" });
@@ -144,6 +148,7 @@ describe("serveMedia over a file", () => {
     const a = handles.issue({ kind: "file", path: file, mediaType: "video/mp4" }, { moduleId: "manga.video", sessionId: "sess-1" });
     handles.issue({ kind: "file", path: file, mediaType: "video/mp4" }, { moduleId: "manga.video", sessionId: "sess-2" });
     expect(handles.closeSession("sess-1")).toBe(1);
+    expect(handles.isActive(a.handle)).toBe(false);
     expect(handles.resolve(a.handle)).toBeNull();
     expect(() => handles.issue({ kind: "file", path: file, mediaType: "video/mp4" }, { moduleId: "manga.video", sessionId: "sess-1" })).toThrow(/closed/);
     expect(handles.size).toBe(1);

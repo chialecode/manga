@@ -21,12 +21,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = new Set(process.argv.slice(2));
 const DAY = 24 * 60 * 60 * 1000;
 
-/**
- * Runtime packages whose upstream SPDX expression contains a documented disjunctive/stubbed exception
- * (jassub elects FTL over GPL-2.0-or-later and its GPL-3.0 rvfc-polyfill transitive dep is replaced at build time
- * with an empty stub documented in THIRD-PARTY-NOTICES.txt).
- */
-const DOCUMENTED_LICENSE_EXCEPTIONS = new Set(["jassub"]);
+const DOCUMENTED_LICENSE_EXCEPTIONS = new Set();
 const FORBIDDEN_LICENSE_RE = /\b(?:A?GPL(?:-\d(?:\.\d)?(?:-only|-or-later)?)?|SSPL|BUSL|CPAL|EUPL)\b/i;
 
 function escapeRegExp(text) {

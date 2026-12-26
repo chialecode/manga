@@ -117,7 +117,7 @@ const LIGHT_FORBIDDEN_FILES = [
 export const LIGHT_ENTRIES = [
   { entry: "apps/desktop/src/main/bootstrap.ts", packages: [/^node:/, /^electron$/] },
   { entry: "apps/desktop/src/main/light/main.ts", packages: [/^node:/, /^electron$/, /^@manga\/contracts(\/[\w.-]+)?$/, /^yauzl$/] },
-  { entry: "apps/desktop/src/light/main.tsx", packages: [/^react(-dom)?(\/[\w.-]+)?$/, /^lucide-react$/, /^@manga\/i18n$/, /^@manga\/contracts(\/[\w.-]+)?$/, /^clsx$/, /^tailwind-merge$/, /^jassub/, /^pdfjs-dist/, /^@radix-ui\//] },
+  { entry: "apps/desktop/src/light/main.tsx", packages: [/^react(-dom)?(\/[\w.-]+)?$/, /^lucide-react$/, /^@manga\/i18n$/, /^@manga\/contracts(\/[\w.-]+)?$/, /^clsx$/, /^tailwind-merge$/, /^pdfjs-dist/, /^@radix-ui\//] },
 ];
 
 export function checkLightClosure(base = root, entries = LIGHT_ENTRIES) {

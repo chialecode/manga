@@ -839,7 +839,7 @@ async function walkSearch(env: RailEnv, kit: Kit, seeded: Seeded): Promise<void>
 
 // ----------------------------------------------------------------------------------------------------------------------------- settings-view
 
-type Marks = { same: boolean; emptied: number; loads: number; time: number; paused: boolean; ready: number };
+type Marks = { same: boolean; time: number; paused: boolean; ready: number };
 
 async function walkSettings(env: RailEnv, kit: Kit): Promise<void> {
   const { view, call, observe, shot, videoId } = env;
@@ -848,21 +848,19 @@ async function walkSettings(env: RailEnv, kit: Kit): Promise<void> {
   await leaveSettings(view);
   await closeTabs(view, "all");
   await kit.showView("home");
-  // A video that is playing, marked, with the events that would tell a new load counted.
+  // Hold on to the playing session so that a new load is detectable even on the same canvas.
   const video = videoId ? await openFromShelf(view, "video", videoId, 8000) : false;
   const ready = video && await waitUntil(view, `document.querySelector('[data-testid="video-reader"][data-ready]')`, 40_000);
   if (!ready) { observe("settings-view", false, { problems: ["the video did not become ready"] }); return; }
   const playing = await js<boolean>(view, `(() => {
     const v = document.querySelector('[data-testid="video-element"]');
-    v.__marked = "settings-view"; v.__emptied = 0; v.__loads = 0;
-    v.addEventListener("emptied", () => { v.__emptied += 1; });
-    v.addEventListener("loadstart", () => { v.__loads += 1; });
+    v.__settingsPlayback = v.mangaPlayback;
     v.muted = true;
     v.currentTime = 0.3;
     return v.play().then(() => true, () => false);
   })()`);
   await waitUntil(view, `(() => { const v = document.querySelector('[data-testid="video-element"]'); return Boolean(v) && !v.paused && v.currentTime > 0.35; })()`, 3000);
-  const marks = () => js<Marks>(view, `(() => { const v = document.querySelector('[data-testid="video-element"]'); return { same: Boolean(v) && v.__marked === "settings-view" && v.isConnected, emptied: v?.__emptied ?? -1, loads: v?.__loads ?? -1, time: v?.currentTime ?? -1, paused: v?.paused ?? true, ready: v?.readyState ?? 0 }; })()`);
+  const marks = () => js<Marks>(view, `(() => { const v = document.querySelector('[data-testid="video-element"]'); return { same: Boolean(v?.isConnected && v.mangaPlayback && v.mangaPlayback === v.__settingsPlayback), time: v?.currentTime ?? -1, paused: v?.paused ?? true, ready: v?.readyState ?? 0 }; })()`);
   const playingNow = await marks();
   if (!playing || playingNow.paused) problems.push("the video could not be made to play");
   const tabsBefore = (await tabsOf(view)).map((tab) => `${tab.id}|${tab.kind}|${tab.title}|${tab.focused}`);
@@ -896,7 +894,7 @@ async function walkSettings(env: RailEnv, kit: Kit): Promise<void> {
   if (!inside || facts.suspended !== "true" || !facts.inert || !facts.hidden || !facts.mounted) problems.push(`entering settings: ${JSON.stringify(facts)}`);
   if (facts.dockShown || facts.composerShown) problems.push("the dock is still drawn over the settings");
   if (facts.sidebarView !== "settings" || JSON.stringify(facts.current) !== JSON.stringify(["nav-settings"])) problems.push(`the directory is not where the sidebar was, or the rail marks ${JSON.stringify(facts.current)}`);
-  if (!inMarks.same || inMarks.emptied !== 0 || inMarks.loads !== 0) problems.push(`the player was taken out or loaded again while the settings were on (${JSON.stringify(inMarks)})`);
+  if (!inMarks.same) problems.push(`the player was taken out or loaded again while the settings were on (${JSON.stringify(inMarks)})`);
   const firstPage = facts.area;
   const directory = await js<{ pages: number; withPicture: number; withText: number; groups: number }>(view, `(() => {
     const items = [...document.querySelectorAll('[data-testid^="settings-nav-"]')];
@@ -963,7 +961,7 @@ async function walkSettings(env: RailEnv, kit: Kit): Promise<void> {
   const hostAfter = await settledHost(view);
   const dockAfter = await kit.drawn("shell-dock");
   if (!outMarks) problems.push("the workspace is still suspended after leaving the settings");
-  if (!after.same || after.emptied !== 0 || after.loads !== 0 || after.ready < 2) problems.push(`the player after the settings: ${JSON.stringify(after)}`);
+  if (!after.same || after.ready < 2) problems.push(`the player after the settings: ${JSON.stringify(after)}`);
   if (after.time < timeBefore - 0.15 || after.time > timeBefore + 2.5) problems.push(`the film was at ${timeBefore.toFixed(2)} s when the settings came and is at ${after.time.toFixed(2)} s when they went`);
   if (JSON.stringify(tabsAfter) !== JSON.stringify(tabsBefore)) problems.push(`the tabs were ${JSON.stringify(tabsBefore)} and are ${JSON.stringify(tabsAfter)}`);
   if (JSON.stringify({ ...hostAfter, rects: null }) !== JSON.stringify({ ...hostBefore, rects: null })) problems.push("the layout of the workspace is not what it was");
@@ -979,12 +977,12 @@ async function walkSettings(env: RailEnv, kit: Kit): Promise<void> {
   const leftByIcon = await waitUntil(view, `!${DRAWN}(${kit.at("settings-area")})`, 3000);
   const sidebarComic = await waitUntil(view, `${kit.at("sidebar")}?.getAttribute("data-view") === "comic"`, 3000);
   const last = await marks();
-  if (!leftByIcon || !sidebarComic || !last.same || last.emptied !== 0 || last.loads !== 0) problems.push(`an icon pressed in the settings: left ${leftByIcon}, comic sidebar ${sidebarComic}, player ${JSON.stringify(last)}`);
+  if (!leftByIcon || !sidebarComic || !last.same) problems.push(`an icon pressed in the settings: left ${leftByIcon}, comic sidebar ${sidebarComic}, player ${JSON.stringify(last)}`);
   // Ctrl+, is another way in (the key table's global.settings): the settings come up over the comic view, and the player is still the same element.
   await pressChord(view, ",", ["control"]);
   const byChord = await waitDrawn(view, "settings-area", 3000);
   const chordMarks = await marks();
-  if (!byChord || !chordMarks.same || chordMarks.emptied !== 0 || chordMarks.loads !== 0) problems.push(`Ctrl+, : the settings came ${byChord}, player ${JSON.stringify(chordMarks)}`);
+  if (!byChord || !chordMarks.same) problems.push(`Ctrl+, : the settings came ${byChord}, player ${JSON.stringify(chordMarks)}`);
   await leaveSettings(view);
   // The sidebar's color in the dark theme too: one picture.
   await kit.showView("home");

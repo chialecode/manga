@@ -23,7 +23,7 @@ const SHOWN = DRAWN;
 type Kept = { time: number; paused: boolean; text: string | null };
 
 /** What the player and the dock hold, and the marks the walk put on the element to tell it from a new one. */
-const keptOf = (view: BrowserWindow) => js<Kept & { marked: string | null; loads: number; shown: boolean }>(view, `(() => {
+const keptOf = (view: BrowserWindow) => js<Kept & { retainedPlayback: boolean; shown: boolean }>(view, `(() => {
   const shown = ${SHOWN};
   const video = document.querySelector('[data-testid="video-element"]');
   const reader = document.querySelector('[data-testid="video-reader"]');
@@ -31,8 +31,7 @@ const keptOf = (view: BrowserWindow) => js<Kept & { marked: string | null; loads
   return {
     time: video ? video.currentTime : -1,
     paused: video ? video.paused : false,
-    marked: video ? (video.__kept ?? null) : null,
-    loads: video ? (video.__loads ?? -1) : -1,
+    retainedPlayback: Boolean(video?.mangaPlayback && video.mangaPlayback === video.__keptPlayback),
     shown: reader ? shown(reader) : false,
     text: composer ? composer.value : null,
   };
@@ -40,14 +39,12 @@ const keptOf = (view: BrowserWindow) => js<Kept & { marked: string | null; loads
 
 const pressKeyEscape = (view: BrowserWindow) => pressKey(view, "Escape").then(() => waitFrames(view));
 
-/** Pause the player in the middle of the film, mark the element, and count the times it would be loaded again. */
+/** Pause the player in the middle of the film and remember its playback session. */
 async function settleAtMiddle(view: BrowserWindow): Promise<{ ok: boolean; time: number; width: number; height: number }> {
   return js(view, `(async () => {
     const video = document.querySelector('[data-testid="video-element"]');
-    if (!video) return { ok: false, time: 0, width: 0, height: 0 };
-    video.__kept = "kept";
-    video.__loads = 0;
-    video.addEventListener("loadstart", () => { video.__loads += 1; });
+    if (!video?.mangaPlayback) return { ok: false, time: 0, width: 0, height: 0 };
+    video.__keptPlayback = video.mangaPlayback;
     video.pause();
     const target = Math.max(0.5, (video.duration || 2) / 2);
     if (Math.abs(video.currentTime - target) > 0.05) {
@@ -103,8 +100,7 @@ export async function walkSettingsRoundTrip(view: BrowserWindow, observe: Observ
   if (!back) problems.push("the player did not come back");
   await waitFrames(view);
   const after = await keptOf(view);
-  if (after.marked !== "kept") problems.push("the player was made again: its element is not the one that was left");
-  if (after.loads !== 0) problems.push(`the player loaded its film ${after.loads} time(s) on the way back`);
+  if (!after.retainedPlayback) problems.push("returning from settings replaced the canvas or playback session");
   if (!after.paused) problems.push("the film plays after coming back");
   if (Math.abs(after.time - before.time) > 0.15) problems.push(`the film is at ${after.time.toFixed(2)} s, not ${before.time.toFixed(2)} s`);
   if (after.text !== before.text) problems.push("the words typed in the box are gone");

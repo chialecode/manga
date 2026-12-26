@@ -483,7 +483,7 @@ async function smoke(phase) {
     // AT-89: the episode and audio menus, which the window walk's single file does not have, are hit-tested in the window and in screen full screen.
     const ran = new Set(report.steps.filter((step) => step.ok && !step.detail?.skipped).map((step) => step.id));
     // AT-109: a screenshot carries the subtitles on the picture (an ASS subtitle at the size of the file, and text subtitles) and not when the setting is off.
-    for (const id of ["picture:missing-font-glyphs", "picture:debug-facts", "subtitles:menus-hit-testable", "menus:episodes-audio", "subtitles:shot-text", "subtitles:shot-setting-off", "picture:shot-ass-subtitles"]) if (!ran.has(id)) throw new Error(`media smoke did not run ${id}`);
+    for (const id of ["picture:debug-facts", "subtitles:menus-hit-testable", "menus:episodes-audio", "subtitles:shot-text", "subtitles:shot-setting-off", "picture:shot-ass-subtitles", "picture:missing-font-glyphs"]) if (!ran.has(id)) throw new Error(`media smoke did not run ${id}`);
   }
   if (phase === "voice") {
     if (report.notRun) throw new Error("voice smoke did not run");

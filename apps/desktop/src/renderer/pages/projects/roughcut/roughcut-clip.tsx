@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Play, SkipBack, SkipForward, Square, Trash2 } from "lucide-react";
 import { isImeEvent } from "../../../lib/ime.ts";
 import { useVideoSource } from "../../../readers/use-video-source.ts";
+import { useMpvMedia } from "../../../readers/mpv-media.ts";
 import { formatClockMs, parseClock } from "../../../readers/video-model.ts";
 import type { ProjectTabContext } from "../project-page.tsx";
 import {
@@ -82,28 +83,52 @@ export function ClipPreview({ ctx, clip, busy, keyframes, snap, onSnap, onUpdate
   const { t } = ctx;
   const target = useMemo(() => ({ resourceId: clip.resourceId, revisionId: clip.revisionId }), [clip.resourceId, clip.revisionId]);
   const source = useVideoSource(target, undefined);
-  const video = useRef<HTMLVideoElement>(null);
-  const [playing, setPlaying] = useState(false);
-  const [currentMs, setCurrentMs] = useState(clip.inMs);
   const clipRef = useRef(clip);
   clipRef.current = clip;
   const state = source.state;
   const origin = state.phase === "ready" ? state.startMs : 0;
+  const mpv = useMpvMedia(state.phase === "ready" ? state.url : null, origin, { rate: 1, volume: 1, muted: false }, source.reportMediaError);
+  const video = mpv.element;
+  const [playing, setPlaying] = useState(false);
+  const [currentMs, setCurrentMs] = useState(clip.inMs);
+
   const duration = clip.durationMs ?? Math.max(clip.outMs, 1);
   const seek = useCallback((ms: number) => {
-    if (video.current) video.current.currentTime = (ms + origin) / 1000;
+    if (video) video.currentTime = (ms + origin) / 1000;
     setCurrentMs(ms);
-  }, [origin]);
-  const here = (element: HTMLVideoElement) => setCurrentMs(Math.max(0, Math.round(element.currentTime * 1000 - origin)));
+  }, [video, origin]);
+  const here = useCallback(() => { if (video) setCurrentMs(Math.max(0, Math.round(video.currentTime * 1000 - origin))); }, [video, origin]);
+  const playingRef = useRef(playing);
+  playingRef.current = playing;
+  useEffect(() => {
+    if (!video) return;
+    const onLoaded = () => { video.currentTime = (clipRef.current.inMs + origin) / 1000; here(); };
+    const onPlay = () => setPlaying(true);
+    const onPause = () => setPlaying(false);
+    const onTime = () => { here(); if (playingRef.current && (video.currentTime - origin / 1000) * 1000 >= clipRef.current.outMs) video.pause(); };
+    video.addEventListener("loadedmetadata", onLoaded);
+    video.addEventListener("play", onPlay);
+    video.addEventListener("pause", onPause);
+    video.addEventListener("ended", onPause);
+    video.addEventListener("timeupdate", onTime);
+    video.addEventListener("seeked", here);
+    if (video.readyState >= 2) onLoaded();
+    return () => {
+      video.removeEventListener("loadedmetadata", onLoaded);
+      video.removeEventListener("play", onPlay);
+      video.removeEventListener("pause", onPause);
+      video.removeEventListener("ended", onPause);
+      video.removeEventListener("timeupdate", onTime);
+      video.removeEventListener("seeked", here);
+    };
+  }, [video, origin, here]);
 
   function play() {
-    const element = video.current;
-    if (!element) return;
+    if (!video) return;
     seek(clip.inMs);
-    setPlaying(true);
-    void element.play().catch(() => setPlaying(false));
+    void video.play().catch(() => setPlaying(false));
   }
-  function stop() { video.current?.pause(); setPlaying(false); }
+  function stop() { video?.pause(); }
 
   const previous = keyframes ? prevKeyframe(keyframes, currentMs) : null;
   const following = keyframes ? nextKeyframe(keyframes, currentMs) : null;
@@ -117,12 +142,7 @@ export function ClipPreview({ ctx, clip, busy, keyframes, snap, onSnap, onUpdate
       <h4>{t("roughcut.preview.title")}: {clip.title}</h4>
       {state.phase === "ready" ? (
         <>
-          <video ref={video} src={state.url} controls preload="metadata" data-testid="rc-video"
-            onLoadedMetadata={(event) => { if (video.current) video.current.currentTime = (clipRef.current.inMs + origin) / 1000; here(event.currentTarget); }}
-            onPlay={() => setPlaying(true)}
-            onTimeUpdate={(event) => { here(event.currentTarget); if (playing && (event.currentTarget.currentTime - origin / 1000) * 1000 >= clipRef.current.outMs) stop(); }}
-            onSeeked={(event) => here(event.currentTarget)}
-            onEnded={() => setPlaying(false)} onPause={() => setPlaying(false)} />
+          <canvas ref={mpv.setCanvas} className="video-element" data-testid="rc-video" data-mpv-player />
           <div className="rc-timeline" data-testid="rc-timeline" aria-label={t("roughcut.timeline.title")}>
             <div className="rc-bar" data-testid="rc-bar" role="presentation" title={t("roughcut.timeline.seek")} onClick={barClick}>
               <svg viewBox="0 0 1000 24" preserveAspectRatio="none" aria-hidden="true">
@@ -149,7 +169,6 @@ export function ClipPreview({ ctx, clip, busy, keyframes, snap, onSnap, onUpdate
           </div>
         </>
       ) : state.phase === "loading" || state.phase === "building" ? <p className="detail-muted" role="status">{t("status.loading")}</p>
-        : state.phase === "needs_copy" ? <p className="detail-muted" data-testid="rc-preview-needs-copy">{t("roughcut.preview.needsCopy")}</p>
           : <p className="detail-muted" data-testid="rc-preview-unavailable">{t("roughcut.preview.unavailable")}</p>}
     </section>
   );

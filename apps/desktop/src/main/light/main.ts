@@ -9,6 +9,7 @@ import { appRootOf, channelInfoOf, lightDirsOf, packagedVersion } from "../launc
 import { isMangaQuiet, shouldMuteAudio, shouldSuppressDialogs } from "../quiet-mode.ts";
 import { answerQuitRequest, clearLightInstance, readQuitRequest, writeLightInstance } from "../light-runtime.ts";
 import { isAppPage, permissionAllowed } from "../permissions.ts";
+import { registerMpvHost } from "../mpv-host.ts";
 import { parseWindowAction, productWindow, windowControlsDrawn } from "../window-options.ts";
 import { resolveAppIconPath, resolveRendererUrl } from "../window-assets.ts";
 import { createOpenTracker, createSecondInstanceQueue, type OpenTracker } from "./open-queue.ts";
@@ -295,6 +296,10 @@ async function flushPositions(timeoutMs = 2000): Promise<void> {
 }
 
 function registerIpc(): void {
+  registerMpvHost({ quiet: shouldMuteAudio({ smoke }), access: (event) => {
+    const entry = entryOf(event);
+    return service && entry.opened?.kind === "video" ? { handles: service.handles, moduleId: "manga.light", resourceId: entry.opened.sessionId } : null;
+  } });
   ipcMain.handle("manga:command", async (event, payload: unknown) => {
     const entry = entryOf(event);
     const body = (payload && typeof payload === "object" ? payload : {}) as { commandId?: unknown; input?: unknown };

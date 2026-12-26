@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { serveMedia } from "../../packages/app-core/src/media/index.ts";
 import { startApp } from "../helpers/app.ts";
 import { inLibrary, isAvailable, requireSamples, samplePath } from "../helpers/samples.ts";
@@ -38,9 +38,14 @@ async function waitFor<T>(label: string, check: () => T | undefined | false, tim
   throw new Error(`timed out waiting for ${label}`);
 }
 
-describe.skipIf(mediaPrerequisitesAbsent)("video import and probing through the product app", () => {
-  requireSamples(["video-mp4-h264-aac", "video-mkv-ass-fonts", "video-nonzero-start", "video-vfr", "video-corrupt", "video-episodes", "video-external-subs"]);
+// Verify the union once. Several describe blocks use the same media files.
+requireSamples([
+  "video-ac3", "video-corrupt", "video-episodes", "video-external-subs",
+  "video-mkv-ass-fonts", "video-mkv-hevc-10bit", "video-mkv-hevc-8bit", "video-mkv-srt-tracks",
+  "video-mp4-h264-aac", "video-nonzero-start", "video-subtitle-layout", "video-vfr",
+]);
 
+describe.skipIf(mediaPrerequisitesAbsent)("video import and probing through the product app", () => {
   it("imports one video in place, records its probe, and does not import it twice", async () => {
     const ctx = await startApp();
     try {
@@ -94,13 +99,23 @@ describe.skipIf(mediaPrerequisitesAbsent)("video import and probing through the 
   });
 });
 
-describe.skipIf(mediaPrerequisitesAbsent)("frame index and time", () => {
-  requireSamples(["video-mp4-h264-aac", "video-nonzero-start", "video-vfr"]);
+describe.skipIf(mediaPrerequisitesAbsent)("video queries", () => {
+  let ctx: App;
+  const imported = new Map<string, ReturnType<typeof importVideo>>();
+  beforeAll(async () => { ctx = await startApp(); });
+  afterAll(() => ctx?.app.close());
 
-  it("answers frame and time questions from presentation times, with a container that does not start at zero", async () => {
-    const ctx = await startApp();
-    try {
-      const mp4 = await importVideo(ctx, "video-mp4-h264-aac");
+  function cachedVideo(id: string) {
+    const existing = imported.get(id);
+    if (existing) return existing;
+    const pending = importVideo(ctx, id);
+    imported.set(id, pending);
+    return pending;
+  }
+
+  describe("frame index and time", () => {
+    it("answers frame and time questions from presentation times, with a container that does not start at zero", async () => {
+      const mp4 = await cachedVideo("video-mp4-h264-aac");
       const first = ok<{ frame: number; ptsMs: number; totalFrames: number; variableFrameRate: boolean; nextMs: number }>(await run(ctx, "video.frameIndex", { resourceId: mp4.resourceId, timeMs: 0 }));
       expect(first).toMatchObject({ frame: 0, ptsMs: 0, totalFrames: 576, variableFrameRate: false });
       expect(first.nextMs).toBeCloseTo(41.667, 2);
@@ -115,18 +130,15 @@ describe.skipIf(mediaPrerequisitesAbsent)("frame index and time", () => {
       expect(clamped.frame).toBe(575);
 
       // A container that starts at 2.5 s still has its first frame at 0 on the player's timeline.
-      const offset = await importVideo(ctx, "video-nonzero-start");
+      const offset = await cachedVideo("video-nonzero-start");
       const probe = ok<{ probe: { startMs: number } }>(await run(ctx, "video.probe", { resourceId: offset.resourceId }));
       expect(probe.probe.startMs).toBeCloseTo(2500, 0);
       const head = ok<{ frame: number; ptsMs: number }>(await run(ctx, "video.frameIndex", { resourceId: offset.resourceId, timeMs: 0 }));
       expect(head).toMatchObject({ frame: 0, ptsMs: 0 });
-    } finally { ctx.app.close(); }
-  });
+    });
 
-  it("does not assume a constant frame rate for a variable-rate video", async () => {
-    const ctx = await startApp();
-    try {
-      const vfr = await importVideo(ctx, "video-vfr");
+    it("does not assume a constant frame rate for a variable-rate video", async () => {
+      const vfr = await cachedVideo("video-vfr");
       const at = async (timeMs: number) => ok<{ frame: number; ptsMs: number; totalFrames: number; variableFrameRate: boolean }>(await run(ctx, "video.frameIndex", { resourceId: vfr.resourceId, timeMs }));
       const early = await at(4_000);
       expect(early.variableFrameRate).toBe(true);
@@ -137,18 +149,13 @@ describe.skipIf(mediaPrerequisitesAbsent)("frame index and time", () => {
       expect(late.frame).toBe(280);
       expect(late.totalFrames).toBeGreaterThan(300);
       expect(late.totalFrames).toBeLessThan(340);
-    } finally { ctx.app.close(); }
+    });
   });
-});
 
-describe.skipIf(mediaPrerequisitesAbsent)("playback decisions", () => {
-  requireSamples(["video-mp4-h264-aac", "video-mkv-hevc-8bit", "video-mkv-hevc-10bit", "video-ac3", "video-mkv-ass-fonts"]);
-
-  it("plays H.264 and AAC directly, and decides HEVC and AC-3 from what this machine reports", async () => {
-    const ctx = await startApp();
-    try {
+  describe("playback decisions", () => {
+    it("plays H.264 and AAC directly, and decides HEVC and AC-3 from what this machine reports", async () => {
       const plan = async (id: string, extra: Record<string, unknown> = {}) => {
-        const item = await importVideo(ctx, id);
+        const item = await cachedVideo(id);
         return ok<{ plan: { decision: string; reasons: string[]; copy?: { reason: string; video: string; audio: string } }; copy: unknown }>(await run(ctx, "video.playbackPlan", { resourceId: item.resourceId, ...extra }));
       };
       expect((await plan("video-mp4-h264-aac")).plan.decision).toBe("direct");
@@ -158,50 +165,42 @@ describe.skipIf(mediaPrerequisitesAbsent)("playback decisions", () => {
       expect((await plan("video-mkv-hevc-8bit", { hardwareHevc: true })).plan.decision).toBe("direct");
       const ac3 = await plan("video-ac3");
       expect(ac3.plan).toMatchObject({ decision: "play_copy", copy: { reason: "unsupported_audio", video: "copy", audio: "aac" } });
-    } finally { ctx.app.close(); }
-  });
+    });
 
-  // The 10-bit sample needs a GPU encoder to make (an optional sample); without it this is reported as skipped.
-  it.skipIf(!isAvailable("video-mkv-hevc-10bit"))("plays HEVC 10-bit directly where the machine decodes HEVC", async () => {
-    const ctx = await startApp();
-    try {
-      const item = await importVideo(ctx, "video-mkv-hevc-10bit");
+    // The 10-bit sample needs a GPU encoder to make (an optional sample); without it this is reported as skipped.
+    it.skipIf(!isAvailable("video-mkv-hevc-10bit"))("plays HEVC 10-bit directly where the machine decodes HEVC", async () => {
+      const item = await cachedVideo("video-mkv-hevc-10bit");
       const planned = ok<{ plan: { decision: string } }>(await run(ctx, "video.playbackPlan", { resourceId: item.resourceId, hardwareHevc: true }));
       expect(planned.plan.decision).toBe("direct");
-    } finally { ctx.app.close(); }
-  });
-});
-
-describe.skipIf(mediaPrerequisitesAbsent)("handles, subtitles and fonts", () => {
-  requireSamples(["video-mp4-h264-aac", "video-mkv-ass-fonts", "video-external-subs", "video-subtitle-layout", "video-mkv-srt-tracks"]);
-
-  it("serves the original by handle with byte ranges, and the handle dies with the module", async () => {
-    const ctx = await startApp();
-    try {
-      const item = await importVideo(ctx, "video-mp4-h264-aac");
-      const handle = ok<{ url: string; handle: string; bytes: number; mediaType: string; startMs: number }>(await run(ctx, "video.handle", { resourceId: item.resourceId, revisionId: item.revisionId, source: "original" }));
-      expect(handle.mediaType).toBe("video/mp4");
-      expect(handle.bytes).toBe(fs.statSync(samplePath("video-mp4-h264-aac")).size);
-      expect(JSON.stringify(handle)).not.toContain(path.basename(samplePath("video-mp4-h264-aac")));
-      const part = await serve(ctx, handle.url, { range: "bytes=100-199" });
-      expect(part.status).toBe(206);
-      expect(Buffer.from(await part.arrayBuffer()).equals(fs.readFileSync(samplePath("video-mp4-h264-aac")).subarray(100, 200))).toBe(true);
-      const profile = ctx.app.runtime.snapshot().lastValidProfile!;
-      await ctx.app.runtime.applyProfile({ ...profile, revision: profile.revision + 1, disabledFeatures: [...profile.disabledFeatures, "video"] });
-      expect((await serve(ctx, handle.url)).status).toBe(404);
-      expect((await run(ctx, "video.handle", { resourceId: item.resourceId, revisionId: item.revisionId, source: "original" })).status).toBe("error");
-      // The library still holds the work while playback is off.
-      ok(await run(ctx, "works.get", { workId: item.workId }));
-      await ctx.app.runtime.applyProfile({ ...profile, revision: profile.revision + 2 });
-      const back = ok<{ url: string }>(await run(ctx, "video.handle", { resourceId: item.resourceId, revisionId: item.revisionId, source: "original" }));
-      expect((await serve(ctx, back.url, { range: "bytes=0-3" })).status).toBe(206);
-    } finally { ctx.app.close(); }
+    });
   });
 
-  it("lists tracks, serves the embedded ASS and its attached font, and keeps the font under a name MANGA chose", async () => {
-    const ctx = await startApp();
-    try {
-      const item = await importVideo(ctx, "video-mkv-ass-fonts");
+  describe("handles, subtitles and fonts", () => {
+    it("serves the original by handle with byte ranges, and the handle dies with the module", async () => {
+      const ctx = await startApp();
+      try {
+        const item = await importVideo(ctx, "video-mp4-h264-aac");
+        const handle = ok<{ url: string; handle: string; bytes: number; mediaType: string; startMs: number }>(await run(ctx, "video.handle", { resourceId: item.resourceId, revisionId: item.revisionId, source: "original" }));
+        expect(handle.mediaType).toBe("video/mp4");
+        expect(handle.bytes).toBe(fs.statSync(samplePath("video-mp4-h264-aac")).size);
+        expect(JSON.stringify(handle)).not.toContain(path.basename(samplePath("video-mp4-h264-aac")));
+        const part = await serve(ctx, handle.url, { range: "bytes=100-199" });
+        expect(part.status).toBe(206);
+        expect(Buffer.from(await part.arrayBuffer()).equals(fs.readFileSync(samplePath("video-mp4-h264-aac")).subarray(100, 200))).toBe(true);
+        const profile = ctx.app.runtime.snapshot().lastValidProfile!;
+        await ctx.app.runtime.applyProfile({ ...profile, revision: profile.revision + 1, disabledFeatures: [...profile.disabledFeatures, "video"] });
+        expect((await serve(ctx, handle.url)).status).toBe(404);
+        expect((await run(ctx, "video.handle", { resourceId: item.resourceId, revisionId: item.revisionId, source: "original" })).status).toBe("error");
+        // The library still holds the work while playback is off.
+        ok(await run(ctx, "works.get", { workId: item.workId }));
+        await ctx.app.runtime.applyProfile({ ...profile, revision: profile.revision + 2 });
+        const back = ok<{ url: string }>(await run(ctx, "video.handle", { resourceId: item.resourceId, revisionId: item.revisionId, source: "original" }));
+        expect((await serve(ctx, back.url, { range: "bytes=0-3" })).status).toBe(206);
+      } finally { ctx.app.close(); }
+    });
+
+    it("lists tracks, serves the embedded ASS and its attached font, and keeps the font under a name MANGA chose", async () => {
+      const item = await cachedVideo("video-mkv-ass-fonts");
       const subs = ok<{ subtitles: Array<{ id: string; source: string; format: string | null; codec: string }>; attachments: Array<{ fileName: string }> }>(await run(ctx, "video.subtitles", { resourceId: item.resourceId }));
       expect(subs.subtitles).toHaveLength(1);
       expect(subs.subtitles[0]).toMatchObject({ source: "embedded", format: "ass", codec: "ass" });
@@ -240,23 +239,17 @@ describe.skipIf(mediaPrerequisitesAbsent)("handles, subtitles and fonts", () => 
 
       const missing = await run(ctx, "video.subtitleHandle", { resourceId: item.resourceId, revisionId: item.revisionId, trackId: "s99" });
       expect(missing.error?.code).toBe("NOT_FOUND");
-    } finally { ctx.app.close(); }
-  });
+    });
 
-  it("gives the fallback font even when the video carries no fonts, and none when the app has no font to give (AT-84)", async () => {
-    const ctx = await startApp();
-    try {
-      const item = await importVideo(ctx, "video-mp4-h264-aac");
+    it("gives the fallback font even when the video carries no fonts, and none when the app has no font to give (AT-84)", async () => {
+      const item = await cachedVideo("video-mp4-h264-aac");
       const plain = ok<{ fonts: unknown[]; fallback: { family: string; url: string } | null }>(await run(ctx, "video.fonts", { resourceId: item.resourceId, revisionId: item.revisionId }));
       expect(plain.fonts).toEqual([]);
       expect(plain.fallback === null).toBe(ctx.app.media.subtitleFont === null);
       if (plain.fallback) expect(plain.fallback.family).toBe("Noto Sans SC");
-    } finally { ctx.app.close(); }
-  });
+    });
 
-  it("finds sidecar subtitles next to the video, serves SRT as SRT, and ignores another episode's file", async () => {
-    const ctx = await startApp();
-    try {
+    it("finds sidecar subtitles next to the video, serves SRT as SRT, and ignores another episode's file", async () => {
       const file = path.join(samplePath("video-external-subs"), "episode.mp4");
       const imported = ok<{ resourceId: string; revisionId: string }>(await run(ctx, "library.importDocument", { title: "外挂字幕", kind: "video", pathHandle: pick(ctx, "file", file) }));
       const subs = ok<{ subtitles: Array<{ id: string; source: string; format: string | null; language: string | null; title: string }> }>(await run(ctx, "video.subtitles", { resourceId: imported.resourceId }));
@@ -270,12 +263,9 @@ describe.skipIf(mediaPrerequisitesAbsent)("handles, subtitles and fonts", () => 
       expect(srt).toContain("00:00:01,000 --> 00:00:03,500");
       expect(srt).toContain("第一句台词");
       expect(srt.startsWith("WEBVTT")).toBe(false);
-    } finally { ctx.app.close(); }
-  });
+    });
 
-  it("serves a sidecar's marks for a caption at the top as written, and WebVTT as WebVTT", async () => {
-    const ctx = await startApp();
-    try {
+    it("serves a sidecar's marks for a caption at the top as written, and WebVTT as WebVTT", async () => {
       const file = path.join(samplePath("video-subtitle-layout"), "episode.mp4");
       const imported = ok<{ resourceId: string; revisionId: string }>(await run(ctx, "library.importDocument", { title: "字幕排版", kind: "video", pathHandle: pick(ctx, "file", file) }));
       const subs = ok<{ subtitles: Array<{ id: string; format: string | null; title: string }> }>(await run(ctx, "video.subtitles", { resourceId: imported.resourceId }));
@@ -289,13 +279,10 @@ describe.skipIf(mediaPrerequisitesAbsent)("handles, subtitles and fonts", () => 
       const vtt = await (await serve(ctx, top.url)).text();
       expect(vtt.startsWith("WEBVTT")).toBe(true);
       expect(vtt).toContain("line:10%");
-    } finally { ctx.app.close(); }
-  });
+    });
 
-  it("serves embedded text tracks as SRT, keeping the top-caption mark that a WebVTT conversion would drop", async () => {
-    const ctx = await startApp();
-    try {
-      const item = await importVideo(ctx, "video-mkv-srt-tracks");
+    it("serves embedded text tracks as SRT, keeping the top-caption mark that a WebVTT conversion would drop", async () => {
+      const item = await cachedVideo("video-mkv-srt-tracks");
       const subs = ok<{ subtitles: Array<{ id: string; source: string; format: string | null; language: string | null }> }>(await run(ctx, "video.subtitles", { resourceId: item.resourceId }));
       expect(subs.subtitles.map((track) => [track.source, track.format, track.language])).toEqual([["embedded", "srt", "chi"], ["embedded", "srt", "eng"]]);
       const handle = ok<{ url: string; format: string; mediaType: string }>(await run(ctx, "video.subtitleHandle", { resourceId: item.resourceId, revisionId: item.revisionId, trackId: subs.subtitles[0]!.id }));
@@ -306,13 +293,11 @@ describe.skipIf(mediaPrerequisitesAbsent)("handles, subtitles and fonts", () => 
       // The same text feeds search and the Agent as cues, without the marks.
       const cues = ok<{ cues: Array<{ text: string }> }>(await run(ctx, "material.subtitleWindow", { resourceId: item.resourceId, resourceRevisionId: item.revisionId, centerMs: 5000, beforeMs: 5000, afterMs: 5000 }));
       expect(cues.cues.map((cue) => cue.text).join("|")).toContain("第二句台词");
-    } finally { ctx.app.close(); }
+    });
   });
 });
 
 describe.skipIf(mediaPrerequisitesAbsent)("play copies", () => {
-  requireSamples(["video-ac3", "video-mkv-hevc-10bit"]);
-
   it("makes a copy with the audio converted, checks its frame times against the original, and serves it", async () => {
     const ctx = await startApp();
     try {
@@ -412,8 +397,6 @@ describe.skipIf(mediaPrerequisitesAbsent)("play copies", () => {
 });
 
 describe.skipIf(mediaPrerequisitesAbsent)("grants", () => {
-  requireSamples(["video-mkv-ass-fonts"]);
-
   it("keeps handles and play copies away from an agent, and limits reads to the granted resource", async () => {
     const ctx = await startApp();
     try {

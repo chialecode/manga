@@ -68,10 +68,10 @@ export type VideoFacts = {
   height: number;
   health: VideoHealth["state"];
   /** The ASS renderer or the text layer, with the state of the subtitle track. */
-  subtitleRenderer: "jassub" | "text" | "none";
+  subtitleRenderer: "text" | "mpv" | "none";
   subtitleStatus: string;
   /** Where the default font of the ASS renderer comes from, and its family. */
   defaultFont: string;
   /** Fonts the subtitle styles ask for that neither the video nor the machine has. */
-  missingFonts: string[];
+  missingFonts: string[] | null;
 };

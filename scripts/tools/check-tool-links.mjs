@@ -19,6 +19,7 @@ export const LOCK_FILES = [
   "gtcrn.lock.json",
   "speech-asr.lock.json",
   "rqbit.lock.json",
+  "mpv.lock.json",
 ];
 
 function readLock(root, name) {

@@ -1,12 +1,13 @@
 import Danmaku from "danmaku/dist/esm/danmaku.canvas.js";
 import { engineSpeed, type Prepared } from "./danmaku-model.ts";
+import type { MpvMedia } from "./mpv-media.ts";
 
 /** The family the comments are drawn in; a canvas takes real family names, not the page's CSS variables. */
 const FONT_FAMILY = "\"Microsoft YaHei\", \"PingFang SC\", \"Noto Sans CJK SC\", system-ui, sans-serif";
 
 export type EngineInput = {
   container: HTMLElement;
-  media: HTMLMediaElement;
+  media: HTMLMediaElement | MpvMedia;
   comments: readonly Prepared[];
   fontPx: number;
   speedPxPerS: number;
@@ -51,7 +52,7 @@ export const createEngine: EngineFactory = ({ container, media, comments, fontPx
   let rate = media.playbackRate;
   const danmaku = new Danmaku({
     container,
-    media,
+    media: media as HTMLMediaElement,
     engine: "canvas",
     speed: engineSpeed(speedPxPerS, rate, followRate),
     comments: comments.map((item) => ({ text: item.text, time: item.time, mode: item.mode, style: styleOf(item.color) as never })),

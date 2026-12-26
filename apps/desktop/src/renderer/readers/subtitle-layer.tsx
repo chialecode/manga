@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import type { MpvMedia } from "./mpv-media.ts";
 import { activeCues, arrangeLines, layoutSubtitles, liftDialogue, SUBTITLE_FONT_STACKS, type Box, type SubtitleCue, type SubtitleStyle } from "./subtitle-model.ts";
 
 type Showing = { main: SubtitleCue[]; second: SubtitleCue[] };
@@ -6,7 +7,7 @@ type Showing = { main: SubtitleCue[]; second: SubtitleCue[] };
 const same = (a: readonly SubtitleCue[], b: readonly SubtitleCue[]) => a.length === b.length && a.every((cue, index) => cue === b[index]);
 
 /** The cues showing now, and a re-render only when they change: the clock is read on every frame while the video plays, not rendered. */
-function useShowing(video: HTMLVideoElement | null, main: readonly SubtitleCue[], second: readonly SubtitleCue[], originMs: number): Showing {
+function useShowing(video: MpvMedia | null, main: readonly SubtitleCue[], second: readonly SubtitleCue[], originMs: number): Showing {
   const [showing, setShowing] = useState<Showing>({ main: [], second: [] });
   const cues = useRef({ main, second });
   cues.current = { main, second };
@@ -35,7 +36,7 @@ function useShowing(video: HTMLVideoElement | null, main: readonly SubtitleCue[]
 }
 
 /** The size of the box the video is drawn in, and the video's own size, both kept current. */
-function useGeometry(root: RefObject<HTMLElement | null>, video: HTMLVideoElement | null) {
+function useGeometry(root: RefObject<HTMLElement | null>, video: MpvMedia | null) {
   const [frame, setFrame] = useState({ w: 0, h: 0 });
   const [natural, setNatural] = useState({ w: 0, h: 0 });
   useEffect(() => {
@@ -68,7 +69,7 @@ const boxStyle = (box: Box): CSSProperties => ({ left: px(box.x), top: px(box.y)
  * and the margins keep their share of the picture however the window or the full screen changes.
  */
 export function SubtitleLayer(props: {
-  video: HTMLVideoElement | null;
+  video: MpvMedia | null;
   cues: readonly SubtitleCue[];
   secondaryCues: readonly SubtitleCue[];
   style: SubtitleStyle;

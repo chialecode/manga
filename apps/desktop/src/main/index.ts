@@ -7,6 +7,7 @@ import { parseWindowAction, productWindow, windowControlsDrawn, type WindowState
 import { resolveAppIconPath, resolveRendererUrl } from "./window-assets.ts";
 import { createWindowTray, routeSecondInstance, type WindowTrayController } from "./tray.ts";
 import { handleMediaProtocol, registerMediaScheme } from "./media-protocol.ts";
+import { registerMpvHost } from "./mpv-host.ts";
 import { isAppPage, permissionAllowed } from "./permissions.ts";
 import { RecordingOverlay } from "./overlay.ts";
 import { PopoutWindows } from "./popouts.ts";
@@ -430,6 +431,10 @@ if (!quitForUpdateFlag) void app.whenReady().then(async () => {
     throw error;
   }
   handleMediaProtocol(() => appService);
+  registerMpvHost({ quiet: shouldMuteAudio({ smoke }), access: (event) => {
+    assertCaller(event);
+    return appService ? { handles: appService.media.handles, moduleId: "manga.video" } : null;
+  } });
   const windowIcon = resolveAppIconPath({
     channel: layout.channel,
     packaged: app.isPackaged,

@@ -11,8 +11,6 @@ import { repoRoot } from "./desktop-paths.ts";
 
 type Sources = {
   repoRoot?: string;
-  /** The Vite build of the app window, which holds the subtitle renderer's WebAssembly. */
-  rendererDir: string;
   /** The built worker bundles. */
   buildDir: string;
 };
@@ -63,23 +61,6 @@ const record = (resources: string, id: string, relative: string): BundledAsset =
   return { id, path: relative.replaceAll("\\", "/"), bytes: statSync(file).size, sha256: sha256File(file) };
 };
 
-/** The jassub files of the renderer build: two WebAssembly builds and the worker that loads them. */
-function rendererAssets(rendererDir: string): Array<{ id: string; name: string }> {
-  const dir = path.join(rendererDir, "assets");
-  if (!existsSync(dir)) fail(`the app window is not built (${dir} is missing)`);
-  const names = readdirSync(dir);
-  const pick = (id: string, pattern: RegExp, minBytes = 0) => {
-    const found = names.filter((name) => pattern.test(name) && statSync(path.join(dir, name)).size >= minBytes);
-    if (found.length !== 1) fail(`expected one ${id} in the app window build, found ${found.length}`);
-    return { id, name: found[0]! };
-  };
-  return [
-    pick("jassub-wasm", /^jassub-worker-(?!modern)[\w-]+\.wasm$/),
-    pick("jassub-wasm-modern", /^jassub-worker-modern-[\w-]+\.wasm$/),
-    pick("jassub-worker", /^worker-[\w-]+\.js$/, 50_000),
-  ];
-}
-
 /** Stage the assets into `resourcesDir` and write the manifest. Returns the manifest. */
 export function stageBundledAssets(resourcesDir: string, sources: Sources): AssetManifest {
   const root = sources.repoRoot ?? repoRoot;
@@ -88,6 +69,7 @@ export function stageBundledAssets(resourcesDir: string, sources: Sources): Asse
   const gtcrnLock = lock<{ name: string; version: string; commit: string; license: string }>("gtcrn.lock.json", root);
   const rqbitLock = lock<{ name: string; version: string; tag: string; commit: string; license: string; repository: string }>("rqbit.lock.json", root);
   const fontLock = lock<{ name: string; family: string; version: string; commit: string; license: string; files: Record<string, { url: string }> }>("subtitle-font.lock.json", root);
+  const mpvLock = lock<{ version: string; license: string; source: { url: string; tag: string; asset: string; sha256: string; bytes: number }; files: Record<string, string> }>("mpv.lock.json", root);
   const assets: BundledAsset[] = [];
   mkdirSync(resourcesDir, { recursive: true });
 
@@ -112,6 +94,16 @@ export function stageBundledAssets(resourcesDir: string, sources: Sources): Asse
   for (const name of ffmpegFiles) assets.push(record(resourcesDir, name.endsWith("ffmpeg.exe") ? "ffmpeg" : name.endsWith("ffprobe.exe") ? "ffprobe" : `ffmpeg-lib:${name}`, `ffmpeg/${name}`));
   assets.push(record(resourcesDir, "ffmpeg-license", "ffmpeg/LICENSE.txt"));
   assets.push(record(resourcesDir, "ffmpeg-source", "ffmpeg/SOURCE.txt"));
+
+  const mpvHome = path.join(root, "dist/tools/mpv", mpvLock.version);
+  for (const [name, hash] of Object.entries(mpvLock.files)) {
+    if (!existsSync(path.join(mpvHome, name)) || sha256File(path.join(mpvHome, name)) !== hash) fail(`libmpv ${name} is missing or differs from the locked file; run: node scripts/tools/fetch-mpv.mjs`);
+  }
+  copyFiles(mpvHome, path.join(resourcesDir, "mpv"), ["libmpv-2.dll", "LICENSE.LGPL"]);
+  copyFiles(path.join(root, "scripts/tools"), path.join(resourcesDir, "mpv"), ["mpv.conf"]);
+  assets.push(record(resourcesDir, "mpv", "mpv/libmpv-2.dll"));
+  assets.push(record(resourcesDir, "mpv-license", "mpv/LICENSE.LGPL"));
+  assets.push(record(resourcesDir, "mpv-config", "mpv/mpv.conf"));
 
   // Voice filter: the Silero model, the WebAssembly runtime that runs it, and the worker that drives both.
   const silero = path.join(root, "dist", "tools", "silero-vad");
@@ -158,7 +150,7 @@ export function stageBundledAssets(resourcesDir: string, sources: Sources): Asse
   assets.push(record(resourcesDir, "rqbit", "rqbit/rqbit.exe"));
   assets.push(record(resourcesDir, "rqbit-license", "rqbit/LICENSE"));
 
-  // The subtitle renderer's fallback font: Chinese and Japanese subtitles whose style fonts are neither in the file nor on the machine are drawn with it.
+  // The subtitle fallback font covers Chinese and Japanese glyphs missing from media attachments or the host.
   const fontDir = path.join(root, "dist", "tools", "subtitle-font");
   if (!existsSync(path.join(fontDir, "NotoSansSC-Regular.otf"))) fail("the subtitle font is not in the tool cache; run: node scripts/tools/fetch-subtitle-font.mjs");
   copyFiles(fontDir, path.join(resourcesDir, "subtitle-font"), ["NotoSansSC-Regular.otf", "LICENSE"]);
@@ -201,17 +193,12 @@ export function stageBundledAssets(resourcesDir: string, sources: Sources): Asse
   assets.push(record(resourcesDir, "pdfjs-worker", `${PDFJS_DIR}/legacy/build/pdf.worker.mjs`));
   assets.push(record(resourcesDir, "pdfjs-license", `${PDFJS_DIR}/LICENSE`));
 
-  // The subtitle renderer's files live inside the app archive, so they are described from the build and checked by the app at start.
-  const assetsDir = path.join(sources.rendererDir, "assets");
-  for (const item of rendererAssets(sources.rendererDir)) {
-    const file = path.join(assetsDir, item.name);
-    assets.push({ id: item.id, path: `app.asar/.vite/renderer/main_window/assets/${item.name}`, bytes: statSync(file).size, sha256: sha256File(file) });
-  }
-
   const manifest: AssetManifest = {
     version: 1,
     notices: [
       { name: "FFmpeg", version: ffmpegLock.version, license: ffmpegLock.license, source: ffmpegLock.source.url, files: ["ffmpeg/LICENSE.txt", "ffmpeg/SOURCE.txt"] },
+      { name: "libmpv", version: mpvLock.version, license: mpvLock.license, source: mpvLock.source.url, files: ["mpv/LICENSE.LGPL", "mpv/mpv.conf"] },
+      { name: "electron-libmpv", version: (JSON.parse(readFileSync(path.join(root, "node_modules/electron-libmpv/package.json"), "utf8")) as { version: string }).version, license: "MIT", source: "https://github.com/REVENGE977/electron-libmpv", files: ["THIRD-PARTY-NOTICES.txt"] },
       { name: "Silero VAD", version: sileroLock.version, license: sileroLock.license, source: `https://github.com/snakers4/silero-vad/tree/${sileroLock.commit}`, files: ["vad/LICENSE"] },
       { name: "GTCRN", version: gtcrnLock.version, license: gtcrnLock.license, source: `https://github.com/Xiaobin-Rong/gtcrn/tree/${gtcrnLock.commit}`, files: ["gtcrn/LICENSE"] },
       { name: rqbitLock.name, version: rqbitLock.version, license: rqbitLock.license, source: `${rqbitLock.repository}/tree/${rqbitLock.commit}`, files: ["rqbit/LICENSE"] },

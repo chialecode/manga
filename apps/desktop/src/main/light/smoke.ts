@@ -4,7 +4,7 @@ import path from "node:path";
 import type { LightMediaService, LightPositions } from "@manga/app-core/light";
 
 /**
- * Light open's packaged-window checks (light-video, light-video-copy, light-comic, light-multi), run inside light open's own process when it
+ * Light open's packaged-window checks (light-video, light-video-direct, light-comic, light-multi), run inside light open's own process when it
  * is started with `--manga-smoke`. The harness (`scripts/stage/package.mjs`) starts it on synthetic samples with a fresh application data root and
  * reads the report it writes; the harness itself checks what is outside the process (the files written, the single-instance locks, the timings).
  * Keys go in as real input events; nothing here reaches into React.
@@ -40,10 +40,9 @@ const videoTime = (window: BrowserWindow) => js<number>(window, `document.queryS
 const title = (window: BrowserWindow) => js<string>(window, `document.querySelector('[data-testid="light-title"]')?.textContent ?? ""`);
 const comicPage = (window: BrowserWindow) => js<number>(window, `Number(document.querySelector('[data-testid="comic-reader"]')?.getAttribute('data-page-index') ?? -1)`);
 
-/** The first frame on screen: the element has a picture and has presented one frame to the compositor. */
+/** MPV sets readyState after the preload has painted the first frame. */
 async function firstFrame(window: BrowserWindow, timeoutMs = 30_000): Promise<boolean> {
-  if (!(await waitFor(window, `document.querySelector('[data-testid="video-element"]')?.readyState >= 2`, timeoutMs))) return false;
-  return js<boolean>(window, `new Promise((resolve) => { const v = document.querySelector('[data-testid="video-element"]'); if (!v || typeof v.requestVideoFrameCallback !== "function") { resolve(v?.videoWidth > 0); return; } const timer = setTimeout(() => resolve(v.videoWidth > 0), 3000); v.requestVideoFrameCallback(() => { clearTimeout(timer); resolve(true); }); })`);
+  return waitFor(window, `(() => { const v = document.querySelector('[data-mpv-player]'); return v?.readyState >= 2 && v.getVideoPlaybackQuality().totalVideoFrames > 0; })()`, timeoutMs);
 }
 
 async function shot(window: BrowserWindow, name: string): Promise<string | null> {
@@ -103,16 +102,17 @@ async function videoWalk(window: BrowserWindow, rows: Row[], timings: Record<str
   const darkShot = await shot(window, "light-video-dark");
   nativeTheme.themeSource = "system";
   rows.push({ name: "light-video-screenshot", status: "passed", detail: { files: [lightShot, darkShot] } });
-  // Audio tracks: when the file has two, the second can be chosen (that needs a play copy, which the window offers), and the default again.
+  // Both audio tracks play in the same native session, and switching back restores the original track.
   const audioMenu = await click(window, "video-audio");
   if (audioMenu) {
-    await sleep(150);
+    const activeAudio = `document.querySelector('[data-mpv-player]')?.mangaPlayback?.tracks.find(t => t.type === "audio" && t.selected)?.id`;
+    const original = await js<number | undefined>(window, activeAudio);
     const picked = await js<boolean>(window, `(() => { const items = [...document.querySelectorAll('[role="menuitemradio"]')]; if (items.length < 2) return false; items[1].click(); return true; })()`);
-    await sleep(400);
-    const offered = await waitFor(window, `document.querySelector('[data-testid="video-make-copy"]') || document.querySelector('[data-testid="video-element"]')?.readyState >= 2`, 15_000);
-    const back = await click(window, "video-default-audio");
-    const playsAgain = back && await firstFrame(window);
-    rows.push({ name: "light-video-audio-track", status: picked && offered && playsAgain ? "passed" : "failed", detail: { picked, offered, back } });
+    const switched = original !== undefined && picked && await waitFor(window, `(${activeAudio}) > 0 && (${activeAudio}) !== ${original}`, 5000);
+    const reopened = switched && await click(window, "video-audio");
+    const back = reopened && await js<boolean>(window, `(() => { const item = document.querySelector('[role="menuitemradio"]'); if (!item) return false; item.click(); return true; })()`);
+    const restored = back && await waitFor(window, `(${activeAudio}) === ${original}`, 5000);
+    rows.push({ name: "light-video-audio-track", status: restored ? "passed" : "failed", detail: { picked, switched, back } });
   }
   // Subtitles: off, then back on.
   const subtitleMenu = await click(window, "video-subtitles");
@@ -210,17 +210,18 @@ export async function runLightSmoke(input: Input): Promise<void> {
       const at = await videoTime(window);
       const resumed = await js<boolean>(window, `!!document.querySelector('[data-testid="light-resumed"]')`);
       rows.push({ name: "light-video-resume", status: shown && at >= 3.5 && resumed ? "passed" : "failed", detail: { at, resumed } });
-    } else if (phase === "light-video-copy") {
-      const asked = await waitFor(window, `document.querySelector('[data-testid="video-make-copy"]')`, 30_000);
-      const reason = await js<string>(window, `document.querySelector('[data-testid="video-copy-reason"]')?.textContent ?? ""`);
-      rows.push({ name: "light-video-copy-reason", status: asked && reason.length > 0 ? "passed" : "failed", detail: { reason } });
-      if (asked) {
-        await click(window, "video-make-copy");
-        const ready = await firstFrame(window, 240_000);
-        const badge = await js<boolean>(window, `!!document.querySelector('[data-testid="video-copy-badge"]')`);
-        const copies = fs.existsSync(path.join(input.dirs.cache, "play-copies")) ? fs.readdirSync(path.join(input.dirs.cache, "play-copies")).filter((name) => name.endsWith(".mp4")) : [];
-        rows.push({ name: "light-video-copy-plays", status: ready && badge && copies.length > 0 ? "passed" : "failed", detail: { badge, copies: copies.length } });
-      }
+    } else if (phase === "light-video-direct") {
+      const ready = await firstFrame(window);
+      const advanced = ready && await waitFor(window, `document.querySelector('[data-mpv-player]')?.currentTime > 0.5`, 5000);
+      const picture = ready ? await js<{ width: number; height: number; audio: string[]; subtitles: string[]; copy: boolean }>(window, `(() => {
+        const v = document.querySelector('[data-mpv-player]');
+        const codecs = (type) => [...new Set(v.mangaPlayback.tracks.filter(t => t.type === type).map(t => t.codec))];
+        return { width: v.videoWidth, height: v.videoHeight, audio: codecs("audio"), subtitles: codecs("sub"), copy: !!document.querySelector('[data-testid="video-copy-badge"]') };
+      })()`) : null;
+      const copyFolder = path.join(input.dirs.cache, "play-copies");
+      const copies = fs.existsSync(copyFolder) ? fs.readdirSync(copyFolder).length : 0;
+      const expectedAudio = process.env.MANGA_SMOKE_AUDIO_CODEC ?? "ac3";
+      rows.push({ name: "light-video-direct-plays", status: advanced && picture && !picture.copy && picture.audio.includes(expectedAudio) && copies === 0 ? "passed" : "failed", detail: { ready, advanced, picture, copies } });
     } else if (phase === "light-comic") {
       await comicWalk(window, rows, timings, process.env.MANGA_SMOKE_START_PAGE ? Number(process.env.MANGA_SMOKE_START_PAGE) : 0);
       if (process.env.MANGA_SMOKE_NEXT === "1") {

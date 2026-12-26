@@ -39,7 +39,7 @@ export type TrialResult = {
   noPicture: number;
   renderer: Record<string, number>;
   defaultFont: Record<string, number>;
-  missingFonts: number[];
+  missingFonts: Array<number | null>;
   subtitleTracks: number[];
   picked: Record<string, number>;
   /** How many tracks of each format (ass, srt, pgs...) the episodes had. */
@@ -140,7 +140,7 @@ export async function runRealVideoTrial(input: TrialInput): Promise<TrialResult 
     // renderer starts after the video's fonts are read, which takes a while on a file that carries many.
     await clickTestId(view, "debug-toggle");
     await clickTestId(view, "debug-tab-current");
-    const text = await until<string>(`(() => { const t = document.querySelector('[data-testid="debug-video-subtitles"]')?.textContent ?? ""; return /jassub \\((ready|failed)\\)|text/i.test(t) ? t : null; })()`, 60_000) ?? await js<string>(`document.querySelector('[data-testid="debug-video-subtitles"]')?.textContent ?? ""`);
+    const text = await until<string>(`(() => { const t = document.querySelector('[data-testid="debug-video-subtitles"]')?.textContent ?? ""; return /mpv \\((ready|failed)\\)|text/i.test(t) ? t : null; })()`, 60_000) ?? await js<string>(`document.querySelector('[data-testid="debug-video-subtitles"]')?.textContent ?? ""`);
     if (track) result.subtitleReadyMs.push(Date.now() - pickedAt);
     result.shape[text.replace(/缺失字体.*$/, "缺失字体 …").slice(0, 40)] = 1;
     const decodedBefore = await js<number>(`document.querySelector('[data-testid="video-element"]').getVideoPlaybackQuality().totalVideoFrames`);
@@ -182,12 +182,12 @@ export async function runRealVideoTrial(input: TrialInput): Promise<TrialResult 
       await shoot("middle");
     }
     const line = text ?? "";
-    const renderer = /jassub/i.test(line) ? "jassub" : /text|文本/i.test(line) ? "text" : "none";
-    const font = /bundled:/.test(line) ? "bundled" : /system:/.test(line) ? "system" : /jassub-default/.test(line) ? "jassub-default" : "-";
+    const renderer = /mpv/i.test(line) ? "mpv" : /text|文本/i.test(line) ? "text" : "none";
+    const font = /bundled:/.test(line) ? "bundled" : /system:/.test(line) ? "system" : /Noto Sans SC/.test(line) ? "bundled" : "-";
     const missing = /缺失字体\s*([^·]*)/.exec(line)?.[1]?.split("、").filter((name) => name.trim()).length ?? 0;
     result.renderer[renderer] = (result.renderer[renderer] ?? 0) + 1;
     result.defaultFont[font] = (result.defaultFont[font] ?? 0) + 1;
-    result.missingFonts.push(missing);
+    result.missingFonts.push(renderer === "mpv" ? null : missing);
   }
   return result;
 }

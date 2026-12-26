@@ -7,7 +7,6 @@ import tailwindcss from "@tailwindcss/vite";
 
 const desktopRoot = path.dirname(fileURLToPath(import.meta.url));
 const rendererRoot = path.resolve(desktopRoot, "src/renderer");
-const rvfcPolyfillStub = path.resolve(desktopRoot, "stubs/rvfc-polyfill.mjs");
 const pdfjsRoot = path.resolve(desktopRoot, "../../node_modules/pdfjs-dist");
 const pdfjsKinds = ["cmaps", "standard_fonts", "wasm", "iccs"];
 
@@ -44,7 +43,7 @@ function pdfjsAssets(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), pdfjsAssets()],
-  resolve: { alias: { "@": rendererRoot, "rvfc-polyfill": rvfcPolyfillStub } },
+  resolve: { alias: { "@": rendererRoot } },
   root: "src/renderer",
   build: {
     outDir: "../../.vite/renderer/main_window",

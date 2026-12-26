@@ -12,6 +12,7 @@ import { useSubtitles } from "../renderer/readers/use-subtitles.ts";
 import { useVideoHealth } from "../renderer/readers/use-video-health.ts";
 import { useVideoPlayback, type ProgressReport } from "../renderer/readers/use-video-playback.ts";
 import { useVideoSource } from "../renderer/readers/use-video-source.ts";
+import { useMpvMedia } from "../renderer/readers/mpv-media.ts";
 import { clampRate, displayFrame, parseClock, stepRate, videoKeyAction } from "../renderer/readers/video-model.ts";
 import { createArrowKeys } from "../renderer/readers/video-keys.ts";
 import { SeekBar } from "../renderer/readers/video-seekbar.tsx";
@@ -52,7 +53,7 @@ export function LightVideoPlayer(props: { t: T; opened: VideoOpened; resume: unk
   const startMs = props.resume && typeof props.resume === "object" && "positionMs" in props.resume ? Number((props.resume as { positionMs: number }).positionMs) || 0 : 0;
   const [resumedShown, setResumedShown] = useState(startMs > 0);
 
-  const [element, setElement] = useState<HTMLVideoElement | null>(null);
+
   const shell = useRef<HTMLDivElement>(null);
   const { fullscreen, toggle: toggleFullscreen } = useFullscreen(shell);
   const windowFull = useWindowFullscreen();
@@ -62,6 +63,8 @@ export function LightVideoPlayer(props: { t: T; opened: VideoOpened; resume: unk
   const ready = source.state.phase === "ready";
   const url = source.state.phase === "ready" ? source.state.url : null;
   const originMs = source.state.phase === "ready" ? source.state.startMs : 0;
+  const mpv = useMpvMedia(url, originMs, settings, source.reportMediaError);
+  const element = mpv.element;
 
   // Where the person is goes to light open's own memory (positions.json), never to a library.
   const durationRef = useRef(opened.durationMs);
@@ -72,7 +75,7 @@ export function LightVideoPlayer(props: { t: T; opened: VideoOpened; resume: unk
   }, [host, opened.sessionId]);
   const playback = useVideoPlayback({
     element, target, url, startMs, settings, volumeFactor: 1, durationHintMs: opened.durationMs, originMs,
-    onProgress, onEnded: () => undefined, onMediaError: source.reportMediaError,
+    onProgress, onEnded: () => undefined,
   });
   useEffect(() => {
     if (!resumedShown || !playback.ready) return;
@@ -112,7 +115,7 @@ export function LightVideoPlayer(props: { t: T; opened: VideoOpened; resume: unk
   }, [saveCurrentPosition]);
 
   const subtitleStyle = useMemo(() => normalizeStyle({ placement: settings.subtitlePlacement, sizePct: settings.subtitleSizePct, font: settings.subtitleFont, outline: settings.subtitleOutline, assStyle: settings.assStyle }), [settings.subtitlePlacement, settings.subtitleSizePct, settings.subtitleFont, settings.subtitleOutline, settings.assStyle]);
-  const subtitles = useSubtitles({ target, video: element, ready: ready && playback.ready, sourceKey: url ?? "", style: subtitleStyle, originMs });
+  const subtitles = useSubtitles({ target, video: element, ready: ready && playback.ready, style: subtitleStyle });
   const picture = useVideoHealth({ element, key: url ?? "", active: ready, playing: playback.playing });
   const [healthHidden, setHealthHidden] = useState(false);
   useEffect(() => { setHealthHidden(false); }, [url]);
@@ -142,6 +145,12 @@ export function LightVideoPlayer(props: { t: T; opened: VideoOpened; resume: unk
   const rate = clampRate(settings.rate);
   const effectiveRate = playback.holding ? clampRate(settings.holdRate) : rate;
   const defaultAudio = opened.audio.find((track) => track.default) ?? opened.audio[0];
+  useEffect(() => {
+    if (!element || !playback.ready) return;
+    const index = audioIndex ?? defaultAudio?.index;
+    const track = element.tracks.find((item) => item.type === "audio" && item.streamIndex === index);
+    if (track && !track.selected) void element.control({ kind: "audio", value: track.id });
+  }, [element, playback.ready, audioIndex, defaultAudio?.index, opened.audio]);
 
   // ---- keyboard: the full app's default table, without the keys of what light open does not have ----
   const wakeBar = useRef<() => void>(() => undefined);
@@ -257,17 +266,16 @@ export function LightVideoPlayer(props: { t: T; opened: VideoOpened; resume: unk
     ? t("video.frameOf", { frame: displayFrame(playback.frame.frame), total: playback.frame.totalFrames })
     : playback.frame.status === "loading" ? t("video.frameLoading") : playback.frame.status === "unavailable" ? t("video.frameUnavailable") : "";
   const copyBadge = source.state.phase === "ready" && source.state.via === "play_copy";
-  const alternateAudio = audioIndex !== undefined && audioIndex !== defaultAudio?.index;
   const showPlayButton = ready && playback.ready && !playback.playing && !playback.ended;
 
   return (
     <section className="reader video-reader light-video" data-testid="video-reader" data-ready={playback.ready || undefined} data-fullscreen={full || undefined} data-window-full={(windowFull.active && !fullscreen) || undefined}>
       <div ref={shell} className="video-shell" data-testid="video-shell" data-full={full || undefined} data-idle={idle || undefined}>
         <div className="video-stage" data-testid="video-stage" role="group" aria-label={t("video.stage")} style={{ "--player-lift": `${lift}px` } as CSSProperties} onClick={() => { if (ready) playback.toggle(); }} onDoubleClick={toggleFullscreen}>
-          <video ref={setElement} className="video-element" data-testid="video-element" crossOrigin="anonymous" src={url ?? undefined} preload="auto" playsInline />
+          <canvas ref={mpv.setCanvas} className="video-element" data-testid="video-element" data-mpv-player />
           {source.state.phase !== "ready" ? (
             <div className="video-overlay" onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
-              <VideoStatus t={t} state={source.state} alternateAudio={alternateAudio} onMakeCopy={() => void source.createCopy(false)} onCancelCopy={() => void source.cancelCopy()} onRetry={() => void source.resolve()} onForceCopy={() => void source.createCopy(true)} onDefaultAudio={() => setAudioIndex(undefined)} onRepair={() => undefined} />
+              <VideoStatus t={t} state={source.state} onCancelCopy={() => void source.cancelCopy()} onRetry={() => void source.resolve()} onForceCopy={() => void source.createCopy()} onRepair={() => undefined} />
             </div>
           ) : null}
           <SubtitleLayer video={element} cues={subtitles.cues} secondaryCues={subtitles.secondaryCues} style={subtitleStyle} originMs={originMs} lift={lift} />
@@ -275,7 +283,7 @@ export function LightVideoPlayer(props: { t: T; opened: VideoOpened; resume: unk
             <div className="video-health" role="alert" data-testid="video-health" data-state={picture.health.state} onClick={(event) => event.stopPropagation()}>
               <p>{picture.health.state === "no-first-frame" ? t("video.health.noFirstFrame") : t("video.health.noFrames")}</p>
               <div className="video-status-actions">
-                {source.state.phase === "ready" && source.state.via === "original" ? <button type="button" className="primary-button" data-testid="video-health-copy" onClick={() => void source.createCopy(true)}>{t("video.forceCopy")}</button> : null}
+                {source.state.phase === "ready" && source.state.via === "original" ? <button type="button" className="primary-button" data-testid="video-health-copy" onClick={() => void source.createCopy()}>{t("video.forceCopy")}</button> : null}
                 <button type="button" className="secondary-button" onClick={() => void source.resolve()}>{t("video.retry")}</button>
                 <button type="button" className="link-button" onClick={() => setHealthHidden(true)}>{t("video.health.dismiss")}</button>
               </div>

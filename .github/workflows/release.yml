@@ -127,6 +127,8 @@ jobs:
         run: |
           node scripts/tools/fetch-ffmpeg.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/tools/fetch-mpv.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/tools/fetch-silero-vad.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/tools/fetch-gtcrn.mjs
@@ -200,6 +202,8 @@ jobs:
       - name: Fetch pinned media tools
         run: |
           node scripts/tools/fetch-ffmpeg.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/tools/fetch-mpv.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/tools/fetch-silero-vad.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -8,7 +8,7 @@ import { repoRoot } from "./lib.mjs";
 import { isProcessAlive, killProcessTreeBestEffort } from "./win-process.mjs";
 
 /**
- * Light open in the packaged build (READ-05, A-128): the windows (`light-video`, `light-video-copy`, `light-comic`, `light-multi`), what
+ * Light open in the packaged build (READ-05, A-128): the windows (`light-video`, `light-video-direct`, `light-comic`, `light-multi`), what
  * light open writes, its own single-instance lock beside the full application's, and what its bundles carry (`light-boundary`). Synthetic samples
  * only, a fresh application data root for each run, nothing from GitHub.
  */
@@ -82,10 +82,10 @@ export function lightSamples(samplesRoot, into) {
   const pictures = path.join(into, "pictures");
   fs.cpSync(path.join(samplesRoot, "comic", "dir-natural"), pictures, { recursive: true });
   fs.writeFileSync(path.join(pictures, "readme.txt"), "not a page\n");
-  const copyNeeded = path.join(samplesRoot, "video", "ac3.mkv");
+  const ac3 = path.join(samplesRoot, "video", "ac3.mkv");
   const unsupported = path.join(into, "notes.txt");
   fs.writeFileSync(unsupported, "light open does not take this\n");
-  return { first: path.join(show, "第 01 话.mp4"), second: path.join(show, "第 02 话.mp4"), last: path.join(show, "第 10 话.mp4"), book: path.join(books, "第 1 卷.cbz"), book2: path.join(books, "第 2 卷.cbz"), picture: path.join(pictures, "3.png"), copyNeeded, unsupported };
+  return { first: path.join(show, "第 01 话.mp4"), second: path.join(show, "第 02 话.mp4"), last: path.join(show, "第 10 话.mp4"), book: path.join(books, "第 1 卷.cbz"), book2: path.join(books, "第 2 卷.cbz"), picture: path.join(pictures, "3.png"), ac3, unsupported };
 }
 
 /** A 1080p H.264 file that plays as it is, for the light open benchmarks. */
@@ -132,9 +132,7 @@ export async function observeLightOpen({ appPath, samplesRoot, evidenceDir }) {
     rows.push({ name: "light-video-exits-with-its-window", status: video.run.status === 0 ? "passed" : "failed", detail: { status: video.run.status } });
     const resume = await runPhase(appPath, env, "light-video-resume", samples.second);
     rows.push(...resume.rows);
-    // ---- light-video-copy ----
-    const copy = await runPhase(appPath, env, "light-video-copy", samples.copyNeeded, {}, 360_000);
-    rows.push(...copy.rows);
+    rows.push(...(await runPhase(appPath, env, "light-video-direct", samples.ac3)).rows);
     // ---- light-comic: a CBZ (and the next book), then where it was left; a picture in the middle of a folder ----
     const comic = await runPhase(appPath, env, "light-comic", samples.book, { ...shots, MANGA_SMOKE_NEXT: "1" });
     rows.push(...comic.rows);

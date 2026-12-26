@@ -1,6 +1,9 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { AgentStreamEvent, AppNotice } from "@manga/contracts";
 
+import { exposeMpv } from "./mpv-bridge.ts";
+
+exposeMpv();
 ipcRenderer.setMaxListeners(50);
 
 const saveListeners = new Set<() => unknown>();

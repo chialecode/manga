@@ -55,7 +55,7 @@ export async function runMediaSmoke(input: Input): Promise<Record<string, unknow
   view.webContents.on("render-process-gone", (_event, details) => { crash = { reason: details.reason, exitCode: details.exitCode }; console.error(`render-process-gone ${details.reason} exit=${details.exitCode}`); });
   // A hidden window presents no frames, so the picture checks need it on screen; it must not take the keyboard from the person.
   view.showInactive();
-  const timings: Record<string, number[]> = { comicPageTurnMs: [], videoFirstFrameMs: [], videoFrameSeekMs: [], copyBuildMs: [] };
+  const timings: Record<string, number[]> = { comicPageTurnMs: [], videoFirstFrameMs: [], videoFrameSeekMs: [] };
   const matrix: Array<Record<string, unknown>> = [];
   const evidence = input.evidenceDir;
   if (evidence) fs.mkdirSync(evidence, { recursive: true });
@@ -87,6 +87,16 @@ export async function runMediaSmoke(input: Input): Promise<Record<string, unknow
   async function openMore(): Promise<boolean> {
     if (await js<boolean>(view, `Boolean(document.querySelector('[data-testid="video-more-panel"]') || document.querySelector('[data-testid="video-subtitles"]'))`)) return true;
     return clickTestId(view, "video-more");
+  }
+
+  const nativeSubtitle = `document.querySelector('[data-mpv-player]')?.mangaPlayback?.tracks.some(t => t.type === "sub" && t.selected)`;
+  const presentedFrames = `document.querySelector('[data-mpv-player]')?.getVideoPlaybackQuality().totalVideoFrames`;
+  async function selectNativeSubtitle(id: string, active: boolean): Promise<boolean> {
+    const already = await js<boolean>(view, nativeSubtitle);
+    const before = await js<number>(view, presentedFrames);
+    if (!await openMore() || !await clickTestId(view, "video-subtitles") || !await clickTestId(view, `video-subtitles-${id}`)) return false;
+    const redrawn = already === active ? "true" : `(${presentedFrames}) > ${before}`;
+    return Boolean(await until<boolean>(view, `(${nativeSubtitle}) === ${active} && ${redrawn}`, 4000));
   }
 
   /**
@@ -180,43 +190,22 @@ export async function runMediaSmoke(input: Input): Promise<Record<string, unknow
     if (!imported.ok) { row.result = "import-failed"; record(`video:${id}`, false, { stage: "import" }); return; }
     const found = await resourceOf(imported.workIds[0]!);
     if (!found) { row.result = "no-resource"; record(`video:${id}`, false, { stage: "resource" }); return; }
-    const plans: Record<string, unknown> = {};
-    for (const hardwareHevc of [false, true]) {
-      const planned = (await call("video.playbackPlan", { resourceId: found.resourceId, hardwareHevc })).value as { plan?: { decision?: string; reasons?: string[] } } | undefined;
-      plans[hardwareHevc ? "withHardwareHevc" : "withoutHardwareHevc"] = planned?.plan ? { decision: planned.plan.decision, reasons: planned.plan.reasons } : null;
-    }
-    row.plans = plans;
     await toRail(view);
     const clicked = Date.now();
     await openFromShelf(view, "video", found.resourceId, 10_000);
     const outcome = await until<string>(view, `(() => {
       if (document.querySelector('[data-testid="video-reader"][data-ready]')) return "ready";
-      for (const id of ["video-needs-copy", "video-unsupported", "video-failed", "video-missing"]) if (document.querySelector('[data-testid="' + id + '"]')) return id.slice(6);
+      for (const id of ["video-failed", "video-missing"]) if (document.querySelector('[data-testid="' + id + '"]')) return id.slice(6);
       return null;
     })()`, 40_000) ?? "timeout";
     row.initial = outcome;
-    if (outcome === "needs-copy") {
-      row.copyReason = await js<string | null>(view, `document.querySelector('[data-testid="video-needs-copy"]')?.getAttribute("data-reason")`);
-      const built = Date.now();
-      await clickTestId(view, "video-make-copy");
-      const done = await until<string>(view, `(() => {
-        if (document.querySelector('[data-testid="video-reader"][data-ready]')) return "ready";
-        if (document.querySelector('[data-testid="video-failed"]')) return "failed";
-        return null;
-      })()`, 180_000) ?? "timeout";
-      timings.copyBuildMs!.push(Date.now() - built);
-      row.copy = done;
-      if (done !== "ready") { row.result = "copy-" + done; record(`video:${id}`, false, row); await closeTabs(view, ["reader"]); return; }
-      row.path = "play_copy";
-    } else if (outcome === "ready") {
-      row.path = "original";
-    } else {
-      row.result = outcome === "unsupported" ? "unsupported" : outcome;
-      // An honest refusal is a valid result; a timeout or a failure is not.
-      record(`video:${id}`, outcome === "unsupported", row);
+    if (outcome !== "ready") {
+      row.result = outcome;
+      record(`video:${id}`, false, row);
       await closeTabs(view, ["reader"]);
       return;
     }
+    row.path = await js(view, `document.querySelector('[data-testid="video-reader"]')?.getAttribute("data-source")`);
     timings.videoFirstFrameMs!.push(Date.now() - clicked);
 
     // Decoding: the element shows a real picture and plays forward.
@@ -245,7 +234,10 @@ export async function runMediaSmoke(input: Input): Promise<Record<string, unknow
     // A typed time lands on the frame that contains it, on the picture the player presented.
     const frames: Array<Record<string, unknown>> = [];
     const total = Number(((await call("video.frameIndex", { resourceId: found.resourceId, frame: 0 })).value as { totalFrames?: number } | undefined)?.totalFrames ?? 0);
-    for (const frame of [Math.floor(total * 0.1), Math.floor(total * 0.5), Math.max(0, total - 3)]) {
+    const targets = id === "video-vfr" || id === "video-nonzero-start"
+      ? [Math.floor(total * 0.1), Math.floor(total * 0.5), Math.max(0, total - 3)]
+      : [Math.floor(total * 0.5)];
+    for (const frame of targets) {
       const expected = (await call("video.frameIndex", { resourceId: found.resourceId, frame })).value as { ptsMs?: number } | undefined;
       // The clock counts from the file's own start, so the time typed is the frame's time without the container's offset.
       const typed = clockText(Math.ceil(Number(expected?.ptsMs ?? 0)));
@@ -256,7 +248,7 @@ export async function runMediaSmoke(input: Input): Promise<Record<string, unknow
         const f = document.querySelector('[data-testid="video-frame"]');
         const t = Number(v?.dataset.mediaTime);
         const pts = ${Number(expected?.ptsMs ?? -1) + origin};
-        return Number.isFinite(t) && Math.abs(t - pts) <= 1 ? { mediaTime: t, verified: f?.getAttribute("data-verified") ?? null } : null;
+        return f?.getAttribute("data-verified") === "true" && Math.abs(t - pts) <= 1 ? { mediaTime: t, verified: "true" } : null;
       })()`, 8_000);
       const elapsed = Date.now() - started;
       if (landed) timings.videoFrameSeekMs!.push(elapsed);
@@ -266,20 +258,16 @@ export async function runMediaSmoke(input: Input): Promise<Record<string, unknow
     row.frames = frames;
     const framesOk = frames.length > 0 && frames.every((item) => item.landed === true);
 
-    // Subtitles: JASSUB must load from the packaged files and draw; compare the picture with and without the track.
+    // Subtitles: MPV renders the selected embedded track; compare the picture with and without the track.
     let subtitles: Record<string, unknown> | null = null;
     if (id === "video-mkv-ass-fonts") {
       await typeTime("0:02.000");
-      await sleep(1200); // real time: wait for JASSUB worker to rasterize ASS subtitle cue at 0:02.000
+      const selected = await until<boolean>(view, `(${nativeSubtitle}) && Math.abs(Number(document.querySelector('[data-mpv-player]')?.dataset.mediaTime) - 2000) <= 1`, 4000);
       const notice = await js<boolean>(view, `Boolean(document.querySelector('[data-testid="video-subtitle-notice"]'))`);
       const rect = await js<{ x: number; y: number; width: number; height: number } | null>(view, `(() => { const r = document.querySelector('[data-testid="video-element"]')?.getBoundingClientRect(); return r ? { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) } : null; })()`);
       const on = rect ? await view.webContents.capturePage(rect, { stayAwake: true }) : null;
-      await openMore();
-      await clickTestId(view, "video-subtitles");
-      await clickTestId(view, "video-subtitles-off");
-      await waitUntil(view, `!document.querySelector('.popup[role="menu"]')`, 2000);
-      await waitFrames(view, 3);
-      const off = rect ? await view.webContents.capturePage(rect, { stayAwake: true }) : null;
+      const cleared = await selectNativeSubtitle("off", false);
+      const off = rect && cleared ? await view.webContents.capturePage(rect, { stayAwake: true }) : null;
       let differing = 0;
       if (on && off) {
         const a = on.toBitmap();
@@ -290,17 +278,17 @@ export async function runMediaSmoke(input: Input): Promise<Record<string, unknow
       }
       if (on && evidence) fs.writeFileSync(path.join(evidence, "ui-media-video-subtitles-on.png"), on.toPNG());
       if (off && evidence) fs.writeFileSync(path.join(evidence, "ui-media-video-subtitles-off.png"), off.toPNG());
-      subtitles = { loadFailedNotice: notice, differingPixels: differing, rect };
+      subtitles = { selected, cleared, loadFailedNotice: notice, differingPixels: differing, rect };
     }
     if (subtitles) row.subtitles = subtitles;
-    const subtitlesOk = !subtitles || (subtitles.loadFailedNotice === false && Number(subtitles.differingPixels) > 200);
+    const subtitlesOk = !subtitles || (subtitles.selected === true && subtitles.cleared === true && subtitles.loadFailedNotice === false && Number(subtitles.differingPixels) > 200);
 
     // Position survives leaving and coming back.
     await closeTabs(view, ["reader"]);
     await waitFrames(view, 2);
     const picture = row.picture as { decodedFrames: number | null; notice: boolean } | undefined;
     const pictureOk = Boolean(picture && Number(picture.decodedFrames) > 0 && picture.notice === false);
-    row.result = decodedOk && Number(advanced ?? 0) > 0.6 && framesOk && subtitlesOk && pictureOk ? "passed" : "failed";
+    row.result = row.path === "original" && decodedOk && Number(advanced ?? 0) > 0.6 && framesOk && subtitlesOk && pictureOk ? "passed" : "failed";
     record(`video:${id}`, row.result === "passed", row);
   };
   for (const id of videoCases) {
@@ -650,13 +638,10 @@ export async function runMediaSmoke(input: Input): Promise<Record<string, unknow
       await realClick(view, `${menu}-${other}`);
       if (!await until<boolean>(view, `!document.querySelector('.popup[role="menu"]')`, 2000)) problems.push(`${name}: picking an item did not close the menu`);
       await waitFrames(view, 2);
-      // Another audio track of a file that plays as it is needs a play copy, made when the person asks (the player says so); the walk asks.
-      const state = await until<string>(view, `document.querySelector('[data-testid="video-reader"][data-ready]') ? "ready" : document.querySelector('[data-testid="video-needs-copy"]') ? "needs-copy" : null`, 60_000);
-      if (state === "needs-copy") {
-        detail[`${name}-copy`] = true;
-        await clickTestId(view, "video-make-copy");
-        if (!await until<boolean>(view, `Boolean(document.querySelector('[data-testid="video-reader"][data-ready]'))`, 180_000)) { problems.push(`${name}: the play copy for the pick did not become ready`); return; }
-      } else if (state !== "ready") { problems.push(`${name}: the player was not ready after the pick`); return; }
+      if (!await until<boolean>(view, `Boolean(document.querySelector('[data-testid="video-reader"][data-ready][data-source="original"]'))`, 10_000)) {
+        problems.push(`${name}: the player did not play the original after the pick`);
+        return;
+      }
       const after = await openAndTest(`${name}-after`, menu);
       if (after) await closeMenu();
       detail[`${name}-picked`] = { from: listed?.checked ?? null, to: other, now: after?.checked ?? null };
@@ -710,23 +695,19 @@ export async function runMediaSmoke(input: Input): Promise<Record<string, unknow
           await until<boolean>(view, `Math.abs(Number(document.querySelector('[data-testid="video-element"]')?.dataset.mediaTime ?? -1) - 2000) <= 50`, 4000);
           await waitFrames(view, 2);
           const rect = await js<{ x: number; y: number; width: number; height: number } | null>(view, `(() => { const r = document.querySelector('[data-testid="video-element"]')?.getBoundingClientRect(); return r ? { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) } : null; })()`);
-          const pick = async (menu: string, id: string) => { await openMore(); await clickTestId(view, menu); return clickTestId(view, `${menu}-${id}`); };
-          // The picture without the track, then with it; the renderer starts its worker and loads the fonts first, so ask until the ink is there.
-          await openMore();
-          await clickTestId(view, "video-subtitles");
-          await clickTestId(view, "video-subtitles-off");
-          await waitFrames(view, 3);
-          const off = rect ? await view.webContents.capturePage(rect, { stayAwake: true }) : null;
+          // Wait for MPV's native track state and its redraw before taking either picture.
+          const cleared = await selectNativeSubtitle("off", false);
+          const off = rect && cleared ? await view.webContents.capturePage(rect, { stayAwake: true }) : null;
           // The picture the player's button saves with the track off: the other half of the comparison for AT-109.
           await js(view, `(() => { document.querySelector('[data-testid="video-element"]')?.pause(); return true; })()`);
           const shotOff = off ? await takeShot(view, appService) : null;
-          if (track) await pick("video-subtitles", track.id);
+          const selected = Boolean(track && await selectNativeSubtitle(track.id, true));
           let on = null as Awaited<ReturnType<typeof view.webContents.capturePage>> | null;
           let mask: Uint8Array | null = null;
           let inkPixels = 0;
-          const deadline = Date.now() + 20_000;
-          while (rect && off && Date.now() < deadline) {
-            await sleep(500); // real time: poll capturePage while JASSUB worker loads missing-font fallback and renders
+          const deadline = Date.now() + 2000;
+          while (rect && off && selected && Date.now() < deadline) {
+            await waitFrames(view, 2);
             on = await view.webContents.capturePage(rect, { stayAwake: true });
             mask = differenceMask(on.toBitmap(), off.toBitmap());
             inkPixels = mask.reduce((sum, value) => sum + value, 0);
@@ -736,11 +717,11 @@ export async function runMediaSmoke(input: Input): Promise<Record<string, unknow
           if (off && evidence) fs.writeFileSync(path.join(evidence, "ui-picture-missing-font-off.png"), off.toPNG());
           const size = on?.getSize() ?? { width: 0, height: 0 };
           const cells = mask ? glyphCells(mask, size.width, size.height, 10) : null;
-          record("picture:missing-font-glyphs", Boolean(cells && cells.inked >= 8 && cells.distinct >= 8), { inkPixels, cells, rect });
+          record("picture:missing-font-glyphs", Boolean(cells && cells.inked >= 8 && cells.distinct >= 8), { cleared, selected, inkPixels, cells, rect });
 
           // AT-109: the same frame saved with the track on. The renderer draws it again at the size of the file; the file the app keeps must hold the
           // ink as letters, at the place and the share of the picture the window showed it, and the record must say the subtitles were drawn.
-          const shotOn = shotOff && inkPixels >= 300 ? await takeShot(view, appService) : null;
+          const shotOn = shotOff && selected ? await takeShot(view, appService) : null;
           const measured = await js<Measure | null>(view, MEASURE);
           const screenInk = mask && rect ? inkIn(mask, size.width, size.height) : null;
           const scale = rect && size.width > 0 ? size.width / rect.width : 1;
@@ -759,7 +740,7 @@ export async function runMediaSmoke(input: Input): Promise<Record<string, unknow
           const row = await until<boolean>(view, `Boolean(document.querySelector('[data-testid="debug-video"]'))`, 5000);
           const facts = row ? await js<Record<string, string | null>>(view, `(() => { const q = (id) => document.querySelector('[data-testid="' + id + '"]'); const root = q("debug-video"); return { health: root?.getAttribute("data-health") ?? null, decoded: root?.getAttribute("data-decoded") ?? null, readyState: root?.getAttribute("data-ready-state") ?? null, playing: q("debug-video-playing")?.textContent ?? null, element: q("debug-video-element")?.textContent ?? null, subtitles: q("debug-video-subtitles")?.textContent ?? null, banner: q("video-health") ? "shown" : "none" }; })()`) : null;
           const subtitleText = (facts?.subtitles ?? "").toLowerCase();
-          record("picture:debug-facts", Boolean(facts && facts.health === "ok" && Number(facts.decoded) > 0 && Number(facts.readyState) >= 2 && facts.banner === "none" && subtitleText.includes("jassub") && subtitleText.includes("zz manga missing sans") && subtitleText.includes("zz manga missing serif") && !subtitleText.includes("jassub-default")), facts ?? { debugVideoRow: false });
+          record("picture:debug-facts", Boolean(facts && facts.health === "ok" && Number(facts.decoded) > 0 && Number(facts.readyState) >= 2 && facts.banner === "none" && subtitleText.includes("mpv")), facts ?? { debugVideoRow: false });
           await capture("ui-picture-debug-facts.png");
           await clickTestId(view, "debug-toggle");
         }

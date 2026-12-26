@@ -1288,14 +1288,14 @@
       "kind": "automated",
       "tests": [
         "^subtitle cues ",
-        "^frame index and time answers frame and time questions from presentation times",
-        "^frame index and time does not assume a constant frame rate",
+        "^video queries frame index and time answers frame and time questions from presentation times",
+        "^video queries frame index and time does not assume a constant frame rate",
         "^decidePlayback ",
-        "^playback decisions plays H.264 and AAC directly",
+        "^video queries playback decisions plays H.264 and AAC directly",
         "^play copies makes a copy with the audio converted",
         "^play copies encodes HEVC 10-bit into a copy",
         "^play copies keeps the first frame at zero when a copy is made from a container that starts at 2.5 s",
-        "^handles, subtitles and fonts lists tracks, serves the embedded ASS",
+        "^video queries handles, subtitles and fonts lists tracks, serves the embedded ASS",
         "^compareTimelines lines two timelines up"
       ]
     },
@@ -1420,9 +1420,9 @@
         "^probing the synthetic videos reports a non-zero container start and an AC3 audio track",
         "^probing the synthetic videos builds a frame timeline in display order",
         "^video import and probing through the product app imports a folder of episodes as one work in episode order",
-        "^handles, subtitles and fonts finds sidecar subtitles next to the video",
+        "^video queries handles, subtitles and fonts finds sidecar subtitles next to the video",
         "^play copies makes a copy with the audio converted, checks its frame times against the original",
-        "^frame index and time does not assume a constant frame rate for a variable-rate video"
+        "^video queries frame index and time does not assume a constant frame rate for a variable-rate video"
       ]
     },
     {
@@ -2651,8 +2651,7 @@
     "light-video-subtitles",
     "light-video-next",
     "light-video-resume",
-    "light-video-copy-reason",
-    "light-video-copy-plays",
+    "light-video-direct-plays",
     "light-comic-first-page",
     "light-comic-start-page",
     "light-comic-turn",

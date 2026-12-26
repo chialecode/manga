@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import type { MpvMedia } from "./mpv-media.ts";
 import { captureBus } from "../voice/capture-bus.ts";
 
 const SAMPLE_EVERY_MS = 1000;
@@ -7,7 +8,7 @@ const SAMPLE_EVERY_MS = 1000;
  * Tells the recorder what the video is doing: it opened here, it plays, it paused, it was moved, its rate changed, and
  * where it is once a second while it plays. The time is the player's own, which is the time on the original file.
  */
-export function useVideoCapture(element: HTMLVideoElement | null, target: { resourceId: string; revisionId: string }, enabled: boolean, originMs = 0, owner = ""): void {
+export function useVideoCapture(element: MpvMedia | null, target: { resourceId: string; revisionId: string }, enabled: boolean, originMs = 0, owner = ""): void {
   const { resourceId, revisionId } = target;
   useEffect(() => {
     if (!element || !enabled) return;

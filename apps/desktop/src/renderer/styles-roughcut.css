@@ -23,7 +23,7 @@
 .rc-empty { padding: 16px 4px; }
 .rc-preview, .rc-plan, .rc-exports { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); font-size: var(--text-body); }
 .rc-preview h4, .rc-plan h4, .rc-exports h4 { margin: 0; font-size: var(--text-subhead); font-weight: var(--font-weight-semibold); line-height: var(--leading-snug); }
-.rc-preview video { width: 100%; max-height: 320px; background: var(--color-player-stage); border-radius: 8px; }
+.rc-preview video, .rc-preview canvas { width: 100%; max-height: 320px; background: var(--color-player-stage); border-radius: 8px; }
 .rc-preview-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .rc-plan header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .rc-plan[data-planning="true"] .rc-plan-body { opacity: 0.6; }

@@ -43,7 +43,7 @@ node scripts/verify.mjs
 阶段门禁的配置是 `scripts/stage/gate.json`（指纹覆盖范围、必需用例、基准目标与规模、包烟测阶段与窗口场景），阶段标签固定为 `issue-driven`（A-138），所以命令不带阶段名；改动涉及门禁范围（用例、基准、烟测阶段）时在同一个 PR 里更新这份配置，统一入口为：
 
 ```powershell
-node scripts/quick-gate.mjs [--phases a,b] # 日常的快速门禁（约 5 分钟内，见下方“门禁分级”）：verify、与分支/工作区改动相关的测试、点名的打包烟测阶段；不写证据
+node scripts/quick-gate.mjs [--base ref] [--phases a,b] # 日常的快速门禁（约 5 分钟内，见下方“门禁分级”）：verify、与分支/工作区改动相关的测试、点名的打包烟测阶段；不写证据
 pnpm test:fast                     # 本机快速 Vitest（跳过约 42 s 的 30 分钟合成 WAV `voice-long` 项目；`pnpm test`、`stage test` 与 CI 仍跑全量）
 node scripts/stage.mjs gate        # 标准门禁，验证桌面安装包和全部必需用例
 node scripts/stage.mjs gate --full # 发布门禁，追加安装、更新回退演练和性能基准
@@ -64,7 +64,7 @@ node scripts/stage.mjs report      # 核对上述结果并写 report.json
   - **发布门禁**用于发布前和安装、更新、签名及发布链路变更。`node scripts/stage.mjs gate --full` 在标准检查基础上追加安装演练和性能基准，生成 `report.json`。独立运行 `report` 和发布检查均要求完整证据。每周的正式版构建检查按 `release.yml`（`Release Build Check`）执行：工具链接与依赖漏洞每周无条件核对，`main` 有新提交或手动触发时跑完整 Windows 检查、构建与演练。
   - **快速门禁 `node scripts/quick-gate.mjs`**：用于日常的 PR、审查修复与按用户反馈的修复。目标 5 分钟内，依次跑：
     - `verify --skip-tests`；
-    - 与自 `origin/main`（回退 `HEAD~1`）以来分支提交及工作区改动文件相关的 Vitest（`vitest related`；`--all-tests` 跑全部；日常本机全套快速回归另可用 `pnpm test:fast` 排除 `voice-long`）；
+    - 与分支提交及工作区改动相关的 Vitest。用 `--base ref` 指定比较基线，默认用 `origin/main`，缺失时用 `HEAD~1`。`--all-tests` 跑全部，`pnpm test:fast` 跑本机全套快速回归（排除 `voice-long`）；
     - `--phases` 点名的打包烟测阶段（同 `MANGA_PACKAGE_PHASES`，只点改动涉及的，默认不跑）。
   - 快速门禁超过 300 秒时会提示，下次少点几个阶段；它不写证据，不能代替整套门禁。
   - 交付报告写清楚：整套门禁证据对应哪一份源码，之后的修改用快速门禁验证了什么。

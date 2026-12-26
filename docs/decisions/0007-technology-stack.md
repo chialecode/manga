@@ -259,12 +259,12 @@ Windows 原生构建优先在独立打包暂存目录对 better-sqlite3 执行 @
 | 能力 | 采用（精确补丁号以各包 `package.json` 为准） | 未采用与理由 |
 | --- | --- | --- |
 | 桌面运行时 | Electron 45.x（当前 `45.7.0`，见 `apps/desktop/package.json`） | 停留 37：Electron 只维护最新三个稳定主版本，37 系已无安全补丁 |
-| 视频播放 | Chromium `<video>`，经自定义 `manga-media:` 协议流式读取；`protocol.handle` + `net.fetch(file:)` 不处理 Range，所以自行返回 206/416。Windows 上 HEVC 走 D3D11 硬件解码，没有软件回退 | libmpv：在 Electron 中需要原生插件和实验性 `sharedTexture`，默认 GPL；播放副本已能覆盖无硬件 HEVC |
+| 视频播放（2026-12-26 复核） | libmpv 0.42.0 的官方 LGPL Windows x64 构建，通过 Electron N-API 插件 electron-libmpv 1.2.6 接入；原文件由主进程以受授权句柄打开，Electron sharedTexture 负责 GPU 帧传递并保留软件帧回退 | Chromium video 对音轨、HEVC 和字幕格式有平台限制。MPV 的 LGPL 发行选项与 MPEG 解码、原生轨道时钟和 ASS、PGS 支持适配 MANGA；MPV 官网手册 https://mpv.io/manual/stable/，v0.42.0 官方发行 https://github.com/mpv-player/mpv/releases/tag/v0.42.0，插件仓库 https://github.com/REVENGE977/electron-libmpv 最近更新于 2026-12-22。打包窗口通过七个合成样本的原件播放，授权本地 4K HEVC 文件的轻量打开也验证了直接播放与 TrueHD、PGS 轨识别；发布验收以正式门禁为准 |
 | 探测、帧时间戳、字幕与字体提取、重封装、播放副本 | FFmpeg 8.1 LGPL 构建（BtbN 维护的 `win64-lgpl-shared-8.1`；仓库已迁到 `FFmpeg-Builds/FFmpeg-Builds`，旧地址 301 跳转，2026-11-12 核对；锁文件钉月末构建），子进程调用。LGPL 变体含 HEVC 解码器、AAC 编码器、NVENC/AMF/QSV 硬件编码、SVT-AV1、libvpx、libopus、libass，没有 GPL 专属的 x264/x265；粗剪也用同一工具 | mediabunny 1.61.0（MPL-2.0）不读取 ASS 与字体附件，记为备选；`ffmpeg-static` 是 GPL 构建；openh264 默认不用（自编译二进制不在 Cisco 专利许可范围内，Q-17） |
 | 无硬件 HEVC 与不支持音轨 | 本地播放副本：视频优先用硬件 H.264 编码，没有则用 SVT-AV1 快速预设（Chromium 用 dav1d 软件解码）；音频转 AAC；保持原时间戳（VFR 不改帧率） | — |
-| ASS 渲染 | JASSUB 2.x（当前 `2.5.38`，libass 编译为 WASM）；npm 许可声明含 MIT、ISC、LGPL-2.1+、FTL/GPL-2.0 等组件，随包附声明；其传递依赖 `rvfc-polyfill`（GPL-3.0）因 Electron 原生支持 `requestVideoFrameCallback`，构建时由 `apps/desktop/stubs/rvfc-polyfill.mjs` 替换为空桩、不进入渲染进程产物。JASSUB 没有指定默认字体时回退到只含西文字形的内置字体，样式字体缺失的中文会画成方块，所以随包放一个含中日文字形的开源字体作默认字体（Noto Sans CJK 简体中文子集，OFL-1.1，约 8 MiB，不含韩文）；它不可用时才用本机字体 | 不自写 ASS 排版；系统字体查询在开发机上没有加载成功，不能作为唯一依赖 |
-| 多音轨 | Chromium `audioTracks`（Blink 特性 `AudioVideoTracks`）；不可用时用 FFmpeg 把所选音轨重封装到缓存 | — |
-| 漫画 CBZ 与本地元数据 | yauzl 3.x（当前 `3.4.0`，MIT）按需读取单个条目；`ComicInfo.xml` 按 Anansi Project 规范解析 | JSZip 需要整包载入内存，不适合数百 MB 的 CBZ（资料包继续用 JSZip） |
+| ASS / SSA / PGS 字幕 | libmpv 0.42.0 / libass 渲染文件内嵌和外挂字幕。随包 Noto Sans CJK 简体中文子集按 libass 字体目录加载，Matroska 附件字体仍优先，OFL-1.1 | JASSUB WASM 曾只处理 ASS；Chromium 与独立 WebAssembly 字幕线程难以共用 MPV 的音视频时钟和 PGS 图像轨。其依赖、打包和许可条目已从活跃实现清除 |
+| 多音轨 | MPV 原生轨道属性与 aid 选择，UI 按 FFmpeg stream index 映射轨道并绑定资源修订 | Chromium audioTracks 在 Electron Blink 构建中不是稳定的原生播放器接口 |
+| MPV Electron 帧传递（2026-12-26 查证） | electron-libmpv 1.2.6 以 Electron sharedTexture 与 N-API 封装 libmpv；官方仓库 2026-12-22 有更新，声明 Windows、Linux 与 macOS 后端。MANGA 只封装经验证的 Windows x64 运行时；打包以 SHA-256 固定 MPV DLL 并随附 LGPL 文本 | 原生 MPV 窗口会绕开 MANGA 画布、全屏浮层和菜单。MPV 增加原生依赖，运行时 DLL 为 125,790,720 字节，且需要按 Electron ABI 验证。软件帧回退限至 960×540 |
 | 缩略图与封面 | sharp 0.35.x（当前 `0.35.6`，Apache-2.0） | Electron `nativeImage` 同步解码会阻塞主进程 |
 | Bangumi 接口 | 官方 OpenAPI v0；用 openapi-typescript 生成类型并提交生成结果与规格提交号，运行时用 Zod 校验实际使用的字段。端点：搜索（标注为实验性）、条目详情、关联条目、剧集、角色（含 `actors` 声优）、人物（含 `career`）；UA 规范要求带开发者 ID、应用名、版本与项目主页。维护者 2026-09-26 答复公开条目数据可自行存储与缓存（bangumi/api#294）；官方未公布限流数值；2026-07 起中国大陆无法直连（旧记录 284） | 第三方客户端库：官方规范可直接生成类型，少一层依赖 |
 | 动画文件名解析 | anitomy（TS 移植）0.0.35（MIT），经适配层隔离，失败时退回自然排序 | anitomyscript（Emscripten 版，npm 停在 2022）；0.0.x 接口可能变化 |

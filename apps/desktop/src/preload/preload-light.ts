@@ -1,4 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
+import { exposeMpv } from "./mpv-bridge.ts";
+
+exposeMpv();
 
 /**
  * Light open's bridge (A-128). `window.manga` carries only what the player's and reader's hooks use (commands, notices, the window's own

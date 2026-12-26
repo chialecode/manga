@@ -99,23 +99,25 @@ async function walkLinkage(env: ViewEnv): Promise<void> {
   await showView(view, "video");
   await openGroup(view, projectId);
   await clickTestId(view, `sidebar-item-resource-${videoId}`, 4000);
-  const videoReady = await waitUntil(view, `(() => { const v = ${HOST}?.querySelector('[data-testid="view-dock"][data-view="video"] video'); return v && v.readyState >= 2; })()`, 30_000);
-  await js(view, `(() => { const v = ${HOST}.querySelector('[data-testid="view-dock"][data-view="video"] video'); v.__viewMark = "linkage"; v.__loads = 0; v.__emptied = 0; v.addEventListener("loadstart", () => { v.__loads += 1; }); v.addEventListener("emptied", () => { v.__emptied += 1; }); v.muted = true; return v.play().then(() => true, () => false); })()`);
-  await waitUntil(view, `(() => { const v = ${HOST}?.querySelector('[data-testid="view-dock"][data-view="video"] video'); return Boolean(v) && !v.paused && v.currentTime > 0.25 && document.querySelector('[data-testid="sidebar"] [data-opens][aria-current="true"]'); })()`, 5000);
+  const player = `${HOST}?.querySelector('[data-testid="view-dock"][data-view="video"] [data-testid="video-element"]')`;
+  const videoReady = await waitUntil(view, `${player}?.readyState >= 2`, 30_000);
+  if (!videoReady) { observe("view-main-linkage", false, { problems: ["the episode did not open in the video view"] }); return; }
+  await js(view, `(() => { const v = ${player}; window.__linkageVideo = v; window.__linkagePlayback = v.mangaPlayback; v.muted = true; return v.play().then(() => true, () => false); })()`);
+  const playing = await waitUntil(view, `(() => { const v = ${player}; return Boolean(v) && !v.paused && v.currentTime > 0.25 && document.querySelector('[data-testid="sidebar"] [data-opens][aria-current="true"]'); })()`, 5000);
   const marked = await sidebarMarked(view);
   const episodeWatching = await js<string>(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="chat-context"]')?.getAttribute("title") ?? ""`);
-  detail.open = { boardOpen, videoReady, marked, episodeWatching };
+  detail.open = { boardOpen, videoReady, playing, marked, episodeWatching };
   if (!boardOpen) problems.push("the whiteboard did not open in the whiteboard view");
-  if (!videoReady) problems.push("the episode did not open in the video view");
+  if (!playing) problems.push("the episode did not play in the video view");
   if (!marked.some((id) => id.endsWith(videoId))) problems.push(`the sidebar of the video view marks ${JSON.stringify(marked)}, not the episode in front`);
   const episodeDock = await dockTitle(view);
-  const video = () => js<{ same: boolean; time: number; paused: boolean; loads: number; emptied: number } | null>(view, `(() => {
-    const v = [...document.querySelectorAll("video")].find((el) => el.__viewMark === "linkage");
-    return v ? { same: v.isConnected, time: v.currentTime, paused: v.paused, loads: v.__loads, emptied: v.__emptied } : null;
+  const video = () => js<{ active: boolean; samePlayback: boolean; time: number; paused: boolean } | null>(view, `(() => {
+    const v = window.__linkageVideo;
+    return v ? { active: v === ${player}, samePlayback: Boolean(v.mangaPlayback && v.mangaPlayback === window.__linkagePlayback), time: v.currentTime, paused: v.paused } : null;
   })()`);
   // Back to the whiteboard view.
   await showView(view, "whiteboard");
-  await waitUntil(view, `(() => { const v = [...document.querySelectorAll("video")].find((el) => el.__viewMark === "linkage"); return Boolean(v?.paused) && ${HOST}?.querySelector('[data-testid="view-dock"]')?.getAttribute("data-view") === "whiteboard"; })()`, 3000);
+  await waitUntil(view, `window.__linkageVideo?.paused === true && ${HOST}?.querySelector('[data-testid="view-dock"]')?.getAttribute("data-view") === "whiteboard"`, 3000);
   const atBoard = { main: await mainView(view), focused: await focusedKind(view), video: await video(), dock: await dockTitle(view), scope: await js<string>(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-scope-header"]')?.textContent ?? ""`) };
   detail.atBoard = { ...atBoard, projectDock, projectScope };
   if (atBoard.main !== "whiteboard" || atBoard.focused !== "whiteboard") problems.push(`back in the whiteboard view the main area is ${atBoard.main} with ${atBoard.focused} in front`);
@@ -138,11 +140,8 @@ async function walkLinkage(env: ViewEnv): Promise<void> {
   const back = { main: await mainView(view), video: await video(), dock: await dockTitle(view), scope: await js<string>(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="dock-scope-header"]')?.textContent ?? ""`), watching: await js<string>(view, `document.querySelector('[data-testid="shell-dock"] [data-testid="chat-context"]')?.getAttribute("title") ?? ""`) };
   detail.back = { ...back, left, episodeDock };
   if (back.main !== "video") problems.push(`back in the video view the main area is ${back.main}`);
-  if (!back.video?.same) problems.push("back in the video view the episode is another element");
-  else {
-    if (back.video.loads > 0 || back.video.emptied > 0) problems.push(`the episode was loaded again (${back.video.loads} loads, ${back.video.emptied} emptied)`);
-    if (Math.abs(back.video.time - left) > 0.6) problems.push(`the episode is at ${back.video.time.toFixed(2)} s, it was left at ${left.toFixed(2)} s`);
-  }
+  if (!back.video?.active || !back.video.samePlayback) problems.push("returning to the video view replaced the canvas or playback session");
+  else if (Math.abs(back.video.time - left) > 0.6) problems.push(`the episode is at ${back.video.time.toFixed(2)} s, it was left at ${left.toFixed(2)} s`);
   // Under contextual right-dock binding (A-159), an episode focused inside a project binds the right dock directly to its shared work scope while 正在看 names the episode.
   if (!back.scope.includes(env.titles.video)) problems.push(`with the episode in front inside the project, the dock scope says "${back.scope}", not the work's "${env.titles.video}"`);
   if (!back.watching) problems.push("with the episode in front, the right dock's 正在看 toggle names nothing");
@@ -174,7 +173,7 @@ async function walkLinkage(env: ViewEnv): Promise<void> {
     detail.fromCard = { card, switched, there };
     if (!switched || there !== "video") problems.push(`the episode's card on the board opened in ${there} (the video view is ${switched ? "" : "not "}chosen)`);
   }
-  await js(view, `document.querySelectorAll("video").forEach((v) => v.pause()); true`);
+  await js(view, `document.querySelectorAll('[data-mpv-player]').forEach((v) => v.mangaPlayback?.pause()); true`);
   observe("view-main-linkage", problems.length === 0, { ...detail, problems });
 }
 

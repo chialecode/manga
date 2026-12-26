@@ -7,6 +7,12 @@ import { cueWindow, parseAssCues, parseCues, parseSrtCues } from "../../packages
 import { decidePlayback, listTracks, mediaTypeFor } from "../../packages/app-core/src/video/playback.ts";
 import { compareTimelines } from "../../packages/app-core/src/video/play-copy.ts";
 import { discoverSidecars, sampledFingerprint } from "../../packages/app-core/src/video/sidecars.ts";
+import { seekTargetForFrame } from "../../apps/desktop/src/renderer/readers/video-model.ts";
+import { MpvMedia } from "../../apps/desktop/src/renderer/readers/mpv-media.ts";
+import { MpvClock } from "../../apps/desktop/src/renderer/readers/mpv-clock.ts";
+import { MpvFramePipeline } from "../../apps/desktop/src/main/mpv-frame-pipeline.ts";
+import { MpvSeekController } from "../../apps/desktop/src/main/mpv-seek-controller.ts";
+import type { MpvBridge, MpvCommand } from "../../apps/desktop/src/mpv-ipc.ts";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "manga-video-units-"));
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -17,6 +23,193 @@ const audio = (index: number, codec = "aac", extra: Partial<Stream> = {}): Strea
 function probe(streams: Stream[], formatNames = ["matroska", "webm"], extra: Partial<VideoProbe> = {}): VideoProbe {
   return { container: formatNames[0]!, formatNames, durationMs: 60_000, startMs: 0, bitRate: 1, size: 1, streams, chapters: [], tool: { name: "ffprobe", version: "test" }, keyframesMs: [], keyframesTruncated: true, variableFrameRate: false, externalSubtitles: [], ...extra } as VideoProbe;
 }
+
+describe("MPV frame seeks", () => {
+  it("allows for PTS rounding without seeking to the preceding frame or before zero", () => {
+    expect(seekTargetForFrame({ ptsMs: 0, previousMs: null })).toBe(0);
+    expect(seekTargetForFrame({ ptsMs: 100, previousMs: 60 })).toBe(99.5);
+    expect(seekTargetForFrame({ ptsMs: 160, previousMs: 159.5 })).toBe(159.75);
+  });
+
+  it("updates currentTime optimistically on seek and ignores stale time/restart/seeking events", () => {
+    const sent: MpvCommand[] = [];
+    const bridge: MpvBridge = {
+      open: async () => undefined,
+      control: async (_id, cmd) => { sent.push(cmd); return null; },
+      onState: () => () => undefined,
+      attach: () => () => undefined,
+    };
+    const canvas = { dataset: {}, dispatchEvent: () => true } as unknown as HTMLCanvasElement;
+    const media = new MpvMedia(canvas, bridge, "mpv-test", { rate: 1, volume: 1, muted: false }, 2.5);
+    media.state({ kind: "loaded", duration: 60, width: 1280, height: 720 });
+    media.frame(0);
+
+    let timeAtSeeking: number | null = null;
+    media.addEventListener("seeking", () => { timeAtSeeking = media.currentTime; });
+    media.currentTime = 12.5;
+    expect(timeAtSeeking).toBeCloseTo(12.5, 5);
+    expect(media.seeking).toBe(true);
+    expect(sent[0]).toEqual({ kind: "seek", value: 10, seq: 1 });
+
+    // Stale time-pos while seeking must not pull the clock back.
+    media.state({ kind: "time", seconds: 0.2, seekSeq: 0 });
+    expect(media.currentTime).toBeCloseTo(12.5, 5);
+
+    // Issue a newer seek before the first settles.
+    media.currentTime = 22.5;
+    expect(sent[1]).toEqual({ kind: "seek", value: 20, seq: 2 });
+
+    // Late restart/seeking=false for seq 1 must be ignored.
+    media.state({ kind: "restart", seconds: 10, seekSeq: 1 });
+    media.state({ kind: "seeking", value: false, seekSeq: 1 });
+    expect(media.seeking).toBe(true);
+    expect(media.currentTime).toBeCloseTo(22.5, 5);
+
+    // Restart for seq 2 lands at the exact reported time, emits seeked before timeupdate, and clears seeking.
+    const order: string[] = [];
+    media.addEventListener("seeked", () => order.push("seeked"));
+    media.addEventListener("timeupdate", () => order.push("timeupdate"));
+    media.state({ kind: "restart", seconds: 20.04, seekSeq: 2 });
+    expect(order).toEqual(["seeked", "timeupdate"]);
+    expect(media.seeking).toBe(false);
+    expect(media.currentTime).toBeCloseTo(22.54, 5);
+
+    // Null frame timestamps must not trigger frame callbacks.
+    let frameCalled = false;
+    media.requestVideoFrameCallback(() => { frameCalled = true; });
+    media.frame(null);
+    expect(frameCalled).toBe(false);
+
+    // Detaching surface props removes installed descriptors.
+    media.detachSurfaceProps();
+    expect("mangaPlayback" in canvas).toBe(false);
+
+    // Normal playback updates advance currentTime.
+    media.state({ kind: "time", seconds: 20.1, seekSeq: 2 });
+    expect(media.currentTime).toBeCloseTo(22.6, 5);
+  });
+});
+
+describe("MpvSeekController", () => {
+  it("coalesces overlapping seeks, suppresses stale time/seeking, and settles on the newest target", () => {
+    const seeks = new MpvSeekController({ settleTimeoutMs: 1500, falseGraceMs: 100 });
+    expect(seeks.request(10, 1)).toEqual({ action: "issue", value: 10, seq: 1, timeoutMs: 1500 });
+    expect(seeks.shouldForwardTime()).toBe(false);
+    expect(seeks.shouldAttachFrameTime()).toBe(false);
+    expect(seeks.onSeeking(true)).toEqual({ forward: true, seq: 1, timer: { action: "arm", timeoutMs: 1500 } });
+
+    // Rapid scrubbing queues only the latest seek.
+    expect(seeks.request(20, 2)).toEqual({ action: "queued", seq: 2 });
+    expect(seeks.request(35, 3)).toEqual({ action: "queued", seq: 3 });
+
+    // Seek 1 finishes: immediately issue Seek 3 and ignore Seek 1's trailing seeking=false.
+    expect(seeks.onPlaybackRestart()).toEqual({ action: "issue", value: 35, seq: 3, timeoutMs: 1500 });
+    expect(seeks.onSeeking(false)).toEqual({ forward: false, seq: 3 });
+    expect(seeks.isSeeking).toBe(true);
+
+    // Seek 3 completes cleanly.
+    expect(seeks.onSeeking(true)).toEqual({ forward: true, seq: 3, timer: { action: "arm", timeoutMs: 1500 } });
+    expect(seeks.onPlaybackRestart()).toEqual({ action: "settle", seq: 3 });
+    expect(seeks.shouldForwardTime()).toBe(true);
+    expect(seeks.shouldAttachFrameTime()).toBe(true);
+  });
+
+  it("arms a grace timer on seeking=false after seeking=true, resets it on seeking=true, and recovers from timeout or command failure", () => {
+    const seeks = new MpvSeekController({ settleTimeoutMs: 1500, falseGraceMs: 100 });
+    seeks.request(5, 1);
+    expect(seeks.onSeeking(true)).toEqual({ forward: true, seq: 1, timer: { action: "arm", timeoutMs: 1500 } });
+    expect(seeks.onSeeking(false)).toEqual({ forward: false, seq: 1, timer: { action: "arm", timeoutMs: 100 } });
+    // Another seeking=true before the grace timer expires must re-arm the full settle window.
+    expect(seeks.onSeeking(true)).toEqual({ forward: true, seq: 1, timer: { action: "arm", timeoutMs: 1500 } });
+    expect(seeks.onTimeout()).toEqual({ action: "settle", seq: 1 });
+    expect(seeks.isSeeking).toBe(false);
+
+    seeks.request(12, 2);
+    seeks.request(18, 3);
+    expect(seeks.onCommandFailed()).toEqual({ action: "issue", value: 18, seq: 3, timeoutMs: 1500 });
+    expect(seeks.onCommandFailed()).toEqual({ action: "settle", seq: 3 });
+    expect(seeks.isSeeking).toBe(false);
+
+    // Guard against MAX_SAFE_INTEGER overflowing subsequent seq numbers.
+    expect(seeks.request(20, Number.MAX_SAFE_INTEGER)).toEqual({ action: "issue", value: 20, seq: 4, timeoutMs: 1500 });
+  });
+});
+
+describe("MpvFramePipeline", () => {
+  it("pipelines two shared textures without dropping, keeps only the newest overflow frame, and serializes software", () => {
+    const events: string[] = [];
+    let fallbacks = 0;
+    const pipeline = new MpvFramePipeline({ onFallback: () => { fallbacks += 1; } });
+    const makeTask = (kind: "sharedTexture" | "software", label: string) => ({
+      kind,
+      send: () => events.push(`send:${label}`),
+      drop: () => events.push(`drop:${label}`),
+    });
+
+    pipeline.offer(makeTask("sharedTexture", "1"));
+    pipeline.offer(makeTask("sharedTexture", "2"));
+    expect(pipeline.inFlightCount).toBe(2);
+    expect(pipeline.droppedCount).toBe(0);
+
+    // Third and fourth frames overflow while two are held: keep only the newest redraw ("4").
+    pipeline.offer(makeTask("sharedTexture", "3"));
+    pipeline.offer(makeTask("sharedTexture", "4"));
+    expect(pipeline.droppedCount).toBe(1);
+    expect(events).toEqual(["send:1", "send:2", "drop:3"]);
+
+    pipeline.complete("sharedTexture");
+    expect(events).toEqual(["send:1", "send:2", "drop:3", "send:4"]);
+
+    // Fallback waits until both in-flight shared textures drain and fires only once.
+    pipeline.requestFallback();
+    pipeline.requestFallback();
+    expect(fallbacks).toBe(0);
+    pipeline.complete("sharedTexture");
+    expect(fallbacks).toBe(0);
+    pipeline.complete("sharedTexture");
+    expect(fallbacks).toBe(1);
+    pipeline.finishFallback();
+
+    // Software mode strictly serializes to one frame in flight.
+    pipeline.offer(makeTask("software", "s1"));
+    pipeline.offer(makeTask("software", "s2"));
+    expect(pipeline.inFlightCount).toBe(1);
+    pipeline.complete("software");
+    expect(events.slice(-2)).toEqual(["send:s1", "send:s2"]);
+
+    // Closing drops the pending frame and suppresses fallback callbacks.
+    pipeline.offer(makeTask("software", "s3"));
+    pipeline.close();
+    expect(events.at(-1)).toBe("drop:s3");
+    pipeline.requestFallback();
+    expect(fallbacks).toBe(1);
+
+    // Idle fallback fires immediately when nothing is in flight.
+    let idleFallbacks = 0;
+    const idle = new MpvFramePipeline({ onFallback: () => { idleFallbacks += 1; } });
+    idle.requestFallback();
+    expect(idleFallbacks).toBe(1);
+  });
+});
+
+describe("MpvClock", () => {
+  it("ignores buffer noise and stale seek notifications while honoring origin offset", () => {
+    const clock = new MpvClock(1.5);
+    clock.setDuration(30);
+    expect(clock.durationTime).toBe(31.5);
+    expect(clock.applyBuffer(0)).toBe(false);
+    expect(clock.applyBuffer(4)).toBe(true);
+    expect(clock.bufferedEndTime).toBe(5.5);
+
+    const seek = clock.beginSeek(11.5);
+    expect(seek).toEqual({ value: 10, seq: 1 });
+    expect(clock.currentTime).toBe(11.5);
+    expect(clock.applyTime(2, 0)).toEqual({ changed: false });
+    expect(clock.applyRestart(10.02, 1)).toEqual({ changed: true, seeked: true });
+    expect(clock.isSeeking).toBe(false);
+    expect(clock.currentTime).toBeCloseTo(11.52, 5);
+  });
+});
 
 describe("decidePlayback", () => {
   it("plays 8-bit H.264 with AAC straight from MP4 or MKV", () => {

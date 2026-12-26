@@ -9,8 +9,6 @@ import { stageBundledAssets } from "../../scripts/desktop-assets.ts";
 import { VadWorkerClient, locateVadAssets } from "../../packages/app-core/src/voice/vad-client.ts";
 import { locateFfmpeg } from "../../packages/app-core/src/media/ffmpeg.ts";
 import { locateSubtitleFont } from "../../packages/app-core/src/media/subtitle-font.ts";
-import rendererConfig from "../../apps/desktop/vite.renderer.config.ts";
-import lightRendererConfig from "../../apps/desktop/vite.light-renderer.config.ts";
 import { join, quiet, tone } from "../helpers/voice.ts";
 import { mediaPrerequisitesAbsent } from "../helpers/prerequisites.ts";
 
@@ -27,7 +25,7 @@ const write = (file: string, content: string | Buffer) => { fs.mkdirSync(path.di
 function fakeRoot(): string {
   const root = path.join(tmp, "root");
   fs.mkdirSync(path.join(root, "scripts", "tools"), { recursive: true });
-  for (const name of ["ffmpeg.lock.json", "silero-vad.lock.json", "gtcrn.lock.json", "rqbit.lock.json", "speech-asr.lock.json", "subtitle-font.lock.json"]) {
+  for (const name of ["ffmpeg.lock.json", "silero-vad.lock.json", "gtcrn.lock.json", "rqbit.lock.json", "speech-asr.lock.json", "subtitle-font.lock.json", "mpv.lock.json", "mpv.conf"]) {
     fs.copyFileSync(path.join(repo, "scripts", "tools", name), path.join(root, "scripts", "tools", name));
   }
   for (const name of ["LICENSE", "THIRD-PARTY-NOTICES.txt"]) {
@@ -37,6 +35,7 @@ function fakeRoot(): string {
   const home = path.join(root, "dist", "tools", "ffmpeg", ffmpegLock.version);
   for (const name of ["ffmpeg.exe", "ffprobe.exe", "ffplay.exe", "avcodec-62.dll", "avutil-60.dll"]) write(path.join(home, "bin", name), `stand-in ${name}`);
   write(path.join(home, "LICENSE.txt"), "GNU LESSER GENERAL PUBLIC LICENSE\n");
+  write(path.join(root, "node_modules", "electron-libmpv", "package.json"), fs.readFileSync(path.join(repo, "node_modules", "electron-libmpv", "package.json")));
   const silero = path.join(repo, "dist", "tools", "silero-vad");
   for (const name of ["silero_vad.onnx", "LICENSE"]) {
     if (!fs.existsSync(path.join(silero, name))) throw new Error("the Silero model is not in the tool cache; run: node scripts/tools/fetch-silero-vad.mjs");
@@ -50,6 +49,8 @@ function fakeRoot(): string {
   // Stand-in rqbit binary & Apache-2.0 licence text so staging does not copy 12 MiB on every unit test run.
   write(path.join(root, "dist", "tools", "rqbit", "rqbit.exe"), "stand-in rqbit");
   write(path.join(root, "dist", "tools", "rqbit", "LICENSE"), "Apache License Version 2.0\n");
+  const mpvLock = JSON.parse(fs.readFileSync(path.join(repo, "scripts", "tools", "mpv.lock.json"), "utf8")) as { version: string };
+  fs.cpSync(path.join(repo, "dist", "tools", "mpv", mpvLock.version), path.join(root, "dist", "tools", "mpv", mpvLock.version), { recursive: true });
   // Stand-in ASR smoke model in the local tool cache: packaging must NEVER stage ASR models into resources/.
   write(path.join(root, "dist", "tools", "asr", "sense-voice-funasr-nano-int8", "model.int8.onnx"), "stand-in-asr-model-never-bundled");
   write(path.join(root, "dist", "tools", "asr", "sense-voice-funasr-nano-int8", "tokens.txt"), "<blk> 0\n");
@@ -71,7 +72,6 @@ function fakeRoot(): string {
 }
 
 let root: string;
-let renderer: string;
 let build: string;
 let resources: string;
 let manifest: AssetManifest;
@@ -81,18 +81,13 @@ beforeAll(async () => {
   // The package may be unpacked under a folder whose own package.json says "module" (this is how a build inside the repository looks).
   write(path.join(tmp, "package.json"), JSON.stringify({ private: true, type: "module" }));
   root = fakeRoot();
-  renderer = path.join(tmp, "renderer");
-  write(path.join(renderer, "assets", "jassub-worker-AAA.wasm"), "wasm-legacy");
-  write(path.join(renderer, "assets", "jassub-worker-modern-BBB.wasm"), "wasm-modern");
-  write(path.join(renderer, "assets", "worker-CCC.js"), "x".repeat(60_000));
-  write(path.join(renderer, "assets", "worker-DDD.js"), "tiny");
   build = path.join(tmp, "build");
   write(path.join(build, "parse-worker.cjs"), "module.exports = {};\n");
   write(path.join(build, "asr-host.cjs"), "module.exports = {};\n");
   // The real worker bundle, built the way the main bundle builds it.
   await esbuild.build({ absWorkingDir: repo, entryPoints: ["packages/app-core/src/voice/vad-worker.ts"], outfile: path.join(build, "vad-worker.cjs"), bundle: true, platform: "node", format: "cjs" });
   resources = path.join(tmp, "resources");
-  manifest = stageBundledAssets(resources, { repoRoot: root, rendererDir: renderer, buildDir: build });
+  manifest = stageBundledAssets(resources, { repoRoot: root, buildDir: build });
 }, 60_000);
 
 describe.skipIf(mediaPrerequisitesAbsent)("what a package carries", () => {
@@ -119,7 +114,7 @@ describe.skipIf(mediaPrerequisitesAbsent)("what a package carries", () => {
   });
 
   it("lists third-party notices whose files are in the package", () => {
-    expect(manifest.notices.map((notice) => notice.name)).toEqual(["FFmpeg", "Silero VAD", "GTCRN", "rqbit", "ONNX Runtime Web", "Noto Sans SC", "PDF.js", "Bundled Open-Source Dependencies"]);
+    expect(manifest.notices.map((notice) => notice.name)).toEqual(["FFmpeg", "libmpv", "electron-libmpv", "Silero VAD", "GTCRN", "rqbit", "ONNX Runtime Web", "Noto Sans SC", "PDF.js", "Bundled Open-Source Dependencies"]);
     for (const notice of manifest.notices) {
       expect(notice.license.length, notice.name).toBeGreaterThan(0);
       expect(notice.source, notice.name).toMatch(/^https:\/\//);
@@ -129,14 +124,14 @@ describe.skipIf(mediaPrerequisitesAbsent)("what a package carries", () => {
     expect(fs.readFileSync(path.join(resources, "THIRD-PARTY-NOTICES.txt"), "utf8")).toBe(fs.readFileSync(path.join(repo, "THIRD-PARTY-NOTICES.txt"), "utf8"));
   });
 
-  it("describes the subtitle renderer's files from the app window build", () => {
+  it("carries the locked MPV runtime and sandbox configuration", () => {
     const byId = Object.fromEntries(manifest.assets.map((asset) => [asset.id, asset]));
-    expect(byId["jassub-wasm"]!.path).toBe("app.asar/.vite/renderer/main_window/assets/jassub-worker-AAA.wasm");
-    expect(byId["jassub-wasm-modern"]!.path).toContain("jassub-worker-modern-BBB.wasm");
-    // The big worker file, not the tiny one with the same prefix.
-    expect(byId["jassub-worker"]!.path).toContain("worker-CCC.js");
+    expect(byId["mpv"]!.path).toBe("mpv/libmpv-2.dll");
+    expect(byId["mpv-license"]!.path).toBe("mpv/LICENSE.LGPL");
+    expect(byId["mpv-config"]!.path).toBe("mpv/mpv.conf");
+    expect(fs.readFileSync(path.join(resources, "mpv", "mpv.conf"), "utf8")).toContain("autoload-files=no");
+    expect(fs.readFileSync(path.join(resources, "mpv", "LICENSE.LGPL"), "utf8")).toContain("LESSER GENERAL PUBLIC LICENSE");
   });
-
   it("carries the subtitle renderer's fallback font with its licence, and the app finds it where it looks in a packaged build (AT-84)", () => {
     const byId = Object.fromEntries(manifest.assets.map((asset) => [asset.id, asset]));
     expect(byId["subtitle-font"]!.path).toBe("subtitle-font/NotoSansSC-Regular.otf");
@@ -235,34 +230,35 @@ describe.skipIf(mediaPrerequisitesAbsent)("packaging stops when a tool is not in
   it("names the command that fetches FFmpeg, the voice filter model, and the GTCRN denoiser model", () => {
     const empty = path.join(tmp, "empty-root");
     fs.mkdirSync(path.join(empty, "scripts", "tools"), { recursive: true });
-    for (const name of ["ffmpeg.lock.json", "silero-vad.lock.json", "gtcrn.lock.json", "rqbit.lock.json", "subtitle-font.lock.json"]) {
+    for (const name of ["ffmpeg.lock.json", "silero-vad.lock.json", "gtcrn.lock.json", "rqbit.lock.json", "subtitle-font.lock.json", "mpv.lock.json", "mpv.conf"]) {
       fs.copyFileSync(path.join(repo, "scripts", "tools", name), path.join(empty, "scripts", "tools", name));
     }
-    expect(() => stageBundledAssets(path.join(tmp, "out1"), { repoRoot: empty, rendererDir: renderer, buildDir: build })).toThrow(/fetch-ffmpeg\.mjs/);
+    expect(() => stageBundledAssets(path.join(tmp, "out1"), { repoRoot: empty, buildDir: build })).toThrow(/fetch-ffmpeg\.mjs/);
     // FFmpeg present, Silero model absent.
     const ffmpegLock = JSON.parse(fs.readFileSync(path.join(repo, "scripts", "tools", "ffmpeg.lock.json"), "utf8")) as { version: string };
     write(path.join(empty, "dist", "tools", "ffmpeg", ffmpegLock.version, "bin", "ffmpeg.exe"), "x");
     write(path.join(empty, "dist", "tools", "ffmpeg", ffmpegLock.version, "LICENSE.txt"), "x");
-    expect(() => stageBundledAssets(path.join(tmp, "out2"), { repoRoot: empty, rendererDir: renderer, buildDir: build })).toThrow(/fetch-silero-vad\.mjs/);
+    const mpvLock = JSON.parse(fs.readFileSync(path.join(repo, "scripts", "tools", "mpv.lock.json"), "utf8")) as { version: string };
+    fs.cpSync(path.join(repo, "dist", "tools", "mpv", mpvLock.version), path.join(empty, "dist", "tools", "mpv", mpvLock.version), { recursive: true });
+    expect(() => stageBundledAssets(path.join(tmp, "out2"), { repoRoot: empty, buildDir: build })).toThrow(/fetch-silero-vad\.mjs/);
     // Silero + ONNX Runtime Web present, GTCRN absent.
     for (const name of ["silero_vad.onnx", "LICENSE"]) {
       write(path.join(empty, "dist", "tools", "silero-vad", name), fs.readFileSync(path.join(repo, "dist", "tools", "silero-vad", name)));
     }
     fs.cpSync(path.join(root, "node_modules", "onnxruntime-web"), path.join(empty, "node_modules", "onnxruntime-web"), { recursive: true });
     fs.cpSync(path.join(root, "node_modules", "onnxruntime-common"), path.join(empty, "node_modules", "onnxruntime-common"), { recursive: true });
-    expect(() => stageBundledAssets(path.join(tmp, "out2-gtcrn"), { repoRoot: empty, rendererDir: renderer, buildDir: build })).toThrow(/fetch-gtcrn\.mjs/);
+    expect(() => stageBundledAssets(path.join(tmp, "out2-gtcrn"), { repoRoot: empty, buildDir: build })).toThrow(/fetch-gtcrn\.mjs/);
     // GTCRN present, rqbit absent.
     for (const name of ["gtcrn_simple.onnx", "LICENSE"]) {
       write(path.join(empty, "dist", "tools", "gtcrn", name), fs.readFileSync(path.join(repo, "dist", "tools", "gtcrn", name)));
     }
-    expect(() => stageBundledAssets(path.join(tmp, "out2-rqbit"), { repoRoot: empty, rendererDir: renderer, buildDir: build })).toThrow(/fetch-rqbit\.mjs/);
+    expect(() => stageBundledAssets(path.join(tmp, "out2-rqbit"), { repoRoot: empty, buildDir: build })).toThrow(/fetch-rqbit\.mjs/);
   });
 
-  it("stops when a worker bundle or the app window build is missing", () => {
+  it("stops when a worker bundle is missing", () => {
     const noWorker = path.join(tmp, "no-worker");
     fs.mkdirSync(noWorker);
-    expect(() => stageBundledAssets(path.join(tmp, "out3"), { repoRoot: root, rendererDir: renderer, buildDir: noWorker })).toThrow(/parse-worker\.cjs is missing/);
-    expect(() => stageBundledAssets(path.join(tmp, "out4"), { repoRoot: root, rendererDir: path.join(tmp, "nowhere"), buildDir: build })).toThrow(/app window is not built/);
+    expect(() => stageBundledAssets(path.join(tmp, "out3"), { repoRoot: root, buildDir: noWorker })).toThrow(/parse-worker\.cjs is missing/);
   });
 });
 
@@ -309,36 +305,17 @@ describe("license and third-party notices compliance", () => {
       ["sqlite-vec", readDeps("packages/app-core/package.json")["sqlite-vec"]!],
       ["pdfjs-dist", readDeps("apps/desktop/package.json")["pdfjs-dist"]!],
       ["sherpa-onnx-node", readDeps("apps/desktop/package.json")["sherpa-onnx-node"]!],
-      ["jassub", readDeps("apps/desktop/package.json").jassub!],
+      ["electron-libmpv", readDeps("apps/desktop/package.json")["electron-libmpv"]!],
     ];
     for (const [pkg, ver] of tracked) {
       expect(notices, `${pkg} ${ver}`).toContain(`${pkg} ${ver}`);
     }
   });
 
-  it("aliases GPL-3.0 rvfc-polyfill to an empty stub in both renderer Vite configs and omits it from bundled jassub", async () => {
-    const expectedStub = path.resolve(repo, "apps/desktop/stubs/rvfc-polyfill.mjs");
-    expect(fs.existsSync(expectedStub)).toBe(true);
-    const stubText = fs.readFileSync(expectedStub, "utf8");
-    expect(stubText).not.toContain("_rvfcpolyfillmap");
-    for (const [name, config] of [["main renderer", rendererConfig], ["light renderer", lightRendererConfig]] as const) {
-      const alias = config.resolve?.alias as Record<string, string> | undefined;
-      expect(alias?.["rvfc-polyfill"], name).toBe(expectedStub);
-    }
-    const bundled = await esbuild.build({
-      absWorkingDir: repo,
-      stdin: { contents: "import JASSUB from 'jassub'; export default JASSUB;", resolveDir: path.join(repo, "apps/desktop"), loader: "js" },
-      bundle: true,
-      write: false,
-      format: "esm",
-      platform: "browser",
-      metafile: true,
-      alias: { "rvfc-polyfill": expectedStub },
-      external: ["*.wasm"],
-    });
-    const inputs = Object.keys(bundled.metafile.inputs).map((file) => file.replaceAll("\\", "/"));
-    expect(inputs.some((file) => file.endsWith("apps/desktop/stubs/rvfc-polyfill.mjs"))).toBe(true);
-    expect(inputs.some((file) => file.includes("node_modules/rvfc-polyfill"))).toBe(false);
-    expect(bundled.outputFiles[0]!.text).not.toContain("_rvfcpolyfillmap");
+  it("loads the MPV host from the packaged native module", () => {
+    const source = fs.readFileSync(path.join(repo, "apps/desktop/src/main/mpv-host.ts"), "utf8");
+    expect(source).toContain("electron-libmpv");
+    expect(source).toContain("parseMediaUrl(raw)");
+    expect(source).toContain("loadfile");
   });
 });

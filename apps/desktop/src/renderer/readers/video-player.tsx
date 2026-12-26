@@ -26,6 +26,7 @@ import { useVideoScreenshot } from "./use-video-screenshot.ts";
 import type { ScreenshotPort } from "../hooks/use-screenshots.tsx";
 import { useVideoPlayback, type ProgressReport } from "./use-video-playback.ts";
 import { useVideoSource } from "./use-video-source.ts";
+import { useMpvMedia } from "./mpv-media.ts";
 import {
   clampRate, displayFrame, DUCK_FACTOR, focusMarkerRange, formatClock, intervalOf, isTimeInFocusRange, parseClock, stepRate, videoKeyAction,
   type TimeRange,
@@ -117,7 +118,7 @@ export function VideoPlayer(props: {
   const { t, doc, settings } = props;
   const tab = useTab();
   const target = useMemo(() => ({ resourceId: doc.resourceId, revisionId: doc.revisionId }), [doc.resourceId, doc.revisionId]);
-  const [element, setElement] = useState<HTMLVideoElement | null>(null);
+
   const shell = useRef<HTMLDivElement>(null);
   const moreAnchor = useRef<HTMLButtonElement>(null);
   const { fullscreen, toggle: toggleFullscreen } = useFullscreen(shell);
@@ -130,6 +131,8 @@ export function VideoPlayer(props: {
   const url = source.state.phase === "ready" ? source.state.url : null;
   // The original file may start at a time other than zero on the element's clock; a play copy always starts at zero.
   const originMs = source.state.phase === "ready" ? source.state.startMs : 0;
+  const mpv = useMpvMedia(url, originMs, settings, source.reportMediaError);
+  const element = mpv.element;
 
   const playback = useVideoPlayback({
     element,
@@ -143,7 +146,6 @@ export function VideoPlayer(props: {
     originMs,
     onProgress: props.onProgress,
     onEnded: () => { if (settings.autoNext && props.next) props.onNext(); },
-    onMediaError: source.reportMediaError,
   });
   const playbackRef = useRef(playback);
   playbackRef.current = playback;
@@ -206,7 +208,7 @@ export function VideoPlayer(props: {
   useEffect(() => () => { pausedForQuickNote.current = false; }, []);
 
   const subtitleStyle = useMemo(() => normalizeStyle({ placement: settings.subtitlePlacement, sizePct: settings.subtitleSizePct, font: settings.subtitleFont, outline: settings.subtitleOutline, assStyle: settings.assStyle }), [settings.subtitlePlacement, settings.subtitleSizePct, settings.subtitleFont, settings.subtitleOutline, settings.assStyle]);
-  const subtitles = useSubtitles({ target, video: element, ready: ready && playback.ready, sourceKey: url ?? "", style: subtitleStyle, originMs });
+  const subtitles = useSubtitles({ target, video: element, ready: ready && playback.ready, style: subtitleStyle });
 
   // A picture that is not there is said so (the clock and the sound can run with nothing on screen), with the way out and the facts for the debug panel.
   const picture = useVideoHealth({ element, key: url ?? "", active: ready, playing: playback.playing });
@@ -347,6 +349,12 @@ export function VideoPlayer(props: {
   }, [activeFocus, playback.ready, playback.currentMs, duration, dismissFocus]);
 
   const defaultAudio = doc.audio.find((track) => track.default) ?? doc.audio[0];
+  useEffect(() => {
+    if (!element || !playback.ready) return;
+    const index = audioIndex ?? defaultAudio?.index;
+    const track = element.tracks.find((item) => item.type === "audio" && item.streamIndex === index);
+    if (track && !track.selected) void element.control({ kind: "audio", value: track.id });
+  }, [element, playback.ready, audioIndex, defaultAudio?.index, doc.audio]);
 
   // ---- danmaku ----
   // The comments of this episode come from the network only while the module is on and the person has danmaku switched on; the settings are shared with the settings page.
@@ -389,7 +397,7 @@ export function VideoPlayer(props: {
       label: t("screenshot.take"),
       disabled: !ready,
       take: () => takeScreenshotRef.current(),
-      getExactVideoMs: () => Math.round(playbackRef.current.currentMs),
+      getExactVideoMs: () => Math.round(playbackRef.current.getExactMs()),
     }, tab.tabId);
     return () => captureBridge.unregister(doc.resourceId, tab.tabId);
   }, [props.screenshots, doc.resourceId, ready, tab.tabId, t]);
@@ -434,8 +442,8 @@ export function VideoPlayer(props: {
       case "frame": void s.playback.stepFrame(action.delta); break;
       case "mute": s.onSettings({ muted: !s.settings.muted }); break;
       case "fullscreen": s.toggleFullscreen(); break;
-      case "markA": setMarkA(s.playback.currentMs); break;
-      case "markB": setMarkB(s.playback.currentMs); break;
+      case "markA": setMarkA(s.playback.getExactMs()); break;
+      case "markB": setMarkB(s.playback.getExactMs()); break;
       case "rate": s.onSettings({ rate: stepRate(s.rate, action.direction, s.settings.rates) }); break;
       case "customRate": s.onSettings({ rate: s.rate === 1 ? clampRate(s.settings.customRate) : 1 }); break;
       case "start": s.playback.seekTo(0); break;
@@ -520,7 +528,7 @@ export function VideoPlayer(props: {
   };
   const subtitleItems: MenuItem[] = [
     { id: "off", label: t("video.subtitleOff"), checked: subtitles.selectedId === null, onSelect: () => subtitles.select(null) },
-    ...subtitles.tracks.map((track, index) => ({ id: track.id, label: trackName(track, index + 1), checked: subtitles.selectedId === track.id, disabled: track.format === null, onSelect: () => subtitles.select(track.id) })),
+    ...subtitles.tracks.map((track, index) => ({ id: track.id, label: trackName(track, index + 1), checked: subtitles.selectedId === track.id, disabled: track.format === null && track.native !== true, onSelect: () => subtitles.select(track.id) })),
   ];
   // A secondary subtitle is a second text track under the main one: bilingual files and an explaining track, not a second ASS drawing.
   const secondaryItems: MenuItem[] = [
@@ -599,7 +607,6 @@ export function VideoPlayer(props: {
     : playback.frame.status === "loading" ? t("video.frameLoading") : playback.frame.status === "unavailable" ? t("video.frameUnavailable") : "";
 
   const copyBadge = source.state.phase === "ready" && source.state.via === "play_copy";
-  const alternateAudio = audioIndex !== undefined && audioIndex !== defaultAudio?.index;
   const showPlayButton = ready && playback.ready && !playback.playing && !playback.ended;
 
   const quickNoteKey = keys["global.quickNote"]?.[0] ? chordLabel(keys["global.quickNote"]![0]!) : "N";
@@ -622,7 +629,7 @@ export function VideoPlayer(props: {
       captureActions.openQuickNote({ tag: buildIntervalTag(interval) });
       return;
     }
-    const atMs = Math.max(0, Math.round(playbackRef.current.currentMs));
+    const atMs = Math.max(0, Math.round(playbackRef.current.getExactMs()));
     captureActions.openQuickNote({
       anchor: { resourceId: doc.resourceId, resourceRevisionId: doc.revisionId, quoteText: formatClock(atMs), locator: { kind: "temporal", startMs: atMs } },
       anchorLabel: formatClock(atMs),
@@ -639,7 +646,7 @@ export function VideoPlayer(props: {
   };
 
   return (
-    <section className="reader video-reader" data-testid="video-reader" data-ready={playback.ready || undefined} data-fullscreen={full || undefined} data-window-full={(windowFull.active && !fullscreen) || undefined}>
+    <section className="reader video-reader" data-testid="video-reader" data-source={source.state.phase === "ready" ? source.state.via : undefined} data-ready={playback.ready || undefined} data-fullscreen={full || undefined} data-window-full={(windowFull.active && !fullscreen) || undefined}>
       {props.sourceCard ? <SourceBanner t={t} card={props.sourceCard} testPrefix="video" onBackToNote={props.onBackToNote} onRepair={props.onRepair} /> : null}
 
       <div ref={shell} className="video-shell" data-testid="video-shell" data-full={full || undefined} data-idle={idle || undefined}>
@@ -653,26 +660,15 @@ export function VideoPlayer(props: {
           onDoubleClick={toggleFullscreen}
           onContextMenu={(event) => { event.preventDefault(); if (ready) openContextMenu(event.clientX, event.clientY); }}
         >
-          <video
-            ref={setElement}
-            className="video-element"
-            data-testid="video-element"
-            crossOrigin="anonymous"
-            src={url ?? undefined}
-            preload="auto"
-            playsInline
-          />
+          <canvas ref={mpv.setCanvas} className="video-element" data-testid="video-element" data-mpv-player />
           {source.state.phase !== "ready" ? (
             <div className="video-overlay" onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
               <VideoStatus
                 t={t}
                 state={source.state}
-                alternateAudio={alternateAudio}
-                onMakeCopy={() => void source.createCopy(false)}
                 onCancelCopy={() => void source.cancelCopy()}
                 onRetry={() => void source.resolve()}
-                onForceCopy={() => void source.createCopy(true)}
-                onDefaultAudio={() => setAudioIndex(undefined)}
+                onForceCopy={() => void source.createCopy()}
                 onRepair={props.onRepair}
               />
             </div>
@@ -694,7 +690,7 @@ export function VideoPlayer(props: {
               <p>{picture.health.state === "no-first-frame" ? t("video.health.noFirstFrame") : t("video.health.noFrames")}</p>
               <p className="video-status-note">{source.state.phase === "ready" && source.state.via === "original" ? t("video.copyNote") : t("video.health.fromCopy")}</p>
               <div className="video-status-actions">
-                {source.state.phase === "ready" && source.state.via === "original" ? <button type="button" className="primary-button" data-testid="video-health-copy" onClick={() => void source.createCopy(true)}>{t("video.forceCopy")}</button> : null}
+                {source.state.phase === "ready" && source.state.via === "original" ? <button type="button" className="primary-button" data-testid="video-health-copy" onClick={() => void source.createCopy()}>{t("video.forceCopy")}</button> : null}
                 <button type="button" className="secondary-button" data-testid="video-health-retry" onClick={() => void source.resolve()}>{t("video.retry")}</button>
                 <button type="button" className="link-button" data-testid="video-health-dismiss" onClick={() => setHealthHidden(true)}>{t("video.health.dismiss")}</button>
               </div>
@@ -771,10 +767,10 @@ export function VideoPlayer(props: {
               ) : null}
               {/* A–B marks live here and on their keys, not on the bar (A-147); a marked end says where it is. */}
               <div className="context-menu-separator" role="separator" />
-              <button type="button" role="menuitem" data-testid="video-context-mark-a" disabled={!ready} onClick={() => { setMenuAt(null); setMarkA(playback.currentMs); }}>
+              <button type="button" role="menuitem" data-testid="video-context-mark-a" disabled={!ready} onClick={() => { setMenuAt(null); setMarkA(playbackRef.current.getExactMs()); }}>
                 {t("video.markAKey", { key: markAKey })}{markA !== null ? <span className="video-context-detail">{formatClock(markA)}</span> : null}
               </button>
-              <button type="button" role="menuitem" data-testid="video-context-mark-b" disabled={!ready} onClick={() => { setMenuAt(null); setMarkB(playback.currentMs); }}>
+              <button type="button" role="menuitem" data-testid="video-context-mark-b" disabled={!ready} onClick={() => { setMenuAt(null); setMarkB(playbackRef.current.getExactMs()); }}>
                 {t("video.markBKey", { key: markBKey })}{markB !== null ? <span className="video-context-detail">{formatClock(markB)}</span> : null}
               </button>
               {interval ? (

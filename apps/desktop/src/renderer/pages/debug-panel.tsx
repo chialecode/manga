@@ -165,7 +165,7 @@ export function DebugPanel(props: {
                 <dd>
                   <span data-testid="debug-video-playing">{t("debug.video.playing")}：{props.video.playing === "play_copy" ? t("video.copyBadge") : props.video.playing === "original" ? t("debug.video.original") : "-"} · {props.video.decision}{props.video.reasons.length ? ` (${props.video.reasons.join(", ")})` : ""}</span>
                   {" · "}<span data-testid="debug-video-element">{t("debug.video.element")}：readyState {props.video.readyState} · networkState {props.video.networkState} · {t("debug.video.frames", { decoded: props.video.decodedFrames, dropped: props.video.droppedFrames })} · {props.video.width}×{props.video.height} · {t(`debug.video.health.${props.video.health}` as never)}</span>
-                  {" · "}<span data-testid="debug-video-subtitles">{t("debug.video.subtitles")}：{props.video.subtitleRenderer} ({props.video.subtitleStatus}) · {t("debug.video.defaultFont")} {props.video.defaultFont} · {t("debug.video.missingFonts")} {props.video.missingFonts.length ? props.video.missingFonts.join("、") : t("debug.none")}</span>
+                  {" · "}<span data-testid="debug-video-subtitles">{t("debug.video.subtitles")}：{props.video.subtitleRenderer} ({props.video.subtitleStatus}) · {t("debug.video.defaultFont")} {props.video.defaultFont}{props.video.missingFonts !== null ? <> · {t("debug.video.missingFonts")} {props.video.missingFonts.length ? props.video.missingFonts.join("、") : t("debug.none")}</> : null}</span>
                 </dd>
               </div>
             ) : null}

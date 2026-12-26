@@ -34,7 +34,6 @@ export const SUBTITLE_FONT_STACKS: Record<SubtitleFont, string> = {
   kai: '"KaiTi", "STKaiti", "Kaiti SC", "DFKai-SB", serif',
 };
 /** The first family of a stack, for a renderer (the ASS one) that takes a single name. */
-export const SUBTITLE_FONT_NAMES: Record<SubtitleFont, string> = { sans: "Microsoft YaHei", serif: "SimSun", kai: "KaiTi" };
 
 export function normalizeStyle(input: Partial<SubtitleStyle> | null | undefined): SubtitleStyle {
   const style = { ...DEFAULT_SUBTITLE_STYLE, ...(input ?? {}) };
@@ -227,110 +226,4 @@ export function liftDialogue(layout: SubtitleLayout, frameHeight: number, lift: 
   const bottom = layout.dialogue.y + layout.dialogue.h;
   if (bottom <= limit) return layout;
   return { ...layout, dialogue: { ...layout.dialogue, y: Math.max(0, limit - layout.dialogue.h) } };
-}
-
-// ---- ASS styled by the standard -------------------------------------------------------------------------------------
-
-/**
- * An ASS file with its styles replaced by the standard's (A-59, "按标准覆盖"): font, size, colour, outline, bottom alignment and margins.
- * What the file says about when and what stays; the position and size tags inside a line (`\pos`, `\move`, `\fs`, `\fn`...) are removed so
- * they cannot undo it. A line that draws shapes (`\p1`) is a sign, not a subtitle, and is left as it is.
- */
-export function overrideAssStyles(source: string, options: { fontName: string; sizePct: number }): string {
-  const text = source.replace(/\r\n?/g, "\n");
-  const resY = Number(/^\s*PlayResY\s*:\s*(\d+)/im.exec(text)?.[1] ?? 288) || 288;
-  const resX = Number(/^\s*PlayResX\s*:\s*(\d+)/im.exec(text)?.[1] ?? 384) || 384;
-  const fontSize = Math.max(8, Math.round(resY * (options.sizePct / 100)));
-  const outline = Math.max(1, Math.round(fontSize * 0.06));
-  const sideMargin = Math.round(resX * 0.05);
-  const bottomMargin = Math.round(resY * 0.05);
-  const topMargin = Math.round(resY * 0.1);
-
-  const columnsOf = (formatLine: string) => formatLine.replace(/^Format\s*:\s*/i, "").split(",").map((name) => name.trim().toLowerCase());
-  let styleColumns: string[] = [];
-  let eventColumns: string[] = [];
-  let inStyles = false;
-  let inEvents = false;
-  let plusStyles = false;
-  const out = text.split("\n").map((line) => {
-    const header = /^\[(.*)\]\s*$/.exec(line.trim());
-    if (header) {
-      const name = header[1]!.toLowerCase();
-      inStyles = name === "v4+ styles" || name === "v4 styles";
-      plusStyles = name === "v4+ styles";
-      inEvents = name === "events";
-      return line;
-    }
-    if (inStyles && /^Format\s*:/i.test(line)) { styleColumns = columnsOf(line); return line; }
-    if (inEvents && /^Format\s*:/i.test(line)) { eventColumns = columnsOf(line); return line; }
-    if (inStyles && /^Style\s*:/i.test(line) && styleColumns.length) {
-      const fields = line.replace(/^Style\s*:\s*/i, "").split(",");
-      const set = (column: string, value: string) => { const at = styleColumns.indexOf(column); if (at >= 0 && at < fields.length) fields[at] = value; };
-      const alignment = Number(fields[styleColumns.indexOf("alignment")] ?? 2);
-      const topAligned = plusStyles && alignment >= 7 && alignment <= 9;
-      set("fontname", options.fontName);
-      set("fontsize", String(fontSize));
-      set("primarycolour", "&H00FFFFFF");
-      set("outlinecolour", "&H00000000");
-      set("bold", "0");
-      set("italic", "0");
-      set("scalex", "100");
-      set("scaley", "100");
-      set("spacing", "0");
-      set("borderstyle", "1");
-      set("outline", String(outline));
-      set("shadow", "1");
-      if (plusStyles) set("alignment", topAligned ? String(alignment) : "2");
-      set("marginl", String(sideMargin));
-      set("marginr", String(sideMargin));
-      set("marginv", String(topAligned ? topMargin : bottomMargin));
-      return `Style: ${fields.join(",")}`;
-    }
-    if (inEvents && /^Dialogue\s*:/i.test(line) && eventColumns.length) {
-      const body = line.replace(/^Dialogue\s*:\s*/i, "");
-      const parts = body.split(",");
-      const textAt = eventColumns.indexOf("text");
-      if (textAt < 0 || parts.length <= textAt) return line;
-      const head = parts.slice(0, textAt);
-      const tail = parts.slice(textAt).join(",");
-      if (/\\p[1-9]/.test(tail)) return line;
-      const cleaned = tail.replace(/\{[^}]*\}/g, (block) => block
-        .replace(/\\(?:pos|move|org)\([^)]*\)/g, "")
-        .replace(/\\fs\d+(?:\.\d+)?/g, "")
-        .replace(/\\fn[^\\}]*/g, "")
-        .replace(/\\fsc[xy]?\d+(?:\.\d+)?/g, "")
-        .replace(/\\fsp-?\d+(?:\.\d+)?/g, "")
-        .replace(/\\(?:bord|shad|xbord|ybord)\d+(?:\.\d+)?/g, ""))
-        .replace(/\{\}/g, "");
-      return `Dialogue: ${[...head, cleaned].join(",")}`;
-    }
-    return line;
-  });
-  return out.join("\n");
-}
-
-/**
- * The font families an ASS script asks for, lower case: the style table's font names and the `\fn` overrides inside its lines. A leading `@`
- * (vertical writing) is not part of the name. The result is what a player must find among the video's fonts and the machine's.
- */
-export function assFontNames(source: string): string[] {
-  const names = new Set<string>();
-  let inStyles = false;
-  let columns: string[] = [];
-  const add = (raw: string | undefined) => {
-    const name = (raw ?? "").trim().replace(/^@/, "").trim().toLowerCase();
-    if (name) names.add(name);
-  };
-  for (const line of source.replace(/\r\n?/g, "\n").split("\n")) {
-    const header = /^\[(.*)\]\s*$/.exec(line.trim());
-    if (header) { inStyles = /^v4\+? styles$/i.test(header[1]!); continue; }
-    if (inStyles && /^Format\s*:/i.test(line)) { columns = line.replace(/^Format\s*:\s*/i, "").split(",").map((name) => name.trim().toLowerCase()); continue; }
-    if (inStyles && /^Style\s*:/i.test(line)) {
-      const at = columns.indexOf("fontname");
-      if (at >= 0) add(line.replace(/^Style\s*:\s*/i, "").split(",")[at]);
-      continue;
-    }
-    if (/^Dialogue\s*:/i.test(line)) for (const match of line.matchAll(/\\fn([^\\}]+)/g)) add(match[1]);
-  }
-  return [...names];
 }

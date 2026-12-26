@@ -7,6 +7,7 @@ import type {
   UpdateStatus,
 } from "@manga/contracts";
 import { attempt } from "../lib/api.ts";
+import type { MpvMedia } from "../readers/mpv-media.ts";
 import { tabMarks } from "../workspace/marks.ts";
 
 export type UpdateHandle = {
@@ -32,7 +33,8 @@ function detectRendererBusy(options: { recordingActive: boolean }): UpdateBusyRe
   if (options.recordingActive || tabMarks.hasMark("recording")) {
     reasons.push("recording");
   }
-  const hasPlayingVideo = tabMarks.hasMark("playing") || Array.from(document.querySelectorAll("video")).some((video) => !video.paused && !video.ended);
+  const players = document.querySelectorAll<HTMLCanvasElement & { mangaPlayback?: MpvMedia }>("[data-mpv-player]");
+  const hasPlayingVideo = tabMarks.hasMark("playing") || Array.from(players).some(({ mangaPlayback }) => mangaPlayback && !mangaPlayback.paused && !mangaPlayback.ended);
   if (hasPlayingVideo) {
     reasons.push("playing");
   }

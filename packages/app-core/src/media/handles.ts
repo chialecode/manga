@@ -104,15 +104,23 @@ export class MediaHandleTable {
 
   /** Returns the source for a live handle, or null. The reason is not distinguished: a caller learns nothing about stale handles. */
   resolve(handle: string): { source: MediaSource; binding: HandleBinding } | null {
+    if (!this.isActive(handle)) return null;
     const record = this.records.get(handle);
     if (!record) return null;
-    if (record.expiresAt !== null && record.expiresAt <= this.now()) { this.records.delete(handle); return null; }
-    if (record.generation !== this.generationOf(record.binding.moduleId)) { this.records.delete(handle); return null; }
-    if (record.binding.sessionId && this.closedSessions.has(record.binding.sessionId)) { this.records.delete(handle); return null; }
     // A handle in use moves to the young end, so a full table drops idle handles before a video that is still being read.
     this.records.delete(handle);
     this.records.set(handle, record);
     return { source: record.source, binding: record.binding };
+  }
+
+  /** A playback session holds a live lease without refreshing an otherwise idle entry's LRU position. */
+  isActive(handle: string): boolean {
+    const record = this.records.get(handle);
+    if (!record) return false;
+    const expired = record.expiresAt !== null && record.expiresAt <= this.now();
+    const stale = expired || record.generation !== this.generationOf(record.binding.moduleId) || Boolean(record.binding.sessionId && this.closedSessions.has(record.binding.sessionId));
+    if (stale) this.records.delete(handle);
+    return !stale;
   }
 
   revokeWhere(predicate: (binding: HandleBinding, source: MediaSource) => boolean): number {

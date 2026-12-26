@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-// node scripts/quick-gate.mjs [--phases a,b] [--all-tests]
+// node scripts/quick-gate.mjs [--base ref] [--phases a,b] [--all-tests]
 //
 // The everyday tier of the gate (person's decision of 2026-11-14): after a change inside a stage, after A's fixes and after an
 // in-stage addition, run this instead of `stage gate`. It aims at five minutes:
@@ -16,10 +16,12 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BUDGET_SECONDS = 300;
 const args = process.argv.slice(2);
 const allTests = args.includes("--all-tests");
+const baseAt = args.indexOf("--base");
+const baseRef = baseAt >= 0 ? (args[baseAt + 1] ?? "").trim() : null;
 const phasesAt = args.indexOf("--phases");
 const phases = phasesAt >= 0 ? (args[phasesAt + 1] ?? "").trim() : "";
-if (phasesAt >= 0 && !phases) {
-  console.error("usage: node scripts/quick-gate.mjs [--phases a,b] [--all-tests]");
+if ((baseRef !== null && (!baseRef || baseRef.startsWith("-"))) || (phasesAt >= 0 && !phases)) {
+  console.error("usage: node scripts/quick-gate.mjs [--base ref] [--phases a,b] [--all-tests]");
   process.exit(2);
 }
 
@@ -37,10 +39,11 @@ function run(name, command, commandArgs, env = {}) {
   return ok;
 }
 
-/** Files changed since `origin/main` (or `HEAD~1`) plus working-tree and untracked edits, as repository-relative paths. */
+/** Files changed from the comparison base plus working-tree and untracked edits, as repository-relative paths. */
 function changedFiles() {
   const git = (gitArgs) => spawnSync("git", gitArgs, { cwd: root, encoding: "utf8" });
-  const base = git(["merge-base", "HEAD", "origin/main"]);
+  const base = git(["merge-base", "HEAD", baseRef ?? "origin/main"]);
+  if (baseRef && base.status !== 0) throw new Error(`could not find a merge base for ${baseRef}`);
   const ref = base.status === 0 && base.stdout.trim() ? base.stdout.trim() : "HEAD~1";
   const committed = git(["diff", "--name-only", `${ref}...HEAD`]);
   const working = git(["diff", "--name-only", "HEAD"]);
@@ -69,7 +72,7 @@ if (allTests) {
 } else {
   const changed = changedFiles().filter((name) => /\.(c|m)?(t|j)sx?$/.test(name));
   if (changed.length === 0) {
-    console.log("[quick] tests: no changed source or test files since origin/main or in the working tree, none to run");
+    console.log("[quick] tests: no changed source or test files, none to run");
     steps.push({ name: "tests (related)", ok: true, seconds: 0, files: 0 });
   } else if (!run(`tests related to ${changed.length} changed file(s)`, process.execPath, [vitest, "related", "--run", "--config", "vitest.config.ts", "--passWithNoTests", ...changed])) {
     finish(false);

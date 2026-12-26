@@ -690,10 +690,12 @@ describe("GitHub Actions weekly release workflow, `decideWeeklyRelease`, and `--
 
       // Online: one address answers 404, the result names it.
       const links = lockLinks(root);
-      expect(links.length).toBe(10);
-      const gone = links[0].url;
+      const mpv = links.find((entry) => entry.tool === "mpv.lock.json" && entry.where === "source.url");
+      expect(mpv).toBeDefined();
+      const gone = mpv!.url;
       const results = await checkLinksOnline(root, { fetchImpl: async (url) => ({ status: url === gone ? 404 : 200 }) as Response });
-      expect(results.filter((entry) => !entry.ok).map((entry) => entry.tool)).toEqual(["ffmpeg.lock.json"]);
+      expect(results).toHaveLength(links.length);
+      expect(results.filter((entry) => !entry.ok).map((entry) => entry.tool)).toEqual(["mpv.lock.json"]);
       const failing = await checkLinksOnline(root, { fetchImpl: async () => { throw new Error("offline"); } });
       expect(failing.every((entry) => !entry.ok && entry.status === 0)).toBe(true);
     } finally {

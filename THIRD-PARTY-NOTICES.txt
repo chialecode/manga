@@ -210,37 +210,19 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
   License: OFL-1.1
   Packaged location: resources/subtitle-font/LICENSE
 
-- jassub 2.5.38 (ASS subtitle WebAssembly renderer)
-  Upstream: https://github.com/ThaUnknown/jassub
-  License: LGPL-2.1-or-later AND (FTL OR GPL-2.0-or-later) AND MIT AND
-  MIT-Modern-Variant AND ISC AND NTP AND Zlib AND BSL-1.0
-  Note: jassub's transitive dependency rvfc-polyfill (GPL-3.0) is replaced at
-  build time with an empty stub (apps/desktop/stubs/rvfc-polyfill.mjs) because
-  Electron provides HTMLVideoElement.prototype.requestVideoFrameCallback
-  natively; no rvfc-polyfill code is bundled into MANGA.
+- electron-libmpv 1.2.6
+  Upstream: https://github.com/REVENGE977/electron-libmpv
+  License: MIT
+  Packaged location: app.asar.unpacked/node_modules/electron-libmpv/LICENSE.md
 
-  MIT License
+- libmpv 0.42.0
+  Upstream: https://github.com/mpv-player/mpv/releases/tag/v0.42.0
+  License: LGPL-2.1-or-later
+  Packaged location: resources/mpv/LICENSE.LGPL
 
-  Copyright (c) 2021-2022 JASSUB contributors
-  Copyright (c) 2017-2021 JavascriptSubtitlesOctopus contributors
-
-  Permission is hereby granted, free of charge, to any person obtaining a copy
-  of this software and associated documentation files (the "Software"), to deal
-  in the Software without restriction, including without limitation the rights
-  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-  copies of the Software, and to permit persons to whom the Software is
-  furnished to do so, subject to the following conditions:
-
-  The above copyright notice and this permission notice shall be included in all
-  copies or substantial portions of the Software.
-
-  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-  SOFTWARE.
+- FFmpeg (shared LGPL build, used for inspection and requested conversion)
+  License: LGPL-3.0-or-later (built with --enable-version3, without GPL)
+  Packaged locations: resources/ffmpeg/LICENSE.txt and resources/ffmpeg/SOURCE.txt
 
 ==============================================================================
 5. APACHE LICENSE, VERSION 2.0 (FULL TEXT FOR APACHE-2.0 COMPONENTS ABOVE)
@@ -456,7 +438,6 @@ mechanically by `node scripts/deps.mjs --check-notices`):
 - electron-updater 6.8.11 (MIT)
 - fflate 0.8.4 (MIT)
 - html-to-image 1.11.13 (MIT)
-- jassub 2.5.38 (LGPL-2.1-or-later AND (FTL OR GPL-2.0-or-later) AND MIT AND MIT-Modern-Variant AND ISC AND NTP AND Zlib AND BSL-1.0)
 - katex 0.19.1 (MIT)
 - linkedom 0.18.15 (ISC)
 - lucide-react 1.89.0 (ISC)

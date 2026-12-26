@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import type { DanmakuItem, DanmakuSettings } from "@manga/contracts/danmaku";
 import { createEngine, type DanmakuEngine, type EngineFactory } from "./danmaku-engine.ts";
+import type { MpvMedia } from "./mpv-media.ts";
 import { danmakuArea, danmakuMetrics, pictureRect, prepareDanmaku, type Box } from "./danmaku-model.ts";
 
 type Rect = Box;
@@ -21,7 +22,7 @@ const sameRect = (a: Rect, b: Rect) => a.left === b.left && a.top === b.top && a
  * full screen need nothing more. The letters keep the picture's size and a comment crosses the layer in the time it would cross the picture alone.
  */
 export function DanmakuLayer(props: {
-  media: HTMLVideoElement | null;
+  media: MpvMedia | null;
   items: readonly DanmakuItem[];
   settings: DanmakuSettings;
   /** Added to every comment's time: the person's offset for this episode. */

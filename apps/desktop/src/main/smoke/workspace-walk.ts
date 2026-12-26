@@ -571,7 +571,7 @@ async function walkPresets(env: WorkspaceEnv): Promise<void> {
 
 // ---------------------------------------------------------------------------------------------------------------------- 5. a video moved
 
-const VIDEO = `(() => document.querySelector('[data-testid="video-reader"] video') ?? document.querySelector('[data-testid="tab-panel"] video'))()`;
+const videoInTab = (id: string) => `document.querySelector('[data-testid="tab-panel"][data-tab="${id}"] [data-testid="video-element"]')`;
 
 async function walkMoveVideo(env: WorkspaceEnv, opened: Opened): Promise<void> {
   const { view, observe, shot } = env;
@@ -579,30 +579,29 @@ async function walkMoveVideo(env: WorkspaceEnv, opened: Opened): Promise<void> {
   const detail: Record<string, unknown> = {};
   const video = opened.video;
   if (!video) { observe("split-move-video", false, { problems: ["there was no video tab"] }); return; }
+  const player = videoInTab(video.id);
   await chooseMenu(view, "layout-menu", "layout-two");
   await waitUntil(view, `${HOST}.getAttribute("data-columns") === "2"`, 4000);
   await showTab(view, { id: video.id });
-  await waitUntil(view, `(() => { const el = ${VIDEO}; return el && el.readyState >= 2; })()`, 25_000);
+  await waitUntil(view, `${player}?.readyState >= 2`, 25_000);
   // Play it with a real click and leave it playing.
-  const state = () => js<{ paused: boolean; t: number; ready: number; mark: string | null; connected: boolean; loadstart: number; emptied: number; same: boolean }>(view, `(() => {
-    const el = ${VIDEO};
-    if (!el) return { paused: true, t: -1, ready: 0, mark: null, connected: false, loadstart: -1, emptied: -1, same: false };
-    return { paused: el.paused, t: el.currentTime, ready: el.readyState, mark: el.__walkMark ?? null, connected: el.isConnected, loadstart: el.__walkLoad ?? 0, emptied: el.__walkEmptied ?? 0, same: window.__walkVideo === el };
+  const state = () => js<{ paused: boolean; t: number; ready: number; sameCanvas: boolean; samePlayback: boolean }>(view, `(() => {
+    const el = ${player};
+    return { paused: el?.paused ?? true, t: el?.currentTime ?? -1, ready: el?.readyState ?? 0, sameCanvas: Boolean(el?.isConnected && window.__walkVideo === el), samePlayback: Boolean(el?.mangaPlayback && el.mangaPlayback === window.__walkPlayback) };
   })()`);
   if ((await state()).paused) { await trustedClick(view, "video-toggle"); }
-  const playing = await waitUntil(view, `(() => { const el = ${VIDEO}; return el && !el.paused && el.currentTime > 0.4; })()`, 12_000);
+  const playing = await waitUntil(view, `(() => { const el = ${player}; return el && !el.paused && el.currentTime > 0.4; })()`, 12_000);
   if (!playing) { observe("split-move-video", false, { problems: ["the video did not play"], detail: await state() }); return; }
-  await js(view, `(() => { const el = ${VIDEO}; el.__walkMark = "marked"; el.__walkLoad = 0; el.__walkEmptied = 0; el.addEventListener("loadstart", () => { el.__walkLoad += 1; }); el.addEventListener("emptied", () => { el.__walkEmptied += 1; }); window.__walkVideo = el; return true; })()`);
+  await js(view, `(() => { const el = ${player}; window.__walkVideo = el; window.__walkPlayback = el.mangaPlayback; return true; })()`);
 
   const check = async (label: string, before: Awaited<ReturnType<typeof state>>) => {
-    await waitUntil(view, `(() => { const el = ${VIDEO}; return Boolean(el) && !el.paused && el.currentTime >= ${before.t + 0.15}; })()`, 3000);
+    const advanced = await waitUntil(view, `(() => { const el = ${player}; return Boolean(el) && !el.paused && el.currentTime >= ${before.t + 0.15}; })()`, 3000);
     const after = await state();
     const column = await columnOf(view, video.id);
-    detail[label] = { before: before.t, after: after.t, column, paused: after.paused, loadstart: after.loadstart, emptied: after.emptied };
-    if (!after.same || after.mark !== "marked" || !after.connected) problems.push(`${label}: the video element was made again`);
-    if (after.loadstart !== 0 || after.emptied !== 0) problems.push(`${label}: the video was loaded again (${after.loadstart} loadstart, ${after.emptied} emptied)`);
+    detail[label] = { before: before.t, after: after.t, column, paused: after.paused, sameCanvas: after.sameCanvas, samePlayback: after.samePlayback };
+    if (!after.sameCanvas || !after.samePlayback) problems.push(`${label}: moving the tab replaced the canvas or playback session`);
     if (after.paused) problems.push(`${label}: the video stopped`);
-    if (!(after.t >= before.t) || after.t - before.t > 8) problems.push(`${label}: the time went from ${before.t.toFixed(2)} to ${after.t.toFixed(2)}`);
+    if (!advanced || !(after.t >= before.t) || after.t - before.t > 8) problems.push(`${label}: the time went from ${before.t.toFixed(2)} to ${after.t.toFixed(2)}`);
     if (after.ready < 2) problems.push(`${label}: the video has nothing to show (ready state ${after.ready})`);
     return column;
   };
@@ -637,6 +636,7 @@ async function walkKeys(env: WorkspaceEnv, opened: Opened): Promise<void> {
   const detail: Record<string, unknown> = {};
   const comic = opened.comic, video = opened.video;
   if (!comic || !video) { observe("split-focus-keys", false, { problems: ["the comic and the video were not both open"] }); return; }
+  const player = videoInTab(video.id);
   await chooseMenu(view, "layout-menu", "layout-two");
   await waitUntil(view, `${HOST}.getAttribute("data-columns") === "2"`, 4000);
   // The comic in one column and the video in the other.
@@ -660,24 +660,14 @@ async function walkKeys(env: WorkspaceEnv, opened: Opened): Promise<void> {
       window.__walkKeys.push(entry);
       if (window.__walkKeys.length > 40) window.__walkKeys.shift();
     }, true);
-    window.__walkMedia = [];
-    for (const name of ["play", "pause"]) {
-      const original = HTMLMediaElement.prototype[name];
-      HTMLMediaElement.prototype[name] = function () {
-        const tab = this.closest?.('[data-testid="tab-panel"]')?.getAttribute("data-tab") ?? null;
-        window.__walkMedia.push({ call: name, tab, at: Math.round(performance.now()), by: callers(2) });
-        if (window.__walkMedia.length > 40) window.__walkMedia.shift();
-        return original.apply(this, arguments);
-      };
-    }
   })()`);
   // Both are in front in their columns; the video plays.
   await showTab(view, { id: video.id });
-  const wasPlaying = await js<boolean>(view, `(() => { const el = ${VIDEO}; return Boolean(el) && !el.paused; })()`);
+  const wasPlaying = await js<boolean>(view, `${player}?.paused === false`);
   if (!wasPlaying) await trustedClick(view, "video-toggle");
-  await waitUntil(view, `(() => { const el = ${VIDEO}; return el && !el.paused; })()`, 8000);
+  await waitUntil(view, `${player}?.paused === false`, 8000);
   const comicPosition = () => js<string>(view, `document.querySelector('[data-testid="tab-panel"][data-tab="${comic.id}"] [data-testid="comic-position"]')?.textContent ?? ""`);
-  const videoFacts = () => js<{ paused: boolean; t: number }>(view, `(() => { const el = document.querySelector('[data-testid="tab-panel"][data-tab="${video.id}"] video'); return { paused: el ? el.paused : true, t: el ? el.currentTime : -1 }; })()`);
+  const videoFacts = () => js<{ paused: boolean; t: number }>(view, `(() => { const el = ${player}; return { paused: el?.paused ?? true, t: el?.currentTime ?? -1 }; })()`);
   const focusedIs = (id: string) => waitUntil(view, `${HOST}.querySelector('[data-testid="tab"][data-focused="true"]')?.getAttribute("data-tab") === ${JSON.stringify(id)}`, 3000);
 
   // Ctrl+<n> focuses a column; Space is bound in both readers (the player's play/pause, the comic's next page): it must reach the focused one only.
@@ -686,7 +676,7 @@ async function walkKeys(env: WorkspaceEnv, opened: Opened): Promise<void> {
   const comic0 = await comicPosition();
   const video0 = await videoFacts();
   await pressKey(view, "Space");
-  await waitUntil(view, `Boolean(document.querySelector('[data-testid="tab-panel"][data-tab="${video.id}"] video')?.paused) !== ${video0.paused}`, 2000);
+  await waitUntil(view, `${player}?.paused === ${!video0.paused}`, 2000);
   const afterKey: boolean[] = [(await videoFacts()).paused];
   const video1 = await videoFacts();
   const comic1 = await comicPosition();
@@ -696,7 +686,7 @@ async function walkKeys(env: WorkspaceEnv, opened: Opened): Promise<void> {
   if (comic1 !== comic0) problems.push(`Space in the focused video turned the comic's page (${comic0} → ${comic1})`);
   if (video1.paused) {
     await pressKey(view, "Space");
-    await waitUntil(view, `!document.querySelector('[data-testid="tab-panel"][data-tab="${video.id}"] video')?.paused`, 2000);
+    await waitUntil(view, `${player}?.paused === false`, 2000);
   }
 
   // A column answers to Ctrl+<n> with the tab it shows: the comic is brought to the front of its column first.
@@ -746,11 +736,10 @@ async function walkKeys(env: WorkspaceEnv, opened: Opened): Promise<void> {
   detail.back = { left, ...back };
   if (!left || !back.comic || !back.video) problems.push("Esc did not bring both columns back");
   detail.keyLog = await js(view, `window.__walkKeys ?? []`);
-  detail.mediaLog = await js(view, `window.__walkMedia ?? []`);
   observe("split-focus-keys", problems.length === 0, { problems, ...detail });
   // The video is left paused for what follows.
   await showTab(view, { id: video.id });
-  const playingNow = await js<boolean>(view, `(() => { const el = ${VIDEO}; return Boolean(el) && !el.paused; })()`);
+  const playingNow = await js<boolean>(view, `${player}?.paused === false`);
   if (playingNow) await pressKey(view, "Space");
 }
 

@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import type { Translator } from "@manga/i18n";
 import { formatClock, percentOf, type TimeRange } from "./video-model.ts";
 
@@ -20,6 +21,27 @@ export function SeekBar(props: {
   onSeek: (ms: number) => void;
 }) {
   const { t, currentMs, durationMs } = props;
+  const [dragMs, setDragMs] = useState<number | null>(null);
+  const dragging = useRef(false);
+  const endDrag = () => {
+    if (!dragging.current) return;
+    dragging.current = false;
+    setDragMs(null);
+  };
+  useEffect(() => {
+    window.addEventListener("pointerup", endDrag);
+    window.addEventListener("pointercancel", endDrag);
+    window.addEventListener("blur", endDrag);
+    return () => {
+      window.removeEventListener("pointerup", endDrag);
+      window.removeEventListener("pointercancel", endDrag);
+      window.removeEventListener("blur", endDrag);
+    };
+  }, []);
+  useEffect(() => {
+    if (props.disabled || durationMs <= 0) endDrag();
+  }, [props.disabled, durationMs]);
+  const shownMs = dragMs ?? currentMs;
   const span = (range: TimeRange) => {
     const left = percentOf(range.startMs, durationMs);
     return { left: `${left}%`, width: `${Math.max(0.4, percentOf(range.endMs, durationMs) - left)}%` };
@@ -28,7 +50,7 @@ export function SeekBar(props: {
     <div className="video-seek" data-testid="video-seek">
       <div className="video-seek-track" aria-hidden="true">
         <span className="video-seek-buffered" style={{ width: `${percentOf(props.bufferedMs, durationMs)}%` }} />
-        <span className="video-seek-played" style={{ width: `${percentOf(currentMs, durationMs)}%` }} />
+        <span className="video-seek-played" style={{ width: `${percentOf(shownMs, durationMs)}%` }} />
         {props.markers.map((marker) => (
           <span key={marker.id} className="video-seek-marker" data-kind={marker.kind} style={span(marker)} />
         ))}
@@ -38,13 +60,24 @@ export function SeekBar(props: {
         className="video-seek-input"
         data-testid="video-seek-input"
         aria-label={t("video.seek")}
-        aria-valuetext={`${formatClock(currentMs)} / ${formatClock(durationMs)}`}
+        aria-valuetext={`${formatClock(shownMs)} / ${formatClock(durationMs)}`}
         min={0}
         max={Math.max(1, Math.round(durationMs))}
         step={100}
-        value={Math.min(Math.round(currentMs), Math.max(1, Math.round(durationMs)))}
+        value={Math.min(Math.round(shownMs), Math.max(1, Math.round(durationMs)))}
         disabled={props.disabled || durationMs <= 0}
-        onChange={(event) => props.onSeek(Number(event.target.value))}
+        onPointerDown={(event) => {
+          if (event.button !== 0 || props.disabled || durationMs <= 0) return;
+          dragging.current = true;
+        }}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onBlur={endDrag}
+        onChange={(event) => {
+          const next = Number(event.target.value);
+          if (dragging.current) setDragMs(next);
+          props.onSeek(next);
+        }}
       />
       <div className="video-seek-jumps">
         {props.markers.filter((marker) => marker.kind !== "mark").map((marker) => (

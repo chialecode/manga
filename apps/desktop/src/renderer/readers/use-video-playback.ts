@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { attempt } from "../lib/api.ts";
+import type { MpvMedia } from "./mpv-media.ts";
 import {
   clampRate, closePlayed, playingRate, drainPlayed, emptyPlayed, frameLanded, REWIND_STEP_MS, REWIND_TICK_MS, samplePlayed, seekTargetForFrame,
   type FrameAnswer, type PlayedState, type TimeRange,
@@ -17,7 +18,7 @@ export type FrameState =
   | { status: "unavailable"; message: string };
 
 type Options = {
-  element: HTMLVideoElement | null;
+  element: MpvMedia | null;
   target: { resourceId: string; revisionId: string };
   /** The address the element plays; null while no source is ready. */
   url: string | null;
@@ -38,7 +39,6 @@ type Options = {
   originMs?: number;
   onProgress: (report: ProgressReport) => void;
   onEnded: () => void;
-  onMediaError: (code: number | null, message: string) => void;
 };
 
 const TICK_MS = 100;
@@ -77,6 +77,7 @@ export function useVideoPlayback(options: Options) {
   const played = useRef<PlayedState>(emptyPlayed());
   const resumeAt = useRef(options.startMs);
   const currentRef = useRef(0);
+  const lastUiTimeRef = useRef(0);
   const lastReport = useRef(0);
   const stopAt = useRef<number | null>(null);
   const baseRate = useRef(options.settings.rate);
@@ -204,7 +205,7 @@ export function useVideoPlayback(options: Options) {
   // Runs in the same commit that gives the element its address, so it is done before the element can report anything about
   // that address. Run later, it could wipe a quick file's metadata that had already arrived, and the player would never be ready.
   // Shown again after the page was in the background it is the same element with the same source: nothing is loaded again.
-  const setUp = useRef<{ element: HTMLVideoElement; url: string | null } | null>(null);
+  const setUp = useRef<{ element: MpvMedia; url: string | null } | null>(null);
   useLayoutEffect(() => {
     if (!element) return;
     if (setUp.current?.element === element && setUp.current.url === url) return;
@@ -227,12 +228,21 @@ export function useVideoPlayback(options: Options) {
   // ---- the element's events ----
   useEffect(() => {
     if (!element) return;
-    const sync = () => {
+    const syncTime = (force = false) => {
       const ms = Math.max(0, element.currentTime * 1000 - origin());
       currentRef.current = ms;
-      setCurrentMs(ms);
+      const now = performance.now();
+      if (force || element.paused || element.seeking || now - lastUiTimeRef.current >= TICK_MS) {
+        lastUiTimeRef.current = now;
+        setCurrentMs(ms);
+      }
+    };
+    const syncBuffer = () => {
       const end = element.buffered.length ? element.buffered.end(element.buffered.length - 1) * 1000 - origin() : 0;
-      setBufferedMs(Math.max(0, end));
+      const next = Math.max(0, end);
+      const total = Number.isFinite(element.duration) ? Math.max(0, element.duration * 1000 - origin()) : 0;
+      const atEnd = total > 0 && Math.abs(next - total) < 1;
+      setBufferedMs((current) => (current !== next && (next === 0 || atEnd || Math.abs(current - next) >= TICK_MS) ? next : current));
     };
     const onMeta = () => {
       metaSeen.current = true;
@@ -247,12 +257,14 @@ export function useVideoPlayback(options: Options) {
       // Loading the element again (a new source) pauses it without a pause event: the state follows the element, not the last event.
       setPlaying(!element.paused);
       setReady(true);
-      sync();
+      syncTime(true);
+      syncBuffer();
       void refreshFrame();
     };
     const onDuration = () => { if (Number.isFinite(element.duration)) setDurationMs(Math.max(0, element.duration * 1000 - origin())); };
     const onTime = () => {
-      sync();
+      // mpv emits time-pos per decoded frame; throttle React updates while playing so the player tree does not re-render 24-60 times a second.
+      syncTime(false);
       played.current = samplePlayed(played.current, timeNow(), { playing: !element.paused && !element.seeking, rate: element.playbackRate });
       const stop = stopAt.current;
       if (stop !== null && timeNow() >= stop) {
@@ -270,34 +282,31 @@ export function useVideoPlayback(options: Options) {
     const onPause = () => {
       setPlaying(false);
       played.current = closePlayed(played.current);
-      sync();
+      syncTime(true);
       flush();
       void refreshFrame();
     };
     // The picture on screen is the old one until the player presents the new one, so it is no longer a position to ask the index about.
-    const onSeeking = () => { played.current = closePlayed(played.current); presented.current = null; };
+    const onSeeking = () => { played.current = closePlayed(played.current); presented.current = null; syncTime(true); };
     const onSeeked = () => {
-      sync();
+      syncTime(true);
       flush();
       if (element.paused) void refreshFrame();
     };
     const onEnd = () => {
       setPlaying(false);
       setEnded(true);
+      syncTime(true);
       flush(true);
       latest.current.onEnded();
     };
-    const onError = () => {
-      const error = element.error;
-      latest.current.onMediaError(error ? error.code : null, error?.message ?? "");
-    };
     const onEmptied = () => { if (element.paused) setPlaying(false); };
     // Listeners that were taken off while the page was in the background missed the pause that put it there.
-    if (metaSeen.current) { setPlaying(!element.paused); sync(); }
-    const events: Array<[string, () => void]> = [["loadedmetadata", onMeta], ["durationchange", onDuration], ["timeupdate", onTime], ["play", onPlay], ["pause", onPause], ["seeking", onSeeking], ["seeked", onSeeked], ["ended", onEnd], ["error", onError], ["emptied", onEmptied], ["progress", sync]];
+    if (metaSeen.current) { setPlaying(!element.paused); syncTime(true); syncBuffer(); }
+    const events: Array<[string, () => void]> = [["loadedmetadata", onMeta], ["durationchange", onDuration], ["timeupdate", onTime], ["play", onPlay], ["pause", onPause], ["seeking", onSeeking], ["seeked", onSeeked], ["ended", onEnd], ["emptied", onEmptied], ["progress", syncBuffer]];
     for (const [name, handler] of events) element.addEventListener(name, handler);
     // A file that is already known (cached, or quick to open) can report its metadata before these listeners exist; the event is not repeated.
-    if (!metaSeen.current && element.readyState >= 1 && element.getAttribute("src")) onMeta();
+    if (!metaSeen.current && element.readyState >= 1) onMeta();
     return () => { for (const [name, handler] of events) element.removeEventListener(name, handler); };
   }, [element, flush, refreshFrame, stopOwnBuild]);
 
@@ -305,12 +314,19 @@ export function useVideoPlayback(options: Options) {
   useEffect(() => {
     if (!element || !playing) return;
     const timer = window.setInterval(() => {
-      currentRef.current = timeNow();
-      setCurrentMs(currentRef.current);
+      if (!element.seeking) {
+        const ms = timeNow();
+        currentRef.current = ms;
+        const now = performance.now();
+        if (now - lastUiTimeRef.current >= TICK_MS) {
+          lastUiTimeRef.current = now;
+          setCurrentMs(ms);
+        }
+      }
       if (Date.now() - lastReport.current >= REPORT_EVERY_MS) flush();
     }, TICK_MS);
     return () => window.clearInterval(timer);
-  }, [element, playing, flush]);
+  }, [element, playing, flush, timeNow]);
 
   // ---- the picture the player really presented (also written to the element for tests and diagnostics) ----
   useEffect(() => {
@@ -394,6 +410,7 @@ export function useVideoPlayback(options: Options) {
     expected.current = null;
     element.currentTime = (at + origin()) / 1000;
     currentRef.current = at;
+    lastUiTimeRef.current = performance.now();
     setCurrentMs(at);
     setEnded(false);
   }, [element]);
@@ -424,6 +441,7 @@ export function useVideoPlayback(options: Options) {
       expected.current = answer.ptsMs;
       element.currentTime = (at + origin()) / 1000;
       currentRef.current = at;
+      lastUiTimeRef.current = performance.now();
       setCurrentMs(at);
       setFrame(asFrame(answer));
     };
@@ -434,7 +452,7 @@ export function useVideoPlayback(options: Options) {
 
   /**
    * Jump to a time, landing on the frame that contains it: when the frame table exists it names the frame and the seek goes to the
-   * middle of its interval. A video playing keeps playing from there. Without a table the jump goes to the time itself at once:
+   * timestamp of that frame. A video playing keeps playing from there. Without a table the jump goes to the time itself at once:
    * a typed time never waits for a table to be built.
    */
   const gotoTime = useCallback((ms: number) => {
@@ -450,6 +468,7 @@ export function useVideoPlayback(options: Options) {
       expected.current = paused ? answer.ptsMs : null;
       element.currentTime = (at + origin()) / 1000;
       currentRef.current = at;
+      lastUiTimeRef.current = performance.now();
       setCurrentMs(at);
       setEnded(false);
       if (paused) setFrame(asFrame(answer));
@@ -502,8 +521,10 @@ export function useVideoPlayback(options: Options) {
   // Leaving the player, or a new source, ends a rewind that is still running.
   useEffect(() => () => { if (rewindTimer.current !== null) { window.clearInterval(rewindTimer.current); rewindTimer.current = null; } }, [url]);
 
+  const getExactMs = useCallback(() => currentRef.current, []);
+
   return {
     playing, currentMs, durationMs, bufferedMs, ready, ended, holding, rewinding, frame, presentedMs, frameVerified,
-    play, pause, toggle, seekTo, seekBy, playRange, stepFrame, gotoTime, holdStart, holdEnd, rewindStart, rewindEnd, flush, refreshFrame,
+    play, pause, toggle, seekTo, seekBy, playRange, stepFrame, gotoTime, holdStart, holdEnd, rewindStart, rewindEnd, flush, refreshFrame, getExactMs,
   };
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { judgeHealth, type HealthSample, type VideoHealth } from "./video-health.ts";
+import type { MpvMedia } from "./mpv-media.ts";
 
 const SAMPLE_MS = 500;
 const KEEP = 12;
@@ -12,7 +13,7 @@ const EMPTY: ElementFacts = { readyState: 0, networkState: 0, decodedFrames: 0, 
  * Watches a video element for a missing picture. The frame count is the larger of the element's playback-quality counter and the number of frames
  * its frame callback reported, so a browser that supports only one of them still counts. `key` changes with the source, which restarts the watch.
  */
-export function useVideoHealth(input: { element: HTMLVideoElement | null; key: string; active: boolean; playing: boolean }) {
+export function useVideoHealth(input: { element: MpvMedia | null; key: string; active: boolean; playing: boolean }) {
   const { element, key, active } = input;
   const [health, setHealth] = useState<VideoHealth>({ state: "ok" });
   const [facts, setFacts] = useState<ElementFacts>(EMPTY);

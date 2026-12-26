@@ -10,6 +10,7 @@ allowBuilds:
   esbuild: true
   better-sqlite3: true
   electron: true
+  electron-libmpv: true
   "@tailwindcss/oxide": true
   protobufjs: true
   "@google/genai": true

@@ -444,7 +444,7 @@ export class VideoService {
   }
 
   /**
-   * Subtitle text in the form the player takes, UTF-8 whatever the source encoding was. ASS stays ASS (for JASSUB). A text track stays SRT or WebVTT as the
+   * Subtitle text in the form the player takes, UTF-8 whatever the source encoding was. ASS stays ASS. A text track stays SRT or WebVTT as the
    * file is, and an embedded text track becomes SRT: the player's own subtitle layer reads cues and the `{\an8}` marks that say a caption sits at the top,
    * which a conversion to WebVTT would drop.
    */

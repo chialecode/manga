@@ -101,16 +101,10 @@ export function stepRate(rate: number, direction: 1 | -1, rates: readonly number
 
 export type FrameAnswer = { frame: number; ptsMs: number; totalFrames: number; durationMs: number; previousMs: number | null; nextMs: number | null };
 
-/**
- * The time to seek to so the player shows this frame. The middle of the frame's own interval is inside it whatever
- * rounding the player applies; seeking to its exact start can land on the frame before.
- */
-export function seekTargetForFrame(answer: Pick<FrameAnswer, "ptsMs" | "nextMs" | "previousMs" | "durationMs">): number {
-  if (answer.nextMs !== null && answer.nextMs > answer.ptsMs) return (answer.ptsMs + answer.nextMs) / 2;
-  // The last frame: borrow the length of the one before it, and stay inside the duration.
-  const length = answer.previousMs !== null && answer.ptsMs > answer.previousMs ? answer.ptsMs - answer.previousMs : 40;
-  const end = answer.durationMs > answer.ptsMs ? answer.durationMs : answer.ptsMs + length;
-  return answer.ptsMs + Math.min(length, end - answer.ptsMs) / 2;
+/** An exact MPV seek picks the first frame at the target. Leave room for PTS rounding across the two demuxers. */
+export function seekTargetForFrame({ ptsMs, previousMs }: Pick<FrameAnswer, "ptsMs" | "previousMs">): number {
+  const margin = previousMs !== null && previousMs < ptsMs ? Math.min(0.5, (ptsMs - previousMs) / 2) : 0.5;
+  return Math.max(0, ptsMs - margin);
 }
 
 /** Whether the frame the player presented is the one that was asked for. `mediaTime` is in seconds. */
@@ -265,13 +259,15 @@ export type SubtitleTrack = {
   language: string | null;
   title: string | null;
   default: boolean;
+  /** MPV can render bitmap and otherwise unsupported embedded subtitle formats. */
+  native?: boolean;
 };
 
 const CHINESE = /^(zh|chi|zho|chs|cht|sc|tc)/i;
 
 /** The track to start with: one the user chose before, else Chinese, else the file's default, else the first that can be drawn. */
 export function pickSubtitleTrack(tracks: readonly SubtitleTrack[], preferredId?: string | null): SubtitleTrack | null {
-  const drawable = tracks.filter((track) => track.format !== null);
+  const drawable = tracks.filter((track) => track.format !== null || track.native);
   if (preferredId) {
     const chosen = drawable.find((track) => track.id === preferredId);
     if (chosen) return chosen;
@@ -280,9 +276,4 @@ export function pickSubtitleTrack(tracks: readonly SubtitleTrack[], preferredId?
     ?? drawable.find((track) => track.default)
     ?? drawable[0]
     ?? null;
-}
-
-export function subtitleRenderer(track: Pick<SubtitleTrack, "format">): "ass" | "text" | null {
-  if (track.format === "ass") return "ass";
-  return track.format === null ? null : "text";
 }

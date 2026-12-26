@@ -1,0 +1,15 @@
+{
+  "version": "0.42.0",
+  "license": "LGPL-2.1-or-later",
+  "source": {
+    "url": "https://github.com/mpv-player/mpv/releases/download/v0.42.0/libmpv-v0.42.0-x86_64-w64-mingw32-lgpl.zip",
+    "tag": "v0.42.0",
+    "asset": "libmpv-v0.42.0-x86_64-w64-mingw32-lgpl.zip",
+    "sha256": "8e5f77430efc53ef175804ba6618527e3af0448a0dcabf04d3cc72659d1a6fce",
+    "bytes": 56277779
+  },
+  "files": {
+    "libmpv-2.dll": "94fb87247732c59915cd59808bc582e843a71c22214b7b6c1e5563aa8149cef4",
+    "LICENSE.LGPL": "72b672113d642cbb8ef5dcc76938db801983c56e50b1400ab930f1a64d6dc8d9"
+  }
+}

@@ -3,8 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 
 /**
- * What a packaged build carries besides its own code: the media tool, the voice-filter model and runtime, the PDF.js
- * assets, the subtitle renderer's WebAssembly and its fallback font, the worker bundles, and the licence texts that go with them. The build
+ * What a packaged build carries besides its own code: FFmpeg and libmpv, the voice-filter model and runtime, PDF.js
+ * assets, the subtitle fallback font, worker bundles, and the licence texts that go with them. The build
  * writes a manifest of these files with their sizes and hashes; the app checks it when it starts, so a package that is
  * missing a piece stops there with a plain message instead of failing half-way through a recording or a video.
  */
@@ -30,11 +30,12 @@ export type AssetManifest = {
 /** Each of these must be in the manifest and on disk. */
 export const REQUIRED_ASSETS = [
   "ffmpeg", "ffprobe", "ffmpeg-license",
+  "mpv", "mpv-license", "mpv-config",
   "vad-model", "vad-worker", "ort-runtime", "ort-common", "ort-wasm", "ort-wasm-loader",
   "gtcrn-model", "gtcrn-license", "asr-host",
   "rqbit", "rqbit-license",
   "parse-worker", "pdfjs-main", "pdfjs-worker",
-  "jassub-wasm", "jassub-wasm-modern", "jassub-worker", "subtitle-font", "subtitle-font-license",
+  "subtitle-font", "subtitle-font-license",
   "app-icon-ico", "app-icon-png",
   "app-license", "third-party-notices",
 ] as const;
