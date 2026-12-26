@@ -1,0 +1,233 @@
+diff --git a/src/gpu_backend_win.h b/src/gpu_backend_win.h
+index 983bed2f31b2977d76f6c9bbf547f3d9bbb41731..37b87f113897bd6bbf82459f0760f17ab8238f86 100644
+--- a/src/gpu_backend_win.h
++++ b/src/gpu_backend_win.h
+@@ -93,6 +93,69 @@ inline HANDLE DuplicateWinNtHandle(HANDLE src) {
+     return dup;
+ }
+
++// Electron opens the NT handle on another device without a producer fence.
++// Both GL backends publish only after the final D3D11 writer has completed.
++class D3D11FramePublisher {
++public:
++    D3D11FramePublisher() = default;
++    D3D11FramePublisher(const D3D11FramePublisher&) = delete;
++    D3D11FramePublisher& operator=(const D3D11FramePublisher&) = delete;
++    ~D3D11FramePublisher() { reset(); }
++
++    void reset() {
++        if (writer_) { writer_->Release(); writer_ = nullptr; }
++        if (ready_) { CloseHandle(ready_); ready_ = nullptr; }
++    }
++
++    bool init(ID3D11DeviceContext* context, std::string& error) {
++        reset();
++        ready_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
++        if (!ready_ || FAILED(context->QueryInterface(IID_PPV_ARGS(&writer_)))) {
++            error = "D3D11 frame completion events unavailable";
++            reset();
++            return false;
++        }
++        return true;
++    }
++
++    bool publish(HANDLE texture, int slot, int width, int height, bool hdr,
++                 FrameDescriptor& frame, std::string& error) {
++        // Only the native render thread waits. A timed-out event must never
++        // acknowledge a subsequent write. Let the render loop handle failure.
++        if (!ready_) {
++            error = "D3D11 frame publisher unavailable";
++            return false;
++        }
++        writer_->Flush1(D3D11_CONTEXT_TYPE_ALL, ready_);
++        if (WaitForSingleObject(ready_, 250) != WAIT_OBJECT_0) {
++            error = "D3D11 frame completion failed";
++            CloseHandle(ready_);
++            ready_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
++            return false;
++        }
++        HANDLE handle = DuplicateWinNtHandle(texture);
++        if (!handle) {
++            error = "DuplicateHandle failed for D3D11 shared texture";
++            return false;
++        }
++        frame.type = FrameHandleType::WinNtHandle;
++        frame.slot_id = slot;
++        frame.width = width;
++        frame.height = height;
++        frame.pixel_format = hdr ? "rgbaf16" : "bgra";
++        frame.hdr = hdr;
++        frame.nt_handle = reinterpret_cast<uintptr_t>(handle);
++        frame.owns_nt_handle = true;
++        auto now = std::chrono::steady_clock::now().time_since_epoch();
++        frame.timestamp_us = std::chrono::duration_cast<std::chrono::microseconds>(now).count();
++        return true;
++    }
++
++private:
++    ID3D11DeviceContext3* writer_ = nullptr;
++    HANDLE ready_ = nullptr;
++};
++
+ inline void QueryD3D11AdapterInfo(
+     ID3D11Device* device,
+     uint32_t& out_vendor,
+@@ -256,6 +319,10 @@ public:
+             cleanupContext();
+             return false;
+         }
++        if (!publisher_.init(d3d_context_, out_error)) {
++            cleanupContext();
++            return false;
++        }
+         QueryD3D11AdapterInfo(d3d_device_, adapter_vendor_id_, adapter_device_id_, adapter_description_);
+
+         egl_device_ = eglCreateDeviceANGLE_(kEglD3d11DeviceAngle, d3d_device_, nullptr);
+@@ -441,26 +508,7 @@ public:
+
+         if (glFlush_) glFlush_();
+         else glFinish_();
+-        d3d_context_->Flush();
+-
+-        HANDLE dup = DuplicateWinNtHandle(s.nt_handle);
+-        if (!dup) {
+-            out_error = "DuplicateHandle failed for Windows D3D11 shared texture";
+-            return false;
+-        }
+-
+-        out_frame.type = FrameHandleType::WinNtHandle;
+-        out_frame.slot_id = slot;
+-        out_frame.width = width_;
+-        out_frame.height = height_;
+-        out_frame.pixel_format = hdr_active_ ? "rgbaf16" : "bgra";
+-        out_frame.hdr = hdr_active_;
+-        out_frame.nt_handle = reinterpret_cast<uintptr_t>(dup);
+-        out_frame.owns_nt_handle = true;
+-
+-        auto now = std::chrono::steady_clock::now().time_since_epoch();
+-        out_frame.timestamp_us = std::chrono::duration_cast<std::chrono::microseconds>(now).count();
+-        return true;
++        return publisher_.publish(s.nt_handle, slot, width_, height_, hdr_active_, out_frame, out_error);
+     }
+
+     void shutdown(const MpvApi& api, mpv_render_context* ctx) override {
+@@ -711,7 +759,10 @@ private:
+         surfaces_ready_ = false;
+     }
+
++    D3D11FramePublisher publisher_;
++
+     void cleanupContext() {
++        publisher_.reset();
+         if (egl_display_ != kEglNoDisplay) {
+             if (eglMakeCurrent_) eglMakeCurrent_(egl_display_, kEglNoSurface, kEglNoSurface, kEglNoContext);
+             if (dummy_surface_ != kEglNoSurface && eglDestroySurface_) {
+@@ -837,6 +888,10 @@ public:
+             return false;
+         }
+
++        if (!publisher_.init(export_d3d_context_ ? export_d3d_context_ : d3d_context_, out_error)) {
++            cleanupContext();
++            return false;
++        }
+         mpv_opengl_init_params gl_init = {
+             &WinWglD3D11Backend::getProcAddress,
+             this
+@@ -988,32 +1043,10 @@ public:
+             export_d3d_context_->Unmap(s.upload_tex, 0);
+             d3d_context_->Unmap(s.staging_tex, 0);
+             export_d3d_context_->CopyResource(s.d3d_tex, s.upload_tex);
+-            export_d3d_context_->Flush();
+-        } else {
+-            if (s.render_tex) {
+-                d3d_context_->CopyResource(s.d3d_tex, s.render_tex);
+-            }
+-            d3d_context_->Flush();
+-        }
+-
+-        HANDLE dup = DuplicateWinNtHandle(s.nt_handle);
+-        if (!dup) {
+-            out_error = "DuplicateHandle failed for Windows WGL/D3D11 shared texture";
+-            return false;
++        } else if (s.render_tex) {
++            d3d_context_->CopyResource(s.d3d_tex, s.render_tex);
+         }
+-
+-        out_frame.type = FrameHandleType::WinNtHandle;
+-        out_frame.slot_id = slot;
+-        out_frame.width = width_;
+-        out_frame.height = height_;
+-        out_frame.pixel_format = hdr_active_ ? "rgbaf16" : "bgra";
+-        out_frame.hdr = hdr_active_;
+-        out_frame.nt_handle = reinterpret_cast<uintptr_t>(dup);
+-        out_frame.owns_nt_handle = true;
+-
+-        auto now = std::chrono::steady_clock::now().time_since_epoch();
+-        out_frame.timestamp_us = std::chrono::duration_cast<std::chrono::microseconds>(now).count();
+-        return true;
++        return publisher_.publish(s.nt_handle, slot, width_, height_, hdr_active_, out_frame, out_error);
+     }
+
+     void shutdown(const MpvApi& api, mpv_render_context* ctx) override {
+@@ -1461,7 +1494,10 @@ private:
+         surfaces_ready_ = false;
+     }
+
++    D3D11FramePublisher publisher_;
++
+     void cleanupContext() {
++        publisher_.reset();
+         if (gl_dx_device_ && wglDXCloseDeviceNV_) {
+             wglDXCloseDeviceNV_(gl_dx_device_);
+             gl_dx_device_ = nullptr;
+diff --git a/index.cc b/index.cc
+--- a/index.cc
++++ b/index.cc
+@@ -862,6 +862,11 @@
+                 }
+                 std::lock_guard<std::mutex> lock(render_mutex_);
+                 render_fallback_requested_ = true;
++            } else if (backend_->supportsSharedTexture()) {
++                // Paused playback may never send another update. Redraw the current
++                // picture until success or the same bounded GPU failure threshold.
++                std::lock_guard<std::mutex> lock(render_mutex_);
++                render_redraw_pending_ = true;
+             }
+             continue;
+         }
+diff --git a/src/gpu_backend_sw.h b/src/gpu_backend_sw.h
+--- a/src/gpu_backend_sw.h
++++ b/src/gpu_backend_sw.h
+@@ -3,6 +3,7 @@
+ #include <algorithm>
+ #include <array>
+ #include <chrono>
++#include <cmath>
+ #include <cstdint>
+ #include <cstdlib>
+ #include <cstring>
+@@ -20,7 +21,8 @@
+
+ namespace electron_mpv {
+
+-constexpr int kMaxSwSurfaceDim = 8192;
++constexpr int kMaxSwWidth = 960;
++constexpr int kMaxSwHeight = 540;
+
+ struct SwSurfacePool {
+     struct Slot {
+@@ -85,8 +87,12 @@
+     }
+
+     bool ensureSurface(int width, int height, bool /*hdr*/, bool& out_recreated, std::string& out_error) override {
+-        width = std::clamp(width, 16, kMaxSwSurfaceDim);
+-        height = std::clamp(height, 16, kMaxSwSurfaceDim);
++        // Cap allocations at their source, including the first redraw when the
++        // render thread falls back before JS has observed the backend change.
++        const double scale = std::min({1.0, double(kMaxSwWidth) / std::max(width, 1),
++                                       double(kMaxSwHeight) / std::max(height, 1)});
++        width = std::max(16, int(std::lround(width * scale)));
++        height = std::max(16, int(std::lround(height * scale)));
+         if (pool_ && width == width_ && height == height_) {
+             out_recreated = false;
+             return true;

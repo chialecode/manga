@@ -11,7 +11,7 @@ import { seekTargetForFrame } from "../../apps/desktop/src/renderer/readers/vide
 import { MpvMedia } from "../../apps/desktop/src/renderer/readers/mpv-media.ts";
 import { MpvClock } from "../../apps/desktop/src/renderer/readers/mpv-clock.ts";
 import { MpvDiagnosticsTracker } from "../../apps/desktop/src/main/mpv-diagnostics.ts";
-import { MpvFramePipeline } from "../../apps/desktop/src/main/mpv-frame-pipeline.ts";
+import { MpvFramePipeline, packedRgba } from "../../apps/desktop/src/main/mpv-frame-pipeline.ts";
 import { MpvSeekController } from "../../apps/desktop/src/main/mpv-seek-controller.ts";
 import type { MpvBridge, MpvCommand } from "../../apps/desktop/src/mpv-ipc.ts";
 
@@ -137,6 +137,36 @@ describe("MpvSeekController", () => {
 });
 
 describe("MpvFramePipeline", () => {
+  it("drains discarded imports before switching and lets close supersede a pending fallback", () => {
+    const events: string[] = [];
+    const pipeline = new MpvFramePipeline({ onFallback: () => events.push("fallback") });
+    const release = pipeline.retainTexture();
+    pipeline.requestFallback();
+    expect(events).toEqual([]);
+    release();
+    expect(events).toEqual(["fallback"]);
+    pipeline.finishFallback();
+
+    const first = pipeline.retainTexture();
+    const last = pipeline.retainTexture();
+    pipeline.requestFallback();
+    pipeline.close(() => events.push("destroy"));
+    last();
+    expect(events).toEqual(["fallback"]);
+    first();
+    pipeline.complete("sharedTexture");
+    expect(events).toEqual(["fallback", "destroy"]);
+  });
+
+  it("reuses tightly packed software frames and strips row padding without reading short buffers", () => {
+    const frame = { kind: "software", slotId: 0, generation: 1, timestamp: 0, hdr: false, width: 1, height: 2, pixelFormat: "rgba" } as const;
+    const buffer = Buffer.from([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(packedRgba({ ...frame, buffer, stride: 4 })).toBe(buffer);
+    expect(packedRgba({ ...frame, buffer, stride: 6 })).toBeNull();
+    const padded = Buffer.from([1, 2, 3, 4, 0, 0, 5, 6, 7, 8]);
+    expect(packedRgba({ ...frame, buffer: padded, stride: 6 })).toEqual(buffer);
+  });
+
   it("pipelines two shared textures without dropping, keeps only the newest overflow frame, and serializes software", () => {
     const events: string[] = [];
     let fallbacks = 0;

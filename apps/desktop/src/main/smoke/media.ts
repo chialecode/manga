@@ -37,6 +37,40 @@ function clockText(ms: number): string {
   return `${minutes}:${String(seconds).padStart(2, "0")}.${String(whole % 1000).padStart(3, "0")}`;
 }
 
+// FFmpeg testsrc sweeps a rainbow strip through the lower part of the picture.
+// Sample the painted pixels: a stale texture can arrive with a perfectly valid new PTS.
+async function checkFrameOrder(view: BrowserWindow) {
+  const samples = await js<number[]>(view, `new Promise(resolve => {
+    const video = document.querySelector('[data-mpv-player]');
+    const probe = document.createElement('canvas');
+    probe.width = probe.height = 1;
+    const ctx = probe.getContext('2d', { willReadFrequently: true });
+    const values = [];
+    let ticket;
+    const finish = () => {
+      clearTimeout(timer);
+      video.cancelVideoFrameCallback(ticket);
+      resolve(values);
+    };
+    const timer = setTimeout(finish, 2500);
+    const sample = () => {
+      const width = Math.min(video.width, video.height * video.videoWidth / video.videoHeight);
+      const height = width * video.videoHeight / video.videoWidth;
+      const x = video.width / 2 - width * 0.45;
+      const y = video.height / 2 + height * 0.31;
+      ctx.drawImage(video, x, y, 4, 4, 0, 0, 1, 1);
+      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+      values.push(Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b));
+      if (values.length >= 24) finish();
+      else ticket = video.requestVideoFrameCallback(sample);
+    };
+    ticket = video.requestVideoFrameCallback(sample);
+  })`);
+  // The hue advances about 0.044 radians/frame at 24 fps. Ignore quantization and redraws.
+  const steps = samples.slice(1).map((hue, i) => Math.sin(hue - samples[i]!));
+  return { advances: steps.filter(delta => delta > 0.02).length, reversals: steps.filter(delta => delta < -0.02).length };
+}
+
 function percentile(values: number[], p: number): number | null {
   if (!values.length) return null;
   const sorted = [...values].sort((a, b) => a - b);
@@ -219,6 +253,10 @@ export async function runMediaSmoke(input: Input): Promise<Record<string, unknow
     const decodedOk = Boolean(element && Number(element.readyState) >= 2 && Number(element.width) > 0);
     const t0 = await js<number>(view, `document.querySelector('[data-testid="video-element"]').currentTime`);
     await clickTestId(view, "video-toggle");
+    if (id === "video-mkv-hevc-10bit" || id === "video-mp4-h264-aac") {
+      const order = await checkFrameOrder(view);
+      record(`video-order:${id}`, order.advances >= 6 && order.reversals === 0, order);
+    }
     row.rvfc = await js(view, `(() => { const v = document.querySelector('[data-testid="video-element"]'); return v ? { has: typeof v.requestVideoFrameCallback, mediaTime: v.dataset.mediaTime ?? null, paused: v.paused, readyState: v.readyState, hidden: document.hidden, visibility: document.visibilityState } : null; })()`);
     const advanced = await until<number>(view, `(() => { const v = document.querySelector('[data-testid="video-element"]'); return v && v.currentTime - ${t0} > 0.6 ? v.currentTime - ${t0} : null; })()`, 10_000);
     await clickTestId(view, "video-toggle");

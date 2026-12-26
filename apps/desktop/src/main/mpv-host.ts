@@ -8,14 +8,12 @@ import { parseMediaUrl, type MediaHandleTable } from "@manga/app-core/light";
 import type Mpv from "electron-libmpv";
 import type { MpvCommand, MpvFallbackReason, MpvResult, MpvState, MpvTrack } from "../mpv-ipc.ts";
 import { MpvDiagnosticsTracker } from "./mpv-diagnostics.ts";
-import { MpvFramePipeline } from "./mpv-frame-pipeline.ts";
+import { MpvFramePipeline, packedRgba } from "./mpv-frame-pipeline.ts";
 import { MpvSeekController, type SeekAction } from "./mpv-seek-controller.ts";
 
 const MPV_VERSION = "0.42.0";
 const MAX_PLAYERS_PER_WINDOW = 8;
 const MAX_SCREENSHOT_BYTES = 48 * 1024 * 1024;
-const SOFTWARE_MAX_WIDTH = 960;
-const SOFTWARE_MAX_HEIGHT = 540;
 const STATS_INTERVAL_MS = 1000;
 const MICROSOFT_BASIC_RENDER_VENDOR = 0x1414;
 const PNG_END = Buffer.from([0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]);
@@ -100,8 +98,6 @@ class Player {
   private readonly seeks = new MpvSeekController();
   private readonly diagnostics = new MpvDiagnosticsTracker();
   private closed = false;
-  private textureReferences = 0;
-  private awaitingFallback = false;
   private software = false;
   private backend = "unknown";
   private crossAdapterBridge = false;
@@ -109,8 +105,6 @@ class Player {
   private initialFallbackReason: MpvFallbackReason = "none";
   private ready = false;
   private seekTimer: NodeJS.Timeout | null = null;
-  private lastWidth = 1280;
-  private lastHeight = 720;
   private capturedAt = 0;
   private lastFrameStats = 0;
   private readonly sidecars = new Map<string, Promise<number | null>>();
@@ -128,7 +122,7 @@ class Player {
     this.file = file;
     this.quiet = quiet;
     this.frames = new MpvFramePipeline({
-      onFallback: () => this.scheduleSoftwareFallback(),
+      onFallback: () => setImmediate(() => this.activateSoftwareFallback()),
     });
     const paths = runtime();
     if (!existsSync(paths.libmpvPath) || !existsSync(paths.configPath)) throw new Error("libmpv runtime is missing. Run node scripts/tools/fetch-mpv.mjs.");
@@ -147,10 +141,7 @@ class Player {
       this.backend = startup.backend ?? (this.software ? "software" : "unknown");
       this.crossAdapterBridge = startup.crossAdapterBridge === true;
       this.adapterDescription = typeof startup.adapterDescription === "string" ? startup.adapterDescription : "";
-      if (this.software) {
-        this.initialFallbackReason = "init_no_shared_texture";
-        this.applyResize(SOFTWARE_MAX_WIDTH, SOFTWARE_MAX_HEIGHT);
-      }
+      if (this.software) this.initialFallbackReason = "init_no_shared_texture";
       this.mpv.property("pause", true);
       this.mpv.property("volume", initial.volume * 100);
       this.mpv.property("mute", this.quiet || initial.muted);
@@ -244,39 +235,11 @@ class Player {
     }
   }
 
-  private applyResize(width: number, height: number) {
-    const scale = this.software ? Math.min(1, SOFTWARE_MAX_WIDTH / width, SOFTWARE_MAX_HEIGHT / height) : 1;
-    const targetW = Math.round(width * scale);
-    const targetH = Math.round(height * scale);
-    if (targetW === this.lastWidth && targetH === this.lastHeight) return;
-    this.lastWidth = targetW;
-    this.lastHeight = targetH;
-    this.mpv.resize(targetW, targetH);
-  }
-
-  private scheduleSoftwareFallback() {
-    if (this.closed) return;
-    this.awaitingFallback = true;
-    this.maybeRunSoftwareFallback();
-  }
-
-  private maybeRunSoftwareFallback() {
-    if (!this.awaitingFallback || this.closed || this.textureReferences > 0) return;
-    this.awaitingFallback = false;
-    setImmediate(() => this.activateSoftwareFallback());
-  }
-
   private activateSoftwareFallback() {
-    if (this.closed) return;
-    this.diagnostics.resetTiming();
-    this.software = this.mpv.enableSoftwareFallback();
-    this.frames.finishFallback();
-    if (this.software) {
-      this.backend = "software";
-      this.lastFrameStats = performance.now();
-      this.applyResize(SOFTWARE_MAX_WIDTH, SOFTWARE_MAX_HEIGHT);
-      this.emitTelemetry();
-    } else {
+    if (this.closed || this.software) return;
+    // The addon queues the switch. Only its first software frame confirms completion.
+    if (!this.mpv.enableSoftwareFallback()) {
+      this.frames.finishFallback();
       this.send({ kind: "error", message: "libmpv could not transfer video frames" });
     }
   }
@@ -337,39 +300,38 @@ class Player {
     const release = () => this.mpv.releaseFrame(frame.slotId, frame.generation);
     if (this.closed || this.sender.isDestroyed()) { release(); return; }
     if (!this.authorized()) { release(); this.close(); return; }
+    if (frame.kind === "sharedTexture" && (this.frames.isSwitching || this.software)) { release(); return; }
+    const switched = frame.kind === "software" && !this.software;
+    if (switched) {
+      this.software = true;
+      this.frames.finishFallback();
+      this.diagnostics.resetTiming();
+    }
     const now = performance.now();
     this.diagnostics.recordFrame(now, frame.width, frame.height);
-    if (now - this.lastFrameStats >= STATS_INTERVAL_MS) {
+    if (switched || now - this.lastFrameStats >= STATS_INTERVAL_MS) {
       this.lastFrameStats = now;
       this.emitTelemetry();
     }
-    if (this.frames.isSwitching) { release(); return; }
-    const raw = this.seeks.shouldAttachFrameTime() ? this.mpv.getRawProperty("time-pos/full") : null;
-    const parsed = parseSeconds(raw);
+    const parsed = this.seeks.shouldAttachFrameTime() ? parseSeconds(this.mpv.getRawProperty("time-pos/full")) : NaN;
     const seconds = Number.isFinite(parsed) ? parsed : null;
-    if (frame.kind === "software" && frame.buffer && frame.stride) {
-      const row = frame.width * 4;
-      if (frame.width <= 0 || frame.height <= 0 || frame.stride < row || frame.buffer.length < (frame.height - 1) * frame.stride + row) {
-        release();
-        return;
-      }
-      if (!this.software) {
-        this.software = true;
-        this.backend = "software";
-        this.diagnostics.resetTiming();
-        this.lastFrameStats = now;
-        this.emitTelemetry();
-        setImmediate(() => { if (!this.closed) this.applyResize(SOFTWARE_MAX_WIDTH, SOFTWARE_MAX_HEIGHT); });
-      }
-      const rgba = Buffer.allocUnsafe(row * frame.height);
-      if (frame.stride === row) frame.buffer.copy(rgba, 0, 0, row * frame.height);
-      else for (let y = 0; y < frame.height; y++) frame.buffer.copy(rgba, y * row, y * frame.stride, y * frame.stride + row);
+    if (frame.kind === "software") {
       release();
-      this.frames.offer({ kind: "software", send: () => this.sender.send("manga:mpv-frame", this.id, seconds, frame.width, frame.height, rgba), drop: () => undefined });
+      const rgba = packedRgba(frame);
+      if (rgba) this.frames.offer({
+        kind: "software",
+        send: () => this.sender.send("manga:mpv-frame", this.id, seconds, frame.width, frame.height, rgba),
+        drop: () => undefined,
+      });
       return;
     }
-    if (frame.kind !== "sharedTexture" || !frame.handle || !sharedTexture) { release(); return; }
-    // The addon closes the native handle when onFrame returns. Retain the imported texture, never the handle.
+    this.importTexture(frame, seconds, release);
+  }
+
+  private importTexture(frame: Mpv.MpvFrame, seconds: number | null, release: () => void) {
+    if (!frame.handle || !sharedTexture) { release(); this.frames.recordGpuError("import_failed"); return; }
+    // The addon closes the handle when onFrame returns. Queue only imported textures.
+    const releaseLease = this.frames.retainTexture();
     let imported: Electron.SharedTextureImported;
     let sent = false;
     try {
@@ -377,28 +339,28 @@ class Player {
         textureInfo: { handle: frame.handle, pixelFormat: frame.pixelFormat, codedSize: { width: frame.width, height: frame.height } },
         allReferencesReleased: () => {
           release();
-          this.textureReferences -= 1;
-          if (this.closed) { this.destroyWhenReleased(); return; }
+          releaseLease();
           if (sent) this.onFrameDone("sharedTexture");
-          this.maybeRunSoftwareFallback();
         },
       });
-      this.textureReferences += 1;
     } catch {
       release();
+      releaseLease();
       this.frames.recordGpuError("import_failed");
       return;
     }
     this.frames.offer({
       kind: "sharedTexture",
-      send: () => {
+      send: async () => {
         sent = true;
-        void sharedTexture.sendSharedTexture({ frame: this.sender.mainFrame, importedSharedTexture: imported }, this.id, seconds)
-          .then(
-            () => { this.frames.recordGpuSuccess(); },
-            () => { this.frames.recordGpuError("send_failed"); },
-          )
-          .finally(() => imported.release());
+        try {
+          await sharedTexture.sendSharedTexture({ frame: this.sender.mainFrame, importedSharedTexture: imported }, this.id, seconds);
+          this.frames.recordGpuSuccess();
+        } catch {
+          this.frames.recordGpuError("send_failed");
+        } finally {
+          imported.release();
+        }
       },
       drop: () => imported.release(),
     });
@@ -485,7 +447,7 @@ class Player {
       case "picture": if (typeof command.subtitles === "boolean") return this.picture(command.subtitles); break;
       case "frameReceived": this.onFrameDone("software"); break;
       case "resize":
-        if (numberIn(command.width, 16, 3840) && numberIn(command.height, 16, 2160)) this.applyResize(command.width, command.height);
+        if (numberIn(command.width, 16, 3840) && numberIn(command.height, 16, 2160)) this.mpv.resize(command.width, command.height);
         break;
       case "style": {
         if (!numberIn(command.sizePct, 1, 20) || !numberIn(command.liftPct, 0, 45)) break;
@@ -505,20 +467,14 @@ class Player {
 
   isClosed() { return this.closed; }
 
-  private destroyWhenReleased() {
-    if (!this.textureReferences) setImmediate(() => this.mpv.destroy());
-  }
-
   close() {
     if (this.closed) return;
     this.closed = true;
-    this.awaitingFallback = false;
     clearInterval(this.recheck);
     this.clearSeekTimer();
     this.seeks.reset();
-    this.frames.close();
+    this.frames.close(() => setImmediate(() => this.mpv.destroy()));
     this.mpv.command("stop");
-    this.destroyWhenReleased();
   }
 }
 

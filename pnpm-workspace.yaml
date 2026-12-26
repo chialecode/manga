@@ -67,3 +67,5 @@ overrides:
   # Patched HTML traversal and template handling (2026-12-25). Recheck when linkedom and mermaid update.
   "domutils": "4.1.0"
   "es-toolkit@1": "1.53.1"
+patchedDependencies:
+  electron-libmpv@1.2.6: apps/desktop/native/electron-libmpv@1.2.6.patch
