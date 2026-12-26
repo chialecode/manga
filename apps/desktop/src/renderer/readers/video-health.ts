@@ -1,3 +1,5 @@
+import type { MpvTelemetry } from "../../mpv-ipc.ts";
+
 /**
  * Whether a playing video really shows a picture. A file can play (the clock runs, the sound is heard) while the decoder produces no frames;
  * the window is then black with nothing to say why. The player watches the element's own counters and, when the picture is missing,
@@ -74,4 +76,6 @@ export type VideoFacts = {
   defaultFont: string;
   /** Fonts the subtitle styles ask for that neither the video nor the machine has. */
   missingFonts: string[] | null;
+  /** Runtime telemetry reported by the libmpv host (backend, hwdec, cache, drops, frame pacing). */
+  mpv?: MpvTelemetry | null;
 };

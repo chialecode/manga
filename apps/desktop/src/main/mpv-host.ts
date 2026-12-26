@@ -1,12 +1,13 @@
 import { app, ipcMain, sharedTexture, type IpcMainInvokeEvent, type WebContents } from "electron";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, open, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { parseMediaUrl, type MediaHandleTable } from "@manga/app-core/light";
 import type Mpv from "electron-libmpv";
-import type { MpvCommand, MpvResult, MpvState, MpvTrack } from "../mpv-ipc.ts";
+import type { MpvCommand, MpvFallbackReason, MpvResult, MpvState, MpvTrack } from "../mpv-ipc.ts";
+import { MpvDiagnosticsTracker } from "./mpv-diagnostics.ts";
 import { MpvFramePipeline } from "./mpv-frame-pipeline.ts";
 import { MpvSeekController, type SeekAction } from "./mpv-seek-controller.ts";
 
@@ -15,8 +16,51 @@ const MAX_PLAYERS_PER_WINDOW = 8;
 const MAX_SCREENSHOT_BYTES = 48 * 1024 * 1024;
 const SOFTWARE_MAX_WIDTH = 960;
 const SOFTWARE_MAX_HEIGHT = 540;
+const STATS_INTERVAL_MS = 1000;
+const MICROSOFT_BASIC_RENDER_VENDOR = 0x1414;
 const PNG_END = Buffer.from([0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]);
 const SAFE_SESSION_ID = /^mpv-[0-9a-f-]{36}$/;
+
+type AdapterPreference = { vendorId: number; deviceId: number };
+let cachedAdapter: Promise<AdapterPreference | null> | null = null;
+function resolvePreferredAdapter(): Promise<AdapterPreference | null> {
+  if (!cachedAdapter) {
+    cachedAdapter = app.getGPUInfo("basic").then((info) => {
+      const devices = Array.isArray((info as { gpuDevice?: unknown })?.gpuDevice)
+        ? (info as { gpuDevice: Array<{ active?: unknown; vendorId?: unknown; deviceId?: unknown }> }).gpuDevice
+        : [];
+      const active = devices.find((d) =>
+        d?.active === true &&
+        typeof d.vendorId === "number" && Number.isInteger(d.vendorId) && d.vendorId > 0 && d.vendorId !== MICROSOFT_BASIC_RENDER_VENDOR &&
+        typeof d.deviceId === "number" && Number.isInteger(d.deviceId) && d.deviceId > 0);
+      if (!active) {
+        cachedAdapter = null;
+        return null;
+      }
+      return { vendorId: active.vendorId as number, deviceId: active.deviceId as number };
+    }).catch(() => {
+      cachedAdapter = null;
+      return null;
+    });
+  }
+  return cachedAdapter;
+}
+
+/** Materialize a per-userData runtime mpv config so gpu-shader-cache-dir takes effect before mpv_render_context_create(). */
+function buildRuntimeConfigPath(baseConfigPath: string): string {
+  try {
+    const userData = app.getPath("userData");
+    const shaderCacheDir = path.join(userData, "mpv-shader-cache");
+    const runtimeConfigPath = path.join(userData, "mpv-runtime.conf");
+    mkdirSync(shaderCacheDir, { recursive: true });
+    const base = readFileSync(baseConfigPath, "utf8").trimEnd();
+    const escapedCacheDir = shaderCacheDir.replace(/\\/g, "/");
+    writeFileSync(runtimeConfigPath, `${base}\ngpu-shader-cache-dir=${escapedCacheDir}\n`, "utf8");
+    return runtimeConfigPath;
+  } catch {
+    return baseConfigPath;
+  }
+}
 const numberIn = (n: unknown, min: number, max: number): n is number => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
 const text = (value: unknown) => typeof value === "string" ? value.slice(0, 2048) : null;
 const parseSeconds = (raw: unknown): number => {
@@ -54,10 +98,15 @@ class Player {
   private readonly mpv: Mpv;
   private readonly frames: MpvFramePipeline;
   private readonly seeks = new MpvSeekController();
+  private readonly diagnostics = new MpvDiagnosticsTracker();
   private closed = false;
   private textureReferences = 0;
   private awaitingFallback = false;
   private software = false;
+  private backend = "unknown";
+  private crossAdapterBridge = false;
+  private adapterDescription = "";
+  private initialFallbackReason: MpvFallbackReason = "none";
   private ready = false;
   private seekTimer: NodeJS.Timeout | null = null;
   private lastWidth = 1280;
@@ -72,7 +121,7 @@ class Player {
   private readonly file: NonNullable<ReturnType<typeof resolveMpvFile>>;
   private readonly quiet: boolean;
 
-  constructor(sender: WebContents, id: string, access: Access, file: NonNullable<ReturnType<typeof resolveMpvFile>>, initial: { rate: number; volume: number; muted: boolean }, quiet: boolean) {
+  constructor(sender: WebContents, id: string, access: Access, file: NonNullable<ReturnType<typeof resolveMpvFile>>, initial: { rate: number; volume: number; muted: boolean }, quiet: boolean, preferredAdapter: AdapterPreference | null) {
     this.sender = sender;
     this.id = id;
     this.access = access;
@@ -83,13 +132,25 @@ class Player {
     });
     const paths = runtime();
     if (!existsSync(paths.libmpvPath) || !existsSync(paths.configPath)) throw new Error("libmpv runtime is missing. Run node scripts/tools/fetch-mpv.mjs.");
+    const configPath = buildRuntimeConfigPath(paths.configPath);
     const Native = createRequire(path.join(app.getAppPath(), "package.json"))("electron-libmpv") as typeof Mpv;
-    this.mpv = new Native({ ...paths, appName: "MANGA", onFrame: (frame) => this.frame(frame), onEvent: (event) => this.event(event) });
+    this.mpv = new Native({ ...paths, configPath, appName: "MANGA", onFrame: (frame) => this.frame(frame), onEvent: (event) => this.event(event) });
     try {
-      const startup = this.mpv.initialize({ width: 1280, height: 720, preferGpu: Boolean(sharedTexture) });
+      const startup = this.mpv.initialize({
+        width: 1280,
+        height: 720,
+        preferGpu: Boolean(sharedTexture),
+        ...(preferredAdapter ? { preferredAdapterVendorId: preferredAdapter.vendorId, preferredAdapterDeviceId: preferredAdapter.deviceId } : {}),
+      });
       if (!startup.ok) throw new Error("libmpv could not initialize video output");
       this.software = !startup.sharedTexture;
-      if (this.software) this.applyResize(SOFTWARE_MAX_WIDTH, SOFTWARE_MAX_HEIGHT);
+      this.backend = startup.backend ?? (this.software ? "software" : "unknown");
+      this.crossAdapterBridge = startup.crossAdapterBridge === true;
+      this.adapterDescription = typeof startup.adapterDescription === "string" ? startup.adapterDescription : "";
+      if (this.software) {
+        this.initialFallbackReason = "init_no_shared_texture";
+        this.applyResize(SOFTWARE_MAX_WIDTH, SOFTWARE_MAX_HEIGHT);
+      }
       this.mpv.property("pause", true);
       this.mpv.property("volume", initial.volume * 100);
       this.mpv.property("mute", this.quiet || initial.muted);
@@ -132,10 +193,39 @@ class Player {
     this.seekTimer.unref();
   }
 
+  private emitTelemetry() {
+    if (this.closed) return;
+    const decDrop = Number(this.mpv.getRawProperty("decoder-frame-drop-count")) || 0;
+    const voDrop = Number(this.mpv.getRawProperty("frame-drop-count")) || 0;
+    const fallbackReason = this.frames.activeFallbackReason !== "none" ? this.frames.activeFallbackReason : this.initialFallbackReason;
+    this.send({ kind: "frames", dropped: this.frames.droppedCount + decDrop + voDrop });
+    this.send({
+      kind: "telemetry",
+      telemetry: this.diagnostics.snapshot({
+        backend: this.software ? "software" : this.backend,
+        sharedTexture: !this.software,
+        crossAdapterBridge: this.crossAdapterBridge,
+        fallbackReason,
+        adapter: this.adapterDescription,
+        hwdec: this.mpv.getRawProperty("hwdec-current"),
+        cacheSec: this.mpv.getRawProperty("demuxer-cache-duration"),
+        avsyncSec: this.mpv.getRawProperty("avsync"),
+        voDrop,
+        decDrop,
+        voDelay: this.mpv.getRawProperty("vo-delayed-frame-count"),
+        pipelineDrop: this.frames.droppedCount,
+        sendErrors: this.frames.sendErrorCount,
+        audioCodec: this.mpv.getRawProperty("audio-codec-name"),
+        ao: this.mpv.getRawProperty("current-ao"),
+      }),
+    });
+  }
+
   private applySeekAction(action: SeekAction) {
     if (this.closed) return;
     switch (action.action) {
       case "issue":
+        this.diagnostics.resetTiming();
         this.armSeekTimer(action.timeoutMs);
         if (this.mpv.command("seek", action.value, "absolute+exact") < 0) {
           this.applySeekAction(this.seeks.onCommandFailed());
@@ -178,10 +268,17 @@ class Player {
 
   private activateSoftwareFallback() {
     if (this.closed) return;
+    this.diagnostics.resetTiming();
     this.software = this.mpv.enableSoftwareFallback();
     this.frames.finishFallback();
-    if (this.software) this.applyResize(SOFTWARE_MAX_WIDTH, SOFTWARE_MAX_HEIGHT);
-    else this.send({ kind: "error", message: "libmpv could not transfer video frames" });
+    if (this.software) {
+      this.backend = "software";
+      this.lastFrameStats = performance.now();
+      this.applyResize(SOFTWARE_MAX_WIDTH, SOFTWARE_MAX_HEIGHT);
+      this.emitTelemetry();
+    } else {
+      this.send({ kind: "error", message: "libmpv could not transfer video frames" });
+    }
   }
 
   private event(event: Mpv.MpvEvent) {
@@ -192,6 +289,7 @@ class Player {
       this.send({ kind: "loaded", duration: Number(this.mpv.getRawProperty("duration/full")) || 0, width: Number(this.mpv.getRawProperty("width")) || 0, height: Number(this.mpv.getRawProperty("height")) || 0 });
     }
     if (event.type === "playback-restart") {
+      this.diagnostics.resetTiming();
       if (this.seeks.isSeeking) {
         this.applySeekAction(this.seeks.onPlaybackRestart());
         return;
@@ -204,7 +302,10 @@ class Player {
     const value: unknown = event.value;
     switch (event.name) {
       case "pause": case "eof-reached":
-        if (typeof value === "boolean") this.send({ kind: event.name === "pause" ? "paused" : "ended", value });
+        if (typeof value === "boolean") {
+          if (value) this.diagnostics.resetTiming();
+          this.send({ kind: event.name === "pause" ? "paused" : "ended", value });
+        }
         break;
       case "seeking": {
         if (typeof value !== "boolean") break;
@@ -236,24 +337,29 @@ class Player {
     const release = () => this.mpv.releaseFrame(frame.slotId, frame.generation);
     if (this.closed || this.sender.isDestroyed()) { release(); return; }
     if (!this.authorized()) { release(); this.close(); return; }
-    if (Date.now() - this.lastFrameStats >= 250) {
-      this.lastFrameStats = Date.now();
-      const integer = (name: string) => Number(this.mpv.getRawProperty(name)) || 0;
-      this.send({ kind: "frames", dropped: this.frames.droppedCount + integer("decoder-frame-drop-count") + integer("frame-drop-count") });
+    const now = performance.now();
+    this.diagnostics.recordFrame(now, frame.width, frame.height);
+    if (now - this.lastFrameStats >= STATS_INTERVAL_MS) {
+      this.lastFrameStats = now;
+      this.emitTelemetry();
     }
     if (this.frames.isSwitching) { release(); return; }
     const raw = this.seeks.shouldAttachFrameTime() ? this.mpv.getRawProperty("time-pos/full") : null;
     const parsed = parseSeconds(raw);
     const seconds = Number.isFinite(parsed) ? parsed : null;
     if (frame.kind === "software" && frame.buffer && frame.stride) {
-      if (!this.software) {
-        this.software = true;
-        setImmediate(() => { if (!this.closed) this.applyResize(SOFTWARE_MAX_WIDTH, SOFTWARE_MAX_HEIGHT); });
-      }
       const row = frame.width * 4;
       if (frame.width <= 0 || frame.height <= 0 || frame.stride < row || frame.buffer.length < (frame.height - 1) * frame.stride + row) {
         release();
         return;
+      }
+      if (!this.software) {
+        this.software = true;
+        this.backend = "software";
+        this.diagnostics.resetTiming();
+        this.lastFrameStats = now;
+        this.emitTelemetry();
+        setImmediate(() => { if (!this.closed) this.applyResize(SOFTWARE_MAX_WIDTH, SOFTWARE_MAX_HEIGHT); });
       }
       const rgba = Buffer.allocUnsafe(row * frame.height);
       if (frame.stride === row) frame.buffer.copy(rgba, 0, 0, row * frame.height);
@@ -280,7 +386,7 @@ class Player {
       this.textureReferences += 1;
     } catch {
       release();
-      this.frames.requestFallback();
+      this.frames.recordGpuError("import_failed");
       return;
     }
     this.frames.offer({
@@ -288,7 +394,10 @@ class Player {
       send: () => {
         sent = true;
         void sharedTexture.sendSharedTexture({ frame: this.sender.mainFrame, importedSharedTexture: imported }, this.id, seconds)
-          .catch(() => { this.frames.requestFallback(); })
+          .then(
+            () => { this.frames.recordGpuSuccess(); },
+            () => { this.frames.recordGpuError("send_failed"); },
+          )
           .finally(() => imported.release());
       },
       drop: () => imported.release(),
@@ -415,44 +524,74 @@ class Player {
 
 export function registerMpvHost(options: { access: (event: IpcMainInvokeEvent) => Access | null; quiet: boolean }) {
   const windows = new Map<WebContents, Map<string, Player>>();
+  const pendingOpens = new Map<WebContents, Map<string, { cancelled: boolean }>>();
   const closeWindow = (sender: WebContents) => {
+    const pending = pendingOpens.get(sender);
+    if (pending) for (const entry of pending.values()) entry.cancelled = true;
+    pendingOpens.delete(sender);
     const sessions = windows.get(sender);
     if (sessions) for (const player of sessions.values()) player.close();
     windows.delete(sender);
   };
-  ipcMain.handle("manga:mpv-open", (event, id: unknown, url: unknown, initial: { rate?: unknown; volume?: unknown; muted?: unknown }) => {
+  ipcMain.handle("manga:mpv-open", async (event, id: unknown, url: unknown, initial: { rate?: unknown; volume?: unknown; muted?: unknown }) => {
     if (event.senderFrame !== event.sender.mainFrame) throw new Error("Invalid video frame");
     const access = options.access(event);
     if (!access || typeof id !== "string" || !SAFE_SESSION_ID.test(id) || !initial || !numberIn(initial.rate, 0.1, 16) || !numberIn(initial.volume, 0, 1) || typeof initial.muted !== "boolean") throw new Error("Invalid video request");
     const file = resolveMpvFile(access, url, "video");
     if (!file) throw new Error("The video handle is unavailable");
     const sender = event.sender;
-    let sessions = windows.get(sender);
-    if (!sessions) {
-      sessions = new Map();
-      windows.set(sender, sessions);
-      const onNavigation = (_event: unknown, _url: string, isInPlace: boolean, isMainFrame: boolean) => {
-        if (isMainFrame && !isInPlace) onClose();
-      };
-      const onClose = () => {
-        sender.removeListener("did-start-navigation", onNavigation);
-        sender.removeListener("destroyed", onClose);
-        sender.removeListener("render-process-gone", onClose);
-        closeWindow(sender);
-      };
-      sender.on("did-start-navigation", onNavigation);
-      sender.once("destroyed", onClose);
-      sender.once("render-process-gone", onClose);
+    let senderPending = pendingOpens.get(sender);
+    if (!senderPending) {
+      senderPending = new Map();
+      pendingOpens.set(sender, senderPending);
     }
-    for (const [sessionId, player] of sessions) if (player.isClosed()) sessions.delete(sessionId);
-    if (sessions.has(id) || sessions.size >= MAX_PLAYERS_PER_WINDOW) throw new Error("Too many video sessions");
-    sessions.set(id, new Player(sender, id, access, file, { rate: initial.rate, volume: initial.volume, muted: initial.muted }, options.quiet));
+    if (senderPending.has(id) || windows.get(sender)?.has(id)) throw new Error("Too many video sessions");
+    const pending = { cancelled: false };
+    senderPending.set(id, pending);
+    try {
+      const preferredAdapter = await resolvePreferredAdapter();
+      if (pending.cancelled || sender.isDestroyed() || event.senderFrame !== sender.mainFrame) return;
+      const freshAccess = options.access(event);
+      if (!freshAccess || freshAccess.resourceId !== access.resourceId) throw new Error("The video handle is unavailable");
+      const freshFile = resolveMpvFile(freshAccess, url, "video");
+      if (!freshFile || freshFile.handle !== file.handle || !freshAccess.handles.isActive(freshFile.handle)) throw new Error("The video handle is unavailable");
+      let sessions = windows.get(sender);
+      if (!sessions) {
+        sessions = new Map();
+        windows.set(sender, sessions);
+        const onNavigation = (_event: unknown, _url: string, isInPlace: boolean, isMainFrame: boolean) => {
+          if (isMainFrame && !isInPlace) onClose();
+        };
+        const onClose = () => {
+          sender.removeListener("did-start-navigation", onNavigation);
+          sender.removeListener("destroyed", onClose);
+          sender.removeListener("render-process-gone", onClose);
+          closeWindow(sender);
+        };
+        sender.on("did-start-navigation", onNavigation);
+        sender.once("destroyed", onClose);
+        sender.once("render-process-gone", onClose);
+      }
+      for (const [sessionId, player] of sessions) if (player.isClosed()) sessions.delete(sessionId);
+      if (sessions.has(id) || sessions.size >= MAX_PLAYERS_PER_WINDOW) throw new Error("Too many video sessions");
+      sessions.set(id, new Player(sender, id, freshAccess, freshFile, { rate: initial.rate, volume: initial.volume, muted: initial.muted }, options.quiet, preferredAdapter));
+    } finally {
+      if (senderPending.get(id) === pending) senderPending.delete(id);
+      if (senderPending.size === 0 && pendingOpens.get(sender) === senderPending) pendingOpens.delete(sender);
+    }
   });
   ipcMain.handle("manga:mpv-control", (event, id: string, command: MpvCommand) => {
-    const sessions = windows.get(event.sender);
-    const player = typeof id === "string" ? sessions?.get(id) : undefined;
-    if (event.senderFrame !== event.sender.mainFrame || !player) return null;
-    if (command?.kind === "close") { sessions?.delete(id); player.close(); return null; }
+    if (event.senderFrame !== event.sender.mainFrame || typeof id !== "string") return null;
+    if (command?.kind === "close") {
+      const pending = pendingOpens.get(event.sender)?.get(id);
+      if (pending) pending.cancelled = true;
+      const sessions = windows.get(event.sender);
+      const player = sessions?.get(id);
+      if (player) { sessions?.delete(id); player.close(); }
+      return null;
+    }
+    const player = windows.get(event.sender)?.get(id);
+    if (!player) return null;
     if (!options.access(event)) return null;
     return player.control(command);
   });

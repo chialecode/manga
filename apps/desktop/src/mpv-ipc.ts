@@ -10,6 +10,30 @@ export type MpvTrack = {
   selected: boolean;
 };
 
+export type MpvFallbackReason = "none" | "init_no_shared_texture" | "import_failed" | "send_failed";
+
+export type MpvTelemetry = {
+  backend: string;
+  sharedTexture: boolean;
+  crossAdapterBridge: boolean;
+  fallbackReason: MpvFallbackReason;
+  adapter: string;
+  hwdec: string;
+  cacheSec: number | null;
+  avsyncMs: number | null;
+  voDrop: number;
+  decDrop: number;
+  voDelay: number;
+  pipelineDrop: number;
+  sendErrors: number;
+  frameGapP95Ms: number | null;
+  frameGapMaxMs: number | null;
+  renderWidth: number;
+  renderHeight: number;
+  audioCodec: string;
+  ao: string;
+};
+
 export type MpvState =
   | { kind: "loaded"; duration: number; width: number; height: number }
   | { kind: "time" | "restart"; seconds: number; seekSeq?: number }
@@ -17,6 +41,7 @@ export type MpvState =
   | { kind: "paused" | "ended"; value: boolean }
   | { kind: "seeking"; value: boolean; seekSeq?: number }
   | { kind: "frames"; dropped: number }
+  | { kind: "telemetry"; telemetry: MpvTelemetry }
   | { kind: "tracks"; tracks: MpvTrack[] }
   | { kind: "error"; message: string };
 

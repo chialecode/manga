@@ -3,24 +3,33 @@ import type { MpvBridge, MpvState } from "../mpv-ipc.ts";
 
 // Draw and release inside preload so the native texture and its VideoFrame never cross contextBridge.
 export function exposeMpv(): void {
-  const surfaces = new Map<string, { canvas: HTMLCanvasElement; onFrame: (seconds: number | null) => void }>();
+  type Surface = {
+    canvas: HTMLCanvasElement;
+    ctx: CanvasRenderingContext2D | null;
+    contextLost: boolean;
+    onFrame: (seconds: number | null) => void;
+    dispose: () => void;
+  };
+  const surfaces = new Map<string, Surface>();
   const draw = (id: string, seconds: number | null, width: number, height: number, paint: (ctx: CanvasRenderingContext2D) => void) => {
     const surface = surfaces.get(id);
-    if (!surface) return;
+    if (!surface || surface.contextLost || !surface.canvas.isConnected) return;
     const { canvas, onFrame } = surface;
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
       canvas.height = height;
     }
-    const ctx = canvas.getContext("2d", { alpha: false });
+    const ctx = surface.ctx ?? canvas.getContext("2d", { alpha: false });
     if (!ctx) return;
+    surface.ctx = ctx;
     paint(ctx);
     onFrame(seconds);
   };
 
   sharedTexture?.setSharedTextureReceiver(async ({ importedSharedTexture }, id: string, seconds: number | null) => {
     try {
-      if (!surfaces.has(id)) return;
+      const surface = surfaces.get(id);
+      if (!surface || surface.contextLost || !surface.canvas.isConnected) return;
       const frame = importedSharedTexture.getVideoFrame();
       try {
         draw(id, seconds, frame.displayWidth, frame.displayHeight, (ctx) => ctx.drawImage(frame, 0, 0));
@@ -53,8 +62,36 @@ export function exposeMpv(): void {
     attach(id, selector, onFrame) {
       const canvas = document.getElementById(selector);
       if (!(canvas instanceof HTMLCanvasElement)) throw new Error("Playback surface is unavailable");
-      surfaces.set(id, { canvas, onFrame });
-      return () => { surfaces.delete(id); };
+      const previous = surfaces.get(id);
+      previous?.dispose();
+      const onLost = (event: Event) => {
+        event.preventDefault();
+        surface.contextLost = true;
+        surface.ctx = null;
+      };
+      const onRestored = () => {
+        surface.contextLost = false;
+        surface.ctx = canvas.getContext("2d", { alpha: false });
+      };
+      const surface: Surface = {
+        canvas,
+        ctx: canvas.getContext("2d", { alpha: false }),
+        contextLost: false,
+        onFrame,
+        dispose: () => {
+          canvas.removeEventListener("contextlost", onLost);
+          canvas.removeEventListener("contextrestored", onRestored);
+        },
+      };
+      canvas.addEventListener("contextlost", onLost);
+      canvas.addEventListener("contextrestored", onRestored);
+      surfaces.set(id, surface);
+      return () => {
+        if (surfaces.get(id) === surface) {
+          surfaces.delete(id);
+          surface.dispose();
+        }
+      };
     },
   };
   contextBridge.exposeInMainWorld("mangaMpv", bridge);

@@ -19,11 +19,15 @@ function useShowing(video: MpvMedia | null, main: readonly SubtitleCue[], second
       const next = { main: activeCues(cues.current.main, time), second: activeCues(cues.current.second, time) };
       setShowing((current) => (same(current.main, next.main) && same(current.second, next.second) ? current : next));
     };
+    const hasCues = () => cues.current.main.length > 0 || cues.current.second.length > 0;
     const tick = () => {
       update();
-      frame = video.paused ? 0 : requestAnimationFrame(tick);
+      frame = !video.paused && hasCues() ? requestAnimationFrame(tick) : 0;
     };
-    const wake = () => { if (!frame) frame = requestAnimationFrame(tick); update(); };
+    const wake = () => {
+      update();
+      if (!frame && !video.paused && hasCues()) frame = requestAnimationFrame(tick);
+    };
     const events = ["play", "playing", "seeking", "seeked", "timeupdate", "pause", "loadeddata"] as const;
     for (const name of events) video.addEventListener(name, wake);
     wake();

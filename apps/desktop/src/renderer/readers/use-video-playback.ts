@@ -45,7 +45,7 @@ const TICK_MS = 100;
 const REPORT_EVERY_MS = 5000;
 const NEAR_END_MS = 1500;
 /** How long a picture stays paused before its frame number is worth building the frame table for (a quick pause and play costs nothing). */
-const FRAME_BUILD_DWELL_MS = 600;
+const FRAME_BUILD_DWELL_MS = 1500;
 
 type FrameLookup = (FrameAnswer & { variableFrameRate?: boolean; ready?: true }) | { ready: false; state: "absent" | "building" | "ready" };
 

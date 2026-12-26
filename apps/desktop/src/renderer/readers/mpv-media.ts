@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import type { MpvBridge, MpvCommand, MpvState, MpvTrack } from "../../mpv-ipc.ts";
+import type { MpvBridge, MpvCommand, MpvState, MpvTelemetry, MpvTrack } from "../../mpv-ipc.ts";
 import { MpvClock } from "./mpv-clock.ts";
 
 type FrameCallback = (now: number, frame: { mediaTime: number }) => void;
@@ -17,6 +17,7 @@ export class MpvMedia extends EventTarget {
   videoHeight = 0;
   error: { code: number; message: string } | null = null;
   tracks: MpvTrack[] = [];
+  telemetry: MpvTelemetry | null = null;
   private rate: number;
   private loudness: number;
   private silent: boolean;
@@ -185,6 +186,7 @@ export class MpvMedia extends EventTarget {
         if (this.clock.applyBuffer(state.seconds)) this.emit("progress");
         break;
       case "frames": this.droppedFrames = state.dropped; break;
+      case "telemetry": this.telemetry = state.telemetry; break;
       case "tracks": this.tracks = state.tracks; this.emit("tracks"); break;
       case "error": this.error = { code: 3, message: state.message }; this.emit("error"); break;
     }

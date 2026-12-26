@@ -10,6 +10,7 @@ import { discoverSidecars, sampledFingerprint } from "../../packages/app-core/sr
 import { seekTargetForFrame } from "../../apps/desktop/src/renderer/readers/video-model.ts";
 import { MpvMedia } from "../../apps/desktop/src/renderer/readers/mpv-media.ts";
 import { MpvClock } from "../../apps/desktop/src/renderer/readers/mpv-clock.ts";
+import { MpvDiagnosticsTracker } from "../../apps/desktop/src/main/mpv-diagnostics.ts";
 import { MpvFramePipeline } from "../../apps/desktop/src/main/mpv-frame-pipeline.ts";
 import { MpvSeekController } from "../../apps/desktop/src/main/mpv-seek-controller.ts";
 import type { MpvBridge, MpvCommand } from "../../apps/desktop/src/mpv-ipc.ts";
@@ -187,8 +188,140 @@ describe("MpvFramePipeline", () => {
     // Idle fallback fires immediately when nothing is in flight.
     let idleFallbacks = 0;
     const idle = new MpvFramePipeline({ onFallback: () => { idleFallbacks += 1; } });
-    idle.requestFallback();
+    idle.requestFallback("import_failed");
     expect(idleFallbacks).toBe(1);
+    expect(idle.activeFallbackReason).toBe("import_failed");
+  });
+
+  it("tolerates isolated GPU delivery failures and falls back only after consecutive failures", () => {
+    const reasons: string[] = [];
+    const pipeline = new MpvFramePipeline({
+      maxConsecutiveGpuErrors: 3,
+      onFallback: (reason) => reasons.push(reason),
+    });
+
+    expect(pipeline.recordGpuError("send_failed")).toBe(false);
+    expect(pipeline.recordGpuError("send_failed")).toBe(false);
+    expect(reasons).toEqual([]);
+    // A healthy delivery clears the consecutive streak while keeping total error telemetry.
+    pipeline.recordGpuSuccess();
+    expect(pipeline.sendErrorCount).toBe(2);
+    expect(pipeline.recordGpuError("send_failed")).toBe(false);
+    expect(pipeline.recordGpuError("import_failed")).toBe(false);
+    expect(pipeline.recordGpuError("send_failed")).toBe(true);
+    expect(pipeline.sendErrorCount).toBe(5);
+    expect(reasons).toEqual(["send_failed"]);
+  });
+});
+
+describe("MpvDiagnosticsTracker and mpv.conf", () => {
+  it("computes rolling p95/max frame gaps, resets on transitions, and coerces missing values cleanly", () => {
+    const tracker = new MpvDiagnosticsTracker();
+    tracker.recordFrame(1000, 3840, 1600);
+    tracker.recordFrame(1041, 3840, 1600);
+    tracker.recordFrame(1083, 3840, 1600);
+    tracker.recordFrame(1163, 3840, 1600);
+    const snap = tracker.snapshot({
+      backend: "wgl-d3d11",
+      sharedTexture: true,
+      crossAdapterBridge: false,
+      fallbackReason: "none",
+      adapter: "GPU",
+      hwdec: "nvdec",
+      cacheSec: "20.25",
+      avsyncSec: "0.0024",
+      voDrop: "1",
+      decDrop: null,
+      voDelay: "0",
+      pipelineDrop: 2,
+      sendErrors: 1,
+      audioCodec: "truehd",
+      ao: "wasapi",
+    });
+    expect(snap).toMatchObject({
+      backend: "wgl-d3d11",
+      hwdec: "nvdec",
+      cacheSec: 20.3,
+      avsyncMs: 2.4,
+      voDrop: 1,
+      decDrop: 0,
+      voDelay: 0,
+      pipelineDrop: 2,
+      sendErrors: 1,
+      frameGapP95Ms: 80,
+      frameGapMaxMs: 80,
+      renderWidth: 3840,
+      renderHeight: 1600,
+      audioCodec: "truehd",
+      ao: "wasapi",
+    });
+    tracker.resetTiming();
+    const cleared = tracker.snapshot({
+      backend: "software",
+      sharedTexture: false,
+      crossAdapterBridge: false,
+      fallbackReason: "send_failed",
+      adapter: "",
+      hwdec: undefined,
+      cacheSec: null,
+      avsyncSec: "",
+      voDrop: 0,
+      decDrop: 0,
+      voDelay: 0,
+      pipelineDrop: 0,
+      sendErrors: 0,
+      audioCodec: null,
+      ao: null,
+    });
+    expect(cleared.frameGapP95Ms).toBeNull();
+    expect(cleared.frameGapMaxMs).toBeNull();
+    expect(cleared.hwdec).toBe("unknown");
+    expect(cleared.cacheSec).toBeNull();
+    expect(cleared.avsyncMs).toBeNull();
+
+    // Non-finite timestamps/dimensions and clock rewinds must not poison stats; ring wraps after 60 samples.
+    tracker.recordFrame(1000, Number.POSITIVE_INFINITY, -1);
+    tracker.recordFrame(Number.POSITIVE_INFINITY, 1280, 720);
+    tracker.recordFrame(Number.NaN, 1280, 720);
+    tracker.recordFrame(900, 1280, 720);
+    for (let i = 1; i <= 70; i++) tracker.recordFrame(900 + i * 40, 1280, 720);
+    const wrapped = tracker.snapshot({
+      backend: "x".repeat(200),
+      sharedTexture: true,
+      crossAdapterBridge: false,
+      fallbackReason: "none",
+      adapter: "a".repeat(200),
+      hwdec: "nvdec",
+      cacheSec: 1,
+      avsyncSec: 0,
+      voDrop: 0,
+      decDrop: 0,
+      voDelay: 0,
+      pipelineDrop: 0,
+      sendErrors: 0,
+      audioCodec: "aac",
+      ao: "wasapi",
+    });
+    expect(wrapped.frameGapP95Ms).toBe(40);
+    expect(wrapped.frameGapMaxMs).toBe(40);
+    expect(wrapped.backend.length).toBe(128);
+    expect(wrapped.adapter.length).toBe(128);
+  });
+
+  it("keeps security restrictions while enabling shader cache, readahead, and audio buffer in mpv.conf", () => {
+    const conf = fs.readFileSync(path.join(process.cwd(), "scripts/tools/mpv.conf"), "utf8");
+    for (const line of [
+      "config=no",
+      "load-scripts=no",
+      "demuxer-lavf-o=protocol_whitelist=file,crypto,data",
+      "ytdl=no",
+      "gpu-shader-cache=yes",
+      "demuxer-readahead-secs=20",
+      "audio-buffer=0.4",
+      "hr-seek-framedrop=yes",
+    ]) {
+      expect(conf.split(/\r?\n/)).toContain(line);
+    }
   });
 });
 

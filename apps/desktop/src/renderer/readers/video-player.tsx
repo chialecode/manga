@@ -221,6 +221,7 @@ export function VideoPlayer(props: {
       readyState: picture.facts.readyState, networkState: picture.facts.networkState, decodedFrames: picture.facts.decodedFrames, droppedFrames: picture.facts.droppedFrames,
       width: picture.facts.width, height: picture.facts.height, health: picture.health.state,
       subtitleRenderer: subtitles.facts.renderer, subtitleStatus: subtitles.status, defaultFont: subtitles.facts.defaultFont, missingFonts: subtitles.facts.missingFonts,
+      mpv: picture.facts.mpv,
     });
   }, [doc.resourceId, planFacts?.via, planFacts?.decision, planFacts?.reasons, picture.facts, picture.health.state, subtitles.facts, subtitles.status]);
   useEffect(() => () => videoFacts.clear(doc.resourceId), [doc.resourceId]);

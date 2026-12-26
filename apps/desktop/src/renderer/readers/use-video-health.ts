@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
+import type { MpvTelemetry } from "../../mpv-ipc.ts";
 import { judgeHealth, type HealthSample, type VideoHealth } from "./video-health.ts";
 import type { MpvMedia } from "./mpv-media.ts";
 
 const SAMPLE_MS = 500;
 const KEEP = 12;
 
-export type ElementFacts = { readyState: number; networkState: number; decodedFrames: number; droppedFrames: number; width: number; height: number };
+export type ElementFacts = { readyState: number; networkState: number; decodedFrames: number; droppedFrames: number; width: number; height: number; mpv: MpvTelemetry | null };
 
-const EMPTY: ElementFacts = { readyState: 0, networkState: 0, decodedFrames: 0, droppedFrames: 0, width: 0, height: 0 };
+const EMPTY: ElementFacts = { readyState: 0, networkState: 0, decodedFrames: 0, droppedFrames: 0, width: 0, height: 0, mpv: null };
 
 /**
  * Watches a video element for a missing picture. The frame count is the larger of the element's playback-quality counter and the number of frames
@@ -47,6 +48,7 @@ export function useVideoHealth(input: { element: MpvMedia | null; key: string; a
         droppedFrames: quality?.droppedVideoFrames ?? 0,
         width: element.videoWidth,
         height: element.videoHeight,
+        mpv: element.telemetry ?? null,
       };
     };
     let lastFacts = EMPTY;
@@ -60,7 +62,8 @@ export function useVideoHealth(input: { element: MpvMedia | null; key: string; a
       if (verdict.state !== lastState) { lastState = verdict.state; setHealth(verdict); }
       const changed = next.readyState !== lastFacts.readyState || next.networkState !== lastFacts.networkState || next.width !== lastFacts.width
         || next.height !== lastFacts.height || Math.floor(next.decodedFrames / 12) !== Math.floor(lastFacts.decodedFrames / 12) || next.droppedFrames !== lastFacts.droppedFrames
-        || (next.decodedFrames === 0) !== (lastFacts.decodedFrames === 0);
+        || (next.decodedFrames === 0) !== (lastFacts.decodedFrames === 0)
+        || next.mpv !== lastFacts.mpv;
       if (changed) { lastFacts = next; setFacts(next); }
     };
     const timer = window.setInterval(tick, SAMPLE_MS);
