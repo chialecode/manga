@@ -184,3 +184,11 @@ export function compareVersions(a: string, b: string): number {
   for (let i = 0; i < 3; i += 1) if (left[i] !== right[i]) return (left[i] ?? 0) - (right[i] ?? 0);
   return 0;
 }
+
+/** Keep the release-coupled builds above the original 1.0.0 site packages. */
+export function bundledSiteVersion(appVersion: string): string | undefined {
+  const parts = /^(0|[1-9][0-9]{0,5})[.](0|[1-9][0-9]{0,5})[.](0|[1-9][0-9]{0,5})$/.exec(appVersion);
+  if (!parts) return undefined;
+  const major = Number(parts[1]) + 1;
+  return major < 1_000_000 ? `${major}.${parts[2]}.${parts[3]}` : undefined;
+}

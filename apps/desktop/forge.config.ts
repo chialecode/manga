@@ -69,7 +69,7 @@ function stageUnpackedSpeechRuntime(resourcesDir: string): void {
   }
 }
 
-const packageVersion = process.env.MANGA_BUILD_VERSION || JSON.parse(readFileSync(path.join(desktopRoot, "package.json"), "utf8")).version;
+const packageVersion = process.env.MANGA_BUILD_VERSION?.trim() || JSON.parse(readFileSync(path.join(desktopRoot, "package.json"), "utf8")).version;
 
 export default {
   outDir: desktopPackageDir,
@@ -118,7 +118,7 @@ export default {
         stageUnpackedSpeechRuntime(resources);
         stageBundledAssets(resources, { rendererDir: path.join(desktopRoot, ".vite/renderer/main_window"), buildDir: path.join(desktopRoot, ".vite/build") });
         // The plugins that come with the application are signed with the first party's key at this point; without the key the package is not made.
-        await stageBundledPlugins(resources);
+        await stageBundledPlugins(resources, { appVersion: packageVersion });
         const channel = "release";
         const buildInfo = createBuildInfo({ channel, version: packageVersion, cwd: repoRoot });
         writeFileSync(path.join(resources, "channel.json"), `${JSON.stringify({ channel })}\n`);

@@ -378,6 +378,18 @@ export class MangaProductApp {
           this.notify("settings.changed", {});
         }
       },
+      onSiteSync: ({ pluginId, version, outcome, reason }) => {
+        try {
+          this.log.record({
+            actorKind: "system",
+            category: "plugins",
+            action: "plugin.sync",
+            summaryKey: outcome === "updated" ? "log.plugin.syncUpdated" : "log.plugin.syncFailed",
+            summaryParams: outcome === "updated" ? { pluginId, version } : { pluginId, reason: reason ?? "sync_failed" },
+            outcome: outcome === "updated" ? "ok" : "error",
+          });
+        } catch { /* the log may be closed */ }
+      },
     });
     this.providers = new ProviderRegistry({ plugins: this.plugins, pluginsEnabled: () => this.featureEnabled("plugins"), ...(options.providers?.testOrigin ? { testOrigin: options.providers.testOrigin } : {}), ...(options.providers?.lookup ? { lookup: options.providers.lookup } : {}) });
     this.acquisitionSources = new AcquisitionSourceRegistry({
@@ -576,6 +588,9 @@ export class MangaProductApp {
     const knownFeatures = new Set(this.runtime.getManifests().map((manifest) => manifest.featureId));
     const missing = [...MEDIA_FEATURES, ...CREATIVE_FEATURES].filter((id) => !profile.enabledFeatures.includes(id) && !profile.disabledFeatures.includes(id) && knownFeatures.has(id));
     if (missing.length) profile = { ...profile, revision: profile.revision + 1, enabledFeatures: [...profile.enabledFeatures, ...missing] };
+    if (knownFeatures.has("plugins") && profile.enabledFeatures.includes("plugins") && !profile.disabledFeatures.includes("plugins")) {
+      await this.plugins.syncBundledSites();
+    }
     await this.runtime.applyProfile(profile);
     if (this.featureEnabled("plugins")) {
       this.plugins.providerFilesEnabled();

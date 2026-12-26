@@ -12,6 +12,8 @@ export const zhCNPlugins = {
   "log.plugin.deleteData": "删除了插件留下的数据",
   "log.plugin.trust.add": "信任了一把插件签名密钥",
   "log.plugin.trust.remove": "不再信任一把插件签名密钥",
+  "log.plugin.syncUpdated": "随桌面发行升级了站点插件：{pluginId} → {version}",
+  "log.plugin.syncFailed": "随桌面发行升级站点插件失败：{pluginId}（{reason}）",
 
   "settings.page.plugins": "插件",
   "plugins.title": "插件",

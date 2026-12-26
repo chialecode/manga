@@ -2,7 +2,7 @@ import { createPrivateKey } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { build } from "esbuild";
-import { buildPluginPackage } from "../packages/app-core/src/plugins/package.ts";
+import { buildPluginPackage, bundledSiteVersion } from "../packages/app-core/src/plugins/package.ts";
 import { MANIFEST_NAME, sha256File, type AssetManifest } from "../apps/desktop/src/main/bundled-assets.ts";
 import { pluginSigningKeyFile, repoRoot } from "./desktop-paths.ts";
 
@@ -19,7 +19,7 @@ export function signingKey(): string {
 }
 
 type PluginSource = {
-  manifest: Record<string, unknown> & { id: string; version: string; entry: string | null; homepage?: string };
+  manifest: Record<string, unknown> & { id: string; version: string; entry: string | null; homepage?: string; site?: unknown };
   /** Optional explicit upstream URL recorded in THIRD-PARTY-NOTICES for bundled libraries. */
   source?: string;
   /** A plugin that runs code: its entry, bundled with what it needs. */
@@ -111,9 +111,14 @@ export function noticesText(manifest: { id: string; name?: unknown; version: str
 }
 
 export type PackedPlugin = { file: string; id: string; version: string; bytes: number; name: string; notices: string; licenses: string[]; packages: number; source: string };
+type PackOptions = { out?: string; privateKeyPem?: string; appVersion?: string };
+
+function desktopVersion(): string {
+  return process.env.MANGA_BUILD_VERSION?.trim() || (JSON.parse(fs.readFileSync(path.join(repoRoot, "apps/desktop/package.json"), "utf8")) as { version: string }).version;
+}
 
 /** Builds one plugin from its source folder into a package signed with the given key (the first party's by default). */
-export async function packPlugin(sourceDir: string, options: { out?: string; privateKeyPem?: string } = {}): Promise<PackedPlugin> {
+export async function packPlugin(sourceDir: string, options: PackOptions = {}): Promise<PackedPlugin> {
   const source = JSON.parse(fs.readFileSync(path.join(sourceDir, "plugin.json"), "utf8")) as PluginSource;
   let manifest: PluginSource["manifest"];
   let files: Record<string, string>;
@@ -128,6 +133,11 @@ export async function packPlugin(sourceDir: string, options: { out?: string; pri
     manifest = source.manifest;
     files = Object.fromEntries((source.files ?? []).map((name) => [name, fs.readFileSync(path.join(sourceDir, name), "utf8")]));
   }
+  if (manifest.site) {
+    const version = bundledSiteVersion(options.appVersion ?? desktopVersion());
+    if (!version) throw new Error("site plugins require a numeric desktop release version");
+    manifest = { ...manifest, version };
+  }
   const notices = noticesText(manifest, licenses);
   if (licenses.length) files["NOTICES.txt"] = notices;
   const privateKeyPem = options.privateKeyPem ?? signingKey();
@@ -141,11 +151,12 @@ export async function packPlugin(sourceDir: string, options: { out?: string; pri
 }
 
 /** Every plugin under `plugins/`, built and signed. */
-export async function packAllPlugins(options: { out?: string; privateKeyPem?: string } = {}) {
+export async function packAllPlugins(options: PackOptions = {}) {
+  const buildOptions = { ...options, appVersion: options.appVersion ?? desktopVersion() };
   const root = path.join(repoRoot, "plugins");
   const out = [];
   for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
-    if (entry.isDirectory() && fs.existsSync(path.join(root, entry.name, "plugin.json"))) out.push(await packPlugin(path.join(root, entry.name), options));
+    if (entry.isDirectory() && fs.existsSync(path.join(root, entry.name, "plugin.json"))) out.push(await packPlugin(path.join(root, entry.name), buildOptions));
   }
   return out;
 }
@@ -154,16 +165,16 @@ const LIBRARIES_SUFFIX = " (bundled libraries)";
 
 /**
  * Builds the plugins that come with the application into `<resources>/plugins`, each with its notice file beside it, and adds them to the manifest
- * `stageBundledAssets` wrote there. They are offered in the plugin settings and never installed by themselves; the key that signs them is the one the
+ * `stageBundledAssets` wrote there. They are offered in the plugin settings for initial installation; the key that signs them is the one the
  * application trusts as the first party's, so a package built with any other key is shown as untrusted.
  */
-export async function stageBundledPlugins(resourcesDir: string, options: { privateKeyPem?: string } = {}): Promise<AssetManifest> {
+export async function stageBundledPlugins(resourcesDir: string, options: Omit<PackOptions, "out"> = {}): Promise<AssetManifest> {
   const manifestFile = path.join(resourcesDir, MANIFEST_NAME);
   if (!fs.existsSync(manifestFile)) throw new Error(`packaging: ${MANIFEST_NAME} is missing; the bundled assets are staged before the plugins`);
   const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8")) as AssetManifest;
   const dir = path.join(resourcesDir, "plugins");
   fs.rmSync(dir, { recursive: true, force: true });
-  const built = await packAllPlugins({ out: dir, privateKeyPem: options.privateKeyPem });
+  const built = await packAllPlugins({ ...options, out: dir });
   manifest.assets = manifest.assets.filter((asset) => !asset.id.startsWith("plugin:"));
   manifest.notices = manifest.notices.filter((notice) => !notice.name.endsWith(LIBRARIES_SUFFIX));
   for (const item of built) {

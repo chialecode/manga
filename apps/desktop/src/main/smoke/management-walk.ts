@@ -429,8 +429,8 @@ export async function runManagementWalk(env: ManagementEnv): Promise<void> {
         detail.row = { listed, raw: /openai-chat-completions|openai-responses/.test(row.text) };
         if (row.text.includes(SECRET)) problems.push("the list shows the key");
         if (/openai-chat-completions|openai-responses/.test(row.text)) problems.push("the list shows the protocol as its stored name");
-        const dirtyAfterSave = await js<boolean>(view, `Boolean(document.querySelector('[data-testid="connection-dialog-test-button"]')?.disabled)`);
-        if (dirtyAfterSave) problems.push("the test button stays disabled after the connection was saved");
+        const testReady = await waitUntil(view, `(() => { const button = document.querySelector('[data-testid="connection-dialog-test-button"]'); return button && !button.disabled; })()`, 8000);
+        if (!testReady) problems.push("the test button stays disabled after the connection was saved");
 
         // Tested in the dialog: nothing listens at that address, so the answer is a failure that is explained, and the key is not in it.
         const tested = await clickTestId(view, "connection-dialog-test-button") && await waitFor(`document.querySelector('[data-testid="connection-dialog-test"][data-state]')`, 30_000);

@@ -31,9 +31,9 @@ Feature `plugins`；Facet `service`/`ui`；无硬依赖。关闭本功能会停�
 - 声明式下载来源插件（A-161）：清单的 `entry` 为 `null`，`provides` 只有一项 `acquisition.source`，`source` 指向载荷里的来源描述文件（`manga-acquisition-source-v1`，≤ 64 KiB，契约 `packages/contracts/src/acquisition-source.ts`，与 `provider` 字段互斥），权限必须含 `network`。文件声明站点 `baseUrl`（公网 https）、域名白名单（≤ 8 个）、可选自定义镜像开关、白名单适配器（`html-table@1`、`rss-torrent@1`、`json-api@1`）、搜索路径/翻页模板、筛选器与线性无 ReDoS 提取规则；校验失败以独立拒绝原因 `source-file` 拒绝。同样不启动进程，启用与启动恢复时在 `PluginService` 验证签名后缓存并由 `AcquisitionSourceRegistry` 读取；停用、卸载或移除信任立即中止进行中的搜索并清空缓存。随应用提供的首个声明式下载来源插件为 `plugins/source-dmhy/`（`manga.source-dmhy`，只提供、不自动安装）。
 - 日志：安装、停用、卸载与删除数据记入操作日志（分类“插件”），按插件的名字记录，不含任何文件所在位置；包内容与密钥不进日志。
 
-### 站点集成（PLUG-08，A-165）
+### 站点集成（PLUG-08，A-165、A-166）
 
-`site.integration` 只接受第一方 Ed25519 签名、无执行入口且声明 `network` 权限的插件。清单中的 `site.kind`、槽位 ID 与包名 `manga.site-<kind>` 必须匹配。应用按当前契约读取清单，随包插件要求 MANGA 0.1.4 起。主程序与插件各自按当前契约开发，无旧版适配承诺。
+`site.integration` 插件使用独立 ID、第一方 Ed25519 签名及 `network` 权限，不能含执行入口。清单中的 `site.kind`、槽位 ID 与包名 `manga.site-<kind>` 必须匹配。主程序和插件源码在 MANGA 的同一工作区，发行时给各插件生成独立签名包。主程序与插件按当前契约开发，无旧版适配承诺。
 
 | 插件目录（相对 `plugins/`） | 包内可独立更新的内容 | 停用或卸载后 |
 | --- | --- | --- |
@@ -46,11 +46,11 @@ Feature `plugins`；Facet `service`/`ui`；无硬依赖。关闭本功能会停�
 
 宿主管理网络边界、账户密钥、签名、协议校验、持久化与升级安装。站点包的 `responseFields` 按接口名将目标字段映射到响应中的属性路径，例如 `{"search":{"data":["result","items"]}}` 将列表交给原有的结构校验。新协议、全新业务能力或新的信任范围需要更新宿主。停用、替换或卸载会撤销对应站点绑定并取消相关请求。关闭整个插件模块也撤销提供者和站点能力。
 
-单独分发时修改对应目录的清单版本，用第一方签名环境执行 `node scripts/pack-plugin.mjs plugins/site-bangumi`（其余插件替换目录名），将 `dist/plugins/` 下生成的 `.manga-plugin` 文件交给用户在“设置 › 插件”安装或升级。随包版本也可在同一页按需安装。
+桌面发行版本决定站点插件的签名包版本，映射规则为 `M.m.p` → `(M+1).m.p`（例如 `0.1.6` 对应 `1.1.6`，以高于原独立站点包的 `1.0.0` 版本号）。打包时按 `MANGA_BUILD_VERSION` 或 `apps/desktop/package.json` 的纯数字三段式版本覆盖 `plugins/site-*/plugin.json` 中的 `version` 字段；非纯数字或带前导零的版本会在打包时报错，并在启动自动同步时跳过。发行时，`node scripts/pack-plugin.mjs plugins/site-bangumi`（其余插件替换目录名）读取同一目录下的源码，由第一方签名并生成 `.manga-plugin` 文件。桌面包和独立插件包使用同一份源码和同一映射规则。已经安装并启用第一方站点插件的资料库，在下一版 MANGA 启动时（且未停用“插件”模块）依据随包签名自动升级插件。升级保留该插件原有的已授权权限、启用状态和上一版本，并记入操作日志（异常时记录不含路径的诊断信息，不阻塞启动）。手动回退后，本版启动不会自动覆盖回退结果，后续 MANGA 版本再提供新包时恢复自动更新。用户已经卸载的插件不会重新安装。插件仍可在设置页单独安装、启停、回退与卸载。
 
 ## 3. 界面与 Agent
 
-界面：设置里的“插件”页，列出已安装的插件（版本、发布者、信任类别、权限、状态、错误、占用）、随应用带来但未安装的包（“只提供，不自动安装”）、信任的密钥（第一方的不可移除）、卸载后留下的数据；安装对话框先显示 `inspect` 的结果（谁签的、要什么权限、新增什么权限、会发生什么），权限逐项勾选确认后才能确认安装。键盘可完成全部操作。
+界面：设置里的“插件”页，列出已安装的插件（版本、发布者、信任类别、权限、状态、错误、占用）、随应用带来但未安装的包（“只提供，不自动安装”）、信任的密钥（第一方的不可移除）、卸载后留下的数据。首次安装对话框显示 `inspect` 的结果（谁签的、要什么权限、新增什么权限、会发生什么），权限逐项勾选确认后才能确认安装。随桌面版本更新的已安装第一方站点插件在启动时自动升级，保留原许可与启用状态，无需再次确认。键盘可完成全部操作。
 
 Agent 不能安装、启用或信任插件：插件管理的命令是所有者命令，不在 Agent 的工具清单里，技能也不能授予插件权限或启用插件（AT-44），这一点是有意的、不计划放开。
 
@@ -60,6 +60,6 @@ Agent 不能安装、启用或信任插件：插件管理的命令是所有者�
 
 ## 5. 验证与未决
 
-自动：`tests/plugins/site-integration.test.ts`（站点升级、独立装卸、权限和请求撤销）、`tests/plugins/provider-plugin.test.ts`（提供者文件的校验与拒绝原因、声明式位置、启停与零网络、账户与密钥、卸载后再装）、`tests/plugins/source-plugin.test.ts`（`acquisition.source` 声明式校验、`source-file` 拒绝原因、启停中止在途搜索与自定义镜像持久化）、`tests/plugins/plugin-package.test.ts`（包格式、签名、解包限制、路径安全）、`plugin-service.test.ts`（信任、权限确认、升级回退、启停与进程、宿主请求的门、行为异常的插件、随应用的包、操作日志与半写的安装）。窗口：`plugins`（打包应用里的 18 步：随包的 `manga.provider-deepseek` 与 `manga.source-dmhy` 被提供但没有自己装上、无插件即见内置“下载”入口、安装对话框在权限被确认之前不能确认、安装后启用并以第一方信任生效、内置引擎对回环蜂群做一次完整下载并入库、在设置页停用再启用插件，最后关闭并重开内置下载模块验证图标与引擎进程启停；下载部分见[下载模块](acquisition.md)）。卸载保留数据、信任移除与升级回退由自动测试覆盖，窗口里没有走。
+自动：`tests/plugins/site-integration.test.ts`（站点升级、独立装卸、权限和请求撤销）、`tests/package/bundled-plugins.test.ts`（随桌面版本签包、已安装插件自动更新、保留启停与回退、卸载后不重装）、`tests/plugins/provider-plugin.test.ts`（提供者文件的校验与拒绝原因、声明式位置、启停与零网络、账户与密钥、卸载后再装）、`tests/plugins/source-plugin.test.ts`（`acquisition.source` 声明式校验、`source-file` 拒绝原因、启停中止在途搜索与自定义镜像持久化）、`tests/plugins/plugin-package.test.ts`（包格式、签名、解包限制、路径安全）、`plugin-service.test.ts`（信任、权限确认、升级回退、启停与进程、宿主请求的门、行为异常的插件、随应用的包、操作日志与半写的安装）。窗口：`plugins`（打包应用里的 18 步：随包的 `manga.provider-deepseek` 与 `manga.source-dmhy` 被提供但没有自己装上、无插件即见内置“下载”入口、安装对话框在权限被确认之前不能确认、安装后启用并以第一方信任生效、内置引擎对回环蜂群做一次完整下载并入库、在设置页停用再启用插件，最后关闭并重开内置下载模块验证图标与引擎进程启停；下载部分见[下载模块](acquisition.md)）。卸载保留数据、信任移除与升级回退由自动测试覆盖，窗口里没有走。
 
-限制：进程不是沙箱，只收可信发布者；第一方签名私钥由构建者持有，不在仓库里，没有私钥无法生成可安装的随包插件（见`needs-user` issue里的备份事项）；清单没有 `needs` 字段，插件之间与对应用模块的依赖不由清单表达；宿主开放的请求只有 `log`，`network`、`files`、`library-import` 的门还没有对应的宿主方法；当前有 `acquisition.engine` 与声明式的 `model.provider`、`acquisition.source`、`site.integration` 四个位置，新增位置要改契约；不支持从网络安装或自动更新，只从本机文件或随包安装。
+限制：进程不是沙箱，只收可信发布者；第一方签名私钥由构建者持有，不在仓库里，没有私钥无法生成可安装的随包插件（见`needs-user` issue里的备份事项）；清单没有 `needs` 字段，插件之间与对应用模块的依赖不由清单表达；宿主开放的请求只有 `log`，`network`、`files`、`library-import` 的门还没有对应的宿主方法；当前有 `acquisition.engine` 与声明式的 `model.provider`、`acquisition.source`、`site.integration` 四个位置，新增位置要改契约；不支持网络安装和网络更新发现。随包第一方站点插件随 MANGA 同步升级，其他插件用用户选择的本机签名包安装或升级。

@@ -6,7 +6,7 @@ import { MangaError, parseAcquisitionSourceFile, parseProviderFile, type Acquisi
 import type { DrizzleStore } from "@manga/storage-drizzle";
 import { writeExportFile } from "../creative/export-file.ts";
 import { LEGACY_BT_PLUGIN_ID } from "../acquisition/engine-port.ts";
-import { PLUGIN_LIMITS, compareVersions, fileHashes, fingerprintOf, rawPublicKey, readPluginPackage, refuse, safePayloadName, signatureHolds, type PluginParts } from "./package.ts";
+import { PLUGIN_LIMITS, bundledSiteVersion, compareVersions, fileHashes, fingerprintOf, rawPublicKey, readPluginPackage, refuse, safePayloadName, signatureHolds, type PluginParts } from "./package.ts";
 import type { PluginRunInfo, PluginRuntime } from "./runtime.ts";
 import { TrustStore } from "./trust.ts";
 
@@ -64,12 +64,13 @@ export type PluginOptions = {
   store: DrizzleStore;
   pluginsDir: string;
   dataDir: string;
-  /** Packages that come with the application, offered for installation but never installed by themselves. */
+  /** Packages that come with the application, offered for installation and used to update installed site plugins. */
   bundledDir?: string;
   appVersion: string;
   trust: TrustStore;
   runtime: PluginRuntime;
   notify: NoticeEmitter<"plugin.changed">;
+  onSiteSync?: (event: { pluginId: string; version: string; outcome: "updated" | "error"; reason?: string }) => void;
 };
 
 type Row = { id: string; version: string; previous_version: string | null; enabled: number; granted_json: string; last_error: string | null; installed_at: string; updated_at: string };
@@ -226,6 +227,44 @@ export class PluginService {
 
   trustList() { return { keys: this.o.trust.list() }; }
 
+  /** Refreshes installed first-party site adapters before the host starts using them. */
+  syncBundledSites(): Promise<void> {
+    return this.serialize(async () => {
+      const dir = this.o.bundledDir;
+      const targetVersion = bundledSiteVersion(this.o.appVersion);
+      if (!dir || !targetVersion) return;
+      const installed = this.sqlite.prepare("SELECT * FROM plugins WHERE id LIKE 'manga.site-%'").all() as Row[];
+      for (const row of installed) {
+        // A deliberate rollback to a retained version lasts until the application ships a newer package.
+        if (row.previous_version === targetVersion || compareVersions(targetVersion, row.version) <= 0) continue;
+        try {
+          const version = this.versionRow(row.id, row.version);
+          const prior = PluginManifestSchema.parse(JSON.parse(version.manifest_json));
+          if (prior.id !== row.id || !prior.site || this.o.trust.resolve(version.key_id)?.trust !== "first-party") continue;
+          const file = path.join(dir, `${row.id}-${targetVersion}${BUNDLED_EXTENSION}`);
+          if (!fs.existsSync(file)) continue;
+          const parts = this.parseFile(file);
+          const { manifest } = parts;
+          if (manifest.id !== row.id || manifest.version !== targetVersion || manifest.site?.kind !== prior.site.kind) continue;
+          const checked = this.evaluate(parts);
+          const granted = this.grantedTo(row.id);
+          if (checked.refusal || checked.action !== "upgrade" || checked.newPermissions.length || manifest.permissions.some((permission) => !granted.includes(permission))) continue;
+          this.writeInstalledVersion(parts, row, Boolean(row.enabled), granted);
+          this.stopSites(row.id);
+          this.o.onSiteSync?.({ pluginId: row.id, version: targetVersion, outcome: "updated" });
+        } catch (error) {
+          // A missing or invalid bundled upgrade must not block startup or the other sites, but leave a path-free diagnostic.
+          const reason = error instanceof MangaError
+            ? error.message.slice(0, 200)
+            : typeof (error as NodeJS.ErrnoException)?.code === "string"
+              ? (error as NodeJS.ErrnoException).code!.slice(0, 64)
+              : "sync_failed";
+          this.o.onSiteSync?.({ pluginId: row.id, version: targetVersion, outcome: "error", reason });
+        }
+      }
+    });
+  }
+
   // ---------------------------------------------------------------------------------------------------------- install
 
   /**
@@ -245,32 +284,7 @@ export class PluginService {
       const wasRunning = Boolean(existing?.enabled);
       if (existing) await this.o.runtime.stop(manifest.id);
 
-      const staging = path.join(this.o.pluginsDir, ".staging", `${manifest.id}-${manifest.version}-${randomBytes(4).toString("hex")}`);
-      const finalDir = this.versionDir(manifest.id, manifest.version);
-      try {
-        this.writeTree(staging, parts);
-        this.loadFrom(staging, parts.signature.keyId);
-        fs.rmSync(finalDir, { recursive: true, force: true });
-        fs.mkdirSync(path.dirname(finalDir), { recursive: true });
-        fs.renameSync(staging, finalDir);
-        const now = new Date().toISOString();
-        this.sqlite.transaction(() => {
-          this.sqlite.prepare("INSERT OR REPLACE INTO plugin_versions(plugin_id, version, key_id, manifest_json, files_json, signed_at, installed_at) VALUES (?,?,?,?,?,?,?)")
-            .run(manifest.id, manifest.version, parts.signature.keyId, JSON.stringify(manifest), JSON.stringify(fileHashes(parts.files)), parts.signature.signedAt, now);
-          if (existing) {
-            this.sqlite.prepare("UPDATE plugins SET version = ?, previous_version = ?, enabled = 0, granted_json = ?, last_error = NULL, updated_at = ? WHERE id = ?")
-              .run(manifest.version, existing.version, JSON.stringify(manifest.permissions), now, manifest.id);
-          } else {
-            this.sqlite.prepare("INSERT INTO plugins(id, version, previous_version, enabled, granted_json, last_error, installed_at, updated_at) VALUES (?,?,?,?,?,?,?,?)")
-              .run(manifest.id, manifest.version, null, 0, JSON.stringify(manifest.permissions), null, now, now);
-            this.sqlite.prepare("DELETE FROM plugin_leftovers WHERE plugin_id = ?").run(manifest.id);
-          }
-        })();
-        if (existing) this.prune(manifest.id, [manifest.version, existing.version]);
-      } catch (error) {
-        fs.rmSync(staging, { recursive: true, force: true });
-        throw error;
-      }
+      this.writeInstalledVersion(parts, existing, false);
 
       this.stopSites(manifest.id);
       const action = existing ? "upgrade" : "install";
@@ -294,6 +308,53 @@ export class PluginService {
       this.o.notify("plugin.changed", { pluginId: manifest.id, change: action });
       return { pluginId: manifest.id, version: rolledBack ? existing!.version : manifest.version, action, enabled, error, rolledBack };
     });
+  }
+
+  private writeInstalledVersion(parts: PluginParts, existing: Row | undefined, enabled: boolean, granted: readonly PluginPermission[] = parts.manifest.permissions): void {
+    const { manifest } = parts;
+    const staging = path.join(this.o.pluginsDir, ".staging", `${manifest.id}-${manifest.version}-${randomBytes(4).toString("hex")}`);
+    const finalDir = this.versionDir(manifest.id, manifest.version);
+    let backup: string | null = null;
+    let placed = false;
+    try {
+      this.writeTree(staging, parts);
+      this.loadFrom(staging, parts.signature.keyId);
+      fs.mkdirSync(path.dirname(finalDir), { recursive: true });
+      if (fs.existsSync(finalDir)) {
+        backup = `${finalDir}.bak-${randomBytes(4).toString("hex")}`;
+        fs.renameSync(finalDir, backup);
+      }
+      fs.renameSync(staging, finalDir);
+      placed = true;
+      const now = new Date().toISOString();
+      this.sqlite.transaction(() => {
+        this.sqlite.prepare("INSERT OR REPLACE INTO plugin_versions(plugin_id, version, key_id, manifest_json, files_json, signed_at, installed_at) VALUES (?,?,?,?,?,?,?)")
+          .run(manifest.id, manifest.version, parts.signature.keyId, JSON.stringify(manifest), JSON.stringify(fileHashes(parts.files)), parts.signature.signedAt, now);
+        if (existing) {
+          this.sqlite.prepare("UPDATE plugins SET version = ?, previous_version = ?, enabled = ?, granted_json = ?, last_error = NULL, updated_at = ? WHERE id = ?")
+            .run(manifest.version, existing.version, Number(enabled), JSON.stringify(granted), now, manifest.id);
+        } else {
+          this.sqlite.prepare("INSERT INTO plugins(id, version, previous_version, enabled, granted_json, last_error, installed_at, updated_at) VALUES (?,?,?,?,?,?,?,?)")
+            .run(manifest.id, manifest.version, null, 0, JSON.stringify(granted), null, now, now);
+          this.sqlite.prepare("DELETE FROM plugin_leftovers WHERE plugin_id = ?").run(manifest.id);
+        }
+      })();
+      // Once the DB transaction commits, never roll back finalDir even if post-commit cleanup fails.
+      placed = false;
+    } catch (error) {
+      fs.rmSync(staging, { recursive: true, force: true });
+      if (placed) fs.rmSync(finalDir, { recursive: true, force: true });
+      if (backup && fs.existsSync(backup)) {
+        try { fs.renameSync(backup, finalDir); } catch { /* leave backup for manual recovery */ }
+      }
+      throw error;
+    }
+    if (backup) {
+      try { fs.rmSync(backup, { recursive: true, force: true }); } catch { /* stale backup dir will not affect the committed version */ }
+    }
+    if (existing) {
+      try { this.prune(manifest.id, [manifest.version, existing.version]); } catch { /* pruning old versions is best-effort */ }
+    }
   }
 
   /** Writes the package's files under a folder, refusing anything that would land outside it. */
