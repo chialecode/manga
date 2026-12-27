@@ -327,9 +327,13 @@ test("report rejects a package without a runtime version or without a required p
   if (asset) assert.ok(report.errors.some((error) => error.includes(`asset ${asset}`)));
 });
 
-test("report rejects a required case that is mapped to the wrong test", () => {
+test("report checks each required pattern even when the same execution covers two", () => {
   const dir = passing();
   const cases = read(dir, "cases.json");
+  const overlapping = structuredClone(config);
+  const first = overlapping.cases[0];
+  first.tests.push("^optional site integrations");
+  assert.equal(evaluateStageEvidence(dir, fingerprints, overlapping).engineeringReviewable, true);
   // An unrelated passing test must not satisfy a required case pattern.
   cases.cases[0].tests = cases.cases[0].tests.map((entry) => ({ ...entry, name: "some unrelated passing test" }));
   write(dir, "cases.json", cases);
