@@ -135,7 +135,7 @@ export function creativeAccess(app: CreativeHost, envelope: CommandEnvelope, com
  * The shape every creative module shares: owner commands (a few of them also open to an agent of a project, see `creativeAccess`), a UI facet for the pages that show it, and a `write` switch so reads still work
  * while the profile location is being changed. Each module only lists its commands.
  */
-export function creativeModule(app: CreativeHost, spec: { moduleId: string; featureId: string; displayName: string; needs?: string[]; optionalNeeds?: string[]; facet?: boolean; register: (reg: CreativeReg, input: <T>(envelope: CommandEnvelope) => T) => void; onDeactivate?: () => void }): MangaModule {
+export function creativeModule(app: CreativeHost, spec: { moduleId: string; featureId: string; displayName: string; needs?: string[]; optionalNeeds?: string[]; facet?: boolean; register: (reg: CreativeReg, input: <T>(envelope: CommandEnvelope) => T) => void; onDeactivate?: () => void | Promise<void> }): MangaModule {
   return defineModule({
     manifest: {
       moduleId: spec.moduleId,
@@ -164,7 +164,7 @@ export function creativeModule(app: CreativeHost, spec: { moduleId: string; feat
       });
       spec.register(reg, <T>(envelope: CommandEnvelope) => envelope.input as T);
     },
-    deactivate: () => { spec.onDeactivate?.(); },
+    deactivate: () => spec.onDeactivate?.(),
   });
 }
 
@@ -438,7 +438,7 @@ export function acquisitionModule(app: CreativeHost): MangaModule {
     onDeactivate: () => {
       app.subscriptions.stop();
       app.acquisitionSources.cancelAll();
-      void app.acquisition.suspend();
+      return app.acquisition.suspend();
     },
     register: (reg, input) => {
       if (!app.closed) {

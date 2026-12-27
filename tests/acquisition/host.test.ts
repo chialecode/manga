@@ -58,8 +58,9 @@ describe("what a download needs from the engine, and what it refuses", () => {
     const ctx = await start();
     const { pathId } = await addLibrary(ctx);
     const v2 = `magnet:?xt=urn:btmh:1220${"c".repeat(64)}&dn=v2`;
-    const refused = fails(await run(ctx, "acquisition.add", { magnet: v2, pathId }));
-    expect(refused).toMatchObject({ code: "UNSUPPORTED_FORMAT", details: { reason: "bt-v2" } });
+    for (const [command, input] of [["acquisition.add", { magnet: v2, pathId }], ["acquisition.preview", { magnet: v2, id: "v2" }]] as const) {
+      expect(fails(await run(ctx, command, input))).toMatchObject({ code: "UNSUPPORTED_FORMAT", details: { reason: "bt-v2" } });
+    }
     expect(ok<{ jobs: unknown[] }>(await run(ctx, "acquisition.list", {})).jobs).toHaveLength(0);
     expect(fails(await run(ctx, "acquisition.add", { magnet: "https://example.invalid/file.zip", pathId })).details?.reason).toBe("source");
     expect(fails(await run(ctx, "acquisition.add", { magnet: "magnet:?dn=nothing", pathId })).details?.reason).toBe("source");
@@ -323,6 +324,21 @@ describe("pausing, stopping and the engine going away", () => {
     expect(await waitState(ctx, jobId, ["downloading"])).toMatchObject({ pausedReason: null });
     expect((await engineLog(ctx)).filter((call) => call.method === "engine.add").at(-1)!.params).toMatchObject({ jobId, selected: [0] });
     expect(ctx.fake!.holds(jobId)).toBe(true);
+
+    // The module can be enabled again immediately after the disable command returns.
+    // An asynchronous forget must have finished before recovery hands jobs to the new engine.
+    const engine = ctx.fake!;
+    const remove = engine.remove.bind(engine);
+    engine.remove = async request => {
+      await new Promise<void>(resolve => setImmediate(resolve));
+      await remove(request);
+    };
+    ok(await run(ctx, "settings.setModule", { featureId: "acquisition", enabled: false }));
+    expect(engine.state().state).toBe("stopped");
+    expect(engine.holds(jobId)).toBe(false);
+    ok(await run(ctx, "settings.setModule", { featureId: "acquisition", enabled: true }));
+    await waitState(ctx, jobId, ["downloading"]);
+    expect(engine.holds(jobId)).toBe(true);
   });
 
   it("moves the jobs of the earlier BitTorrent plugin to the built-in engine: finished ones stay, a half-done one offers to start over, and the plugin is retired (A-160)", async () => {

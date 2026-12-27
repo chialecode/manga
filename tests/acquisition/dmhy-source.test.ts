@@ -144,7 +144,7 @@ async function call(ctx: App, commandId: string, input: Record<string, unknown>)
 }
 
 async function bootWithDmhy(options: { testOrigin?: string; lookup?: (host: string) => Promise<string[]>; minIntervalMs?: number } = {}, engine?: FakeEngine) {
-  const ctx = await startApp({
+  const config = {
     profileRoot: tempProfile(),
     options: {
       appVersion: "0.1.4",
@@ -152,8 +152,13 @@ async function bootWithDmhy(options: { testOrigin?: string; lookup?: (host: stri
       plugins: { firstPartyKeys: [{ publicKey: publisher.publicKey, label: publisher.label }] },
       acquisitionSources: { minIntervalMs: 0, ...options },
     },
-  });
-  apps.push(ctx);
+  };
+  async function reopen() {
+    const ctx = await startApp(config);
+    apps.push(ctx);
+    return ctx;
+  }
+  const ctx = await reopen();
   const pkg = buildPluginPackage({
     manifest: DMHY_PLUGIN.manifest,
     files: { "source.json": DMHY_SOURCE_RAW },
@@ -163,7 +168,7 @@ async function bootWithDmhy(options: { testOrigin?: string; lookup?: (host: stri
   fs.writeFileSync(file, pkg);
   const installed = await call(ctx, "plugin.install", { pathHandle: ctx.app.registerPath("file", file), grant: ["network"] });
   expect(installed.status).toBe("ok");
-  return { ctx, ref: sourceRef("manga.source-dmhy", "dmhy") };
+  return { ctx, reopen, ref: sourceRef("manga.source-dmhy", "dmhy") };
 }
 
 describe("DMHY declarative source search, pagination, caching & challenge handling", () => {
@@ -333,13 +338,14 @@ describe("DMHY declarative source search, pagination, caching & challenge handli
       files: ["episode.mkv", "episode.ass", "extra.txt"].map(name => ({ path: [name], length: 5 })),
     } }));
     const torrent = parseTorrentBytes(bytes);
-    const engine = Object.assign(new FakeEngine(), { resolveMetadata: async () => bytes });
+    let resolutions = 0;
+    const engine = Object.assign(new FakeEngine(), { resolveMetadata: async () => { resolutions++; return bytes; } });
     let searches = 0;
     const server = await startFakeDmhyServer((req, res) => {
       searches++;
       res.end(req.url?.includes("/page/2") ? DMHY_PAGE_2_HTML : DMHY_PAGE_1_HTML.replace(HASH_1, torrent.infoHash));
     });
-    const { ctx, ref } = await bootWithDmhy({ testOrigin: server.origin }, engine);
+    const { ctx, ref, reopen } = await bootWithDmhy({ testOrigin: server.origin }, engine);
     const folder = await call(ctx, "library.paths.add", { pathHandle: ctx.app.registerPath("directory", tmpDir()), mediaKind: "video", autoScan: false });
     const pathId = (folder.value as { path: { id: string } }).path.id;
     const rule: SubscriptionRule = {
@@ -348,25 +354,41 @@ describe("DMHY declarative source search, pagination, caching & challenge handli
       start: Date.parse("2026-12-11T00:00Z"), end: null, interval: 30, files: "media", fileInclude: "", fileExclude: "",
     };
     expect(await call(ctx, "acquisition.testRule", { rule })).toMatchObject({ status: "ok", value: { matches: [{ eligible: true }] } });
+    const atEnd = { ...rule, end: Date.parse("2026-12-12T10:30Z") };
+    expect(await call(ctx, "acquisition.testRule", { rule: atEnd })).toMatchObject({ status: "ok", value: { matches: [{ eligible: false }] } });
     expect(ctx.app.acquisition.list().jobs).toHaveLength(0);
-    const saved = await call(ctx, "acquisition.saveRule", { rule });
+    const saved = await call(ctx, "acquisition.saveRule", { rule: { ...rule, files: "custom", fileInclude: ".zip" } });
     expect(saved.status).toBe("ok");
     const { id } = saved.value as { id: string };
     const item = () => ctx.app.subscriptions.list()[0]!;
     await until(item, result => !!result.lastCheck && !result.checking, 5000);
-    expect(item()).toMatchObject({ error: null, history: [{ outcome: "已加入下载" }] });
+    expect(item()).toMatchObject({ error: null, history: [{ outcome: "没有符合规则的文件" }] });
+    expect(ctx.app.acquisition.list().jobs).toHaveLength(0);
+    const beforeCheck = searches;
+    expect((await call(ctx, "acquisition.manageRule", { id, action: "check" })).status).toBe("ok");
+    await until(item, result => searches > beforeCheck && !result.checking, 5000);
+    expect(resolutions).toBe(1);
+    expect((await call(ctx, "acquisition.saveRule", { id, rule })).status).toBe("ok");
+    await until(item, result => result.history.length === 2 && !result.checking, 5000);
+    expect(item().history[0]?.outcome).toBe("已加入下载");
     expect(ctx.app.acquisition.list().jobs).toMatchObject([{ subdir: "追番", counts: { selected: 2, files: 3 } }]);
     expect(engine.log.find(entry => entry.method === "engine.add")?.params.selected).toEqual([0, 1]);
-    const manage = async (action: string) => expect((await call(ctx, "acquisition.manageRule", { id, action })).status).toBe("ok");
-    await manage("pause");
+    expect((await call(ctx, "acquisition.manageRule", { id, action: "pause" })).status).toBe("ok");
     expect(item().enabled).toBe(false);
-    await manage("resume");
-    await until(item, result => searches >= 5 && !result.checking, 5000);
-    expect(item().history).toHaveLength(1);
+    // Stop timers so only reopening the profile can run this due check.
+    ctx.app.subscriptions.stop();
+    expect((await call(ctx, "acquisition.manageRule", { id, action: "resume" })).status).toBe("ok");
     expect(ctx.app.store.getMeta("acquisition.subscriptions.v1")).not.toContain("magnet:");
-    await manage("delete");
-    expect(ctx.app.subscriptions.list()).toEqual([]);
-    expect(ctx.app.acquisition.list().jobs).toHaveLength(1);
+    ctx.app.close();
+    const before = searches;
+    const reopened = await reopen();
+    const checked = await until(() => reopened.app.subscriptions.list()[0]!, result => searches > before && !result.checking, 5000);
+    expect(checked.history).toHaveLength(2);
+    expect(checked.error).toBeNull();
+    expect(resolutions).toBe(2);
+    expect((await call(reopened, "acquisition.manageRule", { id, action: "delete" })).status).toBe("ok");
+    expect(reopened.app.subscriptions.list()).toEqual([]);
+    expect(reopened.app.acquisition.list().jobs).toHaveLength(1);
   });
 
   it("blocks redirect hops to undeclared hosts, blocks private DNS IPs, and allows TUN Fake-IP ranges", async () => {

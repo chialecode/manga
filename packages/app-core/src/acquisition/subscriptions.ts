@@ -13,6 +13,7 @@ const recordSchema = z.object({
   id: z.string(), rule: SubscriptionRuleSchema, enabled: z.boolean(),
   lastCheck: z.number().nullable(), nextCheck: z.number().nullable(), error: z.string().nullable(),
   seen: z.array(z.string()),
+  skipped: z.array(z.string()).default([]),
   history: z.array(z.object({ at: z.number(), title: z.string(), outcome: z.string(), jobId: z.string().optional() })),
 });
 type Subscription = z.infer<typeof recordSchema>;
@@ -117,7 +118,7 @@ export class DownloadSubscriptions {
 
   list(): DownloadSubscription[] {
     if (this.invalid) throw new MangaError("VALIDATION_ERROR", "订阅配置损坏，已停止自动检查");
-    return [...this.records.values()].map(({ seen: _seen, ...record }) => ({ ...record, checking: this.running.has(record.id) }));
+    return [...this.records.values()].map(({ seen: _seen, skipped: _skipped, ...record }) => ({ ...record, checking: this.running.has(record.id) }));
   }
 
   private require(id: string) {
@@ -133,10 +134,12 @@ export class DownloadSubscriptions {
     if (normalizeSubdir(rule.subdir) === null) throw new MangaError("VALIDATION_ERROR", "子文件夹名称无效");
     if (!this.sources.list().some(source => source.ref === rule.sourceRef)) throw new MangaError("NOT_FOUND", "请启用订阅来源");
     const previous = id ? this.require(id) : undefined;
+    const sameFiles = previous && previous.rule.files === rule.files
+      && previous.rule.fileInclude === rule.fileInclude && previous.rule.fileExclude === rule.fileExclude;
     const record: Subscription = {
       id: id ?? createId("subscription"), rule, enabled: previous?.enabled ?? true,
       lastCheck: previous?.lastCheck ?? null, nextCheck: Math.max(Date.now(), rule.start),
-      history: previous?.history ?? [], seen: previous?.seen ?? [], error: null,
+      history: previous?.history ?? [], seen: previous?.seen ?? [], skipped: sameFiles ? previous.skipped : [], error: null,
     };
     this.replace(record.id, record);
     return { id: record.id };
@@ -192,6 +195,8 @@ export class DownloadSubscriptions {
         record.nextCheck = rule.end !== null && started >= rule.end ? null
           : Math.min(rule.end ?? Infinity, Math.max(rule.start, now + rule.interval * 60_000));
         this.persist();
+      } else {
+        this.changed();
       }
       this.schedule();
     }).catch(() => this.stop());
@@ -199,15 +204,14 @@ export class DownloadSubscriptions {
 
   private async scan(record: Subscription, signal: AbortSignal) {
     const { rule } = record;
-    const seen = new Set(record.seen);
-    const scanned = new Set<string>();
+    const scanned = new Set([...record.seen, ...record.skipped]);
     for (let page = 1; ; page++) {
       this.assertWritable();
       signal.throwIfAborted();
       const { items, more } = await this.matches(rule, page, signal);
       for (const item of items) {
         signal.throwIfAborted();
-        if (!inWindow(item, rule, Date.now()) || !item.infoHash || seen.has(item.infoHash) || scanned.has(item.infoHash)) continue;
+        if (!inWindow(item, rule, Date.now()) || !item.infoHash || scanned.has(item.infoHash)) continue;
         scanned.add(item.infoHash);
         const id = createId("preview");
         const event: Subscription["history"][number] = { at: Date.now(), title: item.title, outcome: "没有符合规则的文件" };
@@ -224,12 +228,14 @@ export class DownloadSubscriptions {
             }, signal);
             event.jobId = jobId;
             event.outcome = "已加入下载";
-            seen.add(item.infoHash);
+            record.seen.push(item.infoHash);
+          } else {
+            record.skipped.push(item.infoHash);
           }
         } catch (error) {
           signal.throwIfAborted();
           if (error instanceof MangaError && error.details?.reason === "duplicate") {
-            seen.add(item.infoHash);
+            record.seen.push(item.infoHash);
             event.outcome = "已在下载列表";
           } else {
             event.outcome = error instanceof MangaError ? error.message : "获取文件失败";
@@ -239,7 +245,6 @@ export class DownloadSubscriptions {
           this.downloads.discard(id);
         }
         signal.throwIfAborted();
-        record.seen = [...seen];
         record.history = [event, ...record.history.slice(0, 49)];
         this.persist();
       }

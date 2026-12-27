@@ -14,7 +14,7 @@ import type {
   AcquisitionPeerCounts, AcquisitionPeerDetail,
 } from "./engine-port.ts";
 import { TargetTaken, absUnder, decidePlacement, normalizeSubdir, publishFile, sha256File, unsafeEntryPath } from "./files.ts";
-import { base32ToHex, parseAndSanitizeMagnet, parseTorrentBytes, type ParsedTorrent } from "./rqbit/bencode.ts";
+import { parseAndSanitizeMagnet, parseTorrentBytes, type ParsedTorrent } from "./rqbit/bencode.ts";
 import { redactTrackerUrl } from "./rqbit/trackers.ts";
 import { readAcquisitionSettings, writeAcquisitionSettings } from "./settings.ts";
 
@@ -112,9 +112,19 @@ const TERMINAL_STATES: readonly AcquisitionState[] = ["done", "failed", "cancell
 const MAX_ENTRIES = 100_000;
 const MAX_TORRENT_FILE = 8 * 1024 * 1024;
 const MIN_ROOM = 64 * 1024 * 1024;
-const MAGNET = /^magnet:\?/i;
-/** A BitTorrent v2-only magnet (BEP 52): it names the torrent by a v2 hash alone, which the built-in engine cannot fetch. Hybrid links also carry a v1 hash. */
-const BTMH = /[?&]xt=urn:btmh:/i;
+
+function sourceError(error: unknown) {
+  const message = error instanceof Error ? error.message : "";
+  if (/\bv2\b|BEP ?52|btmh/i.test(message)) {
+    return new MangaError("UNSUPPORTED_FORMAT", "仅支持 BT v1 或混合种子", { details: { reason: "bt-v2" } });
+  }
+  return new MangaError("VALIDATION_ERROR", "磁力链接或种子无效", { details: { reason: "source" } });
+}
+
+function readMagnet(value: string) {
+  try { return parseAndSanitizeMagnet(value); }
+  catch (error) { throw sourceError(error); }
+}
 
 class Failure extends Error {
   readonly code: string;
@@ -129,14 +139,6 @@ const codeOfError = (error: unknown): { code: string; message: string } => {
   if (raw === "EACCES" || raw === "EPERM" || raw === "EROFS") return { code: "WRITE_DENIED", message: "the folder cannot be written to" };
   if (raw === "COPY_MISMATCH") return { code: "COPY_MISMATCH", message: "a copy did not match the file it was made from" };
   return { code: typeof raw === "string" && raw.length < 24 ? raw : "PUBLISH_FAILED", message: String((error as Error | undefined)?.message ?? error).slice(0, 300) };
-};
-
-const infoHashOf = (magnet: string): string | null => {
-  const match = /[?&]xt=urn:btih:([A-Za-z0-9]{32,40})(?:&|$)/i.exec(magnet);
-  if (!match) return null;
-  const value = match[1]!;
-  if (value.length === 40 && /^[0-9a-f]+$/i.test(value)) return value.toLowerCase();
-  return value.length === 32 ? base32ToHex(value) : null;
 };
 
 export class AcquisitionService {
@@ -699,7 +701,7 @@ export class AcquisitionService {
         if (!stat.isFile() || stat.size > MAX_TORRENT_FILE) throw new MangaError("VALIDATION_ERROR", "种子文件无效或超过 8 MiB");
         torrent = parseTorrentBytes(fs.readFileSync(torrentFile));
       } else {
-        const source = parseAndSanitizeMagnet(magnet!);
+        const source = readMagnet(magnet!);
         this.refuseDuplicate(source.infoHash);
         await this.engine();
         combined.throwIfAborted();
@@ -725,6 +727,7 @@ export class AcquisitionService {
     } catch (error) {
       if (this.previews.get(id)?.controller === controller) this.discard(id);
       if (error instanceof MangaError) throw error;
+      if (torrentFile) throw sourceError(error);
       throw new MangaError("PROVIDER_UNAVAILABLE", "无法获取种子文件列表，请检查链接或稍后重试");
     }
   }
@@ -794,10 +797,7 @@ export class AcquisitionService {
     const externalUrl = input.externalUrl?.trim() || null;
     let hash: string | null = null;
     if (input.magnet !== undefined) {
-      if (!MAGNET.test(input.magnet.trim())) throw new MangaError("VALIDATION_ERROR", "this is not a magnet link", { details: { reason: "source" } });
-      hash = infoHashOf(input.magnet.trim());
-      if (!hash && BTMH.test(input.magnet.trim())) throw new MangaError("UNSUPPORTED_FORMAT", "this magnet link names a BitTorrent v2-only torrent, which the built-in engine cannot fetch", { details: { reason: "bt-v2" } });
-      if (!hash) throw new MangaError("VALIDATION_ERROR", "this magnet link names no torrent", { details: { reason: "source" } });
+      hash = readMagnet(input.magnet).infoHash;
       this.refuseDuplicate(hash);
     }
     const id = createId("acq");
@@ -822,10 +822,8 @@ export class AcquisitionService {
       this.active.add(id);
       try { added = await this.o.engine.add({ jobId: id, ...source, dir: this.dataDir(id), stateDir, selected: null }); } catch (error) {
         if (isOfflinePrivacyLockError(error)) throw error;
-        const message = String((error as Error).message);
-        if (/\bv2\b|BEP ?52|btmh/i.test(message)) throw new MangaError("UNSUPPORTED_FORMAT", "this torrent is BitTorrent v2-only, which the built-in engine cannot fetch", { details: { reason: "bt-v2" } });
         if (error instanceof MangaError && error.code === "PROVIDER_UNAVAILABLE") throw error;
-        throw new MangaError("VALIDATION_ERROR", /magnet|torrent file|source/i.test(message) ? message : "the engine could not take this source", { details: { reason: "source" } });
+        throw sourceError(error);
       }
       try { this.refuseDuplicate(added.infoHash, id); } catch (error) {
         await this.o.engine.remove({ jobId: id, deleteFiles: true }).catch(() => undefined);
