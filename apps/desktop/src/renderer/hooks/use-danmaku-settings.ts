@@ -5,13 +5,13 @@ import { createPatchQueue } from "../lib/patch-queue.ts";
 
 export type CredentialSource = "custom" | "built-in" | "none";
 export type DanmakuSourceCount = { source: string; count: number };
-type Snapshot = { settings: DanmakuSettings; credentials: CredentialSource; loaded: boolean; sources: readonly DanmakuSourceCount[] };
+type Snapshot = { online: boolean; settings: DanmakuSettings; credentials: CredentialSource; loaded: boolean; sources: readonly DanmakuSourceCount[] };
 
 /**
  * The danmaku settings are kept in one place for the whole window: the player reads them while it plays, the settings page changes them, and a change
  * made in one is seen in the other at once, whichever is showing (the reader stays mounted behind the settings).
  */
-let snapshot: Snapshot = { settings: DEFAULT_DANMAKU_SETTINGS, credentials: "none", loaded: false, sources: [] };
+let snapshot: Snapshot = { online: false, settings: DEFAULT_DANMAKU_SETTINGS, credentials: "none", loaded: false, sources: [] };
 const listeners = new Set<() => void>();
 let loading: Promise<void> | null = null;
 let lastSaveError: string | undefined;
@@ -38,9 +38,9 @@ const settingsQueue = createPatchQueue<DanmakuSettings, DanmakuSettingsPatch>({
 export function loadDanmakuSettings(force = false): Promise<void> {
   if (snapshot.loaded && !force) return Promise.resolve();
   if (loading) return loading;
-  loading = attempt<Reply>("danmaku.getSettings").then((result) => {
+  loading = attempt<Reply & { online: boolean }>("danmaku.getSettings").then((result) => {
     if (result.ok) {
-      snapshot = { ...snapshot, credentials: result.value.credentials, loaded: true };
+      snapshot = { ...snapshot, online: result.value.online, credentials: result.value.credentials, loaded: true };
       settingsQueue.hydrate(result.value.settings);
     }
   }).finally(() => { loading = null; });
@@ -68,7 +68,13 @@ export function setDanmakuSources(sources: readonly DanmakuSourceCount[]): void 
 /** The settings, loaded when the module is on. */
 export function useDanmakuSettings(moduleOn: boolean) {
   const current = useSyncExternalStore(subscribe, () => snapshot);
-  useEffect(() => { if (moduleOn) void loadDanmakuSettings(); }, [moduleOn]);
+  useEffect(() => {
+    if (!moduleOn) return;
+    void loadDanmakuSettings(true);
+    return window.manga.onNotice?.(notice => {
+      if (notice.topic === "plugin.changed" || (notice.topic === "settings.changed" && notice.payload.featureId === "plugins")) void loadDanmakuSettings(true);
+    });
+  }, [moduleOn]);
   const save = useCallback((patch: DanmakuSettingsPatch) => saveDanmakuSettings(patch), []);
   return { ...current, save };
 }

@@ -5,8 +5,8 @@ export type Prepared = { time: number; text: string; mode: "rtl" | "top" | "bott
 
 /** Comments that say the same thing within this many seconds count as one. */
 const MERGE_WINDOW_S = 10;
-/** The size of the base text at the height of a 1080-pixel picture. */
-const BASE_FONT_PX = 25;
+/** CSS pixels at 100%, independent of player and device pixel dimensions by default. */
+const BASE_FONT_PX = 27;
 const MIN_FONT_PX = 12;
 const MAX_FONT_PX = 72;
 /** Scrolling comments cross a picture this wide in `REFERENCE_WIDTH / speed` seconds; at any other width the speed scales with it. */
@@ -88,8 +88,9 @@ export function sourcesOf(items: readonly DanmakuItem[]): Array<{ source: string
 }
 
 /** Text size and scroll speed for a picture of the given size, from the settings' percentage and reference speed. */
-export function danmakuMetrics(pictureWidth: number, pictureHeight: number, settings: Pick<DanmakuSettings, "size" | "speed">): { fontPx: number; speedPxPerS: number } {
-  const fontPx = Math.min(MAX_FONT_PX, Math.max(MIN_FONT_PX, Math.round((pictureHeight / 1080) * BASE_FONT_PX * (settings.size / 100))));
+export function danmakuMetrics(pictureWidth: number, pictureHeight: number, settings: Pick<DanmakuSettings, "size" | "speed" | "scaleWithVideo">): { fontPx: number; speedPxPerS: number } {
+  const scale = settings.scaleWithVideo ? pictureHeight / 1080 : 1;
+  const fontPx = Math.min(MAX_FONT_PX, Math.max(MIN_FONT_PX, Math.round(scale * BASE_FONT_PX * settings.size / 100)));
   return { fontPx, speedPxPerS: Math.max(1, (settings.speed * pictureWidth) / REFERENCE_WIDTH) };
 }
 

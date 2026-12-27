@@ -13,7 +13,7 @@ import { webSearch } from "../providers/web-search.ts";
 import { classifyCloudFetchUrl, fetchWithDeepSeek, hasAvailableFetchService } from "../providers/web-fetch.ts";
 
 /** What these commands use of the application. */
-export type CreativeHost = Pick<MangaProductApp, "acquisition" | "subscriptions" | "acquisitionSources" | "agentAccess" | "assertWritable" | "closed" | "drafts" | "embeds" | "grantOf" | "grants" | "mindmaps" | "notify" | "offlineLock" | "featureEnabled" | "pluginRuntime" | "plugins" | "projects" | "proposals" | "providers" | "requireModule" | "research" | "resolvePath" | "resolvePathFor" | "roughcuts" | "runtime" | "semantic" | "store" | "uiFacets" | "vault" | "whiteboards">;
+export type CreativeHost = Pick<MangaProductApp, "acquisition" | "trackerFeeds" | "subscriptions" | "acquisitionSources" | "agentAccess" | "assertWritable" | "closed" | "drafts" | "embeds" | "grantOf" | "grants" | "mindmaps" | "notify" | "offlineLock" | "featureEnabled" | "pluginRuntime" | "plugins" | "projects" | "proposals" | "providers" | "requireModule" | "research" | "resolvePath" | "resolvePathFor" | "roughcuts" | "runtime" | "semantic" | "store" | "uiFacets" | "vault" | "whiteboards">;
 
 export function projectsModule(app: CreativeHost): MangaModule {
   const moduleId = "manga.projects";
@@ -436,6 +436,7 @@ export function acquisitionModule(app: CreativeHost): MangaModule {
   return creativeModule(app, {
     moduleId: "manga.acquisition", featureId: "acquisition", displayName: "下载",
     onDeactivate: () => {
+      app.trackerFeeds.activate(false);
       app.subscriptions.stop();
       app.acquisitionSources.cancelAll();
       return app.acquisition.suspend();
@@ -444,6 +445,7 @@ export function acquisitionModule(app: CreativeHost): MangaModule {
       if (!app.closed) {
         app.acquisition.recover();
         app.subscriptions.start();
+        app.trackerFeeds.activate(true);
       }
       reg("acquisition.preview", (envelope, signal) => {
         const { id, magnet, pathHandle } = input<{ id: string; magnet?: string; pathHandle?: string }>(envelope);
@@ -451,7 +453,7 @@ export function acquisitionModule(app: CreativeHost): MangaModule {
         return app.acquisition.preview({ id, magnet, torrentFile }, signal);
       }, { write: false });
       reg("acquisition.discard", envelope => app.acquisition.discard(input<{ id: string }>(envelope).id), { write: false });
-      reg("acquisition.space", envelope => app.acquisition.space(input<{ pathId: string }>(envelope).pathId), { write: false });
+      reg("acquisition.space", envelope => app.acquisition.destinationInfo(input<{ pathId: string }>(envelope).pathId), { write: false });
       reg("acquisition.confirm", (envelope, signal) => app.acquisition.confirm(input(envelope), signal));
       reg("acquisition.subscriptions", () => ({ items: app.subscriptions.list() }), { write: false });
       reg("acquisition.saveRule", envelope => app.subscriptions.save(input(envelope)));
@@ -505,8 +507,13 @@ export function acquisitionModule(app: CreativeHost): MangaModule {
       reg("acquisition.restart", (envelope) => app.acquisition.restart(input<{ jobId: string }>(envelope).jobId));
       reg("acquisition.setSeeding", (envelope) => { const value = input<{ jobId: string; enabled: boolean; ratio?: number; upKbps?: number }>(envelope); return app.acquisition.setSeeding(value.jobId, value.enabled, value.ratio, value.upKbps); });
       reg("acquisition.inspect", (envelope) => app.acquisition.inspect(input<{ jobId: string }>(envelope).jobId), { write: false });
-      reg("acquisition.getSettings", () => ({ settings: app.acquisition.getSettings(), builtInTrackerCount: app.featureEnabled("plugins") ? app.plugins.site("trackers")?.trackers.length ?? 0 : 0 }), { write: false });
-      reg("acquisition.updateSettings", (envelope) => app.acquisition.updateSettings(input(envelope)));
+      reg("acquisition.getSettings", () => ({ settings: app.acquisition.getSettings(), trackerFeeds: app.trackerFeeds.state(), builtInTrackerCount: app.trackerFeeds.entries().length }), { write: false });
+      reg("acquisition.refreshTrackers", (envelope, signal) => app.trackerFeeds.refresh(input<{ urls: string[] }>(envelope).urls, signal));
+      reg("acquisition.updateSettings", async envelope => {
+        const result = await app.acquisition.updateSettings(input(envelope));
+        app.trackerFeeds.activate(true);
+        return result;
+      });
       reg("acquisition.revealEntry", (envelope) => {
         const value = input<{ jobId: string; entryIndex?: number }>(envelope);
         return app.acquisition.revealEntry(value.jobId, value.entryIndex);

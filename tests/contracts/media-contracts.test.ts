@@ -37,6 +37,7 @@ const VALID: Record<keyof typeof MediaCommandInputs, Record<string, unknown>> = 
   "metadata.setProvider": { providerId: "bangumi", enabled: true },
   "metadata.search": { query: "勇者", kind: "video", limit: 10 },
   "metadata.candidates": { workId: "w1" },
+  "metadata.createWork": { kind: "comic", providerId: "other-source", externalId: "x-1" },
   "metadata.link": { workId: "w1", providerId: "bangumi", externalId: "12" },
   "metadata.unlink": { workId: "w1", providerId: "bangumi" },
   "metadata.refresh": { workId: "w1" },
@@ -195,30 +196,19 @@ describe("media command contracts", () => {
     for (const commandId of Object.keys(MediaCommandInputs)) expect(CommandInputs, commandId).toHaveProperty([commandId]);
   });
 
-  it.each(Object.entries(VALID))("accepts a well-formed %s", (commandId, input) => {
-    expect(() => validateCommandInput(commandId, input), commandId).not.toThrow();
-  });
-
-  it.each(Object.keys(VALID))("rejects an unknown field on %s", (commandId) => {
-    expect(() => validateCommandInput(commandId, { ...VALID[commandId as keyof typeof VALID], surprise: 1 }), commandId).toThrow();
+  it.each(Object.entries(VALID))("validates the payload and field boundaries of %s", (commandId, input) => {
+    expect(() => validateCommandInput(commandId, input)).not.toThrow();
+    expect(() => validateCommandInput(commandId, { ...input, surprise: 1 })).toThrow();
+    const schema = MediaCommandInputs[commandId as keyof typeof MediaCommandInputs];
+    for (const [key, field] of Object.entries(schema.shape)) {
+      if (field.safeParse(undefined).success) continue;
+      const { [key]: _dropped, ...rest } = input;
+      expect(() => validateCommandInput(commandId, rest), `missing ${key}`).toThrow();
+    }
   });
 
   it.each(COUNTEREXAMPLES.map((entry, index) => [index, ...entry] as const))("rejects counterexample %i for %s", (_index, commandId, input) => {
     expect(() => validateCommandInput(commandId, input), `${commandId} ${JSON.stringify(input).slice(0, 80)}`).toThrow();
-  });
-
-  it("refuses every media command that drops a required field", () => {
-    let checked = 0;
-    for (const [commandId, input] of Object.entries(VALID)) {
-      const schema = MediaCommandInputs[commandId as keyof typeof MediaCommandInputs] as unknown as { shape: Record<string, { safeParse(value: unknown): { success: boolean } }> };
-      for (const key of Object.keys(input)) {
-        if (schema.shape[key]!.safeParse(undefined).success) continue;
-        const { [key]: _dropped, ...rest } = input;
-        expect(() => validateCommandInput(commandId, rest), `${commandId} without ${key}`).toThrow();
-        checked += 1;
-      }
-    }
-    expect(checked).toBeGreaterThan(60);
   });
 
   it("keeps a capture audio chunk under the message budget", () => {

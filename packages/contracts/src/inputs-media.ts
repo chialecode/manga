@@ -140,6 +140,9 @@ export const MediaCommandInputs = {
     limit: z.number().int().positive().max(25).optional(),
   }).strict(),
   "metadata.candidates": z.object({ workId: id }).strict(),
+  "metadata.createWork": z.object({
+    providerId: MetadataProviderIdSchema, externalId: z.string().min(1).max(64), kind: WorkMediaKindSchema,
+  }).strict(),
   "metadata.link": z.object({
     workId: id,
     providerId: MetadataProviderIdSchema,

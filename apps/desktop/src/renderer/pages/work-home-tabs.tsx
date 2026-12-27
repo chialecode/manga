@@ -17,7 +17,6 @@ import {
 } from "../lib/works.ts";
 import { WorkFolderSection } from "./work-folder-section.tsx";
 import { progressLine, shelfLabel } from "./work-card.tsx";
-import { providerName } from "./work-match.tsx";
 
 type T = Translator["t"];
 
@@ -191,6 +190,7 @@ function FoldToggle(props: { expanded: boolean; total: number; testId: string; t
 }
 
 function WorkProfileEditor(props: {
+  sourceName: (id: string) => string | undefined;
   t: T;
   detail: WorkDetail;
   fieldOrder: readonly string[];
@@ -250,9 +250,9 @@ function WorkProfileEditor(props: {
           );
         })}
       </dl>
-      {linked ? (
+      {linked && props.sourceName(linked.providerId) ? (
         <p className="detail-muted work-edit-foot" data-testid="detail-source-line">
-          <span>{t("detail.sourceLine", { provider: providerName(linked.providerId, t), time: linked.fetchedAt ? formatDate(linked.fetchedAt) : "—" })}</span>
+          <span>{t("detail.sourceLine", { provider: props.sourceName(linked.providerId)!, time: linked.fetchedAt ? formatDate(linked.fetchedAt) : "—" })}</span>
           {isSafeExternalUrl(linked.sourceUrl) ? <button type="button" className="link-button" data-testid="detail-open-page" onClick={() => props.onOpenExternal(linked.sourceUrl!)}>{t("match.openPage")}<ExternalLink size={12} aria-hidden="true" /></button> : null}
         </p>
       ) : null}
@@ -261,6 +261,7 @@ function WorkProfileEditor(props: {
 }
 
 function WorkInfobox(props: {
+  sourceName: (id: string) => string | undefined;
   t: T;
   detail: WorkDetail;
   metadataOn: boolean;
@@ -268,7 +269,7 @@ function WorkInfobox(props: {
   showSubtitleInHeader: boolean;
   formatDate: (value: string | Date) => string;
   onToggleEdit: () => void;
-  onRefreshCredits: () => void;
+  onRefreshCredits?: () => void;
   onOpenExternal: (url: string) => void;
 }) {
   const { t, detail, formatDate } = props;
@@ -394,7 +395,7 @@ function WorkInfobox(props: {
               {t("work.tab.staff")}
               {staffRows.length > 0 ? <span className="work-section-count">{staffRows.length}</span> : null}
             </h4>
-            <button
+            {props.onRefreshCredits && <button
               type="button"
               className="icon-button work-staff-refresh"
               data-testid="staff-refresh"
@@ -403,7 +404,7 @@ function WorkInfobox(props: {
               onClick={props.onRefreshCredits}
             >
               <RefreshCw size={12} aria-hidden="true" />
-            </button>
+            </button>}
           </div>
           {props.credits.status === "loading" && staffRows.length === 0 ? <p role="status" className="detail-muted work-staff-status">{t("status.loading")}</p> : null}
           {props.credits.status === "error" ? <p role="alert" className="shelf-error work-staff-status">{props.credits.error}</p> : null}
@@ -443,9 +444,9 @@ function WorkInfobox(props: {
         </section>
       ) : null}
 
-      {linked ? (
+      {linked && props.sourceName(linked.providerId) ? (
         <div className="work-infobox-foot" data-testid="detail-source-line">
-          <span>{t("detail.sourceLine", { provider: providerName(linked.providerId, t), time: linked.fetchedAt ? formatDate(linked.fetchedAt) : "—" })}</span>
+          <span>{t("detail.sourceLine", { provider: props.sourceName(linked.providerId)!, time: linked.fetchedAt ? formatDate(linked.fetchedAt) : "—" })}</span>
           {isSafeExternalUrl(linked.sourceUrl) ? (
             <button type="button" className="link-button work-infobox-ext" data-testid="detail-open-page" onClick={() => props.onOpenExternal(linked.sourceUrl!)}>
               {t("match.openPage")}
@@ -588,7 +589,7 @@ function WorkResourcesSection(props: {
 function WorkCharactersSection(props: {
   t: T;
   credits: WorkCreditsState;
-  onRefresh: () => void;
+  onRefresh?: () => void;
 }) {
   const { t, credits } = props;
   const [charsExpanded, setCharsExpanded] = useState(false);
@@ -605,10 +606,10 @@ function WorkCharactersSection(props: {
           {t("work.tab.characters")}
           {characters.length > 0 ? <span className="work-section-count">{characters.length}</span> : null}
         </h3>
-        <button type="button" className="link-button work-section-action" data-testid="credits-refresh" onClick={props.onRefresh}>
+        {props.onRefresh && <button type="button" className="link-button work-section-action" data-testid="credits-refresh" onClick={props.onRefresh}>
           <RefreshCw size={12} aria-hidden="true" />
           {t("match.refresh")}
-        </button>
+        </button>}
       </div>
       {credits.status === "loading" ? <p role="status" className="detail-muted">{t("status.loading")}</p> : null}
       {credits.status === "error" ? <p role="alert" className="shelf-error">{credits.error}</p> : null}
@@ -648,6 +649,7 @@ function WorkCharactersSection(props: {
 }
 
 function WorkRelatedSection(props: {
+  sourceName: (id: string) => string | undefined;
   t: T;
   related: DetailState["related"];
   relatedStatus: DetailState["relatedStatus"];
@@ -669,8 +671,8 @@ function WorkRelatedSection(props: {
           {t("detail.related")}
           {totalCount > 0 ? <span className="work-section-count">{totalCount}</span> : null}
         </h3>
-        {related?.source ? (
-          <span className="detail-muted">{t("detail.relatedSource", { provider: providerName(related.source.providerId, t), time: related.source.fetchedAt ? formatDate(related.source.fetchedAt) : "—" })}</span>
+        {related?.source && props.sourceName(related.source.providerId) ? (
+          <span className="detail-muted">{t("detail.relatedSource", { provider: props.sourceName(related.source.providerId)!, time: related.source.fetchedAt ? formatDate(related.source.fetchedAt) : "—" })}</span>
         ) : null}
       </div>
       {relatedStatus === "loading" ? <p role="status" className="detail-muted">{t("status.loading")}</p> : null}
@@ -683,10 +685,10 @@ function WorkRelatedSection(props: {
               <li key={`${item.relation}:${item.externalId}`} className="related-row">
                 <span className="chip">{item.relation}</span>
                 <span className="related-title">{item.title}</span>
-                {item.providerId !== related?.source?.providerId ? <span className="detail-muted">{providerName(item.providerId, t)}</span> : null}
+                {item.providerId !== related?.source?.providerId ? <span className="detail-muted">{props.sourceName(item.providerId)}</span> : null}
                 <span className="related-actions">
                   {item.inLibraryWorkId ? <button type="button" className="link-button" data-testid={`related-open-${item.inLibraryWorkId}`} onClick={() => props.onOpenWork(item.inLibraryWorkId!)}>{t("detail.inLibrary")}</button> : null}
-                  {isSafeExternalUrl(item.sourceUrl) ? <button type="button" className="link-button" onClick={() => props.onOpenExternal(item.sourceUrl!)}>{t("match.openPage")}<ExternalLink size={12} aria-hidden="true" /></button> : null}
+                  {props.sourceName(item.providerId) && isSafeExternalUrl(item.sourceUrl) ? <button type="button" className="link-button" onClick={() => props.onOpenExternal(item.sourceUrl!)}>{t("match.openPage")}<ExternalLink size={12} aria-hidden="true" /></button> : null}
                 </span>
               </li>
             ))}
@@ -715,6 +717,7 @@ function WorkRelatedSection(props: {
 }
 
 export function WorkOverviewTab(props: {
+  sourceName: (id: string) => string | undefined;
   t: T;
   detail: WorkDetail;
   kind: WorkMediaKind;
@@ -740,7 +743,7 @@ export function WorkOverviewTab(props: {
   onOpenResource: (resourceId: string) => void;
   onViewResource: (resourceId: string) => void;
   onMoveResource: (resourceId: string) => void;
-  onRefreshCredits: () => void;
+  onRefreshCredits?: () => void;
   onOpenWork: (workId: string) => void;
   onOpenExternal: (url: string) => void;
 }) {
@@ -750,6 +753,7 @@ export function WorkOverviewTab(props: {
   if (props.editMode) {
     return (
       <WorkProfileEditor
+        sourceName={props.sourceName}
         t={t}
         detail={detail}
         fieldOrder={props.fieldOrder}
@@ -775,6 +779,7 @@ export function WorkOverviewTab(props: {
   return (
     <div className="work-bangumi-grid" data-testid="work-bangumi-layout">
       <WorkInfobox
+        sourceName={props.sourceName}
         t={t}
         detail={detail}
         metadataOn={props.metadataOn}
@@ -814,6 +819,7 @@ export function WorkOverviewTab(props: {
 
         {props.metadataOn ? (
           <WorkRelatedSection
+            sourceName={props.sourceName}
             t={t}
             related={props.related}
             relatedStatus={props.relatedStatus}

@@ -1,3 +1,4 @@
+import { folderNames } from "./folder-names.ts";
 import { useEffect, useState } from "react";
 import { BellPlus, RefreshCw } from "lucide-react";
 import { INITIAL_LOCAL_FACETS, type AcquisitionSourceDescriptor, type DownloadSubscription, type SubscriptionRule } from "@manga/contracts";
@@ -134,7 +135,7 @@ export function SubscriptionModal(props: Props & {
           <strong>{t("downloads.rule.preview", { count: matches.length })}</strong>
           {matches.map((match, index) => <div key={index}>{t(match.eligible ? "downloads.rule.eligible" : "downloads.rule.skipped")} · {match.title}</div>)}
         </div>}
-        <DestinationFields {...props} value={rule} onChange={patch} />
+        <DestinationFields {...props} value={rule} suggestions={folderNames(rule.query)} onChange={patch} />
         {error && <div className="ds-error-card" role="alert">{error}</div>}
       </fieldset>
     </Modal>

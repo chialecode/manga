@@ -98,11 +98,11 @@ export const zhCNMedia = {
 
   // work detail
   "detail.tabs": "详情分区",
-  "detail.matchAction": "匹配 Bangumi",
+  "detail.matchAction": "匹配资料",
   "detail.covers": "封面",
   "detail.coversNone": "还没有封面",
   "detail.coverSource.file": "文件内置",
-  "detail.coverSource.bangumi": "Bangumi",
+  "detail.coverSource.bangumi": "在线资料",
   "detail.coverSource.user": "自选图片",
   "detail.coverFromFile": "用图片文件作封面",
   "detail.coverLock": "锁定封面",
@@ -121,6 +121,7 @@ export const zhCNMedia = {
   "detail.fieldEmpty": "（空）",
   "detail.source.online": "资料来源 {provider} · 抓取于 {time}",
   "detail.source.onlineNoTime": "资料来源 {provider}",
+  "detail.source.cached": "已保存的资料",
   "detail.source.detached": "来自已取消关联的 {provider} 资料（保留）",
   "detail.source.file": "文件内置资料",
   "detail.source.filename": "来自文件名",

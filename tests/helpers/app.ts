@@ -29,7 +29,6 @@ export async function startApp(overrides: { sites?: SiteKind[]; useParseWorker?:
   const sites = new Set(overrides.sites);
   if (overrides.options?.bangumi) sites.add("bangumi");
   if (overrides.options?.danmaku) sites.add("dandanplay");
-  if (overrides.options?.network) sites.add("webpage");
   const app = new MangaProductApp({
     appVersion: "0.1.4",
     profileRoot,

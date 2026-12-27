@@ -1,3 +1,5 @@
+import { parseBangumiRef, REF_FAILURE_MESSAGES } from "./ref.ts";
+import { MangaError } from "@manga/contracts";
 import type { WorkMediaKind } from "@manga/contracts";
 import { BangumiClient, SUBJECT_TYPE, normalizeSubject, type BangumiCharacter, type BangumiPerson, type BangumiSubject, type NormalizedSubject } from "./bangumi.ts";
 import type { LocalFields } from "./local-file.ts";
@@ -47,7 +49,7 @@ export type SubjectDetail = {
   namespace: string;
   subjectType: number;
   fields: LocalFields;
-  rating: NormalizedSubject["rating"];
+  rating: { score: number; total: number; rank: number | null; scale: string } | null;
   images: NormalizedSubject["images"];
   sourceUrl: string;
   /** Other names the source lists for the entry. */
@@ -75,6 +77,7 @@ export interface OnlineProvider {
   image(url: string, signal?: AbortSignal): Promise<{ bytes: Buffer; mediaType: string }>;
   pageUrl(externalId: string): string;
   /** One entry by its number, without relations or episodes; used to confirm a pasted number or link. */
+  parseReference?(text: string): { externalId: string; form: string };
   lookup?(externalId: string, signal?: AbortSignal): Promise<SearchHit>;
   /** Characters (with voice actors) and staff of an entry. A source without them leaves this out. */
   credits?(externalId: string, signal?: AbortSignal): Promise<Credits>;
@@ -97,6 +100,11 @@ export class BangumiProvider implements OnlineProvider {
   get lifetime(): AbortSignal { return this.client.lifetime; }
   readonly id = BANGUMI_PROVIDER_ID;
   readonly displayName = "Bangumi 番组计划";
+  parseReference(text: string) {
+    const parsed = parseBangumiRef(text);
+    if (!parsed.ok) throw new MangaError("VALIDATION_ERROR", REF_FAILURE_MESSAGES[parsed.reason], { details: { reason: parsed.reason } });
+    return parsed;
+  }
   readonly namespace = BANGUMI_NAMESPACE;
 
   private readonly client: BangumiClient;

@@ -99,8 +99,8 @@ describe("the plugins a package carries", () => {
         if (site?.kind === "bangumi") site.paths.search = "/v1/old-search";
       }), ["network"]);
       await old.app.plugins.install(sitePackage("dandanplay"), ["network"], false);
-      await old.app.plugins.install(sitePackage("webpage"), ["network"]);
-      await old.app.plugins.uninstall("manga.site-webpage");
+      await old.app.plugins.install(sitePackage("trackers"), ["network"]);
+      await old.app.plugins.uninstall("manga.site-trackers");
     } finally {
       old.app.close();
     }
@@ -110,12 +110,12 @@ describe("the plugins a package carries", () => {
       expect(current.app.plugins.bundled()).toEqual(expect.arrayContaining([
         expect.objectContaining({ id: "manga.site-bangumi", installedVersion: "1.1.6" }),
         expect.objectContaining({ id: "manga.site-dandanplay", installedVersion: "1.1.6" }),
-        expect.objectContaining({ id: "manga.site-webpage", installed: false }),
+        expect.objectContaining({ id: "manga.site-trackers", installed: false }),
       ]));
       expect(current.app.plugins.site("bangumi")?.paths.search).toBe("/v0/search/subjects");
       expect(current.app.plugins.site("dandanplay")).toBeUndefined();
       expect(current.app.plugins.list().plugins.find((item) => item.id === "manga.site-dandanplay")?.enabled).toBe(false);
-      expect(current.app.plugins.site("webpage")).toBeUndefined();
+      expect(current.app.plugins.site("trackers")).toBeUndefined();
       const updatedLogs = current.app.log.query({ category: "plugins" }).entries;
       expect(updatedLogs.some((entry) => entry.summaryKey === "log.plugin.syncUpdated" && entry.summaryParams.pluginId === "manga.site-bangumi")).toBe(true);
       await current.app.plugins.rollback("manga.site-bangumi");

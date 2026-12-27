@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { DownloadDestination } from "@manga/contracts";
 import type { Translator } from "@manga/i18n";
 import { asArray, attempt } from "../../lib/api.ts";
@@ -21,14 +21,16 @@ export function initialDestination(props: DestinationProps, mediaKind?: string):
 }
 
 type Work = { id: string; title: string };
-type Space = { free: number | null; staging: number | null; reserve: number };
+type Space = { folders: string[]; free: number | null; staging: number | null; reserve: number };
 
 export function DestinationFields(props: DestinationProps & {
   value: DownloadDestination;
   onChange: (patch: Partial<DownloadDestination>) => void;
   bytes?: number;
+  suggestions?: string[];
 }) {
   const { t, paths, value, onChange } = props;
+  const foldersId = useId();
   const [kind, setKind] = useState("video");
   const [works, setWorks] = useState<Work[]>([]);
   const [space, setSpace] = useState<Space | null>(null);
@@ -45,6 +47,9 @@ export function DestinationFields(props: DestinationProps & {
     });
     return () => { live = false; };
   }, [value.pathId]);
+  const names = props.suggestions ?? [];
+  const folders = space?.folders ?? [];
+  const existing = folders.find(folder => names.some(name => folder.localeCompare(name, undefined, { sensitivity: "base" }) === 0));
   const short = space && props.bytes && Math.min(space.free ?? Infinity, space.staging ?? Infinity) < props.bytes + space.reserve;
   return (
     <div className="dl-destination">
@@ -57,9 +62,17 @@ export function DestinationFields(props: DestinationProps & {
             </select>
           </label>
           <label className="dl-field">{t("downloads.add.subdir")}
-            <input data-testid="downloads-add-subdir" maxLength={200} placeholder={t("downloads.add.subdirHint")}
+            <input list={foldersId} data-testid="downloads-add-subdir" maxLength={200} placeholder={t("downloads.add.subdirHint")}
               value={value.subdir} onChange={event => onChange({ subdir: event.target.value })} />
           </label>
+          <datalist id={foldersId}>
+            {folders.map(folder => <option key={folder} value={folder} />)}
+          </datalist>
+          {(names.length > 0 || value.subdir) && <div className="dl-folder-options">
+            {[...new Set([existing, ...names])].map(name => name && <button type="button" className="ds-chip-btn truncate" title={name}
+              key={name} onClick={() => onChange({ subdir: name })}>{name === existing ? t("downloads.add.existing") + " · " : ""}{name}</button>)}
+            {value.subdir && <button type="button" className="link-button" onClick={() => onChange({ subdir: "" })}>{t("downloads.add.clearFolder")}</button>}
+          </div>}
         </div>
       ) : (
         <div className="dl-setup-callout" data-testid="downloads-add-no-path">

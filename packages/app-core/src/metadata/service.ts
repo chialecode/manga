@@ -10,7 +10,6 @@ import type { MediaServices } from "../media/services.ts";
 import { writeFileAtomic } from "../shared/utils.ts";
 import type { CoverService } from "./covers.ts";
 import type { Credits, EpisodeItem, InfoboxItem, OnlineProvider, RelatedItem, SearchHit, SubjectDetail } from "./provider.ts";
-import { REF_FAILURE_MESSAGES, parseBangumiRef } from "./ref.ts";
 import { LOCAL_PROVIDER, type ResourceExtras } from "./extras.ts";
 import type { LocalFields } from "./local-file.ts";
 
@@ -326,7 +325,7 @@ export class MetadataService {
       { sql: "UPDATE work_links SET link_state = 'unlinked' WHERE work_id = ? AND provider_id = ? AND external_id <> ? AND link_state = 'linked'", params: [workId, provider.id, detail.externalId] },
       {
         sql: `INSERT INTO work_links(work_id, provider_id, external_id, snapshot_json, confirmed_at, namespace, subject_type, link_state, match_basis) VALUES (?,?,?,?,?,?,?,?,?)
-          ON CONFLICT(work_id, provider_id, external_id) DO UPDATE SET snapshot_json = excluded.snapshot_json, confirmed_at = excluded.confirmed_at, namespace = excluded.namespace, subject_type = excluded.subject_type, link_state = 'linked', match_basis = excluded.match_basis`,
+          ON CONFLICT(work_id, provider_id, external_id) DO UPDATE SET snapshot_json = excluded.snapshot_json, confirmed_at = excluded.confirmed_at, namespace = excluded.namespace, subject_type = excluded.subject_type, link_state = 'linked', match_basis = CASE WHEN work_links.match_basis = 'created_from_source' THEN work_links.match_basis ELSE excluded.match_basis END`,
         params: [workId, provider.id, detail.externalId, JSON.stringify({ title: detail.fields.title ?? null }), now, provider.namespace, detail.subjectType, "linked", matchBasis],
       },
       {
@@ -404,6 +403,32 @@ export class MetadataService {
       warnings.push("the cover or credits could not be updated");
     }
     return { cover, credits, warnings };
+  }
+
+  async createWork(envelope: CommandEnvelope, input: { providerId: string; externalId: string; kind: WorkMediaKind }, signal: AbortSignal) {
+    const provider = this.provider(input.providerId);
+    const bound = bindLifetime(provider, signal);
+    const detail = await this.detailFor(provider, input.externalId, bound);
+    bound?.throwIfAborted();
+    this.provider(provider.id);
+    const existing = this.linkedElsewhere(provider.id, detail.externalId);
+    if (existing) return { workId: existing, existing: true };
+    const title = [detail.fields.title, detail.fields.titleOriginal].find((value): value is string => typeof value === "string" && Boolean(value.trim()))?.trim();
+    if (!title) throw new MangaError("VALIDATION_ERROR", "来源缺少作品名称");
+    const workId = createId("work");
+    const now = new Date().toISOString();
+    const result = { workId, existing: false };
+    this.store.commit({
+      mutations: [
+        { sql: "INSERT INTO works(id,title,created_at,media_kind,updated_at) VALUES (?,?,?,?,?)", params: [workId, title, now, input.kind, now] },
+        ...this.writeSnapshotMutations(workId, provider, detail, now, "created_from_source"),
+      ],
+      events: [{ type: "work.linked", payload: { workId, providerId: provider.id, externalId: detail.externalId } }],
+      idempotencyKey: envelope.idempotencyKey, commandId: envelope.commandId, result,
+    });
+    await this.supplementSnapshot(workId, provider, detail, bound);
+    this.deps.notify("work.updated", { workId, reason: "linked" });
+    return result;
   }
 
   async link(envelope: CommandEnvelope, input: { workId: string; providerId: string; externalId: string; candidateId?: string; keepFields?: MetadataFieldKey[]; keepCover?: boolean }, signal?: AbortSignal): Promise<Record<string, unknown>> {
@@ -492,20 +517,19 @@ export class MetadataService {
    * Check a number or link the user pasted (A-51): take the entry number out, ask the source whether the entry exists, and say whether
    * it fits the work. Nothing is saved. Anything that is not a plain entry page is refused with the reason.
    */
-  async resolveRef(input: { ref: string; workId?: string; providerId?: string }, signal?: AbortSignal, sessionId?: string): Promise<Record<string, unknown>> {
-    const parsed = parseBangumiRef(input.ref);
-    if (!parsed.ok) throw new MangaError("VALIDATION_ERROR", REF_FAILURE_MESSAGES[parsed.reason], { details: { reason: parsed.reason } });
+  async resolveRef(input: { ref: string; kind?: WorkMediaKind; workId?: string; providerId?: string }, signal?: AbortSignal, sessionId?: string): Promise<Record<string, unknown>> {
     const work = input.workId ? this.store.sqlite.prepare("SELECT media_kind FROM works WHERE id = ?").get(input.workId) as { media_kind: WorkMediaKind } | undefined : undefined;
     if (input.workId && !work) throw new MangaError("NOT_FOUND", "work missing");
     const provider = this.onlineProvider(input.providerId);
     signal = bindLifetime(provider, signal);
+    const parsed = provider.parseReference?.(input.ref) ?? { externalId: input.ref.trim(), form: "id" };
     // A missing entry is the source's 404, shown as "no such entry" rather than as a failure of the source.
     const hit = provider.lookup ? await provider.lookup(parsed.externalId, signal) : toHit(provider, await provider.detail(parsed.externalId, signal));
     const image = await this.candidateImage(provider, hit.imageUrl, signal);
     const here = input.workId ? this.store.sqlite.prepare("SELECT 1 FROM work_links WHERE work_id = ? AND provider_id = ? AND external_id = ? AND link_state = 'linked'").get(input.workId, provider.id, hit.externalId) : undefined;
     return {
       ok: true, providerId: provider.id, externalId: hit.externalId, form: parsed.form, entry: publicHit(hit), image: this.imageHandle(image, sessionId),
-      kindMismatch: work ? kindMismatch(work.media_kind, hit) : null,
+      kindMismatch: kindMismatch(work?.media_kind ?? input.kind, hit),
       linkedElsewhere: this.linkedElsewhere(provider.id, hit.externalId, input.workId),
       alreadyLinked: Boolean(here),
     };
@@ -516,9 +540,10 @@ export class MetadataService {
    * what the source says; values the user typed or locked are marked as theirs, because link and refresh never replace them. The source's
    * answer is kept briefly so applying it does not ask again.
    */
-  async preview(input: { workId: string; providerId?: string; externalId?: string }, signal?: AbortSignal, sessionId?: string): Promise<Record<string, unknown>> {
-    const work = this.store.sqlite.prepare("SELECT id, media_kind, cover_id, cover_state, projection_json FROM works WHERE id = ?").get(input.workId) as { id: string; media_kind: WorkMediaKind; cover_id: string | null; cover_state: string; projection_json: string } | undefined;
+  async preview(input: { workId?: string; kind?: WorkMediaKind; providerId?: string; externalId?: string }, signal?: AbortSignal, sessionId?: string): Promise<Record<string, unknown>> {
+    const work = input.workId ? this.store.sqlite.prepare("SELECT id, media_kind, cover_id, cover_state, projection_json FROM works WHERE id = ?").get(input.workId) as { id: string; media_kind: WorkMediaKind; cover_id: string | null; cover_state: string; projection_json: string } | undefined : { media_kind: null, cover_id: null, cover_state: "auto", projection_json: "{}" };
     if (!work) throw new MangaError("NOT_FOUND", "work missing");
+    if (!input.workId && !input.externalId) throw new MangaError("VALIDATION_ERROR", "请选择作品条目");
     let provider: OnlineProvider;
     let externalId = input.externalId;
     if (externalId) provider = this.onlineProvider(input.providerId);
@@ -528,7 +553,7 @@ export class MetadataService {
       provider = this.provider(link.provider_id);
       externalId = link.external_id;
     }
-    const linked = this.store.sqlite.prepare("SELECT external_id FROM work_links WHERE work_id = ? AND provider_id = ? AND link_state = 'linked'").get(input.workId, provider.id) as { external_id: string } | undefined;
+    const linked = this.store.sqlite.prepare("SELECT external_id FROM work_links WHERE work_id = ? AND provider_id = ? AND link_state = 'linked'").get(input.workId ?? "", provider.id) as { external_id: string } | undefined;
     signal = bindLifetime(provider, signal);
     const detail = await provider.detail(externalId, signal);
     signal?.throwIfAborted();
@@ -560,7 +585,7 @@ export class MetadataService {
       workId: input.workId, mode: linked?.external_id === detail.externalId ? "refresh" : "link", providerId: provider.id, externalId: detail.externalId,
       namespace: provider.namespace, sourceUrl: detail.sourceUrl, fetchedAt: new Date().toISOString(),
       entry: { title: detail.fields.title ?? null, titleOriginal: detail.fields.titleOriginal ?? null, subjectType: detail.subjectType, episodes: detail.episodes.length, related: detail.related.length },
-      kindMismatch: kindMismatch(work.media_kind, detail),
+      kindMismatch: kindMismatch(work.media_kind ?? input.kind, detail),
       linkedElsewhere: this.linkedElsewhere(provider.id, detail.externalId, input.workId),
       alreadyLinked: linked?.external_id === detail.externalId,
       replacesLink: linked && linked.external_id !== detail.externalId ? linked.external_id : null,
@@ -785,7 +810,8 @@ const isOwned = (field: ProjectedField | undefined): boolean => field?.policy ==
 const sameValue = (a: MetadataFieldValue, b: MetadataFieldValue): boolean => (Array.isArray(a) || Array.isArray(b) ? JSON.stringify(a) === JSON.stringify(b) : typeof a === "string" && typeof b === "string" ? a.trim() === b.trim() : a === b);
 
 /** The entry does not look like the kind of work it is being attached to: shown as a notice, and the user may go on. */
-function kindMismatch(expected: WorkMediaKind, entry: { subjectType: number; kindGuess?: WorkMediaKind | null }): { expected: WorkMediaKind; actual: WorkMediaKind | null; subjectType: number } | null {
+function kindMismatch(expected: WorkMediaKind | undefined, entry: { subjectType: number; kindGuess?: WorkMediaKind | null }): { expected: WorkMediaKind; actual: WorkMediaKind | null; subjectType: number } | null {
+  if (!expected) return null;
   const guess = entry.kindGuess ?? null;
   const fits = guess ? guess === expected : entry.subjectType === 2 ? expected === "video" : entry.subjectType === 1 ? expected !== "video" : false;
   return fits ? null : { expected, actual: guess, subjectType: entry.subjectType };

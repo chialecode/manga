@@ -312,12 +312,13 @@ export async function danmakuCredentials(app: MediaHost): Promise<DandanCredenti
   return (await customDanmakuCredentials(app)) ?? (builtin?.appId && builtin.secret ? builtin : null);
 }
 
-export async function danmakuCredentialSource(app: MediaHost): Promise<CredentialSource> {
+export async function danmakuCredentialSource(app: MediaHost & Pick<MangaProductApp, "plugins" | "featureEnabled">): Promise<CredentialSource> {
+  if (!app.featureEnabled("plugins") || !app.plugins.site("dandanplay")) return "none";
   if (await customDanmakuCredentials(app)) return "custom";
   return app.builtinDanmakuCredentials?.appId && app.builtinDanmakuCredentials.secret ? "built-in" : "none";
 }
 
-export function danmakuModule(app: MediaHost): MangaModule {
+export function danmakuModule(app: MediaHost & Pick<MangaProductApp, "plugins" | "featureEnabled">): MangaModule {
   const moduleId = DANMAKU_MODULE;
   const owner = (envelope: CommandEnvelope): ScopeGrant => {
     const grant = app.grantOf(envelope);
@@ -393,7 +394,7 @@ export function danmakuModule(app: MediaHost): MangaModule {
       });
       reg("danmaku.getSettings", async (envelope) => {
         owner(envelope);
-        return { settings: app.danmaku.settings(), credentials: await danmakuCredentialSource(app) };
+        return { online: app.featureEnabled("plugins") && Boolean(app.plugins.site("dandanplay")), settings: app.danmaku.settings(), credentials: await danmakuCredentialSource(app) };
       });
       reg("danmaku.setSettings", async (envelope) => {
         owner(envelope);
@@ -556,7 +557,9 @@ export function metadataModule(app: MediaHost): MangaModule {
           const handle = input.credentialHandle;
           credentialRef = await saveCredential(app, () => takeSecret(app, handle));
         } else if (input.clearCredential) credentialRef = null;
-        return app.metadata.setProviderState({ providerId: input.providerId, enabled: input.enabled, credentialRef });
+        const saved = app.metadata.setProviderState({ providerId: input.providerId, enabled: input.enabled, credentialRef });
+        app.notify("metadata.sourcesChanged", { providerId: input.providerId });
+        return saved;
       });
       app.runtime.registerCommand(moduleId, "metadata.search", async (envelope, signal) => {
         const grant = app.grantOf(envelope);
@@ -569,6 +572,12 @@ export function metadataModule(app: MediaHost): MangaModule {
       app.runtime.registerCommand(moduleId, "metadata.candidates", (envelope) => {
         const grant = owner(envelope);
         return app.metadata.candidates((envelope.input as { workId: string }).workId, grant.sessionId);
+      });
+      app.runtime.registerCommand(moduleId, "metadata.createWork", async (envelope, signal) => {
+        owner(envelope);
+        app.assertWritable();
+        const input = envelope.input as Parameters<MetadataService["createWork"]>[1];
+        return live(await app.metadata.createWork(envelope, input, signal), "creating the work");
       });
       app.runtime.registerCommand(moduleId, "metadata.link", async (envelope, signal) => {
         owner(envelope);

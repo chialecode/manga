@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ChevronUp, MessageSquareText, RefreshCw, X } from "lucide-react";
+import { Settings2, MessageSquareText, RefreshCw, X } from "lucide-react";
 import type { Translator } from "@manga/i18n";
 import type { DanmakuCandidate, DanmakuSettings } from "@manga/contracts/danmaku";
 import { Popup } from "../components/popup.tsx";
@@ -94,7 +94,7 @@ function Chooser(props: { t: T; view: DanmakuView }) {
   );
 }
 
-function MatchInfo(props: { t: T; view: DanmakuView; shown: number }) {
+function MatchInfo(props: { t: T; view: DanmakuView; online: boolean; shown: number }) {
   const { t, view } = props;
   const match = view.match;
   if (!match) return null;
@@ -102,16 +102,16 @@ function MatchInfo(props: { t: T; view: DanmakuView; shown: number }) {
     <div className="danmaku-match" data-testid="danmaku-match-info">
       <p data-testid="danmaku-match">{t("danmaku.match.line", { anime: match.animeTitle, episode: match.episodeTitle })}</p>
       <p className="detail-muted">{t(`danmaku.method.${match.method}` as never)}{match.confirmed ? "" : ` · ${t("danmaku.match.unconfirmed")}`}</p>
-      <div className="danmaku-actions">
+      {props.online && <div className="danmaku-actions">
         {match.confirmed ? null : <button type="button" className="secondary-button" data-testid="danmaku-confirm" onClick={view.actions.confirm}>{t("danmaku.match.confirm")}</button>}
         <button type="button" className="secondary-button" data-testid="danmaku-rematch" onClick={view.actions.rematch}>{t("danmaku.match.change")}</button>
-      </div>
+      </div>}
       <p data-testid="danmaku-count">{props.shown === view.items.length ? t("danmaku.ready", { count: view.items.length }) : t("danmaku.readyShown", { shown: props.shown, count: view.items.length })}</p>
       {view.items.length === 0 ? <p className="detail-muted">{t("danmaku.empty")}</p> : null}
       <p className="detail-muted" data-testid="danmaku-fetched">{view.fromCache ? t("danmaku.fromCache", { time: clockOf(view.expiresAt) }) : t("danmaku.fetchedAt", { time: clockOf(view.fetchedAt) })}</p>
-      <div className="danmaku-actions">
+      {props.online && <div className="danmaku-actions">
         <button type="button" className="secondary-button" data-testid="danmaku-refresh" title={t("danmaku.refreshHint")} disabled={view.busy} onClick={view.actions.refresh}><RefreshCw size={14} />{t("danmaku.refresh")}</button>
-      </div>
+      </div>}
       <fieldset className="danmaku-offset">
         <legend>{t("danmaku.offset.title")}</legend>
         <div className="danmaku-actions">
@@ -131,7 +131,7 @@ function MatchInfo(props: { t: T; view: DanmakuView; shown: number }) {
 }
 
 /** What the panel says for each stage of finding and fetching the comments of an episode. */
-function PanelBody(props: { t: T; view: DanmakuView; settings: DanmakuSettings; shown: number; onOpenSettings?: () => void }) {
+function PanelBody(props: { t: T; view: DanmakuView; online: boolean; shown: number }) {
   const { t, view } = props;
   switch (view.phase) {
     case "off":
@@ -139,12 +139,7 @@ function PanelBody(props: { t: T; view: DanmakuView; settings: DanmakuSettings; 
     case "loading":
       return <p role="status" data-testid="danmaku-state" data-phase="loading">{t("danmaku.loading")}</p>;
     case "no_credentials":
-      return (
-        <div data-testid="danmaku-state" data-phase="no_credentials">
-          <p role="alert">{t("danmaku.noCredentials")}</p>
-          {props.onOpenSettings ? <button type="button" className="secondary-button" data-testid="danmaku-open-settings" onClick={props.onOpenSettings}>{t("danmaku.openSettings")}</button> : null}
-        </div>
-      );
+      return <p data-testid="danmaku-state" data-phase="no_credentials">{t("danmaku.noCredentials")}</p>;
     case "consent":
       return (
         <div data-testid="danmaku-state" data-phase="consent">
@@ -176,7 +171,7 @@ function PanelBody(props: { t: T; view: DanmakuView; settings: DanmakuSettings; 
     case "ready":
       return (
         <div data-testid="danmaku-state" data-phase="ready">
-          <MatchInfo t={t} view={view} shown={props.shown} />
+          <MatchInfo online={props.online} t={t} view={view} shown={props.shown} />
           {view.consent === "allowed" && !view.linked ? <p className="detail-muted">{t("danmaku.consent.allowed")}</p> : null}
         </div>
       );
@@ -191,6 +186,7 @@ export function DanmakuControl(props: {
   t: T;
   view: DanmakuView;
   settings: DanmakuSettings;
+  online: boolean;
   shown: number;
   open: boolean;
   /** Whether the hosting player tab is visible; background tabs must not auto-open top-layer popups. */
@@ -215,7 +211,7 @@ export function DanmakuControl(props: {
   return (
     <span ref={wrap} className="danmaku-control" data-testid="danmaku-control">
       <button type="button" className="icon-button" data-testid="video-danmaku" aria-pressed={settings.enabled} aria-label={label} title={`${label}`} onClick={props.onToggle}><MessageSquareText size={18} /></button>
-      <button ref={caret} type="button" className="icon-button danmaku-caret" data-testid="video-danmaku-panel" aria-expanded={props.open} aria-haspopup="dialog" aria-label={t("danmaku.panelButton")} title={t("danmaku.panelButton")} onClick={() => props.onOpen(!props.open)}><ChevronUp size={14} /></button>
+      <button ref={caret} type="button" className="icon-button" data-testid="video-danmaku-panel" aria-expanded={props.open} aria-haspopup="dialog" aria-label={t("danmaku.panelButton")} title={t("danmaku.panelButton")} onClick={() => props.onOpen(!props.open)}><Settings2 size={18} /></button>
       {props.open ? (
         <Popup
           anchor={caret}
@@ -232,10 +228,11 @@ export function DanmakuControl(props: {
             <strong>{t("danmaku.panelTitle")}</strong>
             <button type="button" className="icon-button" data-testid="danmaku-close" aria-label={t("danmaku.close")} title={t("danmaku.close")} onClick={() => props.onOpen(false)}><X size={14} /></button>
           </div>
-          <p className="detail-muted" data-testid="danmaku-attribution">{t("danmaku.attribution")}</p>
-          <PanelBody t={t} view={view} settings={settings} shown={props.shown} onOpenSettings={props.onOpenSettings} />
-          {view.warning ? <p className="danmaku-warning" role="status" data-testid="danmaku-warning">{view.stale ? t("danmaku.stale", { reason: problemText(t, view.warning) }) : problemText(t, view.warning)}</p> : null}
-          {props.onOpenSettings && view.phase !== "no_credentials" ? <button type="button" className="link-button" data-testid="danmaku-open-settings" onClick={props.onOpenSettings}>{t("danmaku.openSettings")}</button> : null}
+          {props.online || view.phase === "ready" ? (
+            <PanelBody online={props.online} t={t} view={view} shown={props.shown} />
+          ) : <p data-testid="danmaku-state">{t("danmaku.empty")}</p>}
+          {props.online && view.warning ? <p className="danmaku-warning" role="status" data-testid="danmaku-warning">{view.stale ? t("danmaku.stale", { reason: problemText(t, view.warning) }) : problemText(t, view.warning)}</p> : null}
+          {props.onOpenSettings && <button type="button" className="secondary-button" data-testid="danmaku-open-settings" onClick={() => { props.onOpen(false); props.onOpenSettings?.(); }}>{t("danmaku.openSettings")}</button>}
         </Popup>
       ) : null}
     </span>

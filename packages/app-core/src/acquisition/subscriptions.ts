@@ -50,14 +50,16 @@ export class DownloadSubscriptions {
   private readonly sources: AcquisitionSourceRegistry;
   private readonly changed: () => void;
   private readonly assertWritable: () => void;
+  private readonly onFailure: (id: string, stage: string, code: string) => void;
 
   constructor(store: DrizzleStore, downloads: AcquisitionService, sources: AcquisitionSourceRegistry,
-    changed: () => void, assertWritable: () => void) {
+    changed: () => void, assertWritable: () => void, onFailure: DownloadSubscriptions["onFailure"]) {
     this.store = store;
     this.downloads = downloads;
     this.sources = sources;
     this.changed = changed;
     this.assertWritable = assertWritable;
+    this.onFailure = onFailure;
     try {
       for (const record of recordSchema.array().parse(JSON.parse(store.getMeta(META) ?? "[]"))) this.records.set(record.id, record);
     } catch {
@@ -185,7 +187,9 @@ export class DownloadSubscriptions {
     const started = Date.now();
     record.error = null;
     void this.scan(record, controller.signal).catch(error => {
-      if (!controller.signal.aborted) record.error = error instanceof MangaError ? error.message : "检查失败，请稍后重试";
+      if (controller.signal.aborted) return;
+      this.onFailure(id, "search", error instanceof MangaError ? error.code : "SEARCH_FAILED");
+      record.error = error instanceof MangaError ? error.message : "检查失败，请稍后重试";
     }).finally(() => {
       if (this.running.get(id) !== controller) return;
       this.running.delete(id);
@@ -240,6 +244,7 @@ export class DownloadSubscriptions {
           } else {
             event.outcome = error instanceof MangaError ? error.message : "获取文件失败";
             record.error = event.outcome;
+            this.onFailure(record.id, "download", error instanceof MangaError ? error.code : "DOWNLOAD_FAILED");
           }
         } finally {
           this.downloads.discard(id);

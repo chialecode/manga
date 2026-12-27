@@ -27,7 +27,7 @@ export type LogEntry = {
   requestId: string | null;
 };
 
-type Found = { entries: LogEntry[]; nextBefore: number | null; total: number; categories: string[]; retention?: { days: number; rows: number } };
+type Found = { installedAt?: string; entries: LogEntry[]; nextBefore: number | null; total: number; categories: string[]; retention?: { days: number; rows: number } };
 const PAGE = 50;
 
 const pad2 = (value: number) => String(value).padStart(2, "0");
@@ -91,6 +91,7 @@ export function LogsPage(props: {
   const [actor, setActor] = useState("");
   const [outcome, setOutcome] = useState("");
   const search = useDebouncedSearch("", 250);
+  const [installed, setInstalled] = useState<string>();
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [entries, setEntries] = useState<LogEntry[]>([]);
@@ -102,6 +103,7 @@ export function LogsPage(props: {
   const [loadingMore, setLoadingMore] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Set<number>>(() => new Set());
   const [copiedId, setCopiedId] = useState<number | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [exportedFlash, setExportedFlash] = useState(false);
   const [traceRun, setTraceRun] = useState<string | null>(null);
   const guard = useAsyncGuard();
@@ -110,7 +112,7 @@ export function LogsPage(props: {
   onErrorRef.current = props.onError;
 
   const input = useCallback((before?: number) => {
-    const fromIso = from ? dayBounds(from).from : undefined;
+    const fromIso = from === installed ? installed : from ? dayBounds(from).from : undefined;
     const toIso = to ? dayBounds(to).to : undefined;
     return {
       ...(category ? { category } : {}),
@@ -122,7 +124,7 @@ export function LogsPage(props: {
       limit: PAGE,
       ...(before ? { before } : {}),
     };
-  }, [category, actor, outcome, search.query, from, to]);
+  }, [category, actor, outcome, search.query, from, to, installed]);
 
   const load = useCallback(async () => {
     const request = guard.next();
@@ -136,6 +138,7 @@ export function LogsPage(props: {
     setNext(result.value.nextBefore ?? null);
     setTotal(Number(result.value.total ?? 0));
     setCategories(asArray<string>(result.value.categories));
+    setInstalled(result.value.installedAt);
     setRetention(result.value.retention);
     setStatus("ready");
   }, [input, guard]);
@@ -199,6 +202,7 @@ export function LogsPage(props: {
       category: entry.category,
       action: entry.action,
       summary: logSummary(t, entry),
+      diagnostics: entry.summaryParams,
       objectKind: entry.objectKind,
       objectId: entry.objectId,
       objectLabel: entry.objectLabel,
@@ -216,18 +220,32 @@ export function LogsPage(props: {
     } catch { /* ignore clipboard refusal */ }
   };
 
-  const exportJson = () => {
-    const payload = {
-      exportedAt: new Date().toISOString(),
-      filters: { category: category || null, actorKind: actor || null, outcome: outcome || null, q: search.query || null, from: from || null, to: to || null },
-      total,
-      shown: entries.length,
-      entries,
-    };
-    triggerJsonDownload(`manga-logs-${localDateString(0)}.json`, payload);
-    props.onNotice?.(t("logs.exported"));
-    setExportedFlash(true);
-    window.setTimeout(() => setExportedFlash(false), 1600);
+  const exportJson = async () => {
+    setExporting(true);
+    try {
+      const rows = [...entries];
+      let before = next;
+      while (before !== null) {
+        const page = await attempt<Found>("log.query", { ...input(before), limit: 200 });
+        if (!guard.isAlive()) return;
+        if (!page.ok) { onErrorRef.current(page.error.message); return; }
+        rows.push(...page.value.entries);
+        before = page.value.nextBefore;
+      }
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        filters: { category: category || null, actorKind: actor || null, outcome: outcome || null, q: search.query || null, from: from || null, to: to || null },
+        total,
+        shown: rows.length,
+        entries: rows,
+      };
+      if (!triggerJsonDownload(`manga-logs-${localDateString(0)}.json`, payload)) return;
+      props.onNotice?.(t("logs.exported"));
+      setExportedFlash(true);
+      window.setTimeout(() => setExportedFlash(false), 1600);
+    } finally {
+      if (guard.isAlive()) setExporting(false);
+    }
   };
 
   return (
@@ -254,6 +272,10 @@ export function LogsPage(props: {
             >
               {t("logs.quick7d")}
             </button>
+            {installed && <button type="button" className="settings-pill" aria-pressed={from === installed} onClick={() => {
+              setFrom(from === installed ? "" : installed);
+              setTo("");
+            }}>{t("logs.install")}</button>}
           </div>
           <div className="settings-toolbar-actions">
             <button type="button" className="ghost-button btn-sm" data-testid="logs-refresh" disabled={status === "loading"} onClick={() => void load()}>
@@ -266,9 +288,9 @@ export function LogsPage(props: {
                 <span>{t("logs.reset")}</span>
               </button>
             ) : null}
-            <button type="button" className="secondary-button btn-sm" data-testid="logs-export-json" disabled={entries.length === 0} onClick={exportJson}>
+            <button type="button" className="secondary-button btn-sm" data-testid="logs-export-json" disabled={status !== "ready" || exporting || entries.length === 0} onClick={exportJson}>
               {exportedFlash ? <Check size={13} aria-hidden="true" /> : <Download size={13} aria-hidden="true" />}
-              <span>{t("logs.exportJson")}</span>
+              <span>{t(exporting ? "status.loading" : "logs.exportJson")}</span>
             </button>
           </div>
         </div>
@@ -289,8 +311,8 @@ export function LogsPage(props: {
             <option value="ok">{t("logs.outcomeOk")}</option>
             <option value="error">{t("logs.outcomeError")}</option>
           </select>
-          <label className="records-date"><span>{t("logs.from")}</span><input type="date" data-testid="logs-from" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} /></label>
-          <label className="records-date"><span>{t("logs.to")}</span><input type="date" data-testid="logs-to" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} /></label>
+          <label className="records-date"><span>{t("logs.from")}</span><input type="date" data-testid="logs-from" value={from === installed ? "" : from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} /></label>
+          <label className="records-date"><span>{t("logs.to")}</span><input type="date" data-testid="logs-to" value={to} min={from === installed ? undefined : from || undefined} onChange={(event) => setTo(event.target.value)} /></label>
         </div>
       </div>
 
@@ -352,6 +374,10 @@ export function LogsPage(props: {
                         <dd>{entry.requestId}</dd>
                       </div>
                     ) : null}
+                    {entry.errorCode && Object.keys(entry.summaryParams).length > 0 && <>
+                      <dt>{t("logs.diagnostics")}</dt>
+                      <dd>{Object.entries(entry.summaryParams).map(([key, value]) => key + "=" + value).join(" · ")}</dd>
+                    </>}
                     {entry.errorCode ? (
                       <div className="logs-detail-item">
                         <dt>{t("logs.detail.errorCode")}</dt>

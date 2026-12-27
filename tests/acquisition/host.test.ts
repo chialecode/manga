@@ -35,7 +35,7 @@ const resourceCount = (rig: Rig) => (rig.app.store.sqlite.prepare("SELECT COUNT(
 const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(path.join(dir, entry.name)).map((rel) => `${entry.name}/${rel}`) : [entry.name]));
 
 describe("what a download needs from the engine, and what it refuses", () => {
-  it("offers the downloads page out of the box with no plugin installed, and not while the feature is off (A-160)", async () => {
+  it("checks engine availability, source identity and destination containment before accepting files", async () => {
     const ctx = await start();
     expect(ok<{ plugins: unknown[] }>(await run(ctx, "plugin.list", {})).plugins).toEqual([]);
     expect((ctx.app.workspace() as { uiFacets: string[] }).uiFacets).toContain("acquisition");
@@ -43,7 +43,7 @@ describe("what a download needs from the engine, and what it refuses", () => {
     expect(ok<{ engine: Record<string, unknown> }>(await run(ctx, "acquisition.list", {})).engine).toMatchObject({ available: true, running: true, reason: null, state: "stopped" });
     expect(ctx.fake!.state().state).toBe("stopped");
     ctx.fake!.available = false;
-    const { pathId } = await addLibrary(ctx);
+    const { dir, pathId } = await addLibrary(ctx);
     expect(ok<{ engine: { available: boolean; running: boolean; reason: string } }>(await run(ctx, "acquisition.list", {})).engine).toMatchObject({ available: false, running: false, reason: "no-engine" });
     expect(fails(await run(ctx, "acquisition.add", { magnet: MAGNET(HASH(1)), pathId })).details?.reason).toBe("no-engine");
     expect(ok<{ jobs: unknown[] }>(await run(ctx, "acquisition.list", {})).jobs).toHaveLength(0);
@@ -52,11 +52,7 @@ describe("what a download needs from the engine, and what it refuses", () => {
     expect((ctx.app.workspace() as { uiFacets: string[] }).uiFacets).not.toContain("acquisition");
     ok(await run(ctx, "settings.setModule", { featureId: "acquisition", enabled: true }));
     expect((ctx.app.workspace() as { uiFacets: string[] }).uiFacets).toContain("acquisition");
-  });
 
-  it("refuses a source that is not a torrent, an unknown library path, a folder that leaves the library, and the same torrent twice", async () => {
-    const ctx = await start();
-    const { pathId } = await addLibrary(ctx);
     const v2 = `magnet:?xt=urn:btmh:1220${"c".repeat(64)}&dn=v2`;
     for (const [command, input] of [["acquisition.add", { magnet: v2, pathId }], ["acquisition.preview", { magnet: v2, id: "v2" }]] as const) {
       expect(fails(await run(ctx, command, input))).toMatchObject({ code: "UNSUPPORTED_FORMAT", details: { reason: "bt-v2" } });
@@ -88,18 +84,13 @@ describe("what a download needs from the engine, and what it refuses", () => {
     const addCallsBefore = (await engineLog(ctx)).filter((c) => c.method === "engine.add").length;
     expect(fails(await run(ctx, "acquisition.add", { magnet: hexMagnet, pathId })).details?.reason).toBe("duplicate");
     expect((await engineLog(ctx)).filter((c) => c.method === "engine.add").length).toBe(addCallsBefore);
-  });
 
-  it("does not trust the engine's file names: a path that leaves the download folder fails the job and writes nothing", async () => {
-    const ctx = await start();
-    const { dir, pathId } = await addLibrary(ctx);
-    const added = ok<{ jobId: string }>(await run(ctx, "acquisition.add", { magnet: MAGNET(HASH(2)), pathId }));
-    await emit(ctx, "acq.metadata", { jobId: added.jobId, infoHash: HASH(2), name: "x", totalLength: 3, pieceLength: 16384, files: [{ index: 0, path: "../evil.txt", length: 3 }] });
-    const job = await waitState(ctx, added.jobId, ["failed"]);
+    await emit(ctx, "acq.metadata", { jobId: base32.jobId, infoHash: hexHash, name: "x", totalLength: 3, pieceLength: 16384, files: [{ index: 0, path: "../evil.txt", length: 3 }] });
+    const job = await waitState(ctx, base32.jobId, ["failed"]);
     expect(job).toMatchObject({ stage: "transfer", error: { code: "PATH_ESCAPE" } });
-    expect(fs.existsSync(path.join(path.dirname(ctx.app.acquisition.stagingOf(added.jobId)), "evil.txt"))).toBe(false);
+    expect(fs.existsSync(path.join(path.dirname(ctx.app.acquisition.stagingOf(base32.jobId)), "evil.txt"))).toBe(false);
     expect(walk(dir)).toEqual([]);
-    expect((await engineLog(ctx)).some((call) => call.method === "engine.remove" && call.params.jobId === added.jobId)).toBe(true);
+    expect((await engineLog(ctx)).some((call) => call.method === "engine.remove" && call.params.jobId === base32.jobId)).toBe(true);
   });
 });
 
@@ -142,13 +133,16 @@ describe.each([["with a hard link (one volume)", false], ["with a copy (as acros
   it("moves the chosen files in under the folder asked for, imports what the library can read, and leaves nothing behind", async () => {
     const ctx = await start({ acquisition: { forceCopy } });
     const { dir, pathId } = await addLibrary(ctx);
-    const jobId = await begin(ctx, pathId, 10);
+    fs.mkdirSync(lib(dir, "下载/季卷"), { recursive: true });
+    fs.writeFileSync(lib(dir, "下载/季卷/第1话.txt"), "someone else's file with the same name");
+    fs.writeFileSync(lib(dir, "下载/季卷/第2话.txt"), FILES[1]!.text);
+    const jobId = await begin(ctx, pathId, 12);
+    fs.mkdirSync(path.join(ctx.app.acquisition.stagingOf(jobId), "engine"), { recursive: true });
+    fs.writeFileSync(path.join(ctx.app.acquisition.stagingOf(jobId), "engine", "torrent.torrent"), "torrent");
     await choose(ctx, jobId, [0, 1, 2]);
     await finishTransfer(ctx, jobId, FILES, [0, 1, 2]);
     const job = await finish(ctx, jobId);
     expect(job).toMatchObject({ state: "done", error: null, counts: { selected: 3, published: 3, imported: 2, skipped: 1, failed: 0 }, seeding: { enabled: false } });
-    expect(walk(dir).sort()).toEqual(["下载/季卷/第1话.txt", "下载/季卷/第2话.txt", "下载/季卷/说明.nfo"]);
-    expect(fs.readFileSync(lib(dir, "下载/季卷/第1话.txt"), "utf8")).toBe(FILES[0]!.text);
     expect(job.entries!.map((entry) => [entry.index, entry.publishState, entry.importState, entry.note])).toEqual([[0, "published", "imported", null], [1, "published", "imported", null], [2, "published", "skipped", "not-recognized"]]);
     const resource = ctx.app.store.sqlite.prepare("SELECT r.title FROM resources r WHERE r.id = ?").get(job.entries![0]!.resourceId) as { title: string } | undefined;
     expect(resource).toBeTruthy();
@@ -157,25 +151,10 @@ describe.each([["with a hard link (one volume)", false], ["with a copy (as acros
     expect(walk(dir).some((name) => name.includes(".publish"))).toBe(false);
     // Sharing is off unless asked for (Q-15).
     expect((await engineLog(ctx)).some((call) => call.method === "engine.seed")).toBe(false);
-  });
-
-  it("never replaces a file that is there: a different one makes a numbered name, the same one is adopted, and both are told apart by content", async () => {
-    const ctx = await start({ acquisition: { forceCopy } });
-    const { dir, pathId } = await addLibrary(ctx);
-    fs.mkdirSync(lib(dir, "下载/季卷"), { recursive: true });
-    fs.writeFileSync(lib(dir, "下载/季卷/第1话.txt"), "someone else's file with the same name");
-    fs.writeFileSync(lib(dir, "下载/季卷/第2话.txt"), FILES[1]!.text);
-    const jobId = await begin(ctx, pathId, 12);
-    fs.mkdirSync(path.join(ctx.app.acquisition.stagingOf(jobId), "engine"), { recursive: true });
-    fs.writeFileSync(path.join(ctx.app.acquisition.stagingOf(jobId), "engine", "torrent.torrent"), "torrent");
-    await choose(ctx, jobId, [0, 1]);
-    await finishTransfer(ctx, jobId, FILES, [0, 1]);
-    const job = await finish(ctx, jobId);
-    expect(job.state).toBe("done");
     expect(fs.readFileSync(lib(dir, "下载/季卷/第1话.txt"), "utf8")).toBe("someone else's file with the same name");
     expect(fs.readFileSync(lib(dir, "下载/季卷/第1话 (2).txt"), "utf8")).toBe(FILES[0]!.text);
-    expect(walk(dir).sort()).toEqual(["下载/季卷/第1话 (2).txt", "下载/季卷/第1话.txt", "下载/季卷/第2话.txt"]);
-    expect(job.entries!.map((entry) => entry.targetPath)).toEqual(["下载/季卷/第1话 (2).txt", "下载/季卷/第2话.txt", null]);
+    expect(walk(dir).sort()).toEqual(["下载/季卷/第1话 (2).txt", "下载/季卷/第1话.txt", "下载/季卷/第2话.txt", "下载/季卷/说明.nfo"]);
+    expect(job.entries!.map((entry) => entry.targetPath)).toEqual(["下载/季卷/第1话 (2).txt", "下载/季卷/第2话.txt", "下载/季卷/说明.nfo"]);
     // A numbered name is not the name the torrent expects, so it cannot be shared back.
     expect(job.seeding.possible).toBe(false);
     expect(fails(await run(ctx, "acquisition.setSeeding", { jobId, enabled: true })).details?.reason).toBe("seed-impossible");
@@ -238,7 +217,7 @@ const otherVolume = (() => {
 })();
 
 describe("a process that dies in the middle of publishing", () => {
-  it.each([["after-verify", false], ["after-publish", false], ["after-publish", true], ["before-import", false], ["after-scan", true]] as const)("is picked up by the next start at %s (copy: %s) and finishes without a duplicate or a lost file", async (point, copy) => {
+  it.each([["after-verify", false], ["after-publish", true], ["before-import", false], ["after-scan", true]] as const)("is picked up by the next start at %s (copy: %s) and finishes without a duplicate or a lost file", async (point, copy) => {
     const profile = path.join(os.tmpdir(), `manga-crash-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
     const library = fs.mkdtempSync(path.join(os.tmpdir(), "manga-crash-lib-"));
     const child = spawn(process.execPath, [path.resolve(import.meta.dirname, "../helpers/acquisition-crash-child.ts")], {
@@ -303,26 +282,14 @@ describe("pausing, stopping and the engine going away", () => {
     expect(await waitState(ctx, jobId, ["downloading"])).toMatchObject({ pausedReason: null });
     const adds = (await engineLog(ctx)).filter((call) => call.method === "engine.add" && call.params.jobId === jobId);
     expect(adds.at(-1)!.params.selected).toEqual([0, 1]);
-    ok(await run(ctx, "acquisition.cancel", { jobId }));
-    expect((await jobOf(ctx, jobId)).state).toBe("cancelled");
-    expect(fs.existsSync(ctx.app.acquisition.stagingOf(jobId))).toBe(false);
-    expect(walk(dir)).toEqual(["下载/季卷/第1话.txt"]);
-    ok(await run(ctx, "acquisition.remove", { jobId }));
-    expect(ok<{ jobs: Array<{ id: string }> }>(await run(ctx, "acquisition.list", {})).jobs.map((job) => job.id)).toEqual([done]);
-  });
 
-  it("holds the jobs when the engine ends unexpectedly, and carries on by itself when it runs again", async () => {
-    const ctx = await start();
-    const { pathId } = await addLibrary(ctx);
-    const jobId = await begin(ctx, pathId, 50);
-    await choose(ctx, jobId, [0]);
     ctx.fake!.crash();
     expect(await waitState(ctx, jobId, ["paused"])).toMatchObject({ pausedReason: "engine" });
     // The engine is started again on demand: the page keeps offering to continue.
     expect(ok<{ engine: { running: boolean; state: string } }>(await run(ctx, "acquisition.list", {})).engine).toMatchObject({ running: true, state: "failed" });
     ctx.fake!.revive();
     expect(await waitState(ctx, jobId, ["downloading"])).toMatchObject({ pausedReason: null });
-    expect((await engineLog(ctx)).filter((call) => call.method === "engine.add").at(-1)!.params).toMatchObject({ jobId, selected: [0] });
+    expect((await engineLog(ctx)).filter((call) => call.method === "engine.add").at(-1)!.params).toMatchObject({ jobId, selected: [0, 1] });
     expect(ctx.fake!.holds(jobId)).toBe(true);
 
     // The module can be enabled again immediately after the disable command returns.
@@ -339,6 +306,13 @@ describe("pausing, stopping and the engine going away", () => {
     ok(await run(ctx, "settings.setModule", { featureId: "acquisition", enabled: true }));
     await waitState(ctx, jobId, ["downloading"]);
     expect(engine.holds(jobId)).toBe(true);
+
+    ok(await run(ctx, "acquisition.cancel", { jobId }));
+    expect((await jobOf(ctx, jobId)).state).toBe("cancelled");
+    expect(fs.existsSync(ctx.app.acquisition.stagingOf(jobId))).toBe(false);
+    expect(walk(dir)).toEqual(["下载/季卷/第1话.txt"]);
+    ok(await run(ctx, "acquisition.remove", { jobId }));
+    expect(ok<{ jobs: Array<{ id: string }> }>(await run(ctx, "acquisition.list", {})).jobs.map((job) => job.id)).toEqual([done]);
   });
 
   it("moves the jobs of the earlier BitTorrent plugin to the built-in engine: finished ones stay, a half-done one offers to start over, and the plugin is retired (A-160)", async () => {

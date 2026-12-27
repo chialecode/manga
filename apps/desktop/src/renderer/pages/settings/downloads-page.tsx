@@ -13,6 +13,42 @@ type T = Translator["t"];
 const parseLines = (text: string): string[] =>
   text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0);
 
+type FeedInfo = {
+  defaults: Array<{ name: string; url: string }>;
+  urls: string[];
+  results: Array<{ url: string; failed: boolean; count: number; updated: number }>;
+  count: number;
+};
+
+function TrackerLists({ info, t, onError }: { info: FeedInfo; t: T; onError: (message: string) => void }) {
+  const [selected, setSelected] = useState(info.urls);
+  const [extra, setExtra] = useState(info.urls.filter(url => !info.defaults.some(item => item.url === url)).join("\n"));
+  const [pending, setPending] = useState(false);
+  async function update() {
+    const urls = [...new Set([...info.defaults.filter(item => selected.includes(item.url)).map(item => item.url), ...parseLines(extra)])];
+    setPending(true);
+    const result = await attempt("acquisition.refreshTrackers", { urls });
+    setPending(false);
+    if (!result.ok) onError(result.error.message);
+  }
+  return (
+    <SettingsRow label={t("dlsettings.lists")} hint={t("dlsettings.listsHint")} stacked>
+      <fieldset disabled={pending} className="sdl-feeds">
+        {info.defaults.map(({ url, name }) => <label key={url}>
+          <input type="checkbox" checked={selected.includes(url)} onChange={event => setSelected(event.target.checked ? [...selected, url] : selected.filter(value => value !== url))} /> {name}
+        </label>)}
+        <textarea rows={2} value={extra} aria-label={t("dlsettings.otherLists")} placeholder={t("dlsettings.otherLists")} onChange={event => setExtra(event.target.value)} />
+        {info.results.map(row => <span key={row.url} className="detail-muted ds-wrap">
+          {info.defaults.find(item => item.url === row.url)?.name ?? row.url} · {t("dlsettings.trackerCount", { count: row.count })}
+          {row.updated > 0 && " · " + new Date(row.updated).toLocaleString()}
+          {row.failed && " · " + t("dlsettings.listFailed")}
+        </span>)}
+        <button type="button" className="secondary-button" onClick={() => void update()}>{t(pending ? "status.loading" : "dlsettings.updateLists")}</button>
+      </fieldset>
+    </SettingsRow>
+  );
+}
+
 function Switch(props: { id: string; label: string; checked: boolean; disabled?: boolean; onChange: (checked: boolean) => void }) {
   return (
     <input
@@ -41,7 +77,7 @@ export function SettingsDownloadsPage(props: {
 }) {
   const { t } = props;
   const [settings, setSettings] = useState<AcquisitionSettings>(DEFAULT_ACQUISITION_SETTINGS);
-  const [builtInTrackers, setBuiltInTrackers] = useState(58);
+  const [feeds, setFeeds] = useState<FeedInfo | null>(null);
   const [paths, setPaths] = useState<LibraryPathOption[]>([]);
   const [busy, setBusy] = useState(false);
 
@@ -75,13 +111,13 @@ export function SettingsDownloadsPage(props: {
   const load = useCallback(async () => {
     if (!props.moduleOn) return;
     const [cfg, lib] = await Promise.all([
-      attempt<{ settings: AcquisitionSettings; builtInTrackerCount?: number }>("acquisition.getSettings", {}),
+      attempt<{ settings: AcquisitionSettings; trackerFeeds: FeedInfo | null }>("acquisition.getSettings", {}),
       attempt<{ paths: LibraryPathOption[] }>("library.paths.list", {}),
     ]);
     if (!alive.current) return;
     if (cfg.ok && cfg.value?.settings) {
       syncDrafts(cfg.value.settings);
-      if (typeof cfg.value.builtInTrackerCount === "number") setBuiltInTrackers(cfg.value.builtInTrackerCount);
+      setFeeds(cfg.value.trackerFeeds);
     }
     if (lib.ok) setPaths(asArray<LibraryPathOption>(lib.value.paths));
   }, [props.moduleOn, syncDrafts]);
@@ -91,6 +127,11 @@ export function SettingsDownloadsPage(props: {
   useEffect(() => {
     if (!props.moduleOn) return;
     const off = window.manga?.onNotice?.((notice) => {
+      if (notice.topic === "acquisition.trackersChanged" || notice.topic === "plugin.changed" || (notice.topic === "settings.changed" && notice.payload.featureId === "plugins")) {
+        void attempt<{ trackerFeeds: FeedInfo | null }>("acquisition.getSettings").then(response => {
+          if (response.ok && alive.current) setFeeds(response.value.trackerFeeds);
+        });
+      }
       if (notice.topic === "acquisition.settingsChanged") {
         syncDrafts(notice.payload.settings);
       }
@@ -281,9 +322,9 @@ export function SettingsDownloadsPage(props: {
       </SettingsSection>
 
       <SettingsSection title={t("dlsettings.section.trackers")} testId="downloads-settings-trackers">
-        <SettingsRow
+        {feeds && <SettingsRow
           label={t("dlsettings.useDefaultTrackers")}
-          hint={t("dlsettings.useDefaultTrackersHint", { count: builtInTrackers })}
+          hint={t("dlsettings.useDefaultTrackersHint", { count: feeds.count })}
           htmlFor="dlsettings-use-default-trackers"
         >
           <Switch
@@ -293,8 +334,8 @@ export function SettingsDownloadsPage(props: {
             disabled={busy}
             onChange={(useDefaultTrackers) => void savePatch({ useDefaultTrackers })}
           />
-        </SettingsRow>
-
+        </SettingsRow>}
+        {feeds && settings.useDefaultTrackers && <TrackerLists key={feeds.urls.join("\n")} info={feeds} t={t} onError={props.onError} />}
         <SettingsRow label={t("dlsettings.customTrackers")} hint={t("dlsettings.customTrackersHint")} htmlFor="dlsettings-custom-trackers" stacked>
           <div className="sdl-tracker-wrap">
             <div>

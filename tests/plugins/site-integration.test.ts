@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { startApp } from "../helpers/app.ts";
 import { sitePackage, sitePublisher } from "../helpers/sites.ts";
 
-const kinds = ["bangumi", "dandanplay", "webpage", "trackers", "asr", "updates"] as const;
+const kinds = ["bangumi", "dandanplay", "trackers", "asr", "updates"] as const;
 
 describe("optional site integrations", () => {
   it("adopts a new endpoint and response envelope from an upgraded package without restarting", async () => {
@@ -27,13 +27,12 @@ describe("optional site integrations", () => {
   });
 
   it("requires explicit network permission, revokes in-flight work on upgrade and removes each site independently", async () => {
-    const netFetch = vi.fn(async () => new Response("{}"));
-    const { app } = await startApp({ options: { plugins: { firstPartyKeys: [sitePublisher] }, netFetch } });
+    const netFetch = vi.fn(async () => new Response("udp://tracker.example.org:8040/announce\nhttp://localhost/announce\nhttp://127.0.0.1/announce\nhttps://tracker.test/?passkey=private"));
+    const { app } = await startApp({ options: { plugins: { firstPartyKeys: [sitePublisher] }, network: { lookup: async () => ["8.8.8.8"] }, netFetch } });
     try {
       expect(app.metadata.providers().providers.map((item) => item.kind)).toEqual(["local"]);
       await expect(app.bangumiClient.subject(1)).rejects.toMatchObject({ code: "CAPABILITY_UNAVAILABLE" });
       await expect(app.dandan.searchEpisodes("example", 1)).rejects.toMatchObject({ code: "CAPABILITY_UNAVAILABLE" });
-      await expect(app.research.fetch("https://example.org")).rejects.toMatchObject({ code: "CAPABILITY_UNAVAILABLE" });
       expect(app.asrModels.list().every((model) => !model.sources.length)).toBe(true);
       expect(netFetch).not.toHaveBeenCalled();
       for (const kind of kinds) {
@@ -44,6 +43,13 @@ describe("optional site integrations", () => {
       }
       expect(app.asrModels.list().every((model) => model.sources.length > 0)).toBe(true);
       expect(app.metadata.providers().providers.some((item) => item.id === "bangumi")).toBe(true);
+      const urls = ["https://example.org/best.txt"];
+      expect((await app.trackerFeeds.refresh(urls))?.results).toMatchObject([{ failed: false, count: 1 }]);
+      netFetch.mockRejectedValueOnce(new Error("offline"));
+      expect((await app.trackerFeeds.refresh(urls))?.results).toMatchObject([{ failed: true, count: 1 }]);
+      expect(app.trackerFeeds.entries()).toContain("udp://tracker.example.org:8040/announce");
+      expect(netFetch).toHaveBeenCalledTimes(2);
+      netFetch.mockClear();
       for (const kind of kinds) {
         const id = "manga.site-" + kind;
         const initial = app.plugins.site(kind)!;
@@ -56,6 +62,7 @@ describe("optional site integrations", () => {
         await app.plugins.disable(id);
         expect(restored.signal.aborted).toBe(true);
         expect(app.plugins.site(kind)).toBeUndefined();
+        if (kind === "trackers") expect(app.trackerFeeds.entries()).toEqual([]);
         await app.plugins.enable(id);
         const enabled = app.plugins.site(kind)!;
         await app.plugins.uninstall(id, false);

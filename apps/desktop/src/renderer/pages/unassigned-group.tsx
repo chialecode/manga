@@ -1,3 +1,4 @@
+import { useMetadataSources } from "../lib/use-metadata-sources.ts";
 import { useCallback, useEffect, useState } from "react";
 import { MoreHorizontal } from "lucide-react";
 import type { Translator } from "@manga/i18n";
@@ -24,6 +25,7 @@ const isUnassignedItem = (item: unknown): item is UnassignedItem => (
  * ticked), put in a work, or matched to an online entry, which makes a work for them first.
  */
 export function UnassignedGroup(props: {
+  metadataOn: boolean;
   t: T;
   /** The shelf of one medium, or `null` on the overview. */
   kind: WorkMediaKind | null;
@@ -56,6 +58,7 @@ export function UnassignedGroup(props: {
   }, [props.kind, props.query, guard]);
   useEffect(() => { void load(); }, [load, props.refreshKey]);
 
+  const sources = useMetadataSources(props.metadataOn);
   async function match(item: UnassignedItem) {
     if (busy) return;
     setBusy(true);
@@ -122,7 +125,7 @@ export function UnassignedGroup(props: {
                 items={[
                   { id: "reidentify", label: t("unassigned.reidentify"), onSelect: () => void reidentify(picked.has(item.resourceId) && chosen.length > 1 ? chosen : [item.resourceId]) },
                   { id: "assign", label: t("unassigned.assign"), onSelect: () => setMoving(item) },
-                  { id: "match", label: t("unassigned.match"), onSelect: () => void match(item) },
+                  ...(sources.length ? [{ id: "match", label: t("unassigned.match"), onSelect: () => void match(item) }] : []),
                 ]}
               />
             </li>

@@ -1,3 +1,4 @@
+import { TrackerFeeds } from "./acquisition/tracker-feeds.ts";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -108,6 +109,7 @@ export type ProductAppOptions = LaunchRequest & {
   /** Shown to Bangumi in the User-Agent and exposed in diagnostics/settings. */
   appVersion?: string;
   /** Build metadata (`version`, `channel`, `commit`, `builtAt`, `schemaVersion`). */
+  installedAt?: string;
   buildInfo?: Partial<BuildInfo>;
   /** Network entry for metadata sources. The desktop host passes Electron's `net.fetch` so system proxies apply. */
   netFetch?: FetchLike;
@@ -198,6 +200,7 @@ export class MangaProductApp {
   readonly polisher: DictationPolisher;
   readonly dictation: DictationService;
   readonly materials: AgentMaterials;
+  readonly installedAt?: string;
   readonly log: OperationLog;
   readonly quickTasks: QuickTaskService;
   readonly projects: ProjectService;
@@ -218,6 +221,7 @@ export class MangaProductApp {
   readonly plugins: PluginService;
   readonly providers: ProviderRegistry;
   readonly pluginRuntime: PluginRuntime;
+  readonly trackerFeeds: TrackerFeeds;
   readonly subscriptions: DownloadSubscriptions;
   readonly acquisition: AcquisitionService;
   /** Enabled declarative (and optional host-registered) download search sources (ACQ-04, A-161). */
@@ -301,7 +305,8 @@ export class MangaProductApp {
     this.videos = new VideoService(this.store, this.media);
     this.covers = new CoverService(this.store, this.media);
     this.extras = new ResourceExtras(this.store, this.media, this.comics, this.videos, this.covers);
-    this.log = new OperationLog(this.store);
+    this.installedAt = options.installedAt;
+    this.log = new OperationLog(this.store, Date.now, { version: this.appVersion, commit: this.buildInfo.commit ?? "unknown", platform: process.platform });
     this.trace = new AgentTrace(this.store, () => readAgentSettings(this.store).trace, { appVersion: this.appVersion, commit: this.buildInfo.commit });
     this.offlineLock = options.offlineLock instanceof OfflinePrivacyLock
       ? options.offlineLock
@@ -355,7 +360,6 @@ export class MangaProductApp {
     });
     this.projects.setBeforeDeleteHook((projectId) => this.drafts.abortForProject(projectId));
     this.research = new ResearchService(this.store, {
-      source: () => requireSite("webpage"),
       broker: new NetworkBroker({ fetch: guardedFetch, offlineLock: this.offlineLock, userAgent: `MANGA/${this.appVersion} (local reader)`, ...options.network }),
       featureOn: (featureId) => this.featureEnabled(featureId),
     });
@@ -377,6 +381,7 @@ export class MangaProductApp {
           this.providers.cancelUnavailable();
           this.acquisitionSources.cancelUnavailable();
           this.subscriptions.cancelUnavailable();
+          this.trackerFeeds.activate(!this.closed && this.featureEnabled("acquisition"));
           clearStaleProviderFailures(this);
           this.notify("settings.changed", {});
         }
@@ -410,18 +415,27 @@ export class MangaProductApp {
     const acquisitionStaging = path.join(this.layout.partitions.cache, "acquisition");
     this.acquisitionEngine = injectedEngine ?? createBuiltinAcquisitionEngine({
       executablePath: rqbitPath !== undefined ? rqbitPath : locateRqbit({ resourcesPath: options.resourcesPath }),
-      publicTrackers: () => site("trackers")?.trackers ?? [],
+      publicTrackers: () => this.trackerFeeds.entries(),
       stagingRoot: acquisitionStaging,
       offlineLock: this.offlineLock,
       ...(acquisitionOptions.network ? { network: acquisitionOptions.network } : {}),
     });
     this.acquisition = new AcquisitionService({
+      onFailure: (id, stage, code) => this.log.failure("acquisition.transfer", code, { stage }, id),
       store: this.store, engine: this.acquisitionEngine, scan: this.scan, stagingRoot: acquisitionStaging, legacyStagingRoot: path.join(this.layout.partitions.downloads, "acquisition"),
       offlineLock: this.offlineLock,
       notify: (topic, payload) => this.notify(topic, payload), ...acquisitionOptions,
     });
+    this.trackerFeeds = new TrackerFeeds({
+      site: () => site("trackers"), store: this.store,
+      enabled: () => acquisitionOptions.network?.dht !== false && this.acquisition.getSettings().useDefaultTrackers,
+      broker: new NetworkBroker({ fetch: guardedFetch, offlineLock: this.offlineLock, maxBytes: 256 * 1024, timeoutMs: 8000, lookup: options.network?.lookup }),
+      writable: () => this.assertWritable(), changed: () => this.notify("acquisition.trackersChanged", {}),
+      failure: code => this.log.failure("acquisition.trackerFeeds", code),
+    });
     this.subscriptions = new DownloadSubscriptions(this.store, this.acquisition, this.acquisitionSources,
-      () => this.notify("acquisition.subscriptionsChanged", {}), () => this.assertWritable());
+      () => this.notify("acquisition.subscriptionsChanged", {}), () => this.assertWritable(),
+      (id, stage, code) => this.log.failure("acquisition.subscription", code, { stage }, id));
     if (this.store.migration) {
       this.log.record({ actorKind: "system", category: "backup", action: "migration", summaryKey: "log.migration", summaryParams: { from: this.store.migration.from, to: this.store.migration.to, covers: this.store.migration.coversImported }, outcome: "ok" });
     }
@@ -795,6 +809,7 @@ export class MangaProductApp {
     try { this.exportAbort?.abort(); } catch { /* ignore */ }
     try { this.interruptRuns("application quitting for update"); } catch { /* ignore */ }
     try { this.voice.pipeline.abortAll(); } catch { /* ignore */ }
+    this.trackerFeeds.activate(false);
     this.subscriptions.stop();
     await wait(this.acquisition.suspend());
     await wait(Promise.all([
@@ -816,6 +831,7 @@ export class MangaProductApp {
     this.noteFiles.dispose();
     for (const timer of this.mediaSweepTimers.splice(0)) clearTimeout(timer);
     this.scan.dispose();
+    this.trackerFeeds.activate(false);
     this.subscriptions.stop();
     this.acquisitionSources.cancelAll();
     this.acquisition.dispose();
@@ -979,6 +995,7 @@ export class MangaProductApp {
         this.providers.cancelUnavailable();
         this.plugins.stopSites();
       }
+      this.trackerFeeds.activate(enabled && this.featureEnabled("acquisition"));
       this.notify("acquisition.sourcesChanged", {});
     }
     this.notify("settings.changed", { featureId, enabled });
@@ -1044,12 +1061,13 @@ export class MangaProductApp {
    * forget it and a failed command is recorded as failed. A replay of a command that already ran is not logged a second time.
    */
   async call(actor: Actor, untrusted: unknown, grantHandle: string, requestId?: string): Promise<CommandResult> {
+    const started = performance.now();
     const result = await this.callInner(actor, untrusted, grantHandle, requestId);
     if (!this.closed && result.status === "ok" && untrusted && typeof untrusted === "object" && (untrusted as { commandId?: unknown }).commandId === "settings.setRecording") {
       try { this.localAsr?.setIdleTimeoutMs?.(readRecordingSettings(this.store).localIdleMinutes * 60_000); } catch { /* ignore */ }
     }
     try { this.syncNoteEmbeds(untrusted, result); } catch { /* the embed relation is derived from the note and is read again by the next change */ }
-    try { this.logCommand(actor, untrusted, grantHandle, requestId, result); } catch { /* the log must never turn a finished command into an error */ }
+    try { this.logCommand(actor, untrusted, grantHandle, requestId, result, Math.round(performance.now() - started)); } catch { /* the log must never turn a finished command into an error */ }
     return result;
   }
 
@@ -1158,16 +1176,27 @@ export class MangaProductApp {
     this.store.sqlite.transaction(() => { this.embeds.sync("note", objectId, wanted, { strictCycles: false }); })();
   }
 
-  private logCommand(actor: Actor, untrusted: unknown, grantHandle: string, requestId: string | undefined, result: CommandResult): void {
+  private logCommand(actor: Actor, untrusted: unknown, grantHandle: string, requestId: string | undefined, result: CommandResult, elapsedMs: number): void {
     if (this.closed) return;
     const raw = untrusted && typeof untrusted === "object" ? untrusted as { commandId?: unknown; input?: unknown } : {};
     const commandId = typeof raw.commandId === "string" ? raw.commandId : "";
-    const category = LOGGED_COMMANDS[commandId] ?? (actor.kind === "agent" ? AGENT_LOGGED_COMMANDS[commandId] : undefined);
+    const diagnostic = result.status === "error" && result.error?.code !== "CANCELLED" && actor.kind === "user"
+      && commandId !== "log.query" && this.runtime.gateway.has(commandId);
+    const category = LOGGED_COMMANDS[commandId] ?? (actor.kind === "agent" ? AGENT_LOGGED_COMMANDS[commandId] : undefined) ?? (diagnostic ? commandId.split(".")[0] : undefined);
     if (!category || result.idempotentReplay) return;
     const grant = this.grants.get(grantHandle);
-    const subject = describeObject(this.store, raw.input, result.status === "ok" ? result.value : undefined, commandId);
+    const subject = diagnostic && !LOGGED_COMMANDS[commandId] ? null
+      : describeObject(this.store, raw.input, result.status === "ok" ? result.value : undefined, commandId);
     const value = result.status === "ok" && result.value && typeof result.value === "object" ? result.value as Record<string, unknown> : {};
     const params: Record<string, number | string> = {};
+    if (result.error) {
+      params.elapsedMs = elapsedMs;
+      params.retryable = Number(result.error.retryable);
+      const { reason, status, retryAfterMs } = result.error.details ?? {};
+      if (typeof reason === "string" && /^[a-z][a-z_-]{1,40}$/.test(reason)) params.reason = reason;
+      if (typeof status === "number") params.httpStatus = status;
+      if (typeof retryAfterMs === "number") params.retryAfterMs = retryAfterMs;
+    }
     if (Array.isArray(value.resources)) params.count = value.resources.length;
     if (value.duplicate === true) params.duplicate = 1;
     if (typeof raw.input === "object" && raw.input && typeof (raw.input as { enabled?: unknown }).enabled === "boolean") params.enabled = (raw.input as { enabled: boolean }).enabled ? 1 : 0;
@@ -1488,7 +1517,7 @@ export class MangaProductApp {
         || (entry.objectKind === "note" && entry.objectId !== null && this.grants.canWriteObject(grant, entry.objectId));
       return known ? entry : { ...entry, objectLabel: null };
     };
-    return { entries: found.entries.map(visible), nextBefore: found.nextBefore, total: found.total, categories: this.log.categories(), retention: { days: LOG_RETENTION_DAYS, rows: LOG_RETENTION_ROWS } };
+    return { installedAt: this.installedAt, entries: found.entries.map(visible), nextBefore: found.nextBefore, total: found.total, categories: this.log.categories(), retention: { days: LOG_RETENTION_DAYS, rows: LOG_RETENTION_ROWS } };
   }
 
   /**

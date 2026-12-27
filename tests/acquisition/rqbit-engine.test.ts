@@ -46,16 +46,16 @@ afterEach(async () => {
 const DEFAULT_PUBLIC_TRACKERS = siteFixture("trackers").trackers;
 
 describe("rqbit parser, redaction, and configuration helpers", () => {
-  it("parses v1 hex/base32 and hybrid magnets, drops web seeds/WebRTC trackers, and rejects pure BT v2", () => {
+  it("sanitizes magnets and torrent files, preserving v1 identities and rejecting pure v2", () => {
     const hash = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4";
-    const parsed = parseAndSanitizeMagnet(
+    const magnet = parseAndSanitizeMagnet(
       `magnet:?xt=urn:btih:${hash.toUpperCase()}&dn=Demo&tr=http%3A%2F%2F127.0.0.1%3A8080%2Fannounce&tr=wss%3A%2F%2Ftracker.example.invalid&ws=http%3A%2F%2F10.0.0.1%2Fseed&xs=http%3A%2F%2F10.0.0.2%2Fx.torrent`,
     );
-    expect(parsed.infoHash).toBe(hash);
-    expect(parsed.trackers).toEqual(["http://127.0.0.1:8080/announce"]);
-    expect(parsed.sanitizedMagnet).not.toContain("wss");
-    expect(parsed.sanitizedMagnet).not.toContain("ws=");
-    expect(parsed.sanitizedMagnet).not.toContain("xs=");
+    expect(magnet.infoHash).toBe(hash);
+    expect(magnet.trackers).toEqual(["http://127.0.0.1:8080/announce"]);
+    expect(magnet.sanitizedMagnet).not.toContain("wss");
+    expect(magnet.sanitizedMagnet).not.toContain("ws=");
+    expect(magnet.sanitizedMagnet).not.toContain("xs=");
 
     // Base32 32-char btih (20 zero bytes -> 32 'A's)
     const b32 = parseAndSanitizeMagnet(`magnet:?xt=urn:btih:${"A".repeat(32)}`);
@@ -68,9 +68,7 @@ describe("rqbit parser, redaction, and configuration helpers", () => {
     // Pure v2 rejected clearly
     expect(() => parseAndSanitizeMagnet(`magnet:?xt=urn:btmh:1220${"b".repeat(64)}`)).toThrow(/v2|btmh/i);
     expect(() => parseAndSanitizeMagnet("https://example.invalid/file.torrent")).toThrow(/magnet/i);
-  });
 
-  it("parses single-file and multi-file torrents, strips web seeds, preserves infoHash, and rejects pure BT v2 torrents", () => {
     const pieces = crypto.createHash("sha1").update("hello").digest();
     const rawMulti = Buffer.from(
       bencode.encode({
@@ -231,7 +229,7 @@ describe("rqbit parser, redaction, and configuration helpers", () => {
     expect(parseTorrentBytes(parsedPublicTorrent.sanitizedBytes).infoHash).toBe(parsedPublicTorrent.infoHash);
   });
 
-  it("bounds metadata resolution timeout to 90s and maps timeout errors to METADATA_TIMEOUT", () => {
+  it("normalizes rqbit timeouts, stats and credentials for diagnostics", () => {
     expect(DEFAULT_METADATA_TIMEOUT_MS).toBe(90_000);
     expect(classifyMetadataError(Object.assign(new Error("rqbit HTTP timeout after 90000ms"), { code: "ETIMEDOUT" }))).toEqual({
       code: "METADATA_TIMEOUT",
@@ -244,9 +242,7 @@ describe("rqbit parser, redaction, and configuration helpers", () => {
       code: "ENGINE",
       message: "connection reset",
     });
-  });
 
-  it("converts rqbit MiB/s speed, ETA duration, SOCKS5 URL validation, and redacts sensitive secrets", () => {
     expect(rqbitSpeedToBytesPerSec({ mbps: 2.5, human_readable: "2.50 MiB/s" })).toBe(Math.round(2.5 * 1024 * 1024));
     expect(rqbitSpeedToBytesPerSec(null)).toBe(0);
     expect(rqbitEtaSeconds({ duration: { secs: 12, nanos: 600_000_000 }, human_readable: "12s" })).toBe(13);
@@ -275,7 +271,7 @@ describe("rqbit parser, redaction, and configuration helpers", () => {
     expect(normalizePeerConnKind("other")).toBe("unknown");
   });
 
-  it("reports unavailable cleanly when executablePath is null and never spawns on metadata-free calls", async () => {
+  it("avoids spawning when unavailable or cancelled during port reservation", async () => {
     const engine = createRqbitEngine({ executablePath: null, stagingRoot: tmpDir(), network: LOOPBACK });
     closers.push(() => engine.shutdown());
     expect(engine.id).toBe(BUILTIN_RQBIT_ENGINE_ID);
@@ -285,6 +281,25 @@ describe("rqbit parser, redaction, and configuration helpers", () => {
     expect(await engine.info()).toMatchObject({ engine: BUILTIN_RQBIT_ENGINE_ID, resumeFormat: BUILTIN_RQBIT_RESUME_FORMAT });
     expect(await engine.status()).toEqual({ jobs: [], pid: null });
     await expect(engine.getDhtStats?.()).resolves.toMatchObject({ enabled: false, nodes: 0 });
+
+    const proc = new RqbitProcess();
+    const outDir = tmpDir();
+    // Pass `process.execPath` as a stand-in file so `locateRqbit` succeeds even when `rqbit.exe` is absent on Linux CI;
+    // `stop()` runs immediately while `start()` is awaiting `reserveFreePort()`, so no child should ever be spawned.
+    const startPromise = proc.start({
+      binaryPath: process.execPath,
+      defaultOutputDir: outDir,
+      dht: false,
+      lsd: false,
+      upnp: false,
+      listenIp: "127.0.0.1",
+      listenPort: 0,
+    });
+    const stopPromise = proc.stop();
+    await expect(startPromise).rejects.toMatchObject({ code: "ENGINE_STOPPED" });
+    await stopPromise;
+    expect(proc.isRunning).toBe(false);
+    expect(proc.current).toBeNull();
   });
 
   it("handles resumed initializing -> live transition cleanly, resets badPieceEvents on verified progress, and scopes checksum logs", () => {
@@ -355,26 +370,6 @@ describe("rqbit parser, redaction, and configuration helpers", () => {
     });
   });
 
-  it("aborts RqbitProcess.start() cleanly when stop() is called mid-launch during port reservation", async () => {
-    const proc = new RqbitProcess();
-    const outDir = tmpDir();
-    // Pass `process.execPath` as a stand-in file so `locateRqbit` succeeds even when `rqbit.exe` is absent on Linux CI;
-    // `stop()` runs immediately while `start()` is awaiting `reserveFreePort()`, so no child should ever be spawned.
-    const startPromise = proc.start({
-      binaryPath: process.execPath,
-      defaultOutputDir: outDir,
-      dht: false,
-      lsd: false,
-      upnp: false,
-      listenIp: "127.0.0.1",
-      listenPort: 0,
-    });
-    const stopPromise = proc.stop();
-    await expect(startPromise).rejects.toMatchObject({ code: "ENGINE_STOPPED" });
-    await stopPromise;
-    expect(proc.isRunning).toBe(false);
-    expect(proc.current).toBeNull();
-  });
 });
 
 describe.skipIf(mediaPrerequisitesAbsent)("RqbitTransferEngine with real bundled rqbit.exe on loopback", () => {
@@ -429,10 +424,22 @@ describe.skipIf(mediaPrerequisitesAbsent)("RqbitTransferEngine with real bundled
     const stateDir = tmpDir();
     const dir = path.join(stateDir, "data");
     await swarm.throttle(400);
-    const added = await engine.add({ jobId: "rq1", magnet: seeded.magnet, dir, stateDir, selected: null });
+    const request = { jobId: "rq1", magnet: seeded.magnet, dir, stateDir, selected: null };
+    await expect(engine.add({ ...request, dir: "relative" })).rejects.toThrow(/absolute/);
+    await expect(engine.add({ ...request, magnet: "invalid" })).rejects.toThrow(/magnet/);
+    const torrentPath = path.join(stateDir, "junk.torrent");
+    fs.writeFileSync(torrentPath, "junk");
+    await expect(engine.add({ jobId: "bad", dir, stateDir, torrentPath, selected: null })).rejects.toThrow(/torrent file/);
+    const added = await engine.add(request);
+    await expect(engine.add(request)).rejects.toThrow(/already/);
+    await expect(engine.add({ ...request, jobId: "duplicate" })).rejects.toThrow(/already/);
     expect(added.infoHash).toBe(seeded.infoHash);
 
     const meta = await waitEvent("acq.metadata");
+    expect(meta.name).toBe("番剧包");
+    expect((await engine.status()).jobs).toMatchObject([{ jobId: "rq1", state: "choosing" }]);
+    expect(events.some(event => event.name === "acq.fileDone")).toBe(false);
+    expect(fs.existsSync(path.join(stateDir, "engine", "torrent.torrent"))).toBe(true);
     expect(meta.files.map((f: { path: string }) => f.path)).toEqual(["番剧包/EP01.bin", "番剧包/EP02.bin"]);
     expect(engine.state().state).toBe("running");
     const pid = engine.state().pid!;
@@ -457,6 +464,9 @@ describe.skipIf(mediaPrerequisitesAbsent)("RqbitTransferEngine with real bundled
 
     const verified = await waitEvent("acq.verified");
     expect(verified.files).toEqual([{ index: 0, path: "番剧包/EP01.bin", length: 512 * 1024 }]);
+    expect(events.some(event => event.name === "acq.verifying")).toBe(true);
+    expect((await engine.status()).jobs).toEqual([]);
+    await expect(engine.select({ jobId: "rq1", indexes: [1] })).rejects.toThrow(/no such job/);
     // Per-file progress was emitted before completion.
     expect(events.some((e) => e.name === "acq.progress" && typeof e.payload.fileProgress?.[0] === "number")).toBe(true);
     // File lock was released before acq.verified so moving the file succeeds immediately on Windows.
@@ -466,12 +476,24 @@ describe.skipIf(mediaPrerequisitesAbsent)("RqbitTransferEngine with real bundled
     expect(crypto.createHash("sha256").update(fs.readFileSync(movedFile)).digest("hex")).toBe(seeded.files[0]!.sha256);
 
     // Idle auto-unload shuts down rqbit.exe cleanly after idleUnloadMs when 0 jobs remain.
-    const waitIdle = Date.now();
-    while (engine.state().state !== "stopped" && Date.now() - waitIdle < 10_000) {
-      await new Promise((r) => setTimeout(r, 50));
-    }
-    expect(engine.state()).toMatchObject({ state: "stopped", available: true, pid: null });
+    const waitForUnload = async () => {
+      const waitIdle = Date.now();
+      while (engine.state().state !== "stopped" && Date.now() - waitIdle < 10_000) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      expect(engine.state()).toMatchObject({ state: "stopped", available: true, pid: null });
+    };
+    await waitForUnload();
     expect(() => process.kill(pid, 0)).toThrow();
+
+    const magnet = `magnet:?xt=urn:btih:${"a".repeat(40)}&tr=http://127.0.0.1:1/announce`;
+    await engine.add({ jobId: "early-remove", magnet, dir: tmpDir(), stateDir: tmpDir(), selected: null });
+    // Remove right away while ensureProcess() is still spawning rqbit.exe.
+    await engine.remove({ jobId: "early-remove" });
+
+    // Even if rqbit finishes starting right after remove(), resolveMagnetAsync's early return schedules idle unload.
+    await new Promise((r) => setTimeout(r, 800));
+    await waitForUnload();
   }, 90_000);
 
   it("cancels an in-flight real rqbit.exe startup when stop() is called right after spawn and leaves no orphan process", async () => {
@@ -503,34 +525,5 @@ describe.skipIf(mediaPrerequisitesAbsent)("RqbitTransferEngine with real bundled
     }
     expect(proc.isRunning).toBe(false);
     expect(proc.current).toBeNull();
-  }, 30_000);
-
-  it("schedules idle unload if a magnet job is removed while rqbit.exe is still starting up", async () => {
-    const binary = locateRqbit();
-    expect(binary, "dist/tools/rqbit/rqbit.exe must exist on Windows").toBeTruthy();
-
-    const engine = createRqbitEngine({
-      executablePath: binary,
-      stagingRoot: tmpDir(),
-      network: LOOPBACK,
-      idleUnloadMs: 250,
-      pollMs: 100,
-    });
-    closers.push(() => engine.shutdown());
-    await engine.configure(LOOPBACK);
-
-    const stateDir = tmpDir();
-    const magnet = `magnet:?xt=urn:btih:${"a".repeat(40)}&tr=http://127.0.0.1:1/announce`;
-    await engine.add({ jobId: "early-remove", magnet, dir: path.join(stateDir, "data"), stateDir, selected: null });
-    // Remove right away while ensureProcess() is still spawning rqbit.exe.
-    await engine.remove({ jobId: "early-remove" });
-
-    // Even if rqbit finishes starting right after remove(), resolveMagnetAsync's early return schedules idle unload.
-    await new Promise((r) => setTimeout(r, 800));
-    const waitIdle = Date.now();
-    while (engine.state().state !== "stopped" && Date.now() - waitIdle < 10_000) {
-      await new Promise((r) => setTimeout(r, 50));
-    }
-    expect(engine.state()).toMatchObject({ state: "stopped", available: true, pid: null });
   }, 30_000);
 });

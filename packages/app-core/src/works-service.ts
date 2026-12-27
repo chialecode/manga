@@ -380,7 +380,7 @@ export function getWork(store: DrizzleStore, grant: ScopeGrant, grants: GrantReg
   const contextPositions = listContextPositions(store, workId, readable, layouts);
   const projection = parseProjection(row.projection_json);
   const links = store.sqlite.prepare("SELECT provider_id AS providerId, external_id AS externalId, namespace, subject_type AS subjectType, link_state AS linkState, match_basis AS matchBasis, confirmed_at AS confirmedAt FROM work_links WHERE work_id = ? ORDER BY confirmed_at DESC").all(workId);
-  const snapshots = store.sqlite.prepare("SELECT provider_id AS providerId, external_id AS externalId, fetched_at AS fetchedAt, source_url AS sourceUrl, api_version AS apiVersion, detached FROM metadata_snapshots WHERE work_id = ?").all(workId) as Array<{ providerId: string; externalId: string; fetchedAt: string | null; sourceUrl: string | null; apiVersion: string | null; detached: number }>;
+  const snapshots = store.sqlite.prepare("SELECT provider_id AS providerId, external_id AS externalId, fetched_at AS fetchedAt, source_url AS sourceUrl, api_version AS apiVersion, detached, CASE WHEN detached = 0 AND json_valid(snapshot_json) THEN json_extract(snapshot_json, '$.rating') END AS rating FROM metadata_snapshots WHERE work_id = ? ORDER BY fetched_at DESC, provider_id").all(workId) as Array<{ providerId: string; externalId: string; fetchedAt: string | null; sourceUrl: string | null; apiVersion: string | null; detached: number; rating: string | null }>;
   const override = readOverride(store, workId);
   const outsideFolders = grant.access === "owner" ? [...outsideFolderSet] : [];
   return {
@@ -389,7 +389,12 @@ export function getWork(store: DrizzleStore, grant: ScopeGrant, grants: GrantReg
     fields: projection,
     override,
     links,
-    snapshots: snapshots.map((snapshot) => ({ ...snapshot, detached: snapshot.detached === 1 })),
+    snapshots: snapshots.map(({ rating, ...snapshot }) => ({ ...snapshot, detached: snapshot.detached === 1 })),
+    ratings: grant.access === "owner" ? snapshots.flatMap(({ rating, providerId, fetchedAt }) => {
+      if (!rating?.startsWith("{")) return [];
+      const { score, rank, total, scale } = JSON.parse(rating);
+      return [{ score, rank, total, scale, providerId, fetchedAt }];
+    }) : [],
     coverState: row.cover_state,
     coverCount: (store.sqlite.prepare("SELECT COUNT(*) AS n FROM covers WHERE work_id = ?").get(workId) as { n: number }).n,
     resources,

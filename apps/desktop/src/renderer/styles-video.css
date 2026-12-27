@@ -92,8 +92,9 @@ button.video-time:hover:not(:disabled) { border-color: var(--color-player-line);
 /* Danmaku (A-81): a layer over the picture, under the subtitles (z-index 2) and the controls (3). It never takes a click: the stage keeps play and pause. */
 .danmaku-layer { position: absolute; z-index: 1; overflow: hidden; pointer-events: none; user-select: none; }
 .danmaku-layer canvas { display: block; }
-.danmaku-control { display: inline-flex; align-items: center; }
-.danmaku-control .danmaku-caret { padding-inline: 2px; margin-inline-start: -4px; }
+.danmaku-control { display: inline-flex; align-items: center; gap: 6px; }
+.video-row :is(.icon-button, .menu-button) { min-width: 32px; height: 32px; padding: 6px; justify-content: center; }
+.video-row :is(.icon-button, .menu-button) > svg { width: 18px; height: 18px; flex: none; }
 .danmaku-panel { display: flex; flex-direction: column; gap: 8px; width: min(380px, calc(100vw - 24px)); padding: 12px 14px; background: var(--color-surface); color: var(--color-player-ink); border: 1px solid var(--color-player-line); border-radius: 12px; box-shadow: 0 8px 24px var(--color-player-pop-shadow); font-size: var(--text-body); line-height: var(--leading-normal); text-shadow: none; }
 .danmaku-panel p { margin: 0; }
 .danmaku-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

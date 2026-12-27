@@ -367,7 +367,7 @@ export function providerCapabilities(
 
   return {
     metadataAvailable: app.metadata.providers().providers.some((item) => item.kind === "online" && item.enabled),
-    webpageAvailable: fetchAvailable || (app.featureEnabled("plugins") && Boolean(app.plugins.site("webpage"))),
+    webpageAvailable: app.featureEnabled("research"),
     hasAvailableTextModel,
     webSearchAvailable,
     nativeWebSearchAvailable,

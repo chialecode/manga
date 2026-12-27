@@ -45,7 +45,6 @@ export const PACKAGED_PLUGIN_ASSETS = ["plugin:manga.provider-deepseek", "plugin
   "plugin:manga.site-bangumi",
   "plugin:manga.site-dandanplay",
   "plugin:manga.site-asr",
-  "plugin:manga.site-webpage",
   "plugin:manga.site-trackers",
   "plugin:manga.site-updates",
 ] as const;

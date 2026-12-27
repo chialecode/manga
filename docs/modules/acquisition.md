@@ -7,7 +7,9 @@
 | 需求 / 设计依据 | ACQ-01、ACQ-02、ACQ-03、AT-42、AT-43、AT-46、AT-47、AT-56；[外部扩展设计](../design/external-providers-and-acquisition.md)、[数据与安全](../dev-rules/data-and-security.md) |
 | 包与公开入口 | `packages/app-core/src/acquisition/`（`service.ts` 任务与流水线、`settings.ts` 宽容设置读写、`files.ts` 发布与目标名、`engine-port.ts` 传输引擎接口、`locate-rqbit.ts` 二进制定位、`rqbit/` 受管 `rqbit` 客户端、子进程与公共 Tracker 目录 `trackers.ts`、`sources/` 声明式下载来源注册表、HTML/RSS/JSON 适配器与中文番剧分面解析）；契约 `packages/contracts/src/acquisition.ts`、`inputs-acquisition.ts`、`acquisition-source.ts`；随包锁定 `scripts/tools/rqbit.lock.json`（`resources/rqbit/`）与随包可选来源插件 `plugins/source-dmhy/`；命令 `acquisition.list`、`get`、`add`、`addBatch`、`select`、`updateFiles`、`pause`、`resume`、`cancel`、`remove`、`retryPublish`、`retryImport`、`restart`、`setSeeding`、`inspect`、`getSettings`、`updateSettings`、`revealEntry`、`sources`、`search`、`setSourceConfig`；界面 `apps/desktop/src/renderer/pages/downloads/`（含 `search-view.tsx`）与 `apps/desktop/src/renderer/pages/settings/downloads-page.tsx` |
 
-可选[公共 Tracker 插件](plugins.md)在任务启动时提供附加地址，受私有种子和网络设置约束。
+可选[公共 Tracker 插件](plugins.md)在任务启动时提供附加地址，受私有种子和网络设置约束。签名包内置初始地址，并提供 [ngosang](https://cdn.jsdelivr.net/gh/ngosang/trackerslist@master/trackers_best.txt)、[XIU2](https://cf.trackerslist.com/best.txt)、[newTrackon](https://newtrackon.com/api/stable) 三个公开列表（2026-12-27）。启用后每日更新，可在下载设置选择或自填 HTTPS 列表，手动刷新调用 `acquisition.refreshTrackers`。过滤、去重后最多采用 256 个地址，各列表失败时保留上次有效结果。
+
+搜索条件、结果、页码、滚动位置和进行中的查询在当前窗口保留。下载与订阅确认窗口通过 `acquisition.space` 读取所选根目录下已有的子目录，单集可采用去集号的发布名或作品名。合集默认留空。
 
 ## 1. 责任与依赖
 
@@ -60,6 +62,6 @@ Feature `acquisition`（默认启用，可在“设置 › 模块”启停）；
 
 ## 6. 验证与未决
 
-自动：`tests/acquisition/rqbit-engine.test.ts` 与 `tests/acquisition/engine.test.ts`（内置 `rqbit` 引擎在回环蜂群上：懒启动、元数据、选文件、校验、限速、做种、释放句柄）、`bt-e2e.test.ts`（内置引擎完整下载、资源来源与镜像、模块启停与防越界）、`host.test.ts`（内置模块门控、纯 BT v2 拒绝、旧插件数据无损迁移、选文件与预算与空间、发布中途崩溃、真实跨卷发布、暂停与引擎异常、做种）、`deep-downloads.test.ts`（50+ 公共 Tracker 与脱敏、宽容设置读写与热/冷生效、并发队列递补、`addBatch`/`updateFiles`/`inspect`/`revealEntry` 与侧栏摘要）、`tests/acquisition/dmhy-source.test.ts`（DMHY HTML/RSS 解析、翻页、动态 `team_id`、人机验证分类、重定向与私网/TUN Fake-IP 边界与中文分面）、`tests/plugins/source-plugin.test.ts`、`tests/library/schema-v22-migration.test.ts`；回环蜂群由 `tests/helpers/bt-swarm.ts` 在独立进程里起，磁力里带 `?passkey=` 用来验证它不泄漏。窗口：`plugins`（见[插件模块](plugins.md)）里的下载部分：在打包应用里验证无插件即见“下载”页、经页面从回环蜂群下载、选文件、发布、入库为作品、暂存清空、磁力密钥未出现，以及关闭模块后隐藏入口并停止引擎进程。基准：`btLoopback`（内置 `rqbit` 本机回环 200 MB 下载，读回成品核对所有分片哈希，未校验分片数必须为 0；记录吞吐），见[实现现状](../delivery/status.md)。
+自动：`tests/acquisition/rqbit-engine.test.ts`（内置 `rqbit` 引擎在回环蜂群上：懒启动、元数据、选文件、校验、限速、做种、释放句柄）、`bt-e2e.test.ts`（内置引擎完整下载、资源来源与镜像、模块启停与防越界）、`host.test.ts`（内置模块门控、纯 BT v2 拒绝、旧插件数据无损迁移、选文件与预算与空间、发布中途崩溃、真实跨卷发布、暂停与引擎异常、做种）、`deep-downloads.test.ts`（50+ 公共 Tracker 与脱敏、宽容设置读写与热/冷生效、并发队列递补、`addBatch`/`updateFiles`/`inspect`/`revealEntry` 与侧栏摘要）、`tests/acquisition/dmhy-source.test.ts`（DMHY HTML/RSS 解析、翻页、动态 `team_id`、人机验证分类、重定向与私网/TUN Fake-IP 边界与中文分面）、`tests/plugins/source-plugin.test.ts`、`tests/library/schema-v22-migration.test.ts`；回环蜂群由 `tests/helpers/bt-swarm.ts` 在独立进程里起，磁力里带 `?passkey=` 用来验证它不泄漏。窗口：`plugins`（见[插件模块](plugins.md)）里的下载部分：在打包应用里验证无插件即见“下载”页、经页面从回环蜂群下载、选文件、发布、入库为作品、暂存清空、磁力密钥未出现，以及关闭模块后隐藏入口并停止引擎进程。基准：`btLoopback`（内置 `rqbit` 本机回环 200 MB 下载，读回成品核对所有分片哈希，未校验分片数必须为 0；记录吞吐），见[实现现状](../delivery/status.md)。
 
 限制：没有在公共 DHT 与真实 tracker 及公网 DMHY 站点上跑自动化验证；`rqbit v9.1.0` 暂不支持纯 BitTorrent v2（BEP 52 `urn:btmh:`），只支持 v1 与混合种子；速度限制是引擎客户端范围内取最严格的一个，不是按任务分别限制；只支持磁力与种子文件，不支持 HTTP 直链与其他传输协议；Agent 目前不能添加、搜索或管理下载；没有计划任务与带宽时间表；做种要求文件保持下载时的位置与名字，用户改名或移动后需要重新下载校验才能做种；真实资源的版权与来源合法性由用户负责，下载来源插件默认不自动安装。

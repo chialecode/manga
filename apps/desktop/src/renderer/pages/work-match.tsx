@@ -5,7 +5,8 @@ import type { MessageKey, Translator } from "@manga/i18n";
 import { Modal } from "../components/modal.tsx";
 import { useAsyncGuard } from "../hooks/use-async-guard.ts";
 import { asArray, attempt } from "../lib/api.ts";
-import type { WorkDetail } from "../lib/works.ts";
+import { useMetadataSources } from "../lib/use-metadata-sources.ts";
+import type { WorkDetail, WorkMediaKind } from "../lib/works.ts";
 
 type T = Translator["t"];
 
@@ -34,7 +35,6 @@ type Outcome = {
   searchedAt: string;
 };
 
-type Mode = "fallback" | "multi";
 type Value = string | number | string[] | null;
 
 export type FieldPreview = {
@@ -76,12 +76,6 @@ const COVER_SOURCES = new Set(["file", "bangumi", "user"]);
 const coverSourceLabel = (t: T, source: string): string => (
   COVER_SOURCES.has(source) ? t(`detail.coverSource.${source}` as MessageKey) : t("detail.coverSource.other")
 );
-
-export const providerName = (id: string, t?: T): string => {
-  if (id === "bangumi") return "Bangumi";
-  if (id === "local-file") return t ? t("match.provider.localFile") : id;
-  return id;
-};
 
 const show = (value: Value | undefined): string => (Array.isArray(value) ? value.join("、") : value === null || value === undefined ? "" : String(value));
 
@@ -167,19 +161,27 @@ export function refFailureText(t: T, error: { code: string; message: string; det
  */
 export function MatchDialog(props: {
   t: T;
-  detail: WorkDetail;
+  detail?: WorkDetail;
+  initialKind?: WorkMediaKind;
+  providerId?: string;
+  onCreated?: (workId: string) => void;
   /** Start straight at the preview of the entry the work is linked to (refresh). */
   refresh?: boolean;
-  formatDate: (value: string | Date) => string;
+  formatDate?: (value: string | Date) => string;
   onClose: () => void;
   onApplied: (message: string) => void;
   onOpenExternal: (url: string) => void;
   onError: (message: string) => void;
 }) {
   const { t, detail } = props;
-  const linked = detail.linkedSource ?? null;
-  const [query, setQuery] = useState(detail.suggestedQuery ?? detail.title);
-  const [mode, setMode] = useState<Mode>("fallback");
+  const sources = useMetadataSources(true);
+  const [selection, setSelection] = useState(props.providerId ?? "");
+  const source = selection ? sources.find(item => item.id === selection) : sources[0];
+  const providerName = (id: string) => sources.find(item => item.id === id)?.displayName ?? t("match.source");
+  const workId = detail?.id;
+  const linked = detail?.links.find(item => item.linkState === "linked" && item.providerId === source?.id);
+  const [kind, setKind] = useState<WorkMediaKind>(props.initialKind ?? "video");
+  const [query, setQuery] = useState(detail?.suggestedQuery ?? detail?.title ?? "");
   const [state, setState] = useState<"idle" | "searching" | "done" | "failed">("idle");
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -194,33 +196,43 @@ export function MatchDialog(props: {
   const [candidateId, setCandidateId] = useState<string | undefined>();
   const composing = useRef(false);
   const guard = useAsyncGuard();
+  const previewGuard = useAsyncGuard();
+  function resetSelection() {
+    guard.invalidate();
+    previewGuard.invalidate();
+    setPreviewing(false);
+    setOutcome(null);
+    setDirect(null);
+    setState("idle");
+  }
   const callbacksRef = useRef({ onError: props.onError, onApplied: props.onApplied });
   callbacksRef.current = { onError: props.onError, onApplied: props.onApplied };
 
   // Candidates kept from an earlier "find missing" run are shown before the user searches.
   useEffect(() => {
-    if (linked || props.refresh) return;
-    let cancelled = false;
-    void attempt<{ candidates: Candidate[] }>("metadata.candidates", { workId: detail.id }).then((result) => {
-      if (cancelled || !result.ok) return;
-      const open = asArray<Candidate>(result.value.candidates).filter((candidate) => candidate.state === "open");
+    if (!source || !workId || linked || props.refresh) return;
+    const mine = guard.next();
+    void attempt<{ candidates: Candidate[] }>("metadata.candidates", { workId }).then((result) => {
+      if (!guard.isCurrent(mine) || !result.ok) return;
+      const open = asArray<Candidate>(result.value.candidates).filter((candidate) => candidate.state === "open" && candidate.providerId === source.id);
       if (open.length) setOutcome({ searchId: "", results: open, failures: [], partial: false, searchedAt: "" });
     });
-    return () => { cancelled = true; };
-  }, [detail.id, linked, props.refresh]);
+    return guard.invalidate;
+  }, [workId, linked, source, props.refresh, guard]);
 
   const showPreview = useCallback(async (providerId: string, externalId: string, candidate?: string) => {
+    const mine = previewGuard.next();
     setPreviewing(true);
     setCandidateId(candidate);
-    const result = await attempt<Preview>("metadata.preview", { workId: detail.id, providerId: providerId as "bangumi", externalId });
-    if (!guard.isAlive()) return;
+    const result = await attempt<Preview>("metadata.preview", { workId, kind, providerId, externalId });
+    if (!previewGuard.isCurrent(mine)) return;
     setPreviewing(false);
     if (!result.ok) { callbacksRef.current.onError(refFailureText(t, result.error)); return; }
     setPreview(result.value);
     // Fields the user already owns, and ones the source left out, start as kept: the dialog never offers to overwrite them silently.
     setKeep(new Set(result.value.fields.filter((field) => field.keepByDefault).map((field) => field.key)));
     setKeepCover(result.value.cover.protected);
-  }, [detail.id, guard, t]);
+  }, [workId, kind, previewGuard, t]);
 
   const startedRefresh = useRef(false);
   useEffect(() => {
@@ -232,7 +244,7 @@ export function MatchDialog(props: {
   /** The entry with this number, looked up directly. A failure here never hides the name search that runs beside it. */
   async function lookupEntry(text: string, externalId: string, mine: number) {
     setDirect({ state: "looking", externalId });
-    const result = await attempt<Resolved>("metadata.resolveRef", { ref: text, workId: detail.id });
+    const result = await attempt<Resolved>("metadata.resolveRef", { ref: text, workId, kind, providerId: source?.id });
     if (!guard.isCurrent(mine)) return;
     setDirect(result.ok ? { state: "found", externalId, value: result.value } : { state: "failed", externalId, error: refFailureText(t, result.error) });
   }
@@ -241,7 +253,9 @@ export function MatchDialog(props: {
     setState("searching");
     setFailure(null);
     setSearchedName(text);
-    const result = await attempt<Outcome>("metadata.search", { workId: detail.id, query: text, kind: detail.mediaKind === "novel" || detail.mediaKind === "comic" || detail.mediaKind === "video" ? detail.mediaKind : undefined, mode, limit: 12 });
+    const result = await attempt<Outcome>("metadata.search", {
+      workId, query: text, kind: detail?.mediaKind ?? kind, providerIds: source ? [source.id] : undefined, mode: "single", limit: 12,
+    });
     if (!guard.isCurrent(mine)) return;
     if (!result.ok) {
       // A failure is not an empty result: the user is told which, and the cached data stays on screen.
@@ -256,8 +270,14 @@ export function MatchDialog(props: {
   /** The one box: what it holds decides whether to search, look the entry up, or both (see `classifySearchInput`). */
   async function submit() {
     if (composing.current) return;
-    const intent = classifySearchInput(query);
+    if (!source) return;
+    const intent = source.namespace === "bangumi:subject" ? classifySearchInput(query)
+      : /^https?:/i.test(query.trim()) ? { type: "entry" as const, externalId: query.trim() }
+      : /^\d+$/.test(query.trim()) ? { type: "number" as const, externalId: query.trim(), query: query.trim() }
+      : { type: "name" as const, query: query.trim() };
     if (intent.type === "empty") return;
+    previewGuard.invalidate();
+    setPreviewing(false);
     const mine = guard.next();
     setDirect(null);
     if (intent.type === "refused") {
@@ -281,7 +301,15 @@ export function MatchDialog(props: {
   async function apply() {
     if (!preview || busy) return;
     setBusy(true);
-    const common = { workId: detail.id, providerId: preview.providerId as "bangumi", keepFields: [...keep] as never[], ...(keepCover ? { keepCover: true } : {}) };
+    if (!workId) {
+      const created = await attempt<{ workId: string }>("metadata.createWork", { providerId: preview.providerId, externalId: preview.externalId, kind });
+      if (!guard.isAlive()) return;
+      setBusy(false);
+      if (created.ok) props.onCreated?.(created.value.workId);
+      else props.onError(created.error.message);
+      return;
+    }
+    const common = { workId, providerId: preview.providerId, keepFields: [...keep], ...(keepCover ? { keepCover: true } : {}) };
     const result = preview.mode === "refresh"
       ? await attempt("metadata.refresh", common)
       : await attempt("metadata.link", { ...common, externalId: preview.externalId, ...(candidateId ? { candidateId } : {}) });
@@ -303,24 +331,27 @@ export function MatchDialog(props: {
       className={preview ? "match-dialog" : undefined}
       footer={preview ? (
         <div className="match-actions">
-          <button type="button" className="primary-button" data-testid="match-apply" disabled={busy} onClick={() => void apply()}>{preview.mode === "refresh" ? t("match.refresh") : t("match.confirm")}</button>
+          <button type="button" className="primary-button" data-testid="match-apply" disabled={busy || !sources.some(row => row.id === preview.providerId)} onClick={() => void apply()}>{!detail ? t(preview.linkedElsewhere ? "match.openExisting" : "match.create") : preview.mode === "refresh" ? t("match.refresh") : t("match.confirm")}</button>
           <button type="button" className="secondary-button" data-testid="match-preview-back" disabled={busy} onClick={() => (props.refresh ? props.onClose() : setPreview(null))}>{props.refresh ? t("common.cancel") : t("match.back")}</button>
           {preview.sourceUrl ? <button type="button" className="link-button" onClick={() => props.onOpenExternal(preview.sourceUrl!)}>{t("match.openPage")}<ExternalLink size={12} /></button> : null}
         </div>
       ) : null}
-      title={t("match.dialogTitle", { title: detail.title })}
+      title={detail ? t("match.dialogTitle", { title: detail.title }) : t("match.create")}
       closeLabel={t("common.close")}
       onClose={props.onClose}
     >
       {preview ? (
         <section className="match-preview" data-testid="match-preview" data-mode={preview.mode}>
           <p><strong>{preview.entry.title ?? preview.externalId}</strong>{preview.entry.titleOriginal && preview.entry.titleOriginal !== preview.entry.title ? <span className="detail-muted"> · {preview.entry.titleOriginal}</span> : null}</p>
-          <p className="detail-muted">{t("match.preview.intro", { provider: providerName(preview.providerId, t) })}</p>
+          <p className="detail-muted">{t(detail ? "match.preview.intro" : "match.preview.create", { provider: providerName(preview.providerId), kind: t(("shelf.kind." + kind) as MessageKey) })}</p>
           {preview.kindMismatch ? <p role="status" className="match-warn" data-testid="match-kind-mismatch">{t("match.kindMismatch")}</p> : null}
           {preview.linkedElsewhere ? <p role="status" className="match-warn" data-testid="match-elsewhere">{t("match.confirmElsewhere")}</p> : null}
           {preview.replacesLink ? <p role="status" className="match-warn" data-testid="match-replaces">{t("match.replacesLink")}</p> : null}
           {preview.warnings.map((warning) => <p key={warning} className="detail-muted">{warning}</p>)}
-          <div className="match-diff" data-testid="match-diff">
+          {!detail ? <div className="match-diff" data-testid="match-diff">
+            {preview.cover.incoming && <img src={preview.cover.incoming.url} alt="" width={110} />}
+            {preview.fields.map(field => <div key={field.key} className="match-field"><strong>{t(("detail.field." + field.key) as MessageKey)}</strong><PreviewText t={t} value={show(field.incoming)} /></div>)}
+          </div> : <div className="match-diff" data-testid="match-diff">
             {preview.fields.filter((field) => field.status !== "same").map((field) => {
               const local = show(field.current?.value);
               const incoming = show(field.incoming);
@@ -332,7 +363,7 @@ export function MatchDialog(props: {
                   t={t}
                   name={field.key}
                   label={t(`detail.field.${field.key}` as MessageKey)}
-                  provider={providerName(preview.providerId, t)}
+                  provider={providerName(preview.providerId)}
                   current={local ? <PreviewText value={local} t={t} /> : <span className="detail-muted">{t("detail.fieldEmpty")}</span>}
                   incoming={field.status === "remote-missing" ? <span className="detail-muted">{t("match.remoteMissing")}</span> : <PreviewText value={incoming} t={t} />}
                   stacked={stacked}
@@ -348,7 +379,7 @@ export function MatchDialog(props: {
               t={t}
               name="cover"
               label={t("card.cover")}
-              provider={providerName(preview.providerId, t)}
+              provider={providerName(preview.providerId)}
               current={preview.cover.current ? t("match.cover.current", { source: coverSourceLabel(t, preview.cover.current.source) }) : t("detail.fieldEmpty")}
               incoming={preview.cover.incoming ? <img className="match-cover" src={preview.cover.incoming.url} alt={t("card.cover")} width={64} /> : <span className="detail-muted">{t("match.remoteMissing")}</span>}
               protected={preview.cover.protected}
@@ -356,7 +387,7 @@ export function MatchDialog(props: {
               keep={preview.cover.protected || keepCover || !preview.cover.willReplace}
               onKeep={setKeepCover}
             />
-          </div>
+          </div>}
           {preview.fields.every((field) => field.status === "same") ? <p className="detail-muted" data-testid="match-nochange">{t("match.nochange")}</p> : null}
         </section>
       ) : (
@@ -367,13 +398,18 @@ export function MatchDialog(props: {
               <Search size={14} />
               <input data-testid="match-query" value={query} placeholder={t("match.input.placeholder")} aria-label={t("match.input.label")} onChange={(event) => setQuery(event.target.value)} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} />
             </label>
-            <select data-testid="match-mode" aria-label={t("match.mode")} value={mode} onChange={(event) => setMode(event.target.value as Mode)}>
-              <option value="fallback">{t("match.mode.fallback")}</option>
-              <option value="multi">{t("match.mode.multi")}</option>
-            </select>
-            <button type="submit" className="primary-button" data-testid="match-search" disabled={state === "searching" || direct?.state === "looking" || !query.trim()}>{t("match.search")}</button>
+            {!detail && <select value={kind} aria-label={t("match.kind")} onChange={event => { resetSelection(); setKind(event.target.value as WorkMediaKind); }}>
+              {(["video", "comic", "novel"] as const).map(value => <option key={value} value={value}>{t(('shelf.kind.' + value) as MessageKey)}</option>)}
+            </select>}
+            {sources.length > 1 && <select data-testid="match-source" aria-label={t("match.source")} value={source?.id} onChange={event => {
+              resetSelection();
+              setSelection(event.target.value);
+            }}>
+              {sources.map(item => <option key={item.id} value={item.id}>{item.displayName}</option>)}
+            </select>}
+            <button type="submit" className="primary-button" data-testid="match-search" disabled={!source || state === "searching" || direct?.state === "looking" || !query.trim()}>{t("match.search")}</button>
           </form>
-          <p className="detail-muted" data-testid="match-input-hint">{t("match.input.hint")}</p>
+          <p className="detail-muted" data-testid="match-input-hint">{source?.displayName} · {t("match.input.hint")}</p>
 
           {direct?.state === "failed" ? <p role="alert" className="shelf-error" data-testid="match-direct-error">{direct.error}</p> : null}
           {direct?.state === "looking" ? <p role="status" data-testid="match-direct-looking">{t("match.searching")}</p> : null}
@@ -384,7 +420,7 @@ export function MatchDialog(props: {
                 <span className="chip chip-muted" data-testid="match-direct-tag">{t("match.direct.tag", { id: direct.value.externalId })}</span>
                 <strong>{direct.value.entry.title}</strong>
                 {direct.value.entry.titleOriginal && direct.value.entry.titleOriginal !== direct.value.entry.title ? <span className="detail-muted"> · {direct.value.entry.titleOriginal}</span> : null}
-                <span className="detail-muted">{[direct.value.entry.date, direct.value.entry.platform, providerName(direct.value.providerId, t)].filter(Boolean).join(" · ")}</span>
+                <span className="detail-muted">{[direct.value.entry.date, direct.value.entry.platform, providerName(direct.value.providerId)].filter(Boolean).join(" · ")}</span>
                 {direct.value.kindMismatch ? <span className="match-warn" data-testid="match-direct-mismatch">{t("match.kindMismatch")}</span> : null}
                 {direct.value.alreadyLinked ? <span className="chip chip-muted">{t("match.alreadyLinked")}</span> : null}
                 {direct.value.linkedElsewhere ? <span className="chip chip-muted">{t("match.linkedElsewhere")}</span> : null}
@@ -398,7 +434,7 @@ export function MatchDialog(props: {
 
           {state === "searching" ? <p role="status" data-testid="match-searching">{t("match.searching")}</p> : null}
           {state === "failed" && failure ? <p role="alert" className="shelf-error" data-testid="match-failed">{failure}{linked ? ` ${t("match.cachedKept")}` : ""}</p> : null}
-          {outcome && outcome.failures.length ? <p role="status" className="detail-muted" data-testid="match-partial">{t("match.partial", { sources: outcome.failures.map((item) => `${providerName(item.providerId, t)}（${item.message}）`).join("、") })}</p> : null}
+          {outcome && outcome.failures.length ? <p role="status" className="detail-muted" data-testid="match-partial">{t("match.partial", { sources: outcome.failures.map((item) => `${providerName(item.providerId)}（${item.message}）`).join("、") })}</p> : null}
           {outcome && outcome.results.length === 0 && state === "done" && outcome.failures.length === 0 ? <p data-testid="match-empty">{t("match.empty")}</p> : null}
           {direct && searchedName !== null && outcome && outcome.results.length ? <h4 className="match-by-name" data-testid="match-by-name">{t("match.byName", { query: searchedName })}</h4> : null}
           {outcome && outcome.results.length ? (
@@ -409,7 +445,7 @@ export function MatchDialog(props: {
                   <span className="match-text">
                     <strong>{candidate.title}</strong>
                     {candidate.titleOriginal && candidate.titleOriginal !== candidate.title ? <span className="detail-muted"> · {candidate.titleOriginal}</span> : null}
-                    <span className="detail-muted">{[candidate.date, candidate.platform, providerName(candidate.providerId, t)].filter(Boolean).join(" · ")}</span>
+                    <span className="detail-muted">{[candidate.date, candidate.platform, providerName(candidate.providerId)].filter(Boolean).join(" · ")}</span>
                     {candidate.summary ? <span className="match-summary">{candidate.summary}</span> : null}
                     {candidate.linkedElsewhere ? <span className="chip chip-muted">{t("match.linkedElsewhere")}</span> : null}
                   </span>
@@ -434,7 +470,7 @@ export function MatchDialog(props: {
 export function MatchHost(props: {
   t: T;
   workId: string;
-  formatDate: (value: string | Date) => string;
+  formatDate?: (value: string | Date) => string;
   onClose: () => void;
   onApplied: (message: string) => void;
   onOpenExternal: (url: string) => void;

@@ -659,6 +659,7 @@
     align-items: stretch;
     gap: 8px;
   }
+  .settings-row > .settings-row-text { flex: none; }
   .settings-row-control {
     justify-content: flex-start;
   }

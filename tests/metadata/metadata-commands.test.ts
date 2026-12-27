@@ -510,7 +510,7 @@ describe.skipIf(mediaPrerequisitesAbsent)("a second source, and turning the modu
     }
     async detail(externalId: string): Promise<SubjectDetail> {
       return {
-        providerId: this.id, externalId, namespace: this.namespace, subjectType: 0, fields: { title: "另一来源的标题", author: "C. Other" }, rating: null,
+        providerId: this.id, externalId, namespace: this.namespace, subjectType: 0, fields: { title: "另一来源的标题", author: "C. Other" }, rating: { score: 8, total: 4, rank: 5, scale: "other-10" },
         images: { large: "", common: "", medium: "", small: "", grid: "" }, sourceUrl: `https://example.invalid/${externalId}`, related: [], episodes: [], apiVersion: "other-1", warnings: [],
       };
     }
@@ -524,6 +524,17 @@ describe.skipIf(mediaPrerequisitesAbsent)("a second source, and turning the modu
     try {
       expect(ok<{ providers: Array<{ id: string; kind: string; enabled: boolean }> }>(await run(ctx, "metadata.providers", {})).providers.map((item) => [item.id, item.kind])).toEqual([["bangumi", "online"], ["other-source", "online"], ["local-file", "local"]]);
       const imported = await comicWork(ctx);
+      const input = { providerId: other.id, externalId: "empty", kind: "comic" };
+      const mismatched = { kind: "video", providerId: "bangumi", externalId: "101" };
+      expect(ok(await run(ctx, "metadata.preview", mismatched))).toMatchObject({ kindMismatch: { expected: "video" } });
+      const created = ok<{ workId: string }>(await run(ctx, "metadata.createWork", input));
+      expect(await work(ctx, created.workId)).toMatchObject({ title: "另一来源的标题", resources: [] });
+      expect(ok(await run(ctx, "metadata.createWork", input))).toEqual({ workId: created.workId, existing: true });
+      expect(ok<{ items: unknown[] }>(await run(ctx, "works.list", {})).items).toContainEqual(expect.objectContaining({ id: created.workId }));
+      ok(await run(ctx, "metadata.link", { workId: created.workId, providerId: "bangumi", externalId: "101" }));
+      expect(await work(ctx, created.workId)).toMatchObject({ ratings: expect.arrayContaining([
+        expect.objectContaining({ providerId: other.id, rank: 5 }), expect.objectContaining({ providerId: "bangumi" }),
+      ]) });
       const both = await search(ctx, { workId: imported.workId, query: "Synthetic" });
       expect(new Set(both.results.map((item) => item.providerId))).toEqual(new Set(["bangumi", "other-source"]));
       // Fallback asks the next source only when the first fails or finds nothing.
@@ -547,6 +558,7 @@ describe.skipIf(mediaPrerequisitesAbsent)("a second source, and turning the modu
       expect(detail.coverCount).toBe(1);
       expect(detail.fields.title?.value).toBe("另一来源的标题");
       ok(await run(ctx, "metadata.setProvider", { providerId: "other-source", enabled: false }));
+      expect((await run(ctx, "metadata.createWork", input)).error?.code).toBe("CAPABILITY_UNAVAILABLE");
       expect((await run(ctx, "metadata.search", { query: "Synthetic" })).error?.code).toBe("CAPABILITY_UNAVAILABLE");
       expect((await run(ctx, "metadata.findMissing", {})).error?.code).toBe("CAPABILITY_UNAVAILABLE");
       expect((await run(ctx, "metadata.setProvider", { providerId: "no-such", enabled: true })).error?.code).toBe("NOT_FOUND");

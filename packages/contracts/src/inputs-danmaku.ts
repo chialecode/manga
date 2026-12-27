@@ -16,6 +16,7 @@ export const DanmakuSettingsSchema = z.object({
   /** Whether danmaku is shown while watching. Off until the person turns it on; nothing is requested while it is off. */
   enabled: z.boolean(),
   opacity: z.number().min(0.1).max(1),
+  scaleWithVideo: z.boolean(),
   /** Percent of the base size. */
   size: z.number().int().min(50).max(200),
   /** Pixels per second for scrolling comments across a picture 1920 wide; the display scales it with the width, so a comment takes 1920 / speed seconds to cross at any size. */
@@ -43,6 +44,7 @@ export const DEFAULT_DANMAKU_SETTINGS: DanmakuSettings = {
   enabled: false,
   opacity: 0.8,
   size: 100,
+  scaleWithVideo: false,
   speed: 192,
   followRate: true,
   area: 0.5,

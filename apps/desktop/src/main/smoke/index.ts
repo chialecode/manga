@@ -62,7 +62,7 @@ export async function runSmoke(input: { appService: MangaProductApp | undefined;
   try {
     if (appService && ownerGrant) {
     if (phaseName !== "plugins") {
-      const sites = ["loop", "creative"].includes(phaseName) ? ["webpage"] : [];
+      const sites: string[] = [];
       if (process.env.MANGA_SMOKE_BANGUMI_ORIGIN) sites.push("bangumi");
       if (process.env.MANGA_SMOKE_DANDAN_ORIGIN) sites.push("dandanplay");
       for (const kind of sites) {

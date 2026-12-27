@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useSyncExternalStore, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { chordLabel, chordOf } from "@manga/contracts/keys";
 import { moveRailView, railOrder, type DockTab, type RailView, type RoughcutDockTab, type SessionRefInput } from "@manga/contracts";
 import type { MessageKey } from "@manga/i18n";
@@ -14,7 +14,7 @@ import { DockPanel, scopeHeadingText } from "./dock/dock-panel.tsx";
 import { DebugPanel, loadDebugView, saveDebugView, useNoticeLog, type DebugView } from "./pages/debug-panel.tsx";
 import { DictationCapsule } from "./voice/dictation-capsule.tsx";
 import { DictationPill } from "./voice/dictation-pill.tsx";
-import { asArray, attempt, isContextDebugEnabled } from "./lib/api.ts";
+import { asArray, attempt, watchDeveloperMode, isContextDebugEnabled } from "./lib/api.ts";
 import { CaptureActionsProvider, captureBridge, quickNoteSession, useFocusedScreenshot, type CaptureActions, type OpenQuickNoteRequest } from "./lib/capture-bridge.ts";
 import { anchorFromContext } from "./lib/chat-model.ts";
 import { FullscreenPortal } from "./lib/fullscreen-portal.tsx";
@@ -516,7 +516,7 @@ export function Workbench(props: {
   }), [openQuickNote, askAgentWithTag, toggleRecording, s.voiceOn, s.recorder.state.phase, s.recorder.settings.toggleKey, s.setNotice]);
 
   // ---- the debug panel (A-48; non-release channels only, #124) -------------------------------------------------------------------------
-  const contextDebugEnabled = isContextDebugEnabled(s.host);
+  const contextDebugEnabled = useSyncExternalStore(watchDeveloperMode, () => isContextDebugEnabled(s.host));
   const debugKey = shown.sessionId ?? shown.draftKey;
   const debugKeyRef = useRef(debugKey);
   const [debugView, setDebugView] = useState<DebugView>(() => loadDebugView(debugKey));

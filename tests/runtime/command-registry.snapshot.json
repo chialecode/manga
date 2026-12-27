@@ -109,6 +109,15 @@
       "noteContent": false
     },
     {
+      "commandId": "acquisition.refreshTrackers",
+      "moduleId": "manga.acquisition",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
       "commandId": "acquisition.remove",
       "moduleId": "manga.acquisition",
       "owner": true,
@@ -1874,6 +1883,15 @@
     },
     {
       "commandId": "metadata.characters",
+      "moduleId": "manga.metadata",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
+      "commandId": "metadata.createWork",
       "moduleId": "manga.metadata",
       "owner": true,
       "agent": false,

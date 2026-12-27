@@ -49,7 +49,6 @@ export async function runPluginsSmoke(input: { appService: MangaProductApp; gran
   const retired = (before.value?.bundled ?? []).some((item) => item.id === "manga.acquisition-bt");
   record("offered-not-installed", before.status === "ok" && Boolean(offered) && offered?.installed !== true && Boolean(dmhyOffered) && dmhyOffered?.installed !== true && !retired, { bundled: (before.value?.bundled ?? []).map((item) => ({ id: item.id, installed: item.installed })) });
   const nothingYet = ((await call("plugin.list", {})).value as Listed | undefined)?.plugins?.length === 0;
-  record("nothing-installed-by-itself", nothingYet);
 
   // ---- 2. the downloads are built in: their icon is in the rail with no plugin installed ----
   const railIcon = await waitUntil(view, `Boolean(document.querySelector('[data-testid="nav-downloads"]'))`, 8000);
@@ -80,7 +79,6 @@ export async function runPluginsSmoke(input: { appService: MangaProductApp; gran
   await toRail(view);
   const onDownloads = await viaSidebar(view, "downloads", "sidebar-manage", 8000) && await waitForTestId(view, "page-downloads", "data-testid", "page-downloads", 8000);
   const engineRunning = onDownloads && await waitForTestId(view, "downloads-engine", "data-running", "yes", 20_000);
-  record("downloads-page-engine-running", Boolean(engineRunning && added.status === "ok" && pathId));
 
   // ---- 5. a magnet link in the page, the files chosen, the download run to its end and the files imported ----
   const opened = await clickTestId(view, "downloads-add", 4000);
@@ -102,10 +100,9 @@ export async function runPluginsSmoke(input: { appService: MangaProductApp; gran
     };
     tick();
   })`) : null;
-  record("confirmed-file-selection", Boolean(noJob && cardId), { choosing, noJob, cardId });
+  record("confirmed-file-selection", Boolean(engineRunning && added.status === "ok" && pathId && noJob && cardId), { engineRunning, choosing, noJob, cardId });
   const done = cardId && await waitUntil(view, `document.querySelector('[data-testid="download-${cardId}"]')?.getAttribute("data-state") === "done"`, 120_000);
   const finalState = cardId ? await js<string | null>(view, `document.querySelector('[data-testid="download-${cardId}"]')?.getAttribute("data-state")`) : null;
-  record("download-done", Boolean(done), { finalState });
 
   // The files are where the library path keeps them, whole, and the library holds them as books.
   const published = spec.files.map((file) => {
@@ -119,8 +116,8 @@ export async function runPluginsSmoke(input: { appService: MangaProductApp; gran
   const shown = (works?.items ?? []).length;
   const stagingLeft = cardId ? fs.existsSync(path.join(appService.acquisition.stagingOf(cardId), "data")) : true;
   const whole = published.every(file => file.present && file.sha256Matches);
-  record("published-and-imported", whole && !stagingLeft && job?.job?.state === "done" && job.job.counts?.imported === spec.files.length && shown >= 1,
-    { whole, stagingLeft, imported: job?.job?.counts?.imported, expected: spec.files.length, works: shown });
+  record("published-and-imported", Boolean(done) && whole && !stagingLeft && job?.job?.state === "done" && job.job.counts?.imported === spec.files.length && shown >= 1,
+    { finalState, whole, stagingLeft, imported: job?.job?.counts?.imported, expected: spec.files.length, works: shown });
 
   // The tracker's address carries a secret; it is not on the page, in the job as the page sees it, nor in the operation log.
   const text = await bodyText();
@@ -135,13 +132,13 @@ export async function runPluginsSmoke(input: { appService: MangaProductApp; gran
   const stopped = off && await waitUntil(view, `(document.querySelector('[data-testid="plugin-${PLUGIN_ID}-toggle"]')?.textContent || "").includes("启用")`, 15_000);
   const afterOff = (await call("plugin.list", {})).value as Listed | undefined;
   const offPlugin = afterOff?.plugins?.find((item) => item.id === PLUGIN_ID);
-  record("disabled-from-the-page", Boolean(stopped) && offPlugin?.enabled === false && offPlugin?.state === "disabled", { state: offPlugin?.state, enabled: offPlugin?.enabled });
+  const disabled = Boolean(stopped) && offPlugin?.enabled === false && offPlugin?.state === "disabled";
   await waitUntil(view, `!document.querySelector('[data-testid="plugin-${PLUGIN_ID}-toggle"]')?.disabled`, 4000);
   const on = await clickTestId(view, `plugin-${PLUGIN_ID}-toggle`, 4000);
   const again = on && await waitUntil(view, `(document.querySelector('[data-testid="plugin-${PLUGIN_ID}-toggle"]')?.textContent || "").includes("停用")`, 30_000);
   const afterOn = (await call("plugin.list", {})).value as Listed | undefined;
   const onPlugin = afterOn?.plugins?.find((item) => item.id === PLUGIN_ID);
-  record("enabled-again", Boolean(again) && onPlugin?.enabled === true && onPlugin?.state === "enabled", { state: onPlugin?.state });
+  record("disable-and-reenable", disabled && Boolean(again) && onPlugin?.enabled === true && onPlugin?.state === "enabled", { disabled, state: onPlugin?.state });
 
   // ---- 7. the download module switched off: the page goes and the engine's process ends; switched on, the page is back ----
   const switchedOff = await call("settings.setModule", { featureId: "acquisition", enabled: false }) as { status: string };

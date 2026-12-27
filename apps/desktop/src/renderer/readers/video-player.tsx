@@ -361,7 +361,7 @@ export function VideoPlayer(props: {
   // The comments of this episode come from the network only while the module is on and the person has danmaku switched on; the settings are shared with the settings page.
   const danmakuOn = props.danmakuOn === true;
   const danmakuSettings = useDanmakuSettings(danmakuOn);
-  const danmaku = useDanmaku({ on: danmakuOn, enabled: danmakuSettings.settings.enabled, resourceId: doc.resourceId, revisionId: doc.revisionId, convert: danmakuSettings.settings.convert });
+  const danmaku = useDanmaku({ on: danmakuOn, online: danmakuSettings.online, enabled: danmakuSettings.settings.enabled, resourceId: doc.resourceId, revisionId: doc.revisionId, convert: danmakuSettings.settings.convert });
   const [danmakuOpen, setDanmakuOpen] = useState(false);
   useEffect(() => { if (danmakuOn && tab.focused) setDanmakuSources(sourcesOf(danmaku.items)); }, [danmakuOn, tab.focused, danmaku.items]);
   const danmakuCanvas = useRef<(() => DanmakuCapture | null) | null>(null);
@@ -555,7 +555,7 @@ export function VideoPlayer(props: {
       <Menu label={t("video.subtitles")} testId="video-subtitles" className="video-menu" placement="above" align="end" {...(subtitleGroups.length > 1 ? { groups: subtitleGroups } : { items: subtitleItems })} trigger={<Captions size={18} />} />
       {doc.audio.length > 1 ? <Menu label={t("video.audio")} testId="video-audio" className="video-menu" placement="above" align="end" items={audioItems} trigger={<Languages size={18} />} /> : null}
       {doc.episodes.length > 1 ? <Menu label={t("video.episodes")} testId="video-episodes" className="video-menu" placement="above" align="end" items={episodeItems} trigger={<ListVideo size={18} />} /> : null}
-      <Menu label={t("video.rate")} testId="video-rate" className="video-menu" placement="above" align="end" items={rateItems} trigger={<><Gauge size={16} /><span>{t("video.rateValue", { rate: effectiveRate })}</span></>} />
+      <Menu label={t("video.rate")} testId="video-rate" className="video-menu" placement="above" align="end" items={rateItems} trigger={<><Gauge size={18} /><span>{t("video.rateValue", { rate: effectiveRate })}</span></>} />
     </>
   );
 
@@ -815,7 +815,7 @@ export function VideoPlayer(props: {
             <span className="flex-1" />
             {compact ? null : menus}
             {danmakuOn ? (
-              <DanmakuControl t={t} view={danmaku} settings={danmakuSettings.settings} shown={danmakuShown} open={danmakuOpen} active={tab.visible} onOpen={setDanmakuOpen} onToggle={toggleDanmaku} onOpenSettings={props.onDanmakuSettings} />
+              <DanmakuControl online={danmakuSettings.online} t={t} view={danmaku} settings={danmakuSettings.settings} shown={danmakuShown} open={danmakuOpen} active={tab.visible} onOpen={setDanmakuOpen} onToggle={toggleDanmaku} onOpenSettings={props.onDanmakuSettings} />
             ) : null}
             <VolumeControl t={t} volume={settings.volume} muted={settings.muted} open={volumeOpen} onOpen={setVolumeOpen} onChange={(patch) => props.onSettings(patch)} />
             <button type="button" className="icon-button" data-testid="video-window-fullscreen" aria-pressed={windowFull.active} aria-label={windowFull.active ? t("window.fullscreen.exit") : t("window.fullscreen")} title={windowFull.active ? t("window.fullscreen.exit") : t("window.fullscreen")} onClick={windowFull.toggle}>{windowFull.active ? <Shrink size={18} /> : <Fullscreen size={18} />}</button>

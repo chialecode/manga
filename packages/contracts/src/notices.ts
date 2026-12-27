@@ -265,6 +265,7 @@ export interface NoticePayloadMap {
   "dictionary.changed": DictionaryChangedNotice;
   "dictionary.importProgress": DictionaryImportProgressNotice;
   "metadata.findMissing": MetadataFindMissingNotice;
+  "metadata.sourcesChanged": { providerId: string };
   "plugin.changed": PluginChangedNotice;
   "semantic.progress": SemanticProgressNotice;
   "acquisition.changed": AcquisitionChangedNotice;
@@ -272,6 +273,7 @@ export interface NoticePayloadMap {
   "acquisition.seedStopped": AcquisitionSeedStoppedNotice;
   "acquisition.engineError": AcquisitionEngineErrorNotice;
   "acquisition.settingsChanged": AcquisitionSettingsChangedNotice;
+  "acquisition.trackersChanged": Record<string, never>;
   "acquisition.subscriptionsChanged": Record<string, never>;
   "acquisition.sourcesChanged": AcquisitionSourcesChangedNotice;
 }

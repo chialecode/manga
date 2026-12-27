@@ -1,7 +1,8 @@
+import { useSyncExternalStore as useExternalStore } from "react";
 import { useEffect, useState } from "react";
-import { ArrowRight, CheckCircle2 } from "lucide-react";
+import { ArrowRight, Bug, CheckCircle2 } from "lucide-react";
 import type { MessageKey, Translator } from "@manga/i18n";
-import { attempt, type HostState } from "../../lib/api.ts";
+import { attempt, isContextDebugEnabled, setDeveloperMode, watchDeveloperMode, type HostState } from "../../lib/api.ts";
 import type { SettingsPageId } from "../../lib/shell-model.ts";
 import { SettingsPage, SettingsRow, SettingsSection } from "./rows.tsx";
 import "../../styles-settings-data.css";
@@ -72,6 +73,7 @@ export function GeneralPage(props: {
 }) {
   const { i18n, host } = props;
   const t = i18n.t;
+  const developer = useExternalStore(watchDeveloperMode, () => isContextDebugEnabled(host));
   const jobs = (props.settings?.recoveryJobs as Job[] | undefined) ?? [];
 
   return (
@@ -104,6 +106,12 @@ export function GeneralPage(props: {
         </SettingsRow>
       </SettingsSection>
 
+      <SettingsSection title={t("debug.developer")}>
+        <SettingsRow label={t("debug.open")} hint={t("debug.developerHint")} htmlFor="developer-mode">
+          <Bug size={17} aria-hidden="true" />
+          <input id="developer-mode" type="checkbox" role="switch" checked={developer} onChange={event => setDeveloperMode(event.target.checked)} />
+        </SettingsRow>
+      </SettingsSection>
       <SettingsSection title={t("settings.recoveryJobs")} testId="general-recovery">
         {jobs.length === 0 ? (
           <p className="sd-recovery-empty" role="status">

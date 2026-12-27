@@ -1,3 +1,4 @@
+import { folderNames } from "./folder-names.ts";
 import { useEffect, useRef, useState } from "react";
 import { ClipboardPaste, Download, FileUp, X } from "lucide-react";
 import type { AcquisitionSearchItem, DownloadPreview } from "@manga/contracts";
@@ -13,7 +14,7 @@ type Selection = DownloadPreview & { chosen: Set<number> };
 export function AddDownloadModal(props: DestinationProps & {
   initialFile?: { pathHandle: string; name: string } | null;
   initialWorkId?: string | null;
-  search?: { item: AcquisitionSearchItem; subdir: string; mediaKind?: string };
+  search?: { item: AcquisitionSearchItem; workTitle?: string; mediaKind?: string };
   enabled: boolean;
   failure: (error: CommandError) => string;
   onAdded: (jobs: DownloadJob[], failedCount?: number) => void;
@@ -23,7 +24,7 @@ export function AddDownloadModal(props: DestinationProps & {
   const [file, setFile] = useState(props.initialFile ?? null);
   const [clipboardMagnet, setClipboardMagnet] = useState<string | null>(null);
   const [target, setTarget] = useState(() => ({
-    ...initialDestination(props, search?.mediaKind), workId: props.initialWorkId ?? undefined, subdir: search?.subdir ?? "",
+    ...initialDestination(props, search?.mediaKind), workId: props.initialWorkId ?? undefined, subdir: "",
   }));
   const [sources, setSources] = useState<Source[]>(() => search ? [{ magnet: search.item.magnet }] : file ? [{ pathHandle: file.pathHandle }] : []);
   const [plans, setPlans] = useState<Selection[]>([]);
@@ -35,6 +36,9 @@ export function AddDownloadModal(props: DestinationProps & {
   const isBatch = magnetLines.length > 1;
   const previewing = sources.length > 0;
   const selected = plans.flatMap(plan => plan.entries.filter(entry => plan.chosen.has(entry.index)));
+  const single = plans.length === 1 && !search?.item.facets.isBatch
+    && plans[0]!.entries.filter(file => /\.(mkv|mp4|avi|ts|webm)$/i.test(file.path)).length <= 1;
+  const suggestions = single ? folderNames(search?.item.title ?? plans[0]!.name, search?.workTitle) : [];
   const bytes = selected.reduce((sum, entry) => sum + entry.length, 0);
 
   useEffect(() => {
@@ -185,7 +189,7 @@ export function AddDownloadModal(props: DestinationProps & {
               {loading && <span role="status">{t("downloads.add.loading")}</span>}
               {plans.length > 0 && <>
                 <strong>{t("downloads.choose.summary", { count: selected.length, total: plans.reduce((sum, plan) => sum + plan.entries.length, 0), size: bytesLabel(bytes) })}</strong>
-                <DestinationFields {...props} value={target} bytes={bytes} onChange={patch => setTarget(current => ({ ...current, ...patch }))} />
+                <DestinationFields {...props} value={target} suggestions={suggestions} bytes={bytes} onChange={patch => setTarget(current => ({ ...current, ...patch }))} />
               </>}
             </>
           )}

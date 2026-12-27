@@ -92,6 +92,7 @@ export const availableResourceSql = (alias: string) => `(NOT EXISTS (
  * the online entry said is not, because nothing is lost by dropping it and it could be fetched again.
  */
 export const userContentSql = (alias: string, leaving = "NULL") => `(EXISTS (SELECT 1 FROM dictionary_terms uw WHERE uw.scope = 'work' AND uw.work_id = ${alias}.id)
+  OR EXISTS (SELECT 1 FROM work_links origin WHERE origin.work_id = ${alias}.id AND origin.match_basis = 'created_from_source')
   OR EXISTS (SELECT 1 FROM work_terms ut WHERE ut.work_id = ${alias}.id)
   OR EXISTS (SELECT 1 FROM metadata_overrides uo WHERE uo.work_id = ${alias}.id AND (uo.fields_json <> '{}' OR uo.locked_json <> '[]' OR uo.cleared_json <> '[]'))
   OR EXISTS (SELECT 1 FROM content_objects un WHERE un.work_id = ${alias}.id AND un.deleted_at IS NULL)

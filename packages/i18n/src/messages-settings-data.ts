@@ -45,7 +45,7 @@ export const zhCNSettingsData = {
 
   // Sources (Providers)
   "sources.section.local": "本地资料",
-  "sources.install": "在插件页安装并启用 Bangumi，即可搜索和关联作品。",
+  "sources.install": "在插件页安装并启用资料来源插件，即可搜索和关联作品。",
   "sources.section.online": "在线资料来源",
   "sources.localName": "文件内置资料",
   "sources.localDesc": "从 EPUB、PDF 与视频文件标签读取，始终可用，不联网。",
@@ -94,7 +94,7 @@ export const zhCNSettingsData = {
   "modules.desc.comic": "漫画书架、单双页与长条阅读；关闭后已保存的进度、书签和笔记仍保留。",
   "modules.desc.video": "动漫播放、字幕排版、截图与逐帧；关闭后已保存的记录仍保留。",
   "modules.desc.danmaku": "观看动漫时加载并显示弹幕与屏蔽规则；关闭后已缓存的记录仍保留。",
-  "modules.desc.metadata": "从 Bangumi 等在线来源搜索并同步作品资料与封面；关闭后已有资料保留。",
+  "modules.desc.metadata": "从在线来源搜索并同步作品资料与封面；关闭后已有资料保留。",
   "modules.desc.voice": "录音、离线/在线语音转写、词典与听写记录；关闭后已存音频与文字保留。",
   "modules.desc.notes": "自由笔记与带位置引用的阅读笔记；关闭后已有笔记仍在数据目录中保留。",
   "modules.desc.inventory": "统计各类资源占用空间、缺失检查与文件定位；关闭不影响实际文件。",

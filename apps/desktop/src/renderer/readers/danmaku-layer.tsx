@@ -74,7 +74,7 @@ export function DanmakuLayer(props: {
     [props.items, scroll, top, bottom, color, merge, blockWords, blockPatterns, sourcesOff, filterKey, props.offsetMs, props.originMs],
   );
   const layer = danmakuArea(stage.width, stage.height, settings.area);
-  // The letters by the picture's height; the speed by the layer's width, so the time to cross is the setting's.
+  // Text scales with the picture only on request. Traversal time stays independent of width.
   const { fontPx, speedPxPerS } = danmakuMetrics(layer.width, picture.height, settings);
   const pictureRef = useRef(picture);
   pictureRef.current = picture;
@@ -86,7 +86,7 @@ export function DanmakuLayer(props: {
   const { factory, captureRef } = props;
   useEffect(() => {
     const container = host.current;
-    // Without the video's size there is no picture to size the letters by: nothing is drawn.
+    // Wait until the layer has a drawable area.
     if (!container || !media || !visible || !canDraw) return;
     const engine = (factory ?? createEngine)({ container, media, comments: prepared, fontPx, speedPxPerS, followRate });
     engineRef.current = engine;

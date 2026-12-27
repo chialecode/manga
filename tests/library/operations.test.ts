@@ -44,6 +44,10 @@ describe("operation log", () => {
       expect(entries[0]).toMatchObject({ category: "library", objectKind: "work", objectId: imported.workId, objectLabel: "日志之书" });
       expect(entries[1]).toMatchObject({ category: "notes", objectKind: "resource", requestId: null });
       expect(entries[2]).toMatchObject({ errorCode: "NOT_FOUND" });
+      await ctx.app.call(ctx.actor, { commandId: "works.get", input: { workId: "missing-private-title" } }, ctx.grant.handle, "diagnostic-example");
+      const errors = ctx.app.log.query({ q: "diagnostic-example" }).entries;
+      expect(errors).toMatchObject([{ action: "works.get", outcome: "error", summaryParams: { elapsedMs: expect.any(Number) } }]);
+      expect(JSON.stringify(errors)).not.toContain("missing-private-title");
     } finally { ctx.app.close(); }
   });
 

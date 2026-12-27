@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MetadataProviderIdSchema } from "./media.ts";
+import { MetadataProviderIdSchema, WorkMediaKindSchema } from "./media.ts";
 import { QuickTaskDraftSchema, QUICK_PAGES } from "./quick-tasks.ts";
 import { ConversationScopeSchema, ScopeRecordsFilterSchema, VirtualMediaTargetInputSchema } from "./scope.ts";
 import {
@@ -93,8 +93,8 @@ export const WorkspaceCommandInputs = {
     intervalMinutes: z.union([z.literal(0), z.literal(30), z.literal(60), z.literal(360), z.literal(1440)]),
   }).strict(),
 
-  "metadata.resolveRef": z.object({ ref: z.string().max(512), workId: id.optional(), providerId: MetadataProviderIdSchema.optional() }).strict(),
-  "metadata.preview": z.object({ workId: id, providerId: MetadataProviderIdSchema.optional(), externalId: z.string().min(1).max(64).optional() }).strict(),
+  "metadata.resolveRef": z.object({ ref: z.string().max(512), workId: id.optional(), kind: WorkMediaKindSchema.optional(), providerId: MetadataProviderIdSchema.optional() }).strict(),
+  "metadata.preview": z.object({ workId: id.optional(), kind: WorkMediaKindSchema.optional(), providerId: MetadataProviderIdSchema.optional(), externalId: z.string().min(1).max(64).optional() }).strict(),
   "metadata.characters": z.object({ workId: id }).strict(),
 
   "quickTasks.list": z.object({ page: z.enum(QUICK_PAGES).optional(), includeDisabled: z.boolean().optional() }).strict(),

@@ -153,7 +153,22 @@ export function effectiveChannel(host?: Pick<HostState, "buildInfo" | "layout"> 
   return "development";
 }
 
-/** Context debug controls (titlebar beetle button, Ctrl+Shift+D, DebugPanel, shortcut row) are enabled outside `release`. */
+const DEVELOPER_MODE = "manga.developerMode";
 export function isContextDebugEnabled(host?: Pick<HostState, "buildInfo" | "layout"> | null): boolean {
-  return effectiveChannel(host) !== "release";
+  const value = typeof window === "undefined" ? null : window.localStorage.getItem(DEVELOPER_MODE);
+  return value === null ? effectiveChannel(host) !== "release" : value === "on";
+}
+
+export function setDeveloperMode(enabled: boolean) {
+  window.localStorage.setItem(DEVELOPER_MODE, enabled ? "on" : "off");
+  window.dispatchEvent(new Event(DEVELOPER_MODE));
+}
+
+export function watchDeveloperMode(update: () => void) {
+  window.addEventListener(DEVELOPER_MODE, update);
+  window.addEventListener("storage", update);
+  return () => {
+    window.removeEventListener(DEVELOPER_MODE, update);
+    window.removeEventListener("storage", update);
+  };
 }

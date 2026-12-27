@@ -78,7 +78,7 @@ const problemOf = (error: CommandError): DanmakuProblem => {
  * has to answer on the way. Nothing is asked of the network until `on` (the module) and `enabled` (the person's switch) are both true, and only
  * for this one episode.
  */
-export function useDanmaku(input: { on: boolean; enabled: boolean; resourceId: string; revisionId: string; convert: string }): DanmakuEpisode & { actions: DanmakuActions } {
+export function useDanmaku(input: { on: boolean; online: boolean; enabled: boolean; resourceId: string; revisionId: string; convert: string }): DanmakuEpisode & { actions: DanmakuActions } {
   const [state, setState] = useState<DanmakuEpisode>(IDLE);
   const run = useRef(0);
   const latest = useRef(state);
@@ -133,7 +133,7 @@ export function useDanmaku(input: { on: boolean; enabled: boolean; resourceId: s
     void begin();
     return () => { run.current += 1; };
     // The conversion setting changes the comments the network sends, so a change of it fetches this episode again.
-  }, [input.on, input.enabled, begin, input.convert]);
+  }, [input.on, input.online, input.enabled, begin, input.convert]);
 
   const beginRef = useRef(begin);
   beginRef.current = begin;

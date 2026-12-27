@@ -1,3 +1,4 @@
+import { useMetadataSources } from "../lib/use-metadata-sources.ts";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowLeft, FolderPlus, MoreHorizontal, Pencil, Play, Search } from "lucide-react";
 import type { Translator } from "@manga/i18n";
@@ -24,7 +25,7 @@ import {
   type WorkCredits,
   type WorkCreditsState,
 } from "./work-home-tabs.tsx";
-import { MatchDialog, providerName } from "./work-match.tsx";
+import { MatchDialog } from "./work-match.tsx";
 
 type T = Translator["t"];
 export type WorkTab = "overview" | "records";
@@ -32,10 +33,11 @@ export type WorkTab = "overview" | "records";
 export const FIELD_ORDER = ["title", "titleOriginal", "author", "studio", "summary", "releaseDate", "platform", "episodeCount", "volumeCount", "tags"] as const;
 
 /** Where a field's value came from, in the user's words, with the fetch time for online data. */
-export function fieldSource(t: T, field: ProjectedField, formatDate: (value: string | Date) => string): string {
+function fieldSource(t: T, field: ProjectedField, formatDate: (value: string | Date) => string, provider?: string): string {
+  if (!provider && (field.source === "online" || field.source === "detached")) return t("detail.source.cached");
   switch (field.source) {
-    case "online": return field.fetchedAt ? t("detail.source.online", { provider: providerName(field.providerId ?? "bangumi", t), time: formatDate(field.fetchedAt) }) : t("detail.source.onlineNoTime", { provider: providerName(field.providerId ?? "bangumi", t) });
-    case "detached": return t("detail.source.detached", { provider: providerName(field.providerId ?? "bangumi", t) });
+    case "online": return field.fetchedAt ? t("detail.source.online", { provider: provider ?? "", time: formatDate(field.fetchedAt) }) : t("detail.source.onlineNoTime", { provider: provider ?? "" });
+    case "detached": return t("detail.source.detached", { provider: provider ?? "" });
     case "file": return t("detail.source.file");
     case "filename": return t("detail.source.filename");
     case "user": return field.policy === "locked" ? t("detail.source.locked") : t("detail.source.user");
@@ -79,6 +81,9 @@ export function WorkHome(props: {
 }) {
   const { t, formatDate } = props;
   const metadataOn = props.facets.has("metadata");
+  const sources = useMetadataSources(metadataOn);
+  const [ratingIndex, setRatingIndex] = useState(0);
+  const [matchSource, setMatchSource] = useState<string>();
   const voiceOn = props.facets.has("voice");
   const state = useWorkDetail(props.workId, { metadata: metadataOn, voice: voiceOn });
   const detail = state.detail;
@@ -151,6 +156,8 @@ export function WorkHome(props: {
   const coverIds = useMemo(() => state.covers?.covers.map((cover) => cover.id) ?? [], [state.covers]);
   const thumb = useCovers([detail?.coverId, ...coverIds], "detail");
   const linked = detail?.linkedSource ?? null;
+  const sourceName = (id?: string) => sources.find(source => source.id === id)?.displayName;
+  const linkedName = sourceName(linked?.providerId);
   const linkedKey = linked ? `${linked.providerId}:${linked.externalId}:${linked.fetchedAt ?? ""}` : "";
 
   const loadCredits = useCallback(async () => {
@@ -223,9 +230,8 @@ export function WorkHome(props: {
     const next = lockedField ? detail.override.locked.filter((item) => item !== key) : [...detail.override.locked, key];
     if (await act("works.setOverride", { workId: props.workId, fields: detail.override.fields, locked: next, cleared: detail.override.cleared })) await changed();
   }
-  async function unlink() {
-    if (!detail?.linkedSource) return;
-    if (await act("metadata.unlink", { workId: props.workId, providerId: detail.linkedSource.providerId })) { props.onNotice(t("match.unlinked.done")); await changed(); }
+  async function unlink(providerId: string) {
+    if (await act("metadata.unlink", { workId: props.workId, providerId })) { props.onNotice(t("match.unlinked.done")); await changed(); }
   }
 
   const external = (url: string) => { if (isSafeExternalUrl(url)) void window.manga.openExternal?.(url); };
@@ -268,11 +274,14 @@ export function WorkHome(props: {
   const titleOriginal = detail ? formatFieldValue(detail.fields.titleOriginal?.value ?? null).trim() : "";
   const showSubtitle = Boolean(detail && titleOriginal && titleOriginal !== detail.title.trim());
 
-  const ratingScore = linked?.rating?.score;
+  const ratings = (detail?.ratings ?? []).filter(item => sources.some(row => row.id === item.providerId) && ((item.score ?? 0) > 0 || (item.rank ?? 0) > 0));
+  const rating = ratings.length ? ratings[ratingIndex % ratings.length] : undefined;
+  const ratingSource = sources.find(row => row.id === rating?.providerId)?.displayName ?? "";
+  const ratingScore = rating?.score;
   const hasRating = typeof ratingScore === "number" && Number.isFinite(ratingScore) && ratingScore > 0;
   const scoreText = hasRating ? ratingScore.toFixed(1) : "";
-  const ratingTotal = linked?.rating?.total;
-  const ratingRank = linked?.rating?.rank;
+  const ratingTotal = rating?.total;
+  const ratingRank = rating?.rank;
 
   const detailCoverMeta = coverMeta(detail?.coverId, "detail");
   const coverLandscape = kind === "video" && !linked && Boolean(detailCoverMeta && detailCoverMeta.width > detailCoverMeta.height);
@@ -280,12 +289,16 @@ export function WorkHome(props: {
     ? { aspectRatio: `${detailCoverMeta.width} / ${detailCoverMeta.height}` }
     : undefined;
 
-  const linkMenu: MenuItem[] = linked ? [
-    { id: "refresh", label: t("match.refresh"), onSelect: () => setMatch("refresh") },
-    { id: "change", label: t("match.change"), onSelect: () => setMatch("link") },
-    { id: "unlink", label: t("match.unlink"), onSelect: () => void unlink() },
-    ...(isSafeExternalUrl(linked.sourceUrl) ? [{ id: "open", label: t("match.openBrowser"), onSelect: () => external(linked.sourceUrl!) }] : []),
-  ] : [];
+  const linkMenu: MenuItem[] = sources.flatMap(source => {
+    const snapshot = detail?.snapshots.find(item => !item.detached && item.providerId === source.id);
+    if (!snapshot) return [];
+    const suffix = " · " + source.displayName;
+    return [
+      { id: "refresh-" + source.id, label: t("match.refresh") + suffix, onSelect: () => { setMatchSource(source.id); setMatch("refresh"); } },
+      { id: "unlink-" + source.id, label: t("match.unlink") + suffix, onSelect: () => void unlink(source.id) },
+      ...(isSafeExternalUrl(snapshot.sourceUrl) ? [{ id: "open-" + source.id, label: t("match.openBrowser") + suffix, onSelect: () => external(snapshot.sourceUrl!) }] : []),
+    ];
+  });
   const moreMenu: MenuItem[] = [
     { id: "cover", label: t("card.cover"), onSelect: () => setCoversOpen((open) => !open) },
     { id: "delete", label: t("entry.delete"), danger: true, onSelect: () => setDeleting(true) },
@@ -354,25 +367,25 @@ export function WorkHome(props: {
                     {[detail.author ?? formatFieldValue(detail.fields.studio?.value ?? null), t(`shelf.kind.${kind}` as "shelf.kind.novel"), formatFieldValue(detail.fields.releaseDate?.value ?? null).slice(0, 4), detail.fields.episodeCount?.value ? t(`work.episodes.${kind}` as "work.episodes.video", { count: Number(detail.fields.episodeCount.value) }) : detail.resourceCount > 0 ? t("work.files", { count: detail.resourceCount }) : ""].filter(Boolean).join(" · ")}
                   </p>
                 </div>
-                {hasRating ? (
-                  <div
-                    className="work-rating-card"
+                {rating ? (
+                  <button type="button" onClick={() => setRatingIndex(index => (index + 1) % ratings.length)}
+                    aria-disabled={ratings.length === 1} className="work-rating-card"
                     data-testid="work-rating"
-                    title={t("work.rating", { score: scoreText, provider: providerName(linked!.providerId, t), time: linked!.fetchedAt ? formatDate(linked!.fetchedAt) : "—" })}
+                    title={t("work.rating", { score: scoreText, provider: ratingSource, time: rating.fetchedAt ? formatDate(rating.fetchedAt) : "—" })}
                   >
                     <div className="work-rating-score-row">
-                      <span className="work-rating-score" data-testid="work-rating-score">{scoreText}</span>
+                      {hasRating && <span className="work-rating-score" data-testid="work-rating-score">{scoreText}</span>}
                       {typeof ratingRank === "number" && ratingRank > 0 ? (
                         <span className="work-rating-rank" data-testid="work-rating-rank">{t("work.rating.rank", { rank: ratingRank })}</span>
                       ) : null}
                     </div>
                     <div className="work-rating-meta">
-                      <span className="work-rating-provider">{providerName(linked!.providerId, t)}</span>
+                      <span className="work-rating-provider">{ratingSource}{ratings.length > 1 && " · " + (ratingIndex % ratings.length + 1) + "/" + ratings.length}</span>
                       {typeof ratingTotal === "number" && ratingTotal > 0 ? (
                         <span className="work-rating-votes" data-testid="work-rating-votes">{t("work.rating.votes", { count: ratingTotal })}</span>
                       ) : null}
                     </div>
-                  </div>
+                  </button>
                 ) : null}
               </div>
               {formatFieldValue(detail.fields.tags?.value ?? null) ? <p className="work-tags" data-testid="work-tags">{asArray<string>(detail.fields.tags?.value).slice(0, 12).map((tag) => <span key={tag} className="chip">{tag}</span>)}</p> : null}
@@ -398,11 +411,10 @@ export function WorkHome(props: {
                     {SHELF_ORDER.map((item) => <option key={item} value={item}>{shelfLabel(t, item, kind)}</option>)}
                   </select>
                 </label>
-                {metadataOn ? (
-                  linked
-                    ? <span className="work-linked"><button type="button" className="secondary-button" data-testid="detail-match" onClick={() => setMatch("link")}>{t("match.linkedTag", { id: linked.externalId })}</button><Menu label={t("match.menu")} testId="work-link-menu" align="end" trigger={<MoreHorizontal size={15} />} items={linkMenu} /></span>
-                    : <button type="button" className="secondary-button" data-testid="detail-match" onClick={() => setMatch("link")}>{t("detail.matchAction")}</button>
-                ) : null}
+                {sources.length > 0 && <span className="work-linked">
+                  <button type="button" className="secondary-button" data-testid="detail-match" onClick={() => { setMatchSource(undefined); setMatch("link"); }}>{t("detail.matchAction")}</button>
+                  {linkMenu.length > 0 && <Menu label={t("match.menu")} testId="work-link-menu" align="end" trigger={<MoreHorizontal size={15} />} items={linkMenu} />}
+                </span>}
                 <button type="button" className="secondary-button" data-testid="detail-edit" aria-pressed={editMode} onClick={toggleEditMode}><Pencil size={14} />{editMode ? t("work.editDone") : t("work.edit")}</button>
                 {props.facets.has("acquisition") && props.onSearchDownload ? (
                   <button
@@ -517,7 +529,8 @@ export function WorkHome(props: {
                 metadataOn={metadataOn}
                 showSubtitleInHeader={showSubtitle}
                 fieldOrder={FIELD_ORDER}
-                fieldSource={fieldSource}
+                sourceName={sourceName}
+                fieldSource={(t, field, format) => fieldSource(t, field, format, sourceName(field.providerId))}
                 formatDate={formatDate}
                 editMode={editMode}
                 editing={editing}
@@ -535,7 +548,7 @@ export function WorkHome(props: {
                 onOpenResource={(resourceId) => props.onOpenResource(resourceId, kind)}
                 onViewResource={setViewing}
                 onMoveResource={setMoving}
-                onRefreshCredits={() => setMatch("refresh")}
+                onRefreshCredits={linkedName && linked && !linked.detached ? () => { setMatchSource(linked.providerId); setMatch("refresh"); } : undefined}
                 onOpenWork={props.onOpenWork}
                 onOpenExternal={external}
               />
@@ -557,10 +570,11 @@ export function WorkHome(props: {
             )}
           </div>
 
-          {match ? (
+          {match && sources.length ? (
             <MatchDialog
               t={t}
               detail={detail}
+              providerId={matchSource ?? (match === "refresh" ? linked?.providerId : undefined)}
               refresh={match === "refresh"}
               formatDate={formatDate}
               onClose={() => setMatch(null)}

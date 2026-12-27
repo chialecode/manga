@@ -298,7 +298,10 @@ function assertCaller(event: Electron.IpcMainInvokeEvent): void {
 async function bootService(): Promise<void> {
   if (!layout.writable) return;
   const offlineLock = new OfflinePrivacyLock();
+  // A replacement executable marks the installation, including a reinstall of the same version.
+  const binary = fs.statSync(process.execPath);
   appService = new MangaProductApp({
+    installedAt: new Date(Math.max(binary.birthtimeMs, binary.mtimeMs)).toISOString(),
     layout,
     channel: layout.channel,
     pointerPath: layout.pointerPath,
@@ -469,6 +472,10 @@ if (!quitForUpdateFlag) void app.whenReady().then(async () => {
     window.removeMenu();
   }
   window.setMenuBarVisibility(false);
+  window.webContents.on("render-process-gone", (_event, details) => {
+    if (details.reason !== "clean-exit") appService?.log.failure("desktop.renderer", details.reason, { exitCode: details.exitCode });
+  });
+  window.on("unresponsive", () => appService?.log.failure("desktop.renderer", "UNRESPONSIVE"));
   // The local installer reads this to tell "in the tray" from "a window the person is using" (A-139).
   if (layout.writable) {
     const runtimeDir = layout.partitions.runtime;

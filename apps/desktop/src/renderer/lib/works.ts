@@ -49,6 +49,7 @@ export type WorkDetail = WorkSummary & {
   folderToAdd?: string | null;
   suggestedQuery?: string;
   searchCandidates?: string[];
+  ratings?: Array<{ providerId: string; fetchedAt: string | null; score?: number; rank?: number | null; total?: number; scale?: string }>;
   linkedSource?: {
     providerId: string;
     externalId: string;

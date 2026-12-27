@@ -891,3 +891,6 @@
 @media (max-width: 560px) {
   .dl-toolbar h2 { font-size: var(--text-title); }
 }
+
+.dl-folder-options { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.dl-folder-options button { max-width: 100%; }

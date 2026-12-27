@@ -25,6 +25,11 @@
     "facets": [],
     "site": {
       "kind": "trackers",
+      "feeds": [
+        { "name": "ngosang", "url": "https://cdn.jsdelivr.net/gh/ngosang/trackerslist@master/trackers_best.txt" },
+        { "name": "XIU2", "url": "https://cf.trackerslist.com/best.txt" },
+        { "name": "newTrackon", "url": "https://newtrackon.com/api/stable" }
+      ],
       "trackers": [
         "udp://tracker.opentrackr.org:1337/announce",
         "udp://open.stealth.si:80/announce",

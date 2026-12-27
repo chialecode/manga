@@ -601,21 +601,16 @@ export class PluginService {
 
   // ----------------------------------------------------------------------------------------------------- application use
 
-  /**
-   * Retires the legacy first-party BitTorrent plugin (`manga.acquisition-bt`) now that BitTorrent downloading is a
-   * built-in module (A-160). Only removes plugin registry rows and unpacked plugin code; download jobs, staging data,
-   * and library files are untouched.
-   */
+  /** Built-in features supersede these packages. Keep user data and project records. */
   private retireLegacyPlugins(): void {
-    const legacyId = LEGACY_BT_PLUGIN_ID;
-    const row = this.sqlite.prepare("SELECT id FROM plugins WHERE id = ?").get(legacyId) as { id: string } | undefined;
-    const versions = this.sqlite.prepare("SELECT COUNT(*) AS n FROM plugin_versions WHERE plugin_id = ?").get(legacyId) as { n: number };
-    if (!row && versions.n === 0) return;
-    this.sqlite.transaction(() => {
-      this.sqlite.prepare("DELETE FROM plugins WHERE id = ?").run(legacyId);
-      this.sqlite.prepare("DELETE FROM plugin_versions WHERE plugin_id = ?").run(legacyId);
-    })();
-    fs.rmSync(path.join(this.o.pluginsDir, legacyId), { recursive: true, force: true });
+    for (const id of [LEGACY_BT_PLUGIN_ID, "manga.site-webpage"]) {
+      const removed = this.sqlite.transaction(() => {
+        const installed = this.sqlite.prepare("DELETE FROM plugins WHERE id = ?").run(id);
+        const versions = this.sqlite.prepare("DELETE FROM plugin_versions WHERE plugin_id = ?").run(id);
+        return installed.changes || versions.changes;
+      })();
+      if (removed) fs.rmSync(path.join(this.o.pluginsDir, id), { recursive: true, force: true });
+    }
   }
 
   /** Starts what the person had enabled, when the application starts. A plugin that cannot start stays recorded with the reason and does not stop the rest. */

@@ -99,7 +99,7 @@ export const zhCNWorks = {
   "unassigned.open": "打开",
   "unassigned.menu": "{title} 的更多操作",
   "unassigned.assign": "归入作品…",
-  "unassigned.match": "匹配条目…",
+  "unassigned.match": "匹配资料…",
   "unassigned.left": "{time} 离开作品",
   "unassigned.never": "从没有归入过作品",
   "unassigned.showAll": "显示全部 {count} 个",

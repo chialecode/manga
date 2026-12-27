@@ -307,7 +307,11 @@ export function startMockProvider(options: MockProviderOptions = {}): Promise<{
       const port = typeof address === "object" && address ? address.port : 0;
       resolve({
         url: `http://127.0.0.1:${port}${prefix}`,
-        close: () => new Promise((done) => server.close(() => done())),
+        close: () => new Promise((done) => {
+          server.close(() => done());
+          // Timeout fixtures deliberately keep requests open until teardown.
+          server.closeAllConnections();
+        }),
         audioCaptures,
         requestCount: () => totalRequests,
       });

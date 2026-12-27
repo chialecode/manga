@@ -1,5 +1,5 @@
 /**
- * Messages for the workspace surfaces: the work home page, manual Bangumi matching, the right pane's conversation, the chat
+ * Messages for the workspace surfaces: the work home page, manual metadata matching, the right pane's conversation, the chat
  * page, the debug panel and the independent settings pages. Keys are grouped by the screen that shows them. A few keys replace the wording
  * of an earlier screen whose behavior changed (`comic.regionHint`, `comic.settings`, `shelf.emptyHint`).
  */
@@ -323,7 +323,7 @@ export const zhCNWorkspace = {
   "chat.network.privacy": "搜索词由模型根据对话生成，不放入资料库里的文件名与正文",
   "chat.network.webSearch": "搜索网页",
   "chat.network.webpage": "读取网页并存进本项目",
-  "chat.network.metadata": "查作品资料（Bangumi）",
+  "chat.network.metadata": "查作品资料",
   "chat.network.none": "这里没有可用的联网功能",
   "chat.network.webSearchMissing": "搜索网页需要 DeepSeek 的对话模型或网页搜索服务",
   "chat.network.offInSettings": "已在设置 › 智能体中停用：{what}",
@@ -478,7 +478,7 @@ export const zhCNWorkspace = {
   "work.infobox.edit": "编辑与来源",
   "work.infobox.aliases": "别名",
   "work.infobox.locked": "已锁定，刷新在线资料不会覆盖",
-  "work.infobox.emptyHint": "尚未补充详细资料，可匹配 Bangumi 或点击「编辑资料」手动填写。",
+  "work.infobox.emptyHint": "尚未补充详细资料，可点击「编辑资料」手动填写。",
   "work.editMode.title": "编辑作品资料与来源",
   "work.editMode.hint": "查看各字段的资料来源与抓取时间；修改后会保留为你的值，锁定后刷新在线资料也不会覆盖。",
   "work.expandAll": "展开全部",
@@ -542,17 +542,21 @@ export const zhCNWorkspace = {
   "work.contextPos.entry": "{context}：{position}",
   "work.contextPos.page": "第 {page} 页",
 
-  // ---- matching a work with Bangumi ----
-  "match.menu": "Bangumi 选项",
+  // ---- matching work metadata ----
+  "match.menu": "资料来源选项",
   "match.change": "更换条目",
-  "match.linkedTag": "Bangumi #{id}",
+  "match.linkedTag": "条目 #{id}",
   "match.openBrowser": "在浏览器打开",
   "match.unlinked.done": "已取消关联",
-  "match.dialogTitle": "匹配 Bangumi：{title}",
+  "match.dialogTitle": "匹配资料：{title}",
   "match.input.label": "名称、条目编号或链接",
   "match.input.placeholder": "输入作品名称、条目编号，或条目页面的链接",
-  "match.input.hint": "输入名称按名称搜索。输入编号（如 464376）会同时给出该编号的条目和按这串数字搜索的结果；subject/编号，或 bgm.tv、bangumi.tv、chii.in 的条目链接，直接定位到条目。",
-  "match.fromReader": "匹配 Bangumi",
+  "match.input.hint": "输入名称搜索，或粘贴该来源的作品链接。",
+  "match.create": "创建作品",
+  "match.openExisting": "打开已有作品",
+  "match.source": "资料来源",
+  "match.kind": "作品类型",
+  "match.fromReader": "匹配资料",
   "match.direct.tag": "条目 #{id}",
   "match.byName": "按名称“{query}”搜索的结果",
   "match.ref.notFound": "没有找到这个条目",
@@ -612,6 +616,7 @@ export const zhCNWorkspace = {
   "match.kindMismatch": "条目类型与作品的媒介不一致，仍可继续",
   "match.replacesLink": "这会替换当前关联的条目",
   "match.preview.show": "查看预览",
+  "match.preview.create": "使用 {provider} 的资料创建{kind}作品。",
   "match.preview.intro": "默认采用 {provider} 的资料。勾选“保留本地”可保留原值。",
   "match.previewing": "正在读取条目…",
   "match.back": "返回",
@@ -628,6 +633,8 @@ export const zhCNWorkspace = {
   "match.refreshed": "已刷新资料",
 
   // ---- the context debug panel ----
+  "debug.developer": "开发者功能",
+  "debug.developerHint": "在标题栏显示甲壳虫按钮，查看智能体上下文、工具调用和事件。",
   "debug.open": "上下文调试",
   "debug.title": "上下文调试",
   "debug.close": "关闭调试面板",
@@ -679,8 +686,8 @@ export const zhCNWorkspace = {
   "settings.kw.recording": "语音 转录 录音 麦克风 口述 识别 asr",
   "settings.kw.library": "资源库 文件夹 路径 扫描 目录 导入 library",
   "settings.kw.semantic": "语义 检索 向量 索引 嵌入 embedding",
-  "settings.kw.sources": "资料来源 元数据 封面 bangumi 弹弹play 来源 metadata",
-  "settings.kw.danmaku": "弹幕 屏蔽 弹弹play 字幕 danmaku",
+  "settings.kw.sources": "资料来源 元数据 封面 来源 metadata",
+  "settings.kw.danmaku": "弹幕 屏蔽 字幕 danmaku",
   "settings.kw.storage": "存储 备份 导出 导入 空间 清理 迁移 数据位置 资料目录 分区 指针 profile storage backup",
   "settings.kw.plugins": "插件 扩展 下载 bittorrent plugin",
   "settings.kw.modules": "模块 功能 开关 启用 停用 module",
@@ -1045,7 +1052,7 @@ export const zhCNWorkspace = {
   "logs.outcomeAll": "全部结果",
   "logs.outcomeOk": "成功",
   "logs.outcomeError": "失败",
-  "logs.search": "搜索对象或操作",
+  "logs.search": "搜索对象、操作、错误码或请求 ID",
   "logs.from": "从",
   "logs.to": "到",
   "logs.empty": "没有符合条件的记录",
@@ -1054,6 +1061,8 @@ export const zhCNWorkspace = {
   "logs.total": "已显示 {shown} 条，共 {total} 条",
   "logs.quickAll": "全部",
   "logs.quickErrors": "仅看失败",
+  "logs.install": "本次安装以来",
+  "logs.diagnostics": "诊断信息",
   "logs.quick7d": "近 7 天",
   "logs.refresh": "刷新",
   "logs.reset": "重置筛选",

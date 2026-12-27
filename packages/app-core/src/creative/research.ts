@@ -21,7 +21,7 @@ export type SearchResult = {
   workId?: string; resourceId?: string; mediaKind?: string; startMs?: number; url?: string; start?: number;
 };
 
-export type ResearchHooks = { source?: () => import("@manga/contracts").SiteBinding<"webpage">; broker: NetworkBroker; featureOn?: (featureId: string) => boolean };
+export type ResearchHooks = { broker: NetworkBroker; featureOn?: (featureId: string) => boolean };
 
 const MAX_PAGES = 2000;
 const MAX_VERSIONS_PER_URL = 20;
@@ -115,13 +115,10 @@ export class ResearchService {
 
   /** Fetches the page locally through the network broker, keeps its text, and reports whether it is new, changed, or unchanged. */
   async fetch(rawUrl: string, signal?: AbortSignal): Promise<{ page: PageSummary; created: boolean; changed: boolean; previousId: string | null }> {
-    const source = this.hooks.source?.();
-    const request = source && signal ? AbortSignal.any([source.signal, signal]) : source?.signal ?? signal;
-    const fetched = await this.hooks.broker.fetchText(rawUrl, request);
-    request?.throwIfAborted();
-    request?.throwIfAborted();
+    const fetched = await this.hooks.broker.fetchText(rawUrl, signal);
+    signal?.throwIfAborted();
     const host = new URL(fetched.finalUrl).hostname;
-    const { title, text } = extractPage(fetched.text, fetched.contentType, host, source?.charThreshold);
+    const { title, text } = extractPage(fetched.text, fetched.contentType, host);
     return this.saveFetchedPage({ requestedUrl: fetched.requestedUrl, title, text });
   }
 

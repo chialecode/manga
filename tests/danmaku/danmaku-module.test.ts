@@ -1,3 +1,4 @@
+import { danmakuMetrics } from "../../apps/desktop/src/renderer/readers/danmaku-model.ts";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -353,6 +354,9 @@ describe("settings, offset and the module switch (AT-94)", () => {
     const ctx = await rig();
     const first = await ok<{ settings: DanmakuSettings }>(ctx, "danmaku.getSettings");
     expect(first.settings).toEqual(DEFAULT_DANMAKU_SETTINGS);
+    expect(danmakuMetrics(480, 270, first.settings).fontPx).toBe(27);
+    expect(danmakuMetrics(1920, 1080, first.settings).fontPx).toBe(27);
+    expect(danmakuMetrics(480, 270, { ...first.settings, scaleWithVideo: true }).fontPx).toBeLessThan(27);
     expect(first.settings).toMatchObject({ enabled: false, scroll: true, top: true, bottom: false, area: 0.5, opacity: 0.8, color: true, merge: true, convert: "simplified", followRate: true });
     const changed = await ok<{ settings: DanmakuSettings }>(ctx, "danmaku.setSettings", { enabled: true, opacity: 0.5, blockWords: ["剧透"], blockPatterns: ["^[a-z]+$"], sourcesOff: ["BiliBili"], area: 1, bottom: true, followRate: false });
     expect(changed.settings).toMatchObject({ enabled: true, opacity: 0.5, blockWords: ["剧透"], blockPatterns: ["^[a-z]+$"], sourcesOff: ["BiliBili"], area: 1, bottom: true, followRate: false });

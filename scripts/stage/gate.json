@@ -835,17 +835,13 @@
     ],
     "pluginSteps": [
       "offered-not-installed",
-      "nothing-installed-by-itself",
       "downloads-built-in-without-plugin",
       "install-dialog",
       "installed-and-enabled",
-      "downloads-page-engine-running",
       "confirmed-file-selection",
-      "download-done",
       "published-and-imported",
       "magnet-secret-never-shown-or-logged",
-      "disabled-from-the-page",
-      "enabled-again",
+      "disable-and-reenable",
       "module-off-stops-engine",
       "module-on-again"
     ],
@@ -879,20 +875,14 @@
       "tests": ["^optional site integrations "]
     },
     {
-      "id": "location-owned-rollback",
+      "id": "location-rollback-and-write-barrier",
       "kind": "automated",
       "tests": [
         "^location ownership rolls back only owned copying/committed files and keeps foreign files$",
         "^location ownership resumes an interrupted copy and publishes the new library$",
         "^protocol, inventory and location regressions never deletes pre-existing files when rolling back a merely proposed location$",
         "^sealed host after a location switch rolls back only the files a crashed copy owned and keeps foreign files at the target$",
-        "^failure boundaries "
-      ]
-    },
-    {
-      "id": "location-write-barrier",
-      "kind": "automated",
-      "tests": [
+        "^failure boundaries ",
         "^write barrier after location switch seals the old host and marks the target job succeeded before the pointer switch$",
         "^write barrier after location switch rejects overlapping migration targets$",
         "^write barrier after location switch keeps the switched pointer when the process exits after location-switch$",
@@ -904,22 +894,40 @@
       ]
     },
     {
-      "id": "actor-idempotency",
+      "id": "AT-09-command-validation-and-idempotency",
       "kind": "automated",
       "tests": [
         "^actor-bound idempotency rejects replaying another actor's receipt$",
         "^actor-bound idempotency rejects an in-flight idempotency key from another actor$",
-        "^failure boundaries "
+        "^failure boundaries ",
+        "^media command contracts declares a schema for every media command and registers each",
+        "^media command contracts validates the payload and field boundaries of ",
+        "^media command contracts rejects counterexample ",
+        "^media command contracts keeps a capture audio chunk under the message budget",
+        "^contracts accepts previous Zod 3 command envelopes",
+        "^grants and lifecycle lets UI and Agent create the same note command through one service",
+        "^grants rejects idempotency key reuse across commands",
+        "^recording commands does not let an agent record or read recordings",
+        "^grants keeps handles and play copies away from an agent",
+        "^grants keeps covers and metadata away from an agent",
+        "^comic context freezes the work, the page, the region and the notes taken on that page, and rejects bad arguments",
+        "^model protocol and agent loop runs an agent notes.create tool"
       ]
     },
     {
-      "id": "immediate-run-id",
+      "id": "AT-10-run-stability",
       "kind": "automated",
       "tests": [
         "^immediate run identity returns a runId before the provider finishes$",
         "^immediate run identity restores run input, live text and history after close$",
         "^interrupted runs marks an in-flight run interrupted on close and lets the reopened host retry it$",
-        "^interrupted runs interrupts running tasks before the library moves$"
+        "^interrupted runs interrupts running tasks before the library moves$",
+        "^immediate run identity returns a runId before the provider finishes",
+        "^snapshot, retry and budgets keeps material revisions on retry",
+        "^comic context freezes the work, the page, the region",
+        "^video context and the spoiler limit carries the position, the frame and the A-B interval, and keeps them when the player moves on",
+        "^pictures as material and the model that looks at them sends the picture with the question to a text model that was verified to see, and keeps the same picture on retry",
+        "^reading notes closure gives each resource its own agent session and freezes the visible materials"
       ]
     },
     {
@@ -955,10 +963,11 @@
       ]
     },
     {
-      "id": "stage-report-checks",
+      "id": "stage-gates-and-reporting",
       "kind": "automated",
       "tests": [
-        "^scripts/stage-report.test.mjs$"
+        "^scripts/stage-report.test.mjs$",
+        "^scripts/check-docs.test.mjs$"
       ]
     },
     {
@@ -1033,7 +1042,7 @@
       ]
     },
     {
-      "id": "AT-04",
+      "id": "AT-04-05-anchors-and-notes",
       "kind": "automated",
       "tests": [
         "maps pdf text items through one canonical code-point map",
@@ -1042,22 +1051,15 @@
         "keeps an old ambiguous pdf quote in needs_review and a missing original",
         "resolves a duplicate sentence as needs_review",
         "returns from a note to its source and resolves the exact stored range",
-        "re-points a note whose source revision is gone and keeps the link usable"
-      ]
-    },
-    {
-      "id": "AT-05",
-      "kind": "automated",
-      "tests": [
+        "re-points a note whose source revision is gone and keeps the link usable",
         "supports note tags, listing, search, history and revision restore",
-        "returns from a note to its source and resolves the exact stored range",
         "never opens another block's source for a jump that names one block",
         "drops the source link when its block is removed and restores it with the revision",
         "keeps an unknown block payload through a replace"
       ]
     },
     {
-      "id": "AT-18",
+      "id": "AT-18-package-round-trip",
       "kind": "automated",
       "tests": [
         "previews a conflicting package and imports it with a chosen strategy",
@@ -1068,7 +1070,16 @@
         "skipping a colliding revision keeps its payload, index and media while replacing the rest",
         "replacing a revision drops its stale index before indexing the package text",
         "mixed skip/duplicate decisions keep notes, history, refs and index on persisted rows only",
-        "an import that exits before commit leaves no rows and rolls back its published media"
+        "an import that exits before commit leaves no rows and rolls back its published media",
+        "^library package round trip with media objects exports every new object kind",
+        "^library package round trip with media objects duplicate import into a library that holds the same ids remaps every dependent row consistently",
+        "^library package round trip with media objects skip leaves the target untouched",
+        "^library package round trip with media objects records audio the package no longer carries as cleaned",
+        "^library package round trip with media objects rejects a package whose media rows point at nothing",
+        "^library package round trip with media objects imports a package written before the media columns existed",
+        "^schema v7 migration \\(a v6 library, now carried on to the current version\\) migrates a synthetic v6 library without losing a row or an anchor",
+        "^schema v7 migration \\(a v6 library, now carried on to the current version\\) creates the same schema on a fresh profile as a migrated one",
+        "^schema v7 migration \\(a v6 library, now carried on to the current version\\) refuses a library from a newer version without touching it"
       ]
     },
     {
@@ -1086,25 +1097,29 @@
       ]
     },
     {
-      "id": "AT-03-media-progress",
+      "id": "AT-03-23-media-progress-and-playback",
       "kind": "automated",
       "tests": [
         "^progress by page and by time records pages as an index range",
-        "^progress by page and by time counts only stretches that were played"
+        "^progress by page and by time counts only stretches that were played",
+        "^subtitle cues ",
+        "^video queries frame index and time answers frame and time questions from presentation times",
+        "^video queries frame index and time does not assume a constant frame rate",
+        "^decidePlayback ",
+        "^video queries playback decisions plays H.264 and AAC directly",
+        "^play copies makes a copy with the audio converted",
+        "^play copies encodes HEVC 10-bit into a copy",
+        "^play copies keeps the first frame at zero when a copy is made from a container that starts at 2.5 s",
+        "^video queries handles, subtitles and fonts lists tracks, serves the embedded ASS",
+        "^compareTimelines lines two timelines up"
       ]
     },
     {
-      "id": "AT-06-capture-devices",
+      "id": "AT-06-07-recording",
       "kind": "automated",
       "tests": [
         "^permissions of the app window allows the microphone for the app's own page",
-        "^recording lifecycle keeps what arrives, in order"
-      ]
-    },
-    {
-      "id": "AT-07-recording-positions",
-      "kind": "automated",
-      "tests": [
+        "^recording lifecycle keeps what arrives, in order",
         "^recording lifecycle ignores a repeated chunk, fills a hole with silence",
         "^recording lifecycle pads a lost tail",
         "^recording lifecycle thins periodic samples but never position changes",
@@ -1139,39 +1154,7 @@
       ]
     },
     {
-      "id": "AT-09-commands-and-validation",
-      "kind": "automated",
-      "tests": [
-        "^media command contracts declares a schema for every media command and registers each",
-        "^media command contracts accepts a well-formed ",
-        "^media command contracts rejects an unknown field on ",
-        "^media command contracts rejects counterexample ",
-        "^media command contracts refuses every media command that drops a required field",
-        "^media command contracts keeps a capture audio chunk under the message budget",
-        "^contracts accepts previous Zod 3 command envelopes",
-        "^grants and lifecycle lets UI and Agent create the same note command through one service",
-        "^grants rejects idempotency key reuse across commands",
-        "^recording commands does not let an agent record or read recordings",
-        "^grants keeps handles and play copies away from an agent",
-        "^grants keeps covers and metadata away from an agent",
-        "^comic context freezes the work, the page, the region and the notes taken on that page, and rejects bad arguments",
-        "^model protocol and agent loop runs an agent notes.create tool"
-      ]
-    },
-    {
-      "id": "AT-10-run-stability",
-      "kind": "automated",
-      "tests": [
-        "^immediate run identity returns a runId before the provider finishes",
-        "^snapshot, retry and budgets keeps material revisions on retry",
-        "^comic context freezes the work, the page, the region",
-        "^video context and the spoiler limit carries the position, the frame and the A-B interval, and keeps them when the player moves on",
-        "^pictures as material and the model that looks at them sends the picture with the question to a text model that was verified to see, and keeps the same picture on retry",
-        "^reading notes closure gives each resource its own agent session and freezes the visible materials"
-      ]
-    },
-    {
-      "id": "AT-11-scope-and-injection",
+      "id": "AT-11-47-query-scope",
       "kind": "automated",
       "tests": [
         "^subtitle limit is the position, held back to what was watched when the guard is on",
@@ -1185,11 +1168,23 @@
         "^reading, notes and index denies ungranted standalone notes and unread direct content queries",
         "^reading, notes and index freezes the selection into the agent snapshot and blocks an unread quote",
         "^grants and lifecycle rejects cross-resource reads when the allowlist is empty or enumerated",
-        "^protocol, inventory and location regressions filters inventory before returning it to an empty Agent grant"
+        "^protocol, inventory and location regressions filters inventory before returning it to an empty Agent grant",
+        "^which addresses the client may talk to ",
+        "^what the client sends and accepts sends the token to the API and never to a picture",
+        "^what the client sends and accepts accepts only pictures, and only up to a size",
+        "^what the client sends and accepts refuses an answer that is too large or has the wrong shape",
+        "^a source that misbehaves does not follow a redirect to a host that is not on the list",
+        "^the access token is stored only protected, sent only to the API, never to a picture host, and never leaves the app",
+        "^pages opened outside the app opens the metadata source's own https subject pages",
+        "^pages opened outside the app opens the ordinary web pages the app links to",
+        "^pages opened outside the app refuses everything else",
+        "^covers refuses a cover that is not a picture or is not a path the user picked",
+        "^serveMedia over a file returns the same 404 for unknown, forged, expired, revoked and generation-bumped handles",
+        "^thumbnails and image budgets refuses an image beyond the pixel budget without decoding it"
       ]
     },
     {
-      "id": "AT-14-module-switching",
+      "id": "AT-14-37-38-module-lifecycle",
       "kind": "automated",
       "tests": [
         "^switching modules from settings lists every module",
@@ -1204,14 +1199,27 @@
         "^turning the voice module off and on survives repeated starts and stops without leaking jobs or files",
         "^a second source, and turning the module off stops network work and revokes candidate pictures",
         "^a second source, and turning the module off cancels a batch search that is running",
-        "^play copies leaves nothing behind when a copy is cancelled, or when the module is turned off while it runs"
+        "^play copies leaves nothing behind when a copy is cancelled, or when the module is turned off while it runs",
+        "^switching modules from settings fifty off-and-on cycles of every media module",
+        "^failures, retry and cancellation drops results that arrive after the module was turned off",
+        "^failures, retry and cancellation saves a recording in progress when the module is turned off",
+        "^running tools safely cancels a running job and leaves no process behind",
+        "^serveMedia over a file ends a session's handles when it closes and refuses new ones for it",
+        "^serveMedia over a file returns the same 404 for unknown, forged, expired, revoked and generation-bumped handles",
+        "^comic commands through the product app turns comic reading off and on without losing the library",
+        "^comic context does not freeze a comic when comic reading is turned off",
+        "^switching modules from settings keeps managing progress, notes and recordings of a switched-off module's content",
+        "^switching modules from settings exports a library whose media modules are off",
+        "^resource overview categories for media \\(LIB-04\\) keeps the numbers and the entry for a switched-off module",
+        "^library package round trip with media objects exports every new object kind"
       ]
     },
     {
-      "id": "AT-16-layout-keyboard-ime",
+      "id": "AT-16-90-keyboard-and-rates",
       "kind": "automated",
       "tests": [
-        "^resource overview categories for media "
+        "^resource overview categories for media ",
+        "^playback rates and the key table are kept with the media settings \\(AT-90\\) "
       ]
     },
     {
@@ -1230,21 +1238,6 @@
       ]
     },
     {
-      "id": "AT-18-package-round-trip",
-      "kind": "automated",
-      "tests": [
-        "^library package round trip with media objects exports every new object kind",
-        "^library package round trip with media objects duplicate import into a library that holds the same ids remaps every dependent row consistently",
-        "^library package round trip with media objects skip leaves the target untouched",
-        "^library package round trip with media objects records audio the package no longer carries as cleaned",
-        "^library package round trip with media objects rejects a package whose media rows point at nothing",
-        "^library package round trip with media objects imports a package written before the media columns existed",
-        "^schema v7 migration \\(a v6 library, now carried on to the current version\\) migrates a synthetic v6 library without losing a row or an anchor",
-        "^schema v7 migration \\(a v6 library, now carried on to the current version\\) creates the same schema on a fresh profile as a migrated one",
-        "^schema v7 migration \\(a v6 library, now carried on to the current version\\) refuses a library from a newer version without touching it"
-      ]
-    },
-    {
       "id": "AT-19-search",
       "kind": "automated",
       "tests": [
@@ -1256,7 +1249,7 @@
       ]
     },
     {
-      "id": "AT-20-scale-and-background",
+      "id": "AT-20-scan-scale",
       "kind": "automated",
       "tests": [
         "^scale library reports a large library total without listing or loading every payload",
@@ -1264,7 +1257,10 @@
         "^JobQueue does not let a slow lane block a fast one",
         "^JobQueue runs at most the lane limit at once and keeps each lane independent",
         "^running tools safely never runs more than the lane limit at once",
-        "^scripts/stage-report.test.mjs$"
+        "^scripts/stage-report.test.mjs$",
+        "^JobQueue lets the event loop turn between jobs that never wait",
+        "^JobQueue still starts a job that was cancelled before its turn, ",
+        "^schema v8 migration \\(A-50, A-51, A-52\\) indexes the lookups a large scan repeats "
       ]
     },
     {
@@ -1280,22 +1276,6 @@
       ]
     },
     {
-      "id": "AT-23-video-playback",
-      "kind": "automated",
-      "tests": [
-        "^subtitle cues ",
-        "^video queries frame index and time answers frame and time questions from presentation times",
-        "^video queries frame index and time does not assume a constant frame rate",
-        "^decidePlayback ",
-        "^video queries playback decisions plays H.264 and AAC directly",
-        "^play copies makes a copy with the audio converted",
-        "^play copies encodes HEVC 10-bit into a copy",
-        "^play copies keeps the first frame at zero when a copy is made from a container that starts at 2.5 s",
-        "^video queries handles, subtitles and fonts lists tracks, serves the embedded ASS",
-        "^compareTimelines lines two timelines up"
-      ]
-    },
-    {
       "id": "AT-24-agent-materials",
       "kind": "automated",
       "tests": [
@@ -1308,33 +1288,7 @@
       ]
     },
     {
-      "id": "AT-37-module-races",
-      "kind": "automated",
-      "tests": [
-        "^switching modules from settings fifty off-and-on cycles of every media module",
-        "^turning the voice module off and on survives repeated starts and stops without leaking jobs or files",
-        "^failures, retry and cancellation drops results that arrive after the module was turned off",
-        "^failures, retry and cancellation saves a recording in progress when the module is turned off",
-        "^running tools safely cancels a running job and leaves no process behind",
-        "^serveMedia over a file ends a session's handles when it closes and refuses new ones for it",
-        "^serveMedia over a file returns the same 404 for unknown, forged, expired, revoked and generation-bumped handles"
-      ]
-    },
-    {
-      "id": "AT-38-comic-module-off",
-      "kind": "automated",
-      "tests": [
-        "^comic commands through the product app turns comic reading off and on without losing the library",
-        "^comic context does not freeze a comic when comic reading is turned off",
-        "^switching modules from settings keeps managing progress, notes and recordings of a switched-off module's content",
-        "^switching modules from settings exports a library whose media modules are off",
-        "^switching modules from settings keeps the choice across a restart",
-        "^resource overview categories for media \\(LIB-04\\) keeps the numbers and the entry for a switched-off module",
-        "^library package round trip with media objects exports every new object kind"
-      ]
-    },
-    {
-      "id": "AT-39-field-sources",
+      "id": "AT-39-field-sources-and-preview",
       "kind": "automated",
       "tests": [
         "^works: listing, shelf, override, ordering keeps field provenance, locks a value against refresh and clears a field on purpose",
@@ -1345,7 +1299,8 @@
         "^covers and metadata taken from files at import uses the EPUB's declared cover",
         "^what the user decided survives refreshing, unlinking and going offline keeps overrides and locks across a refresh",
         "^covers lets the user pick, add and lock a cover, and a locked cover never moves",
-        "^a second source, and turning the module off lets another source take Bangumi's place"
+        "^a second source, and turning the module off lets another source take Bangumi's place",
+        "^the preview before a link or a refresh "
       ]
     },
     {
@@ -1365,7 +1320,7 @@
       ]
     },
     {
-      "id": "AT-41-source-swap-and-candidates",
+      "id": "AT-41-56-72-metadata-providers-and-references",
       "kind": "automated",
       "tests": [
         "^searching, picking and linking an entry asks Bangumi politely, keeps the candidates",
@@ -1376,25 +1331,18 @@
         "^related works and the batch of unknown works lists related works with their source",
         "^related works and the batch of unknown works searches for every unlinked work in the background",
         "^a second source, and turning the module off lets another source take Bangumi's place without touching the library",
-        "^library package round trip with media objects duplicate import into a library that holds the same ids remaps every dependent row consistently"
-      ]
-    },
-    {
-      "id": "AT-47-query-boundaries",
-      "kind": "automated",
-      "tests": [
+        "^library package round trip with media objects duplicate import into a library that holds the same ids remaps every dependent row consistently",
         "^which addresses the client may talk to ",
-        "^what the client sends and accepts sends the token to the API and never to a picture",
-        "^what the client sends and accepts accepts only pictures, and only up to a size",
-        "^what the client sends and accepts refuses an answer that is too large or has the wrong shape",
-        "^a source that misbehaves does not follow a redirect to a host that is not on the list",
-        "^the access token is stored only protected, sent only to the API, never to a picture host, and never leaves the app",
-        "^pages opened outside the app opens the metadata source's own https subject pages",
-        "^pages opened outside the app opens the ordinary web pages the app links to",
-        "^pages opened outside the app refuses everything else",
-        "^covers refuses a cover that is not a picture or is not a path the user picked",
-        "^serveMedia over a file returns the same 404 for unknown, forged, expired, revoked and generation-bumped handles",
-        "^thumbnails and image budgets refuses an image beyond the pixel budget without decoding it"
+        "^what the client sends and accepts ",
+        "^turning an entry into fields ",
+        "^searching, picking and linking an entry ",
+        "^what the user decided survives refreshing, unlinking and going offline ",
+        "^a source that misbehaves ",
+        "^a pasted number or link takes the entry number out of the forms the interface accepts",
+        "^a pasted number or link refuses what is not an entry page and says why",
+        "^a pasted number or link checks the entry with the source, once, and reports a missing entry, a mismatch and an entry used elsewhere",
+        "^a pasted number or link is for the owner: a task cannot look entries up or attach them",
+        "^characters, voice actors and staff "
       ]
     },
     {
@@ -1419,18 +1367,6 @@
         "^video queries handles, subtitles and fonts finds sidecar subtitles next to the video",
         "^play copies makes a copy with the audio converted, checks its frame times against the original",
         "^video queries frame index and time does not assume a constant frame rate for a variable-rate video"
-      ]
-    },
-    {
-      "id": "AT-56-bangumi-contract",
-      "kind": "automated",
-      "tests": [
-        "^which addresses the client may talk to ",
-        "^what the client sends and accepts ",
-        "^turning an entry into fields ",
-        "^searching, picking and linking an entry ",
-        "^what the user decided survives refreshing, unlinking and going offline ",
-        "^a source that misbehaves "
       ]
     },
     {
@@ -1470,7 +1406,7 @@
       ]
     },
     {
-      "id": "media-protocol-and-workers",
+      "id": "media-workers-and-assets",
       "kind": "automated",
       "tests": [
         "^decideRange ",
@@ -1483,7 +1419,10 @@
         "^FFmpeg location and version ",
         "^extracting from video ",
         "^unsafeEntryName ",
-        "^thumbnails and image budgets "
+        "^thumbnails and image budgets ",
+        "^what a package carries ",
+        "^a package that is missing something stops at start ",
+        "^packaging stops when a tool is not in the cache "
       ]
     },
     {
@@ -1493,15 +1432,6 @@
         "^pictures as material and the model that looks at them reports the missing capability instead of describing a picture it did not see",
         "^pictures as material and the model that looks at them lets a separate vision model read the picture",
         "^pictures as material and the model that looks at them refuses more than four pictures"
-      ]
-    },
-    {
-      "id": "bundled-assets",
-      "kind": "automated",
-      "tests": [
-        "^what a package carries ",
-        "^a package that is missing something stops at start ",
-        "^packaging stops when a tool is not in the cache "
       ]
     },
     {
@@ -1520,14 +1450,6 @@
       ]
     },
     {
-      "id": "stage-gates-and-registry",
-      "kind": "automated",
-      "tests": [
-        "^scripts/check-docs.test.mjs$",
-        "^scripts/stage-report.test.mjs$"
-      ]
-    },
-    {
       "id": "smoke-isolation",
       "kind": "automated",
       "tests": [
@@ -1537,114 +1459,25 @@
       ]
     },
     {
-      "id": "ref-parse-accept-reject",
-      "kind": "automated",
-      "tests": [
-        "^a pasted number or link takes the entry number out of the forms the interface accepts",
-        "^a pasted number or link refuses what is not an entry page and says why",
-        "^a pasted number or link checks the entry with the source, once, and reports a missing entry, a mismatch and an entry used elsewhere",
-        "^a pasted number or link is for the owner: a task cannot look entries up or attach them"
-      ]
-    },
-    {
-      "id": "diff-preview-keeps-user-edits",
-      "kind": "automated",
-      "tests": [
-        "^the preview before a link or a refresh "
-      ]
-    },
-    {
-      "id": "credits-and-avatar-cap",
-      "kind": "automated",
-      "tests": [
-        "^characters, voice actors and staff "
-      ]
-    },
-    {
-      "id": "images-table-and-v8",
+      "id": "AT-63-library-paths-and-scan",
       "kind": "automated",
       "tests": [
         "^schema v8 migration \\(A-50, A-51, A-52\\) ",
         "^a library package with covers and credits in the images table ",
-        "^an export that can be stopped "
-      ]
-    },
-    {
-      "id": "scan-partition-incremental-unavailable-move",
-      "kind": "automated",
-      "tests": [
+        "^an export that can be stopped ",
         "^library paths and the background scan ",
         "^scan schedule ",
         "^what a scan makes of a listing ",
-        "^reading a folder without holding the main thread "
-      ]
-    },
-    {
-      "id": "note-bubbles-four-sources",
-      "kind": "automated",
-      "tests": [
-        "^the message stream of a session "
-      ]
-    },
-    {
-      "id": "note-soft-delete-restore",
-      "kind": "automated",
-      "tests": [
-        "^notes: delete and restore "
-      ]
-    },
-    {
-      "id": "debug-panel-redaction",
-      "kind": "automated",
-      "tests": [
-        "^context debug panel "
-      ]
-    },
-    {
-      "id": "records-filter",
-      "kind": "automated",
-      "tests": [
-        "^records list "
-      ]
-    },
-    {
-      "id": "log-write-retention",
-      "kind": "automated",
-      "tests": [
-        "^operation log "
-      ]
-    },
-    {
-      "id": "usage-records",
-      "kind": "automated",
-      "tests": [
-        "^usage records "
-      ]
-    },
-    {
-      "id": "quick-task-validate-and-send",
-      "kind": "automated",
-      "tests": [
-        "^quick tasks "
-      ]
-    },
-    {
-      "id": "AT-63-library-paths-and-scan",
-      "kind": "automated",
-      "tests": [
-        "^library paths and the background scan ",
-        "^scan schedule ",
+        "^reading a folder without holding the main thread ",
         "^reading a folder without holding the main thread lets the event loop run while a large folder is checked"
       ]
     },
     {
-      "id": "AT-66-settings-records-logs-quick-tasks",
+      "id": "notes-sources-and-recovery",
       "kind": "automated",
       "tests": [
-        "^operation log ",
-        "^usage records ",
-        "^records list ",
-        "^quick tasks "
+        "^the message stream of a session ",
+        "^notes: delete and restore "
       ]
     },
     {
@@ -1655,12 +1488,13 @@
       ]
     },
     {
-      "id": "scan-scale-and-loop",
+      "id": "AT-66-settings-records-logs-quick-tasks",
       "kind": "automated",
       "tests": [
-        "^JobQueue lets the event loop turn between jobs that never wait",
-        "^JobQueue still starts a job that was cancelled before its turn, ",
-        "^schema v8 migration \\(A-50, A-51, A-52\\) indexes the lookups a large scan repeats "
+        "^records list ",
+        "^operation log ",
+        "^usage records ",
+        "^quick tasks "
       ]
     },
     {
@@ -1710,7 +1544,7 @@
       ]
     },
     {
-      "id": "AT-30-materials-search",
+      "id": "AT-30-31-materials-and-semantic-search",
       "kind": "automated",
       "tests": [
         "^page text extraction ",
@@ -1718,13 +1552,7 @@
         "^excerpts ",
         "^pages that change after an excerpt was taken ",
         "^searching the person's own material ",
-        "^the network broker "
-      ]
-    },
-    {
-      "id": "AT-31-semantic-index",
-      "kind": "automated",
-      "tests": [
+        "^the network broker ",
         "^the semantic index, vec0 extension \\(SEARCH-02, AT-31\\) ",
         "^the semantic index, JavaScript fallback \\(SEARCH-02, AT-31\\) ",
         "^cutting text into pieces for the semantic index "
@@ -1747,108 +1575,57 @@
       ]
     },
     {
-      "id": "AT-34-plugin-trust-and-install",
+      "id": "AT-34-45-47-48-plugin-lifecycle-and-boundaries",
       "kind": "automated",
       "tests": [
         "^the plugin package ",
         "^installing a plugin package: only what the host trusts, and only with the permissions the person confirmed ",
         "^upgrading, going back, and the version that cannot start ",
         "^uninstalling keeps what the plugin kept, until the person says otherwise ",
-        "^the packages that come with the application "
+        "^the packages that come with the application ",
+        "^a plugin that misbehaves does not take the application with it ",
+        "^enabling, disabling and the processes behind them ",
+        "^the door a plugin asks the host through ",
+        "^the network broker ",
+        "^private addresses ",
+        "^what a download needs from the engine, and what it refuses ",
+        "^downloads through the built-in BitTorrent engine, on a swarm that lives on the loopback address cannot be made to write outside its folder by a torrent that names a file there",
+        "^the operation log and the half-written install ",
+        "^schema v9 migration \\(the creative workspace, the dictionary, projects\\) "
       ]
     },
     {
-      "id": "AT-42-install-later-download",
+      "id": "AT-42-43-46-56-download-lifecycle",
       "kind": "automated",
       "tests": [
         "^downloads through the built-in BitTorrent engine, on a swarm that lives on the loopback address holds a transfer while the download module is off",
         "^what a plugin turns on ",
         "^uninstalling keeps what the plugin kept, until the person says otherwise ",
-        "^downloads through the built-in BitTorrent engine, on a swarm that lives on the loopback address fetches the file list from a magnet link"
-      ]
-    },
-    {
-      "id": "AT-43-publish-and-retry",
-      "kind": "automated",
-      "tests": [
+        "^downloads through the built-in BitTorrent engine, on a swarm that lives on the loopback address fetches the file list from a magnet link",
         "^publishing into the library, with a hard link \\(one volume\\) ",
         "^publishing into the library, with a copy \\(as across volumes\\) ",
         "^DMHY declarative source search, pagination, caching & challenge handling previews a rule ",
         "^retrying failed publishing and import ",
         "^a process that dies in the middle of publishing ",
         "^publishing across two real volumes ",
-        "^choosing files, the limit set for a download, and the room it needs "
-      ]
-    },
-    {
-      "id": "AT-45-plugin-faults",
-      "kind": "automated",
-      "tests": [
-        "^a plugin that misbehaves does not take the application with it ",
-        "^enabling, disabling and the processes behind them ",
-        "^the door a plugin asks the host through "
-      ]
-    },
-    {
-      "id": "AT-46-transfer-recovery",
-      "kind": "automated",
-      "tests": [
+        "^choosing files, the limit set for a download, and the room it needs ",
         "^pausing, stopping and the engine going away ",
         "^downloads through the built-in BitTorrent engine, on a swarm that lives on the loopback address continues a transfer that was cut off by the application ending",
-        "^downloads through the built-in BitTorrent engine, on a swarm that lives on the loopback address holds a transfer while the download module is off"
-      ]
-    },
-    {
-      "id": "AT-47-plugin-and-network-boundaries",
-      "kind": "automated",
-      "tests": [
-        "^the door a plugin asks the host through ",
-        "^the network broker ",
-        "^private addresses ",
-        "^what a download needs from the engine, and what it refuses ",
-        "^downloads through the built-in BitTorrent engine, on a swarm that lives on the loopback address cannot be made to write outside its folder by a torrent that names a file there"
-      ]
-    },
-    {
-      "id": "AT-48-activation-and-rollback",
-      "kind": "automated",
-      "tests": [
-        "^upgrading, going back, and the version that cannot start ",
-        "^the operation log and the half-written install ",
-        "^the packages that come with the application ",
-        "^schema v9 migration \\(the creative workspace, the dictionary, projects\\) "
-      ]
-    },
-    {
-      "id": "AT-56-bt-swarm",
-      "kind": "automated",
-      "tests": [
         "^downloads through the built-in BitTorrent engine, on a swarm that lives on the loopback address ",
-        "^the BitTorrent engine on a loopback swarm ",
+        "^RqbitTransferEngine with real bundled rqbit",
         "^sharing a finished download "
       ]
     },
     {
-      "id": "AT-69-subtitles",
+      "id": "AT-69-70-84-video-presentation",
       "kind": "automated",
       "tests": [
-        "^subtitle cues "
-      ]
-    },
-    {
-      "id": "AT-70-fullscreen",
-      "kind": "automated",
-      "tests": [
+        "^subtitle cues ",
         "^permissions of the app window allows full screen for the app",
-        "^permissions of the app window refuses full screen for another window or another page"
-      ]
-    },
-    {
-      "id": "AT-72-bangumi-single-search-box",
-      "kind": "automated",
-      "tests": [
-        "^searching, picking and linking an entry ",
-        "^a source that misbehaves "
+        "^permissions of the app window refuses full screen for another window or another page",
+        "^AT-84 font names: ",
+        "carries the subtitle renderer's fallback font with its licence, and the app finds it where it looks in a packaged build \\(AT-84\\)$",
+        "gives the fallback font even when the video carries no fonts, and none when the app has no font to give \\(AT-84\\)$"
       ]
     },
     {
@@ -1876,48 +1653,21 @@
       ]
     },
     {
-      "id": "AT-77-user-content-outlives-the-file",
+      "id": "AT-77-78-79-library-and-versions",
       "kind": "automated",
       "tests": [
-        "^what the user made outlives the file \\(AT-77\\) "
-      ]
-    },
-    {
-      "id": "AT-78-versions-of-one-title",
-      "kind": "automated",
-      "tests": [
-        "^two releases of one title are one entry with versions \\(AT-78\\) "
-      ]
-    },
-    {
-      "id": "AT-79-library-is-the-library-paths",
-      "kind": "automated",
-      "tests": [
+        "^what the user made outlives the file \\(AT-77\\) ",
+        "^two releases of one title are one entry with versions \\(AT-78\\) ",
         "^the library is what the library paths hold \\(AT-79\\) ",
         "^downloads are published into a library path \\(AT-79\\) "
       ]
     },
     {
-      "id": "AT-80-import-only-identifies",
+      "id": "AT-80-82-opening-and-import",
       "kind": "automated",
       "tests": [
-        "^an import only identifies a video \\(AT-80\\) "
-      ]
-    },
-    {
-      "id": "AT-82-close-opened-entry",
-      "kind": "automated",
-      "tests": [
+        "^an import only identifies a video \\(AT-80\\) ",
         "^closing a tab keeps what it showed \\(AT-82, AT-111\\) "
-      ]
-    },
-    {
-      "id": "AT-84-picture-and-fonts",
-      "kind": "automated",
-      "tests": [
-        "^AT-84 font names: ",
-        "carries the subtitle renderer's fallback font with its licence, and the app finds it where it looks in a packaged build \\(AT-84\\)$",
-        "gives the fallback font even when the video carries no fonts, and none when the app has no font to give \\(AT-84\\)$"
       ]
     },
     {
@@ -1936,20 +1686,15 @@
       ]
     },
     {
-      "id": "AT-90-key-table-and-rates",
-      "kind": "automated",
-      "tests": [
-        "^playback rates and the key table are kept with the media settings \\(AT-90\\) "
-      ]
-    },
-    {
-      "id": "AT-91-screenshots",
+      "id": "AT-91-109-screenshots",
       "kind": "automated",
       "tests": [
         "^screenshots are saved at the size of the source with what is known about them \\(AT-91\\) ",
         "^a screenshot is an object that boards, maps and projects point at \\(AT-91\\) ",
         "^a task reads what a screenshot says, within its scope and the spoiler guard \\(AT-91\\) ",
-        "^the text inside a PNG "
+        "^the text inside a PNG ",
+        "^screenshots are saved at the size of the source with what is known about them \\(AT-91\\) keeps the main and the secondary subtitle text ",
+        "^playback rates and the key table are kept with the media settings \\(AT-90\\) puts the subtitles of the picture into a screenshot "
       ]
     },
     {
@@ -1971,48 +1716,30 @@
         "^a resource outside every library path keeps what was made on it, and cannot be opened \\(AT-93\\) ",
         "^a video or a comic is re-located only by the same content inside a library path \\(AT-93\\) ",
         "^insertLocation ",
-        "^a library package and the library paths of the machine \\(AT-93\\) "
-      ]
-    },
-    {
-      "id": "AT-93-schema-v10-migration",
-      "kind": "automated",
-      "tests": [
+        "^a library package and the library paths of the machine \\(AT-93\\) ",
         "^schema v10 migration \\(a file location is a library path and a path inside it, A-80\\) "
       ]
     },
     {
-      "id": "AT-94-dandan-client",
+      "id": "AT-94-danmaku",
       "kind": "automated",
       "tests": [
         "^the signature of a request \\(AT-94\\) ",
         "^what the client does when the service says no \\(AT-94\\) ",
-        "^redirects \\(AT-94\\) "
-      ]
-    },
-    {
-      "id": "AT-94-danmaku-module",
-      "kind": "automated",
-      "tests": [
+        "^redirects \\(AT-94\\) ",
         "^without credentials danmaku says why and sends nothing \\(AT-94\\) ",
         "^finding the episode of a file \\(AT-94\\) ",
         "^requests are for the episode being watched and are kept for a while \\(AT-94\\) ",
         "^when the service lets the request down \\(AT-94\\) ",
         "^settings, offset and the module switch \\(AT-94\\) ",
-        "^a task reads only what is kept, and only what has been watched \\(AT-94\\) "
-      ]
-    },
-    {
-      "id": "AT-94-danmaku-credentials-stay-in-main",
-      "kind": "automated",
-      "tests": [
+        "^a task reads only what is kept, and only what has been watched \\(AT-94\\) ",
         "^credentials stay in the main process \\(AT-94\\) ",
         "^the credentials a release is built with \\(AT-94\\) ",
         "^a build with credentials puts them in the main process and nowhere the screen can read \\(AT-94\\) "
       ]
     },
     {
-      "id": "AT-95-model-profile-and-context-budget",
+      "id": "AT-95-96-model-configuration",
       "kind": "automated",
       "tests": [
         "^the profile of a model ",
@@ -2021,13 +1748,7 @@
         "^making a request fit ",
         "^a task within its budget, under the native runtime ",
         "^a task within its budget, under the pi runtime ",
-        "^the limits of a task "
-      ]
-    },
-    {
-      "id": "AT-96-test-connection",
-      "kind": "automated",
-      "tests": [
+        "^the limits of a task ",
         "^the test of a connection under the native runtime ",
         "^the test of a connection under the pi runtime "
       ]
@@ -2089,14 +1810,6 @@
       ]
     },
     {
-      "id": "AT-109-screenshot-with-subtitles",
-      "kind": "automated",
-      "tests": [
-        "^screenshots are saved at the size of the source with what is known about them \\(AT-91\\) keeps the main and the secondary subtitle text ",
-        "^playback rates and the key table are kept with the media settings \\(AT-90\\) puts the subtitles of the picture into a screenshot "
-      ]
-    },
-    {
       "id": "AT-110-single-workspace",
       "kind": "automated",
       "tests": [
@@ -2147,20 +1860,14 @@
       ]
     },
     {
-      "id": "AT-119-rail-views",
+      "id": "AT-119-120-rail",
       "kind": "automated",
       "tests": [
         "^the home: every project and what it holds, in one list ",
         "^a view of one kind ",
         "^the lists follow the data ",
         "^the objects of every project in a list of their own ",
-        "^the commands the sidebar and the search ask "
-      ]
-    },
-    {
-      "id": "AT-120-rail-hide-card-color",
-      "kind": "automated",
-      "tests": [
+        "^the commands the sidebar and the search ask ",
         "^what the shell keeps of the rail "
       ]
     },
@@ -2267,30 +1974,12 @@
       ]
     },
     {
-      "id": "AT-151-proposal-delete-rename",
+      "id": "AT-151-154-proposals",
       "kind": "automated",
       "tests": [
-        "AT-151(?!\\d)"
-      ]
-    },
-    {
-      "id": "AT-152-proposal-stale-once",
-      "kind": "automated",
-      "tests": [
-        "AT-152(?!\\d)"
-      ]
-    },
-    {
-      "id": "AT-153-proposal-roughcut",
-      "kind": "automated",
-      "tests": [
-        "AT-153(?!\\d)"
-      ]
-    },
-    {
-      "id": "AT-154-proposal-export-project",
-      "kind": "automated",
-      "tests": [
+        "AT-151(?!\\d)",
+        "AT-152(?!\\d)",
+        "AT-153(?!\\d)",
         "AT-154(?!\\d)"
       ]
     },

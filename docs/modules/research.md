@@ -7,7 +7,7 @@
 | 需求 / 设计依据 | CRE-06、SEARCH-01、AT-30、ACQ-03；[领域模型](../design/domain-model.md)、[外部扩展设计](../design/external-providers-and-acquisition.md) |
 | 包与公开入口 | `packages/app-core/src/creative/research.ts`、`extract.ts`、`packages/app-core/src/net/broker.ts`；命令 `research.search`、`webpage.fetch`、`webpage.list`、`webpage.get`、`webpage.delete`、`excerpt.create`、`list`、`get`、`update`、`delete`、`follow`；界面 `apps/desktop/src/renderer/pages/projects/research/` |
 
-本地抓取公开网页需要启用[网页抓取插件](plugins.md)。已存摘录和网页版本可离线查阅。
+本地网页正文提取是研究模块内置工具。所有者可直接使用，项目 Agent 在单次任务获得联网授权后可调用 `webpage.fetch`，经网络代理检查地址、跳转和响应大小，再在本机提取纯文本。已存摘录和网页版本可离线查阅。
 
 ## 1. 责任与依赖
 

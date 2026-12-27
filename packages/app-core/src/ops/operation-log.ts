@@ -58,7 +58,7 @@ export const LOGGED_COMMANDS: Readonly<Record<string, string>> = {
   "works.setKind": "library", "works.moveResource": "library", "works.reidentify": "library", "library.removeOutside": "library", "works.delete": "library", "works.setOrdinal": "library", "works.setShelf": "library",
   "library.paths.add": "scan", "library.paths.update": "scan", "library.paths.remove": "scan", "library.scan.start": "scan", "library.scan.cancel": "scan", "library.scan.setSchedule": "scan",
   "works.setOverride": "metadata", "covers.select": "metadata", "covers.lock": "metadata", "covers.fromImage": "metadata",
-  "metadata.setProvider": "metadata", "metadata.link": "metadata", "metadata.unlink": "metadata", "metadata.refresh": "metadata", "metadata.findMissing": "metadata",
+  "metadata.setProvider": "metadata", "metadata.createWork": "metadata", "metadata.link": "metadata", "metadata.unlink": "metadata", "metadata.refresh": "metadata", "metadata.findMissing": "metadata",
   "notes.create": "notes", "notes.setWork": "notes", "notes.delete": "notes", "notes.undelete": "notes", "notes.restore": "notes", "notes.undo": "notes", "screenshot.tags": "notes", "records.batchTags": "notes",
   "capture.start": "recording", "capture.stop": "recording", "capture.retain": "recording", "capture.tags": "recording", "capture.delete": "recording", "capture.transcribe": "recording", "capture.retry": "recording", "capture.cancel": "recording", "capture.organize": "recording", "capture.acceptDraft": "recording",
   "agent.send": "agent", "agent.cancel": "agent", "agent.retry": "agent",
@@ -110,14 +110,25 @@ export class OperationLog {
   private readonly now: () => number;
   private since = 0;
 
-  constructor(store: DrizzleStore, now: () => number = Date.now) {
+  private readonly build: Record<string, string>;
+
+  constructor(store: DrizzleStore, now: () => number = Date.now, build: Record<string, string> = {}) {
+    this.build = build;
     this.store = store;
     this.now = now;
     this.prune();
   }
 
+  /** Only structured classifications cross this boundary. Network responses, paths and command payloads stay out. */
+  failure(action: string, reason: string, fields: Record<string, string | number> = {}, objectId?: string) {
+    try {
+      this.record({ actorKind: "system", category: action.split(".")[0]!, action, objectId,
+        outcome: "error", errorCode: /^[A-Za-z0-9_-]{1,48}$/.test(reason) ? reason : "UNKNOWN", summaryParams: fields });
+    } catch { /* diagnostics must not interrupt recovery or shutdown */ }
+  }
+
   record(input: LogInput): void {
-    const params = { ...(input.summaryParams ?? {}) };
+    const params = { ...(input.summaryParams ?? {}), ...(input.outcome === "error" ? this.build : {}) };
     for (const [key, value] of Object.entries(params)) if (typeof value === "string") params[key] = clip(value, 120) ?? "";
     const at = new Date(this.now()).toISOString();
     if (input.outcome === "ok" && COALESCED.has(input.action)) {
@@ -147,7 +158,7 @@ export class OperationLog {
     if (filter.outcome) { where.push("outcome = ?"); params.push(filter.outcome); }
     if (filter.from) { where.push("at >= ?"); params.push(filter.from); }
     if (filter.to) { where.push("at <= ?"); params.push(filter.to); }
-    if (filter.q) { where.push("(object_label LIKE ? ESCAPE '\\' OR action LIKE ? ESCAPE '\\' OR object_id = ?)"); const like = `%${escapeLike(filter.q)}%`; params.push(like, like, filter.q); }
+    if (filter.q) { where.push("(object_label LIKE ? ESCAPE '\\' OR action LIKE ? ESCAPE '\\' OR object_id = ? OR error_code = ? OR request_id = ?)"); const like = `%${escapeLike(filter.q)}%`; params.push(like, like, filter.q, filter.q, filter.q); }
     const base = where.length ? `WHERE ${where.join(" AND ")}` : "";
     const total = (this.store.sqlite.prepare(`SELECT COUNT(*) AS n FROM operation_log ${base}`).get(...params) as { n: number }).n;
     const limit = Math.max(1, Math.min(200, Math.floor(filter.limit ?? 50)));

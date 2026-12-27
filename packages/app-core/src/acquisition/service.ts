@@ -46,6 +46,7 @@ export type AcquisitionOptions = {
   network?: AcquisitionNetwork;
   /** Transport-layer 0-Byte offline privacy lock; blocks starting/enqueuing BitTorrent transfers when enabled. */
   offlineLock?: OfflinePrivacyLock;
+  onFailure?: (id: string, stage: string, code: string) => void;
   freeBytes?: (dir: string) => number | null;
   /** Always copy instead of linking a published file, as happens across volumes; for tests that have one volume. */
   forceCopy?: boolean;
@@ -488,6 +489,7 @@ export class AcquisitionService {
     if (!this.maybeRow(id)) return;
     this.active.delete(id);
     this.live.delete(id);
+    this.o.onFailure?.(id, stage, error.code);
     this.patch(id, { state: "failed", stage, error_json: JSON.stringify(error), paused_from: null, paused_reason: null, queue_position: null });
     void this.pumpQueue();
   }
@@ -673,6 +675,14 @@ export class AcquisitionService {
   space(pathId: string) {
     const { root } = this.destination({ pathId });
     return { free: this.free(root), staging: this.free(this.o.stagingRoot), reserve: MIN_ROOM };
+  }
+
+  async destinationInfo(pathId: string) {
+    const { root } = this.destination({ pathId });
+    const entries = await fs.promises.readdir(root, { withFileTypes: true }).catch(() => []);
+    const folders = entries.filter(item => item.isDirectory() && !item.name.startsWith(".") && !unsafeEntryPath(item.name))
+      .map(item => item.name).sort((left, right) => left.localeCompare(right, "zh-CN", { numeric: true }));
+    return { ...this.space(pathId), folders };
   }
 
   discard(id: string) {

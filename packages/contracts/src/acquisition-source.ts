@@ -394,6 +394,12 @@ export const AcquisitionSourceCommandInputs = {
     id, magnet: z.string().min(8).max(8192).optional(), pathHandle: z.string().min(1).max(256).optional(),
   }).strict().refine((input) => Boolean(input.magnet) !== Boolean(input.pathHandle)),
   "acquisition.discard": z.object({ id }).strict(),
+  "acquisition.refreshTrackers": z.object({
+    urls: z.array(z.url({ protocol: /^https$/ }).max(512).refine(value => {
+      const url = new URL(value);
+      return !url.username && !url.password && !url.search && !url.hash;
+    })).max(10),
+  }).strict(),
   "acquisition.space": z.object({ pathId: destination.shape.pathId }).strict(),
   "acquisition.confirm": destination.extend({
     id, indexes: z.array(z.number().int().nonnegative()).min(1).max(100_000),

@@ -1,3 +1,4 @@
+import { folderNames } from "../../apps/desktop/src/renderer/pages/downloads/folder-names.ts";
 import bencode from "bencode";
 import { FakeEngine } from "../helpers/fake-engine.ts";
 import { until } from "../helpers/acquisition-rig.ts";
@@ -173,6 +174,31 @@ async function bootWithDmhy(options: { testOrigin?: string; lookup?: (host: stri
 
 describe("DMHY declarative source search, pagination, caching & challenge handling", () => {
   it("parses DMHY HTML list rows, pagination, dynamic team_id, facets, and caches repeated queries", async () => {
+    expect(parseAcquisitionSourceFile(new TextEncoder().encode(DMHY_SOURCE_RAW)).ok).toBe(true);
+    const candidates = buildWorkSearchCandidates({
+      title: "学生会也有洞",
+      titleOriginal: "生徒会にも穴はある！",
+      suggestedQuery: "学生会也有洞",
+      aliases: ["学生会也有洞", "生穴"],
+    });
+    expect(candidates).toEqual(["学生会也有洞", "學生會也有洞", "生徒会にも穴はある！", "生穴"]);
+    expect(normalizeSearchText("【桜都字幕組】學生會也有洞")).toContain("学生会也有洞");
+
+    const f = extractFacets({ title: "[ANi] 葬送的芙莉蓮 - 05 [1080P][Baha][WEB-DL][AAC AVC][CHT][MP4]" });
+    expect(f).toMatchObject({
+      fansub: "ANi",
+      resolution: "1080P",
+      container: "MP4",
+      isBatch: false,
+      episode: 5,
+    });
+    expect(f.normalizedTitle).toContain("葬送的芙莉莲");
+    expect(f.normalizedTitleTrad).toContain("葬送的芙莉蓮");
+    expect(f.subtitles).toContain("cht");
+    expect(f.tags).toEqual(expect.arrayContaining(["AVC", "WebRip"]));
+
+    expect(folderNames("[SweetSub] Seihantai na Kimi to Boku - 01 [WebRip 1080p HEVC-10bit AAC CHS&CHT]")).toContain("[SweetSub] Seihantai na Kimi to Boku [WebRip 1080p HEVC-10bit AAC CHS&CHT]");
+    expect(folderNames("[Nekomoe kissaten][Seitokai ni mo Ana wa Aru!][1080p][JPSC]")).toContain("[Seitokai ni mo Ana wa Aru!][1080p][JPSC]");
     const requestedUrls: string[] = [];
     const server = await startFakeDmhyServer((req, res) => {
       requestedUrls.push(req.url ?? "");
@@ -459,30 +485,5 @@ describe("DMHY declarative source search, pagination, caching & challenge handli
       sizeBytes: null,
       facets: expect.objectContaining({ fansub: "桜都字幕组", resolution: "1080P", container: "MKV", episode: 3 }),
     });
-  });
-
-  it("builds deduplicated S2T/JP/alias search candidates and extracts Chinese fansub facets accurately", () => {
-    expect(parseAcquisitionSourceFile(new TextEncoder().encode(DMHY_SOURCE_RAW)).ok).toBe(true);
-    const candidates = buildWorkSearchCandidates({
-      title: "学生会也有洞",
-      titleOriginal: "生徒会にも穴はある！",
-      suggestedQuery: "学生会也有洞",
-      aliases: ["学生会也有洞", "生穴"],
-    });
-    expect(candidates).toEqual(["学生会也有洞", "學生會也有洞", "生徒会にも穴はある！", "生穴"]);
-    expect(normalizeSearchText("【桜都字幕組】學生會也有洞")).toContain("学生会也有洞");
-
-    const f = extractFacets({ title: "[ANi] 葬送的芙莉蓮 - 05 [1080P][Baha][WEB-DL][AAC AVC][CHT][MP4]" });
-    expect(f).toMatchObject({
-      fansub: "ANi",
-      resolution: "1080P",
-      container: "MP4",
-      isBatch: false,
-      episode: 5,
-    });
-    expect(f.normalizedTitle).toContain("葬送的芙莉莲");
-    expect(f.normalizedTitleTrad).toContain("葬送的芙莉蓮");
-    expect(f.subtitles).toContain("cht");
-    expect(f.tags).toEqual(expect.arrayContaining(["AVC", "WebRip"]));
   });
 });

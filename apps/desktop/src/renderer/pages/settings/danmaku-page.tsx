@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { Info } from "lucide-react";
 import { DANMAKU_AREAS, validPattern, type DanmakuSettings } from "@manga/contracts/danmaku";
 import type { MessageKey, Translator } from "@manga/i18n";
 import { attempt } from "../../lib/api.ts";
@@ -52,17 +51,17 @@ function ListField(props: {
   };
   return (
     <div className="sdanmaku-list-wrap">
-      <div className="sdanmaku-list-head">
+      {ruleCount > 0 && <div className="sdanmaku-list-head">
         <span className="chip chip-neutral" data-testid={`${props.id}-count`}>
           {props.t("dsettings.ruleCount", { count: ruleCount })}
         </span>
-      </div>
+      </div>}
       <textarea
         id={props.id}
         className={`sdanmaku-textarea${props.monospace ? " sdanmaku-textarea-mono" : ""}`}
         data-testid={props.id}
         aria-label={props.label}
-        rows={4}
+        rows={1}
         value={draft}
         aria-invalid={problem ? true : undefined}
         onChange={(event) => setDraft(event.target.value)}
@@ -198,10 +197,6 @@ export function DanmakuPage(props: { t: T; moduleOn: boolean; onError: (message:
         <SettingsRow label={t("dsettings.enabled")} hint={t("dsettings.enabledHint")} htmlFor="danmaku-enabled">
           <Switch id="danmaku-enabled" label={t("dsettings.enabled")} checked={settings.enabled} onChange={(enabled) => change({ enabled })} />
         </SettingsRow>
-        <div className="settings-card-note sdanmaku-attribution">
-          <Info size={14} aria-hidden="true" />
-          <span data-testid="danmaku-source-note">{t("dsettings.attribution")}</span>
-        </div>
       </SettingsSection>
 
       <SettingsSection title={t("dsettings.display")} testId="danmaku-display">
@@ -214,6 +209,9 @@ export function DanmakuPage(props: { t: T; moduleOn: boolean; onError: (message:
           </SettingsRow>
           <SettingsRow label={t("dsettings.size")} htmlFor="danmaku-size">
             <Slider id="danmaku-size" label={t("dsettings.size")} min={50} max={200} step={10} value={settings.size} text={`${settings.size}%`} onChange={(size) => change({ size })} />
+          </SettingsRow>
+          <SettingsRow label={t("dsettings.scale")} htmlFor="danmaku-scale">
+            <Switch id="danmaku-scale" label={t("dsettings.scale")} checked={settings.scaleWithVideo} onChange={scaleWithVideo => change({ scaleWithVideo })} />
           </SettingsRow>
           <SettingsRow label={t("dsettings.speed")} htmlFor="danmaku-speed">
             <Slider id="danmaku-speed" label={t("dsettings.speed")} min={60} max={400} step={10} value={settings.speed} text={t("dsettings.speedValue", { seconds: crossingSeconds(settings.speed) })} onChange={(speed) => change({ speed })} />
@@ -286,7 +284,7 @@ export function DanmakuPage(props: { t: T; moduleOn: boolean; onError: (message:
         </SettingsRow>
       </SettingsSection>
 
-      <Credentials t={t} source={store.credentials} onError={props.onError} onNotice={props.onNotice} />
+      {store.online && <Credentials t={t} source={store.credentials} onError={props.onError} onNotice={props.onNotice} />}
 
       <SettingsSection title={t("dsettings.cache")} testId="danmaku-cache">
         <SettingsRow label={t("dsettings.cacheLabel")} hint={t("dsettings.cacheHint")}>

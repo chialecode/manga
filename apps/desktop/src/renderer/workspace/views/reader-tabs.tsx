@@ -7,7 +7,7 @@ import { useComic } from "../../hooks/use-comic.ts";
 import { useNovel } from "../../hooks/use-novel.ts";
 import { useVideo } from "../../hooks/use-video.ts";
 import { attempt } from "../../lib/api.ts";
-import { useWorkLinked } from "../../lib/use-work-linked.ts";
+import { useMetadataSources } from "../../lib/use-metadata-sources.ts";
 import { ReadingPane } from "../../reading.tsx";
 import { ComicReader } from "../../readers/comic-reader.tsx";
 import { formatClock, type TimeRange } from "../../readers/video-model.ts";
@@ -86,8 +86,8 @@ function NovelBody({ env }: { env: TabEnv }) {
     return () => { cancelled = true; };
   }, [resourceId, env.launchN]);
 
-  const linked = useWorkLinked(novel.workId, s.facets.has("metadata"), s.matchVersion);
-  const onMatch = novel.workId && linked === false ? () => s.openMatch(novel.workId!) : undefined;
+  const canMatch = useMetadataSources(s.facets.has("metadata")).length > 0;
+  const onMatch = novel.workId && canMatch ? () => s.openMatch(novel.workId!) : undefined;
   const reading = novel.reading;
   const [elsewhere, dismissed] = useDismissable<Elsewhere>((reading as { elsewhere?: Elsewhere | null } | null)?.elsewhere ?? null, reading?.resourceId);
   // The book's author style applies only while the reader keeps the built-in defaults; any saved preference means the user's own choice wins.
@@ -176,8 +176,8 @@ function ComicBody({ env }: { env: TabEnv }) {
   }, [resourceId, env.launchN]);
 
   const doc = comic.doc;
-  const linked = useWorkLinked(doc?.workId ?? null, s.facets.has("metadata"), s.matchVersion);
-  const onMatch = doc?.workId && linked === false ? () => s.openMatch(doc.workId!) : undefined;
+  const canMatch = useMetadataSources(s.facets.has("metadata")).length > 0;
+  const onMatch = doc?.workId && canMatch ? () => s.openMatch(doc.workId!) : undefined;
   const [elsewhere, dismissed] = useDismissable<Elsewhere>(comic.elsewhere, doc?.resourceId);
   if (!doc) return <Loading text={t("status.loading")} testId="page-comic-loading" />;
   return (
@@ -245,8 +245,8 @@ function VideoBody({ env }: { env: TabEnv }) {
   }, [resourceId, env.launchN]);
 
   const doc = video.doc;
-  const linked = useWorkLinked(doc?.workId ?? null, s.facets.has("metadata"), s.matchVersion);
-  const onMatch = doc?.workId && linked === false ? () => s.openMatch(doc.workId!) : undefined;
+  const canMatch = useMetadataSources(s.facets.has("metadata")).length > 0;
+  const onMatch = doc?.workId && canMatch ? () => s.openMatch(doc.workId!) : undefined;
   const [elsewhere, dismissed] = useDismissable<Elsewhere>(video.elsewhere, doc?.resourceId);
   if (!doc) return <Loading text={t("status.loading")} testId="page-video-loading" />;
   const saveClip = async (interval: TimeRange) => {

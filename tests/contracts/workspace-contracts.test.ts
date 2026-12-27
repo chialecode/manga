@@ -46,12 +46,9 @@ const VALID: Record<string, Record<string, unknown>> = {
 };
 
 describe("commands that work in a context", () => {
-  it.each(Object.entries(VALID))("accepts a well-formed %s", (commandId, input) => {
-    expect(() => validateCommandInput(commandId, input), commandId).not.toThrow();
-  });
-
-  it.each(Object.entries(VALID))("rejects an unknown field on %s", (commandId, input) => {
-    expect(() => validateCommandInput(commandId, { ...input, surprise: 1 }), commandId).toThrow();
+  it.each(Object.entries(VALID))("validates the payload and field boundaries of %s", (commandId, input) => {
+    expect(() => validateCommandInput(commandId, input)).not.toThrow();
+    expect(() => validateCommandInput(commandId, { ...input, surprise: 1 })).toThrow();
   });
 
   it.each([

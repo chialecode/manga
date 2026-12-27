@@ -1,3 +1,5 @@
+import { MatchDialog } from "./work-match.tsx";
+import { useMetadataSources } from "../lib/use-metadata-sources.ts";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Filter, LayoutGrid, List, Search } from "lucide-react";
 import type { Translator } from "@manga/i18n";
@@ -87,6 +89,8 @@ export function Shelf(props: ShelfProps) {
     filterBox.current.style.position = "fixed";
     filterBox.current.style.inset = "auto";
   }, [filterOpen]);
+  const sources = useMetadataSources(props.facets.has("metadata"));
+  const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<WorkSummary | null>(null);
   const worksCache = useContext(WorksCacheContext);
   const seenRefreshKey = useRef(props.refreshKey);
@@ -153,6 +157,11 @@ export function Shelf(props: ShelfProps) {
       <header className="shelf-head">
         <h1 data-testid="shelf-title">{title}</h1>
         <div className="shelf-tools">
+          {sources.length > 0 && <button className="secondary-button" type="button" data-testid="shelf-create" onClick={() => setCreating(true)}>{t("match.create")}</button>}
+          {creating && <MatchDialog t={t} initialKind={kind ?? undefined} onClose={() => setCreating(false)}
+            onCreated={workId => { setCreating(false); props.onChanged?.(); props.onDetail(workId); }}
+            onError={message => props.onError?.(message)} onApplied={message => props.onNotice?.(message)}
+            onOpenExternal={url => void window.manga.openExternal?.(url)} /> }
           <label className="search-box">
             <Search size={16} aria-hidden="true" />
             <input
@@ -263,6 +272,7 @@ function LooseResources(props: ShelfProps & { kind: WorkMediaKind | null; loose:
   if (!props.loose) return null;
   return (
     <UnassignedGroup
+      metadataOn={props.facets.has("metadata")}
       t={props.t}
       kind={props.kind}
       query={props.loose.query}

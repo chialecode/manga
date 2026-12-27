@@ -950,11 +950,6 @@
 }
 
 /* ---- Danmaku: attribution bar, softened inactive display, rule counts, monospace regex, credentials ---- */
-.sdanmaku-attribution {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
 .sdanmaku-display-body {
   display: flex;
   flex-direction: column;
@@ -971,20 +966,18 @@
   opacity: 1;
 }
 .sdanmaku-list-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: grid;
+  gap: 6px;
   width: 100%;
 }
-.sdanmaku-list-head {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-}
+.sdanmaku-list-head { justify-self: end; }
 .settings-view textarea.sdanmaku-textarea {
   width: 100%;
-  min-height: 88px;
+  field-sizing: content;
+  min-height: 34px;
+  max-height: 12lh;
+  resize: none;
+  overflow-y: auto;
 }
 .settings-view textarea.sdanmaku-textarea-mono {
   font-family: var(--font-mono);
@@ -1184,3 +1177,6 @@
     animation: none;
   }
 }
+
+.sdl-feeds { border: 0; padding: 0; margin: 0; width: 100%; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.sdl-feeds :is(textarea, span) { width: 100%; overflow-wrap: anywhere; }

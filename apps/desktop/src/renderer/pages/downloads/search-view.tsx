@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { folderNames } from "./folder-names.ts";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Download, ExternalLink, Copy, Plug, RefreshCw, Search, BellPlus, X } from "lucide-react";
 import {
   applyLocalFacets, INITIAL_LOCAL_FACETS, type LocalFacetState, type SubscriptionRule,
@@ -17,6 +18,46 @@ import type { DownloadsLaunchOptions } from "../../workspace/services.tsx";
 
 type T = Translator["t"];
 type LocalSortMode = LocalFacetState["sort"];
+type SearchSession = {
+  selectedRef: string;
+  query: string;
+  category: string;
+  order: string;
+  team: { id: string; name: string } | null;
+  page: number;
+  workContext: { workId?: string; workTitle?: string; mediaKind?: string; candidates: string[]; ownedOrdinals: Set<number> } | null;
+  result: AcquisitionSearchResult | null;
+  searchError: ReturnType<typeof searchErrorCopy> | null;
+  searching: boolean;
+  localFacets: LocalFacetState;
+};
+
+// A search belongs to this window. In-flight answers can finish while a different page is mounted.
+let session: SearchSession = {
+  selectedRef: "", query: "", category: "", order: "", team: null, page: 1, workContext: null,
+  result: null, searchError: null, searching: false, localFacets: INITIAL_LOCAL_FACETS,
+};
+let searchSeq = 0;
+let scrollPosition = 0;
+const subscribers = new Set<() => void>();
+function subscribeSearch(callback: () => void) {
+  subscribers.add(callback);
+  return () => { subscribers.delete(callback); };
+}
+function updateSearch(values: Partial<SearchSession>) {
+  session = { ...session, ...values };
+  for (const callback of subscribers) callback();
+}
+function setLocalFacets(value: LocalFacetState | ((previous: LocalFacetState) => LocalFacetState)) {
+  updateSearch({ localFacets: typeof value === "function" ? value(session.localFacets) : value });
+}
+
+function changeSource(selectedRef: string) {
+  searchSeq++;
+  scrollPosition = 0;
+  updateSearch({ selectedRef, result: null, searchError: null, searching: false, team: null, page: 1, localFacets: INITIAL_LOCAL_FACETS });
+}
+
 const LOCAL_SORT_OPTIONS: readonly LocalSortMode[] = ["default", "seeders", "sizeDesc", "sizeAsc", "completed"];
 const KNOWN_ERROR_REASONS = new Set(["site-challenge", "rate-limited", "network-unreachable", "parse-failed", "plugin-disabled"]);
 
@@ -27,11 +68,6 @@ function defaultCategoryFor(source: AcquisitionSourceDescriptor | undefined, med
   if (mediaKind === "comic" && cat.mediaDefaults?.comic !== undefined) return cat.mediaDefaults.comic;
   if (mediaKind === "novel" && cat.mediaDefaults?.novel !== undefined) return cat.mediaDefaults.novel;
   return cat.default ?? cat.options[0]?.value ?? "";
-}
-
-function sanitizeSubdirSuggestion(raw: string | undefined): string {
-  if (!raw) return "";
-  return raw.replace(/[<>:"/\\|?*\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
 }
 
 function searchErrorCopy(t: T, error: CommandError): { message: string; browseUrl: string | null } {
@@ -78,34 +114,26 @@ export function DownloadSearchView(props: {
 }) {
   const { t } = props;
   const [sources, setSources] = useState<AcquisitionSourceDescriptor[] | null>(null);
-  const [selectedRef, setSelectedRef] = useState("");
-  const [query, setQuery] = useState("");
-  const [category, setCategory] = useState("");
-  const [order, setOrder] = useState("");
-  const [team, setTeam] = useState<{ id: string; name: string } | null>(null);
-  const [page, setPage] = useState(1);
-
-  const [workContext, setWorkContext] = useState<{
-    workId?: string;
-    workTitle?: string;
-    mediaKind?: string;
-    candidates: string[];
-    ownedOrdinals: Set<number>;
-  } | null>(null);
-
-  const [result, setResult] = useState<AcquisitionSearchResult | null>(null);
-  const [searchError, setSearchError] = useState<{ message: string; browseUrl: string | null } | null>(null);
-  const [searching, setSearching] = useState(false);
-
-  const [localFacets, setLocalFacets] = useState<LocalFacetState>(INITIAL_LOCAL_FACETS);
+  const state = useSyncExternalStore(subscribeSearch, () => session);
+  const { selectedRef, query, category, order, team, page, workContext, result, searchError, searching, localFacets } = state;
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    let parent = root.current?.parentElement;
+    while (parent && !/auto|scroll/.test(getComputedStyle(parent).overflowY)) parent = parent.parentElement;
+    if (!parent) return;
+    const scroller = parent;
+    scroller.scrollTop = scrollPosition;
+    const save = () => { scrollPosition = scroller.scrollTop; };
+    scroller.addEventListener("scroll", save);
+    return () => scroller.removeEventListener("scroll", save);
+  }, [sources, result]);
   const [download, setDownload] = useState<AcquisitionSearchItem | null>(null);
   const [rule, setRule] = useState<Partial<SubscriptionRule> | null>(null);
   const alive = useRef(true);
-  const searchSeq = useRef(0);
   const handledLaunchN = useRef(0);
   const onConsumeLaunchRef = useRef(props.onConsumeLaunch);
   onConsumeLaunchRef.current = props.onConsumeLaunch;
-  useEffect(() => () => { alive.current = false; }, []);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   const activeSource = useMemo(
     () => (sources ?? []).find((item) => item.ref === selectedRef) ?? (sources ?? [])[0],
@@ -120,11 +148,8 @@ export function DownloadSearchView(props: {
       return [];
     }
     const listed = asArray<AcquisitionSourceDescriptor>(res.value.sources);
+    if (!listed.some(item => item.ref === session.selectedRef)) changeSource(listed[0]?.ref ?? "");
     setSources(listed);
-    setSelectedRef((current) => {
-      if (current && listed.some((item) => item.ref === current)) return current;
-      return listed[0]?.ref ?? "";
-    });
     return listed;
   }, []);
 
@@ -133,11 +158,7 @@ export function DownloadSearchView(props: {
   useEffect(() => {
     const off = window.manga.onNotice?.((notice) => {
       if (notice.topic === "plugin.changed" || notice.topic === "acquisition.sourcesChanged") {
-        searchSeq.current++;
-        setSearching(false);
-        setResult(null);
-        setSearchError(null);
-        setTeam(null);
+        if (notice.topic === "acquisition.sourcesChanged") changeSource(session.selectedRef);
         void loadSources();
       }
     });
@@ -146,16 +167,12 @@ export function DownloadSearchView(props: {
 
   useEffect(() => {
     if (!activeSource) return;
-    setCategory((current) => {
-      const options = activeSource.filters.category?.options ?? [];
-      if (current && options.some((opt) => opt.value === current)) return current;
-      return defaultCategoryFor(activeSource, workContext?.mediaKind);
-    });
-    setOrder((current) => {
-      const options = activeSource.filters.order?.options ?? [];
-      if (current && options.some((opt) => opt.value === current)) return current;
-      return activeSource.filters.order?.default ?? options[0]?.value ?? "";
-    });
+    const { category, order } = activeSource.filters;
+    const nextCategory = category?.options.some(opt => opt.value === session.category)
+      ? session.category : defaultCategoryFor(activeSource, workContext?.mediaKind);
+    const nextOrder = order?.options.some(opt => opt.value === session.order)
+      ? session.order : order?.default ?? order?.options[0]?.value ?? "";
+    if (session.category !== nextCategory || session.order !== nextOrder) updateSearch({ category: nextCategory, order: nextOrder });
   }, [activeSource, workContext?.mediaKind]);
 
   const runSearch = useCallback(async (params: {
@@ -168,10 +185,9 @@ export function DownloadSearchView(props: {
     bypassCache?: boolean;
   }) => {
     if (!params.sourceRef) return;
-    const seq = ++searchSeq.current;
-    setResult(null);
-    setSearching(true);
-    setSearchError(null);
+    const seq = ++searchSeq;
+    scrollPosition = 0;
+    updateSearch({ result: null, searching: true, searchError: null });
     const res = await attempt<AcquisitionSearchResult>("acquisition.search", {
       sourceRef: params.sourceRef,
       query: params.query.trim(),
@@ -181,14 +197,10 @@ export function DownloadSearchView(props: {
       page: params.page,
       ...(params.bypassCache ? { bypassCache: true } : {}),
     });
-    if (!alive.current || seq !== searchSeq.current) return;
-    setSearching(false);
-    if (!res.ok) {
-      setSearchError(searchErrorCopy(t, res.error));
-      return;
-    }
-    setResult(res.value);
-    setPage(res.value.page);
+    if (seq !== searchSeq) return;
+    updateSearch(res.ok
+      ? { searching: false, result: res.value, page: res.value.page }
+      : { searching: false, searchError: searchErrorCopy(t, res.error) });
   }, [t]);
 
   // Apply one-shot launch payload from WorkHome ("搜索资源") once sources have loaded.
@@ -200,27 +212,21 @@ export function DownloadSearchView(props: {
     if (!hasSearchLaunchPayload(launch)) return;
 
     const preferredSource = (launch.sourceId ? sources.find((item) => item.sourceId === launch.sourceId || item.ref === launch.sourceId) : undefined) ?? sources[0];
-    if (preferredSource) setSelectedRef(preferredSource.ref);
+    changeSource(preferredSource?.ref ?? "");
 
     const candidates = asArray<string>(launch.candidates).filter(Boolean);
     const nextQuery = (launch.query ?? candidates[0] ?? "").trim();
     const nextCategory = defaultCategoryFor(preferredSource, launch.mediaKind);
     const nextOrder = preferredSource?.filters.order?.default ?? preferredSource?.filters.order?.options[0]?.value ?? "";
 
-    setQuery(nextQuery);
-    setCategory(nextCategory);
-    setOrder(nextOrder);
-    setTeam(null);
-    setPage(1);
-    setLocalFacets(INITIAL_LOCAL_FACETS);
-
-    setWorkContext(launch.workId || launch.workTitle || candidates.length > 0 ? {
+    const context = launch.workId || launch.workTitle || candidates.length > 0 ? {
       workId: launch.workId,
       workTitle: launch.workTitle,
       mediaKind: launch.mediaKind,
       candidates,
       ownedOrdinals: new Set(asArray<number>(launch.ownedOrdinals).filter((n) => typeof n === "number")),
-    } : null);
+    } : null;
+    updateSearch({ query: nextQuery, category: nextCategory, order: nextOrder, workContext: context });
 
     if (preferredSource && nextQuery) {
       void runSearch({
@@ -240,12 +246,8 @@ export function DownloadSearchView(props: {
     const nextOrder = overrides?.order ?? order;
     const nextTeam = overrides && "team" in overrides ? overrides.team ?? null : team;
     const nextPage = overrides?.page ?? 1;
-    if (overrides?.query !== undefined) setQuery(nextQuery);
-    if (overrides?.category !== undefined) setCategory(nextCategory);
-    if (overrides?.order !== undefined) setOrder(nextOrder);
-    if (overrides && "team" in overrides) setTeam(nextTeam);
-    if (nextQuery.trim() !== result?.query) setLocalFacets(INITIAL_LOCAL_FACETS);
-    setPage(nextPage);
+    updateSearch({ query: nextQuery, category: nextCategory, order: nextOrder, team: nextTeam, page: nextPage,
+      localFacets: nextQuery.trim() === result?.query ? localFacets : INITIAL_LOCAL_FACETS });
     void runSearch({
       sourceRef: activeSource.ref,
       query: nextQuery,
@@ -304,7 +306,7 @@ export function DownloadSearchView(props: {
   }
 
   return (
-    <div className="ds-root" data-testid="download-search-view">
+    <div ref={root} className="ds-root" data-testid="download-search-view">
       {workContext?.workTitle ? (
         <div className="ds-work-banner" data-testid="download-search-work-banner">
           <span>{t("downloads.search.workBanner", { title: workContext.workTitle })}</span>
@@ -312,7 +314,7 @@ export function DownloadSearchView(props: {
             type="button"
             className="link-button"
             data-testid="download-search-work-clear"
-            onClick={() => { setWorkContext(null); }}
+            onClick={() => { updateSearch({ workContext: null }); }}
           >
             {t("downloads.search.workClear")}
           </button>
@@ -329,7 +331,7 @@ export function DownloadSearchView(props: {
             <Search size={19} aria-hidden="true" />
             <input type="search" aria-label={t("downloads.tab.search")} maxLength={200}
               className="ds-query-input" data-testid="download-search-input" value={query}
-              placeholder={t("downloads.search.queryPlaceholder")} onChange={event => setQuery(event.target.value)} />
+              placeholder={t("downloads.search.queryPlaceholder")} onChange={event => updateSearch({ query: event.target.value })} />
           </label>
           <button type="submit" className="primary-button" data-testid="download-search-submit" disabled={searching}>
             {searching ? t("downloads.search.searching") : t("downloads.search.submit")}
@@ -374,14 +376,7 @@ export function DownloadSearchView(props: {
               data-testid="download-search-source"
               value={activeSource?.ref ?? ""}
               onChange={(event) => {
-                searchSeq.current++;
-                setSearching(false);
-                setLocalFacets(INITIAL_LOCAL_FACETS);
-                setSelectedRef(event.target.value);
-                setTeam(null);
-                setPage(1);
-                setResult(null);
-                setSearchError(null);
+                changeSource(event.target.value);
               }}
             >
               {sources.map((src) => <option key={src.ref} value={src.ref}>{src.name}</option>)}
@@ -452,7 +447,7 @@ export function DownloadSearchView(props: {
             disabled={!activeSource || !query.trim() || searching} onClick={() => setRule({
               sourceRef: activeSource!.ref, query: query.trim(), category, order,
               teamId: team?.id ?? "", teamName: team?.name ?? "", filters: localFacets,
-              workId: workContext?.workId, subdir: sanitizeSubdirSuggestion(workContext?.workTitle),
+              workId: workContext?.workId, subdir: localFacets.release === "batch" ? "" : folderNames(workContext?.workTitle ?? "")[0] ?? "",
             })}>
             <BellPlus size={15} aria-hidden="true" />{t("downloads.rule.create")}
           </button>
@@ -612,7 +607,7 @@ export function DownloadSearchView(props: {
       ) : null}
 
       {download && <AddDownloadModal {...props} enabled={props.engineRunning} initialWorkId={workContext?.workId}
-        search={{ item: download, subdir: sanitizeSubdirSuggestion(workContext?.workTitle), mediaKind: workContext?.mediaKind }}
+        search={{ item: download, workTitle: workContext?.workTitle, mediaKind: workContext?.mediaKind }}
         onAdded={jobs => { jobs.forEach(props.onAdded); props.onNotice(t("downloads.search.addedNotice")); }} onClose={() => setDownload(null)} />}
       {rule && <SubscriptionModal {...props} initial={rule} sources={sources} onClose={() => setRule(null)} />}
       {result && (allItems.length > 0 || page > 1) ? (

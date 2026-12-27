@@ -81,15 +81,23 @@ export function runStageTest({ withReport = false, ci = process.argv.includes("-
   }
 
   const selfTestsPassed = executed.filter((entry) => selfTests.includes(entry.file)).every((entry) => entry.status === "passed");
+  const matchesByPattern = new Map();
   const cases = config.cases.map((def) => {
-    const tests = [];
+    const unique = new Set();
     for (const pattern of def.tests ?? []) {
-      const regex = new RegExp(pattern);
-      const matched = executed.filter((entry) => regex.test(entry.name) && entry.status !== "not-run");
-      const reason = matched.length ? null : excuse(pattern);
-      if (!matched.length) tests.push({ file: "tests", name: pattern, status: "not-run", ...(reason ? { excused: reason } : {}) });
-      for (const entry of matched) tests.push({ file: entry.file, name: entry.name, status: entry.status });
+      let matched = matchesByPattern.get(pattern);
+      if (!matched) {
+        const regex = new RegExp(pattern);
+        matched = executed.filter((entry) => entry.status !== "not-run" && regex.test(entry.name));
+        if (!matched.length) {
+          const reason = excuse(pattern);
+          matched = [{ file: "tests", name: pattern, status: "not-run", ...(reason ? { excused: reason } : {}) }];
+        }
+        matchesByPattern.set(pattern, matched);
+      }
+      for (const entry of matched) unique.add(entry);
     }
+    const tests = [...unique];
     const status = tests.some((entry) => entry.status !== "passed") ? (tests.some((entry) => entry.status === "failed") ? "failed" : "not-run") : "passed";
     return { caseId: def.id, kind: def.kind, status, tests };
   });
