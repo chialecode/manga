@@ -272,6 +272,7 @@ export interface NoticePayloadMap {
   "acquisition.seedStopped": AcquisitionSeedStoppedNotice;
   "acquisition.engineError": AcquisitionEngineErrorNotice;
   "acquisition.settingsChanged": AcquisitionSettingsChangedNotice;
+  "acquisition.subscriptionsChanged": Record<string, never>;
   "acquisition.sourcesChanged": AcquisitionSourcesChangedNotice;
 }
 

@@ -13,7 +13,7 @@ import { webSearch } from "../providers/web-search.ts";
 import { classifyCloudFetchUrl, fetchWithDeepSeek, hasAvailableFetchService } from "../providers/web-fetch.ts";
 
 /** What these commands use of the application. */
-export type CreativeHost = Pick<MangaProductApp, "acquisition" | "acquisitionSources" | "agentAccess" | "assertWritable" | "closed" | "drafts" | "embeds" | "grantOf" | "grants" | "mindmaps" | "notify" | "offlineLock" | "featureEnabled" | "pluginRuntime" | "plugins" | "projects" | "proposals" | "providers" | "requireModule" | "research" | "resolvePath" | "resolvePathFor" | "roughcuts" | "runtime" | "semantic" | "store" | "uiFacets" | "vault" | "whiteboards">;
+export type CreativeHost = Pick<MangaProductApp, "acquisition" | "subscriptions" | "acquisitionSources" | "agentAccess" | "assertWritable" | "closed" | "drafts" | "embeds" | "grantOf" | "grants" | "mindmaps" | "notify" | "offlineLock" | "featureEnabled" | "pluginRuntime" | "plugins" | "projects" | "proposals" | "providers" | "requireModule" | "research" | "resolvePath" | "resolvePathFor" | "roughcuts" | "runtime" | "semantic" | "store" | "uiFacets" | "vault" | "whiteboards">;
 
 export function projectsModule(app: CreativeHost): MangaModule {
   const moduleId = "manga.projects";
@@ -436,11 +436,27 @@ export function acquisitionModule(app: CreativeHost): MangaModule {
   return creativeModule(app, {
     moduleId: "manga.acquisition", featureId: "acquisition", displayName: "下载",
     onDeactivate: () => {
+      app.subscriptions.stop();
       app.acquisitionSources.cancelAll();
       void app.acquisition.suspend();
     },
     register: (reg, input) => {
-      if (!app.closed) app.acquisition.recover();
+      if (!app.closed) {
+        app.acquisition.recover();
+        app.subscriptions.start();
+      }
+      reg("acquisition.preview", (envelope, signal) => {
+        const { id, magnet, pathHandle } = input<{ id: string; magnet?: string; pathHandle?: string }>(envelope);
+        const torrentFile = pathHandle ? app.resolvePathFor(pathHandle, ["file", "import"]) : undefined;
+        return app.acquisition.preview({ id, magnet, torrentFile }, signal);
+      }, { write: false });
+      reg("acquisition.discard", envelope => app.acquisition.discard(input<{ id: string }>(envelope).id), { write: false });
+      reg("acquisition.space", envelope => app.acquisition.space(input<{ pathId: string }>(envelope).pathId), { write: false });
+      reg("acquisition.confirm", (envelope, signal) => app.acquisition.confirm(input(envelope), signal));
+      reg("acquisition.subscriptions", () => ({ items: app.subscriptions.list() }), { write: false });
+      reg("acquisition.saveRule", envelope => app.subscriptions.save(input(envelope)));
+      reg("acquisition.manageRule", envelope => app.subscriptions.manage(input(envelope)));
+      reg("acquisition.testRule", (envelope, signal) => app.subscriptions.test(input<{ rule: import("@manga/contracts").SubscriptionRule }>(envelope).rule, signal), { write: false });
       reg("acquisition.list", () => app.acquisition.list(), { write: false });
       reg("acquisition.get", (envelope) => app.acquisition.get(input<{ jobId: string }>(envelope).jobId), { write: false });
       reg("acquisition.add", (envelope) => {

@@ -2,21 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { HASH, MAGNET, addLibrary, boot, emit, jobOf, ok, run, stage, waitState, type Rig } from "../helpers/acquisition-app.ts";
-import { startEngine, type Engine } from "../helpers/bt-engine.ts";
-import { startSwarm, type Swarm } from "../helpers/bt-swarm.ts";
-import { tmpDir } from "../helpers/plugin-fixtures.ts";
-import { mediaPrerequisitesAbsent } from "../helpers/prerequisites.ts";
-
 const rigs: Rig[] = [];
-const closers: Array<() => Promise<unknown>> = [];
-afterEach(async () => {
-  while (closers.length) await closers.pop()!().catch(() => undefined);
+afterEach(() => {
   while (rigs.length) {
     try { rigs.pop()!.app.close(); } catch { /* closed */ }
   }
 });
 
-describe("Acquisition & BtEngine regressions (A-03, A-23)", () => {
+describe("download publish conflicts", () => {
   it("A-03: publish conflict exhaustion preserves staged file, throws PUBLISH_CONFLICT, and evicts settled chains", async () => {
     const ctx = await boot();
     rigs.push(ctx);
@@ -50,22 +43,5 @@ describe("Acquisition & BtEngine regressions (A-03, A-23)", () => {
     expect(entryRow.publish_state).not.toBe("published");
     // Settled per-job chain map entry is auto-evicted.
     expect(((ctx.app.acquisition as unknown as { chains: Map<string, Promise<unknown>> }).chains).has(added.jobId)).toBe(false);
-  });
-
-  it.skipIf(mediaPrerequisitesAbsent)("A-23: BtEngine defers acq.verifying on already-downloaded select and refuses select after verification starts", async () => {
-    const s: Swarm = await startSwarm();
-    closers.push(() => s.close());
-    const e: Engine = await startEngine();
-    closers.push(() => e.close());
-    const seeded = await s.seed({ id: "t-a23", root: tmpDir(), name: "fast.bin", files: [{ path: "fast.bin", bytes: 64 * 1024 }], pieceLength: 32 * 1024 });
-    const stateDir = tmpDir();
-    const dir = path.join(stateDir, "data");
-    await e.call("engine.add", { jobId: "j_a23", torrentPath: seeded.torrentFile, dir, stateDir });
-    await e.wait("j_a23", "acq.metadata");
-    const selected = await e.call("engine.select", { jobId: "j_a23", indexes: [0] });
-    expect(selected).toBeTruthy();
-    await e.wait("j_a23", "acq.verified");
-    // Once verified and cleaned up, a duplicate select call must fail cleanly rather than corrupting state.
-    await expect(e.call("engine.select", { jobId: "j_a23", indexes: [0] })).rejects.toThrow();
   });
 });

@@ -94,7 +94,8 @@ for (;;) {
   if (!current("package.json")) finish("failed");
 }
 // An edit made while the gate ran leaves some result stale; the report names it, and the next gate runs only what it touched.
-const changed = Object.keys(fingerprintsAtStart).filter((key) => stageFingerprints(root, config)[key] !== fingerprintsAtStart[key]);
+const fingerprintsAtEnd = stageFingerprints(root, config);
+const changed = Object.keys(fingerprintsAtStart).filter((key) => fingerprintsAtEnd[key] !== fingerprintsAtStart[key]);
 if (changed.length) console.error(`[gate] inputs changed while the gate ran: ${changed.join(", ")}`);
 const realPlacesNow = realPlaces().filter((item) => !realPlacesAtStart.includes(item));
 if (realPlacesNow.length) {

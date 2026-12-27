@@ -77,16 +77,19 @@ export async function runPluginsSmoke(input: { appService: MangaProductApp; gran
   fs.mkdirSync(spec.libraryDir, { recursive: true });
   const added = await call("library.paths.add", { pathHandle: appService.registerPath("directory", spec.libraryDir), mediaKind: "novel", autoScan: false }) as { status: string; value?: { path?: { id: string } } };
   const pathId = added.value?.path?.id ?? "";
-  record("library-path", added.status === "ok" && Boolean(pathId));
   await toRail(view);
   const onDownloads = await viaSidebar(view, "downloads", "sidebar-manage", 8000) && await waitForTestId(view, "page-downloads", "data-testid", "page-downloads", 8000);
   const engineRunning = onDownloads && await waitForTestId(view, "downloads-engine", "data-running", "yes", 20_000);
-  record("downloads-page-engine-running", Boolean(engineRunning));
+  record("downloads-page-engine-running", Boolean(engineRunning && added.status === "ok" && pathId));
 
   // ---- 5. a magnet link in the page, the files chosen, the download run to its end and the files imported ----
   const opened = await clickTestId(view, "downloads-add", 4000);
   const typed = opened && await setField(view, "downloads-add-magnet", spec.magnet);
-  const pathSet = typed && await waitUntil(view, `document.querySelector('[data-testid="downloads-add-path"]')`, 4000) && await setSelect(view, "downloads-add-path", pathId);
+  const preview = typed && await clickTestId(view, "downloads-add-submit", 4000);
+  const choosing = preview && await waitUntil(view, `document.querySelector('[data-testid="preview-0-files"]')`, 60_000);
+  const noJob = appService.acquisition.list().jobs.length === 0;
+  const pickedAll = choosing && await clickTestId(view, "preview-0-all", 4000);
+  const pathSet = pickedAll && await setSelect(view, "downloads-add-path", pathId);
   await setField(view, "downloads-add-subdir", spec.subdir);
   const submitted = Boolean(pathSet) && await clickTestId(view, "downloads-add-submit", 4000);
   const cardId = submitted ? await js<string | null>(view, `new Promise((resolve) => {
@@ -99,12 +102,8 @@ export async function runPluginsSmoke(input: { appService: MangaProductApp; gran
     };
     tick();
   })`) : null;
-  record("job-added-from-magnet", Boolean(cardId), { cardId });
-  const choosing = cardId ? await waitUntil(view, `document.querySelector('[data-testid="download-${cardId}"]')?.getAttribute("data-state") === "choosing"`, 60_000) : false;
-  record("files-offered-to-choose", choosing, choosing ? undefined : { engine: appService.acquisitionEngine.state() });
-  const pickedAll = choosing && await clickTestId(view, `download-${cardId}-all`, 4000);
-  const started = pickedAll && await clickTestId(view, `download-${cardId}-start`, 4000);
-  const done = started && await waitUntil(view, `document.querySelector('[data-testid="download-${cardId}"]')?.getAttribute("data-state") === "done"`, 120_000);
+  record("confirmed-file-selection", Boolean(noJob && cardId), { choosing, noJob, cardId });
+  const done = cardId && await waitUntil(view, `document.querySelector('[data-testid="download-${cardId}"]')?.getAttribute("data-state") === "done"`, 120_000);
   const finalState = cardId ? await js<string | null>(view, `document.querySelector('[data-testid="download-${cardId}"]')?.getAttribute("data-state")`) : null;
   record("download-done", Boolean(done), { finalState });
 
@@ -114,14 +113,14 @@ export async function runPluginsSmoke(input: { appService: MangaProductApp; gran
     if (!fs.existsSync(target)) return { path: file.path, present: false, sha256Matches: false };
     return { path: file.path, present: true, sha256Matches: createHash("sha256").update(fs.readFileSync(target)).digest("hex") === file.sha256 };
   });
-  record("files-published-whole", published.every((file) => file.present && file.sha256Matches), { published: published.length });
   // Every file the job published was imported, and the library shows what they made (the three chapter files of one folder make one work).
   const job = cardId ? (await call("acquisition.get", { jobId: cardId })).value as { job?: { state: string; counts?: Record<string, number> } } | undefined : undefined;
   const works = (await call("works.list", { limit: 200 })).value as { items?: Array<{ id: string; title: string }> } | undefined;
   const shown = (works?.items ?? []).length;
-  record("files-imported-as-works", job?.job?.counts?.imported === spec.files.length && shown >= 1, { imported: job?.job?.counts?.imported, expected: spec.files.length, works: shown });
   const stagingLeft = cardId ? fs.existsSync(path.join(appService.acquisition.stagingOf(cardId), "data")) : true;
-  record("no-staging-left", !stagingLeft && job?.job?.state === "done", { state: job?.job?.state, stagingLeft });
+  const whole = published.every(file => file.present && file.sha256Matches);
+  record("published-and-imported", whole && !stagingLeft && job?.job?.state === "done" && job.job.counts?.imported === spec.files.length && shown >= 1,
+    { whole, stagingLeft, imported: job?.job?.counts?.imported, expected: spec.files.length, works: shown });
 
   // The tracker's address carries a secret; it is not on the page, in the job as the page sees it, nor in the operation log.
   const text = await bodyText();

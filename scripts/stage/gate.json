@@ -839,14 +839,10 @@
       "downloads-built-in-without-plugin",
       "install-dialog",
       "installed-and-enabled",
-      "library-path",
       "downloads-page-engine-running",
-      "job-added-from-magnet",
-      "files-offered-to-choose",
+      "confirmed-file-selection",
       "download-done",
-      "files-published-whole",
-      "files-imported-as-works",
-      "no-staging-left",
+      "published-and-imported",
       "magnet-secret-never-shown-or-logged",
       "disabled-from-the-page",
       "enabled-again",
@@ -1777,6 +1773,8 @@
       "tests": [
         "^publishing into the library, with a hard link \\(one volume\\) ",
         "^publishing into the library, with a copy \\(as across volumes\\) ",
+        "^DMHY declarative source search, pagination, caching & challenge handling previews a rule ",
+        "^retrying failed publishing and import ",
         "^a process that dies in the middle of publishing ",
         "^publishing across two real volumes ",
         "^choosing files, the limit set for a download, and the room it needs "
@@ -1797,8 +1795,7 @@
       "tests": [
         "^pausing, stopping and the engine going away ",
         "^downloads through the built-in BitTorrent engine, on a swarm that lives on the loopback address continues a transfer that was cut off by the application ending",
-        "^downloads through the built-in BitTorrent engine, on a swarm that lives on the loopback address holds a transfer while the download module is off",
-        "^the BitTorrent engine on a loopback swarm continues from the data on disk"
+        "^downloads through the built-in BitTorrent engine, on a swarm that lives on the loopback address holds a transfer while the download module is off"
       ]
     },
     {

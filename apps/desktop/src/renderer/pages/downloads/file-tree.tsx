@@ -39,7 +39,7 @@ function FolderCheckbox(props: {
  */
 export function DownloadFileTree(props: {
   t: T;
-  job: DownloadJob;
+  job: Pick<DownloadJob, "state" | "workId">;
   entries: readonly DownloadEntry[];
   prefix: string;
   editable: boolean;
@@ -251,6 +251,10 @@ export function DownloadFileTree(props: {
                 onClick={() => onPick(new Set())}
               >
                 {t("downloads.choose.none")}
+              </button>
+              <button type="button" className="dl-preset-btn" data-testid={prefix + "-invert"}
+                onClick={() => onPick(new Set(entries.filter(file => !chosen.has(file.index)).map(file => file.index)))}>
+                {t("downloads.choose.invert")}
               </button>
             </div>
           ) : null}

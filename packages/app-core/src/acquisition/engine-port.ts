@@ -197,6 +197,8 @@ export interface AcquisitionEngine {
   info(): Promise<AcquisitionEngineInfo>;
   status(): Promise<AcquisitionEngineStatus>;
   setLimits(limits: AcquisitionRateLimits): Promise<void>;
+  /** Fetch only torrent metadata. Never starts a payload transfer or registers a job. */
+  resolveMetadata?(magnet: string, signal: AbortSignal): Promise<Buffer>;
   add(request: AcquisitionAddRequest): Promise<{ infoHash: string }>;
   select(request: { jobId: string; indexes: number[] }): Promise<void>;
   seed(request: AcquisitionSeedRequest): Promise<void>;

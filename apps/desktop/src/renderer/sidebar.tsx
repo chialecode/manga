@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, Clock, Download, Film, Folder, FolderKanban, FolderOpen, Gauge, Hourglass, Inbox, LayoutGrid, Library, List, MessageSquarePlus, PauseCircle, Plus, Search, Settings, Share2, SquareStack } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, Clock, Download, Film, Folder, FolderKanban, FolderOpen, Hourglass, Inbox, LayoutGrid, Library, List, MessageSquarePlus, PauseCircle, Plus, Search, Settings, Share2, SquareStack } from "lucide-react";
 import {
   ACQUISITION_STATUS_FILTERS, CONVERSATION_SIDEBAR_FILTERS, contextKey, isCoverView, itemTypeOfView,
   type AcquisitionStatusFilter, type ContextId, type ConversationSidebarFilter, type NoteSidebarFilter, type ObjectListKind, type RailView, type SidebarGroup, type SidebarItem, type SidebarItemType, type SidebarSection, type WorkspaceView,
@@ -11,7 +11,6 @@ import { InlineRename } from "./components/inline-rename.tsx";
 import { Modal } from "./components/modal.tsx";
 import { attempt } from "./lib/api.ts";
 import { portraitCoverRatio, useCovers } from "./lib/covers.ts";
-import { formatSpeedLimits } from "./lib/download-model.ts";
 import { OBJECT_SPEC } from "./lib/object-kinds.ts";
 import { CoverImage } from "./pages/work-card.tsx";
 import { sectionKey, shownOf, useRail, useSidebarData, openKeysOf } from "./sidebar-data.ts";
@@ -585,7 +584,7 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
         speedLimits: { downKbps: 0, upKbps: 0 },
       };
       const dlTarget = focusedTab?.kind === "downloads" ? (focusedTab.target ?? {}) : {};
-      const activeTab: "tasks" | "search" = dlTarget.tab === "search" ? "search" : "tasks";
+      const activeTab = dlTarget.tab ?? "tasks";
       const activeFilter: AcquisitionStatusFilter = typeof dlTarget.filter === "string" && (ACQUISITION_STATUS_FILTERS as readonly string[]).includes(dlTarget.filter)
         ? (dlTarget.filter as AcquisitionStatusFilter)
         : "all";
@@ -742,15 +741,6 @@ export function Sidebar(props: { view: RailView; variant: "dock" | "card"; onDon
       <div className="sidebar-scroll" data-testid="sidebar-scroll" onScroll={tipOff}>{body}</div>
       {view === "downloads" ? (
         <footer className="sidebar-dl-footer" data-testid="sidebar-downloads-footer">
-          <button
-            type="button"
-            className="sidebar-dl-speed"
-            data-testid="sidebar-downloads-speed"
-            onClick={() => { done(); s.open.settings("downloads"); }}
-          >
-            <Gauge size={14} aria-hidden="true" />
-            <span className="truncate">{formatSpeedLimits(t, data?.downloadSummary?.speedLimits ?? { downKbps: 0, upKbps: 0 })}</span>
-          </button>
           <button
             type="button"
             className="sidebar-dl-settings"

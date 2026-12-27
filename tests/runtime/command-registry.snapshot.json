@@ -28,6 +28,24 @@
       "noteContent": false
     },
     {
+      "commandId": "acquisition.confirm",
+      "moduleId": "manga.acquisition",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
+      "commandId": "acquisition.discard",
+      "moduleId": "manga.acquisition",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
       "commandId": "acquisition.get",
       "moduleId": "manga.acquisition",
       "owner": true,
@@ -64,7 +82,25 @@
       "noteContent": false
     },
     {
+      "commandId": "acquisition.manageRule",
+      "moduleId": "manga.acquisition",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
       "commandId": "acquisition.pause",
+      "moduleId": "manga.acquisition",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
+      "commandId": "acquisition.preview",
       "moduleId": "manga.acquisition",
       "owner": true,
       "agent": false,
@@ -127,6 +163,15 @@
       "noteContent": false
     },
     {
+      "commandId": "acquisition.saveRule",
+      "moduleId": "manga.acquisition",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
       "commandId": "acquisition.search",
       "moduleId": "manga.acquisition",
       "owner": true,
@@ -164,6 +209,33 @@
     },
     {
       "commandId": "acquisition.sources",
+      "moduleId": "manga.acquisition",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
+      "commandId": "acquisition.space",
+      "moduleId": "manga.acquisition",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
+      "commandId": "acquisition.subscriptions",
+      "moduleId": "manga.acquisition",
+      "owner": true,
+      "agent": false,
+      "agentProject": false,
+      "agentOptIn": false,
+      "noteContent": false
+    },
+    {
+      "commandId": "acquisition.testRule",
       "moduleId": "manga.acquisition",
       "owner": true,
       "agent": false,

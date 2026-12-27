@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
-  MangaError, createId,
+  MangaError, createId, type DownloadDestination, type DownloadPreview,
   type AcquisitionBudget, type AcquisitionImportState, type AcquisitionJobView,
   type AcquisitionPauseReason, type AcquisitionPublishState, type AcquisitionSettings, type AcquisitionSettingsPatch,
   type AcquisitionStage, type AcquisitionState, type NoticeEmitter,
@@ -14,7 +14,7 @@ import type {
   AcquisitionPeerCounts, AcquisitionPeerDetail,
 } from "./engine-port.ts";
 import { TargetTaken, absUnder, decidePlacement, normalizeSubdir, publishFile, sha256File, unsafeEntryPath } from "./files.ts";
-import { base32ToHex, parseTorrentBytes } from "./rqbit/bencode.ts";
+import { base32ToHex, parseAndSanitizeMagnet, parseTorrentBytes, type ParsedTorrent } from "./rqbit/bencode.ts";
 import { redactTrackerUrl } from "./rqbit/trackers.ts";
 import { readAcquisitionSettings, writeAcquisitionSettings } from "./settings.ts";
 
@@ -29,9 +29,6 @@ import { readAcquisitionSettings, writeAcquisitionSettings } from "./settings.ts
  */
 
 export type AcquisitionFault = "after-verify" | "after-publish" | "before-import" | "after-scan";
-/** Thrown by a test's fault hook to stop a pipeline exactly where a crash would: nothing is written, nothing is cleaned up. */
-export class AcquisitionCrash extends Error {}
-
 export type AcquisitionNetwork = { dht?: boolean; lsd?: boolean; natUpnp?: boolean; natPmp?: boolean; torrentPort?: number };
 
 export type AcquisitionOptions = {
@@ -152,6 +149,12 @@ export class AcquisitionService {
   private setup: Promise<EngineInfo> | null = null;
   private chains = new Map<string, Promise<unknown>>();
   private disposed = false;
+  private suspended = false;
+  private readonly previews = new Map<string, {
+    controller: AbortController;
+    expiry: NodeJS.Timeout;
+    torrent?: ParsedTorrent;
+  }>();
   private readonly off: Array<() => void> = [];
 
   constructor(options: AcquisitionOptions) {
@@ -188,6 +191,7 @@ export class AcquisitionService {
 
   dispose(): void {
     this.disposed = true;
+    for (const id of this.previews.keys()) this.discard(id);
     for (const off of this.off) off();
   }
 
@@ -515,18 +519,22 @@ export class AcquisitionService {
 
   /** Promotes queued downloads into active slots up to `settings.maxActiveDownloads`. */
   private async pumpQueue(): Promise<void> {
-    if (this.disposed || this.pumpingQueue || this.offlineLock.isEnabled() || !this.o.engine.isAvailable()) return;
+    if (this.disposed || this.suspended || this.pumpingQueue || this.offlineLock.isEnabled() || !this.o.engine.isAvailable()) return;
     this.pumpingQueue = true;
     try {
       const limit = this.getSettings().maxActiveDownloads;
       for (;;) {
-        if (this.disposed) return;
+        if (this.disposed || this.suspended || this.offlineLock.isEnabled()) return;
         if (this.activeDownloadCount() >= limit) return;
         const next = this.sqlite.prepare(
           "SELECT id FROM acquisition_jobs WHERE state = 'queued' ORDER BY COALESCE(queue_position, 999999999) ASC, created_at ASC, id ASC LIMIT 1",
         ).get() as { id: string } | undefined;
         if (!next) return;
-        await this.serial(next.id, () => this.promoteQueuedNow(next.id)).catch(() => undefined);
+        try {
+          await this.serial(next.id, () => this.promoteQueuedNow(next.id));
+        } catch {
+          if (this.disposed || this.maybeRow(next.id)?.state === "queued") break;
+        }
       }
     } finally {
       if (!this.disposed) this.resequenceQueue();
@@ -539,32 +547,12 @@ export class AcquisitionService {
     if (!row || row.state !== "queued") return;
     if (this.activeDownloadCount(jobId) >= this.getSettings().maxActiveDownloads) return;
     const { engineId, info } = await this.engine();
-    if (row.engine !== engineId) return;
+    if (row.engine !== engineId || this.disposed || this.suspended) throw new MangaError("PROVIDER_UNAVAILABLE", "下载引擎已停止");
     if (row.resume_format !== info.resumeFormat) {
       this.fail(jobId, "transfer", { code: "RESUME_INCOMPATIBLE", message: "the engine cannot continue what an earlier engine left" });
       return;
     }
-    const selected = this.entries(jobId).filter((entry) => entry.selected === 1).map((entry) => entry.idx);
-    const stateDir = this.stateDir(jobId);
-    const torrent = this.torrentFile(jobId);
-    const source = fs.existsSync(torrent)
-      ? { torrentPath: torrent }
-      : row.source_kind === "magnet"
-        ? { magnet: row.source_ref }
-        : { torrentPath: path.join(stateDir, "source.torrent") };
-    this.patch(jobId, { state: selected.length ? "downloading" : "metadata", queue_position: null, paused_from: null, paused_reason: null, stage: null, error_json: null }, false);
-    this.active.add(jobId);
-    try {
-      await this.o.engine.add({ jobId, ...source, dir: this.dataDir(jobId), stateDir, selected: selected.length ? selected : null });
-    } catch (error) {
-      this.active.delete(jobId);
-      const { code, message } = codeOfError(error);
-      this.patch(jobId, { state: "paused", paused_from: selected.length ? "downloading" : "metadata", paused_reason: "engine", queue_position: null }, false);
-      this.changed(jobId);
-      throw new MangaError("PROVIDER_UNAVAILABLE", `${code}: ${message}`, { details: { reason: "engine" } });
-    }
-    await this.applyLimits();
-    this.changed(jobId);
+    await this.startTransfer(row);
   }
 
   /** Runs `work` after what was started for the same job before it, so a command and an engine event cannot interleave. */
@@ -648,7 +636,7 @@ export class AcquisitionService {
   private async engineUp(): Promise<void> {
     if (this.offlineLock.isEnabled() || !this.o.engine.isAvailable()) return;
     const info = await this.ensureEngine();
-    if (this.disposed) return;
+    if (this.disposed || this.suspended) return;
     const engineId = this.o.engine.id;
     for (const row of this.sqlite.prepare("SELECT * FROM acquisition_jobs WHERE engine = ? AND state = 'paused' AND paused_reason = 'engine'").all(engineId) as JobRow[]) {
       if (row.resume_format !== info.resumeFormat) { this.fail(row.id, "transfer", { code: "RESUME_INCOMPATIBLE", message: "the engine cannot continue what an earlier engine left" }); continue; }
@@ -671,6 +659,121 @@ export class AcquisitionService {
 
   // ------------------------------------------------------------------------------------------------------- commands
 
+  private destination(input: { pathId: string; subdir?: string }) {
+    const root = this.libraryRoot(input.pathId);
+    if (!root) throw new MangaError("NOT_FOUND", "that library path does not exist");
+    try { if (!fs.statSync(root).isDirectory()) throw new Error("not a folder"); } catch { throw new MangaError("LOCATION_UNAVAILABLE", "the library path cannot be reached", { details: { reason: "path-unreachable" } }); }
+    const subdir = normalizeSubdir(input.subdir);
+    if (subdir === null) throw new MangaError("VALIDATION_ERROR", "that folder name is not allowed", { details: { reason: "subdir" } });
+    return { root, subdir };
+  }
+
+  space(pathId: string) {
+    const { root } = this.destination({ pathId });
+    return { free: this.free(root), staging: this.free(this.o.stagingRoot), reserve: MIN_ROOM };
+  }
+
+  discard(id: string) {
+    const preview = this.previews.get(id);
+    if (preview) {
+      this.previews.delete(id);
+      clearTimeout(preview.expiry);
+      preview.controller.abort();
+    }
+    return { id };
+  }
+
+  /** A preview holds sanitized metadata in memory. Only confirm() may persist a job. */
+  async preview(input: { id: string; magnet?: string; torrentFile?: string }, signal: AbortSignal): Promise<DownloadPreview> {
+    const { id, magnet, torrentFile } = input;
+    if (this.previews.has(id) || this.previews.size >= 52) throw new MangaError("VALIDATION_ERROR", "请关闭已有预览后重试");
+    const controller = new AbortController();
+    const expiry = setTimeout(() => this.discard(id), 30 * 60_000).unref();
+    this.previews.set(id, { controller, expiry });
+    const combined = AbortSignal.any([signal, controller.signal]);
+    try {
+      combined.throwIfAborted();
+      let torrent: ParsedTorrent;
+      if (torrentFile) {
+        const stat = fs.statSync(torrentFile);
+        if (!stat.isFile() || stat.size > MAX_TORRENT_FILE) throw new MangaError("VALIDATION_ERROR", "种子文件无效或超过 8 MiB");
+        torrent = parseTorrentBytes(fs.readFileSync(torrentFile));
+      } else {
+        const source = parseAndSanitizeMagnet(magnet!);
+        this.refuseDuplicate(source.infoHash);
+        await this.engine();
+        combined.throwIfAborted();
+        if (!this.o.engine.resolveMetadata) throw new MangaError("PROVIDER_UNAVAILABLE", "当前引擎无法预览磁力链接");
+        const bytes = await this.o.engine.resolveMetadata(source.sanitizedMagnet, combined);
+        combined.throwIfAborted();
+        if (bytes.length > MAX_TORRENT_FILE) throw new MangaError("VALIDATION_ERROR", "种子超过 8 MiB");
+        torrent = parseTorrentBytes(bytes, [], { ownTrackers: source.trackers });
+        if (torrent.infoHash !== source.infoHash) throw new MangaError("VALIDATION_ERROR", "种子与磁力链接不匹配");
+      }
+      this.refuseDuplicate(torrent.infoHash);
+      if (unsafeEntryPath(torrent.name) || !torrent.files.length || torrent.files.length > MAX_ENTRIES || torrent.files.some(file => unsafeEntryPath(file.path))) {
+        throw new MangaError("VALIDATION_ERROR", "种子文件清单无效");
+      }
+      this.previews.set(id, { controller, expiry, torrent });
+      return {
+        id, name: torrent.name, infoHash: torrent.infoHash,
+        entries: torrent.files.map(({ index, path, length }) => ({
+          index, path, length, downloadedBytes: 0, selected: false, verified: false,
+          publishState: "none", targetPath: null, importState: "pending", resourceId: null, note: null,
+        })),
+      };
+    } catch (error) {
+      if (this.previews.get(id)?.controller === controller) this.discard(id);
+      if (error instanceof MangaError) throw error;
+      throw new MangaError("PROVIDER_UNAVAILABLE", "无法获取种子文件列表，请检查链接或稍后重试");
+    }
+  }
+
+  async confirm(input: DownloadDestination & {
+    id: string; indexes: number[]; sourceId?: string; externalRef?: string; externalUrl?: string;
+  }, signal: AbortSignal) {
+    const preview = this.previews.get(input.id);
+    const { engineId, info } = await this.engine();
+    signal.throwIfAborted();
+    if (!preview?.torrent || preview.controller.signal.aborted) throw new MangaError("NOT_FOUND", "预览已失效，请重新获取文件列表");
+    this.offlineLock.assertNetworkAllowed("acquisition");
+    const { torrent } = preview;
+    this.refuseDuplicate(torrent.infoHash);
+    const { root, subdir } = this.destination(input);
+    const selected = new Set(input.indexes);
+    const files = torrent.files.filter(file => selected.has(file.index));
+    if (!files.length || files.length !== selected.size) throw new MangaError("VALIDATION_ERROR", "请选择有效文件");
+    const bytes = files.reduce((sum, file) => sum + file.length, 0);
+    for (const dir of [this.o.stagingRoot, root]) {
+      const free = this.free(dir);
+      if (free !== null && free < bytes + MIN_ROOM) throw new MangaError("DISK_FULL", "磁盘空间不足");
+    }
+    const id = createId("acq");
+    const stateDir = this.stateDir(id);
+    const now = this.stamp();
+    fs.mkdirSync(stateDir, { recursive: true });
+    try {
+      fs.writeFileSync(path.join(stateDir, "source.torrent"), torrent.sanitizedBytes);
+      this.sqlite.transaction(() => {
+        this.sqlite.prepare(`INSERT INTO acquisition_jobs(id,engine,resume_format,source_kind,source_ref,info_hash,name,state,
+          path_id,subdir,budget_json,work_id,source_id,external_ref,external_url,created_at,updated_at,total_bytes,selected_bytes,queue_position)
+          VALUES (?,?,?,'torrent','',?,?,'queued',?,?,'{}',?,?,?,?,?,?,?,?,?)`).run(
+          id, engineId, info.resumeFormat, torrent.infoHash, torrent.name, input.pathId, subdir, input.workId ?? null,
+          input.sourceId ?? null, input.externalRef ?? null, input.externalUrl ?? null, now, now, torrent.totalLength, bytes, this.nextQueuePosition(),
+        );
+        const add = this.sqlite.prepare("INSERT INTO acquisition_entries(job_id,idx,path,length,selected) VALUES (?,?,?,?,?)");
+        for (const file of torrent.files) add.run(id, file.index, file.path, file.length, Number(selected.has(file.index)));
+      })();
+    } catch (error) {
+      fs.rmSync(stateDir, { recursive: true, force: true });
+      throw error;
+    }
+    this.discard(input.id);
+    this.changed(id);
+    void this.pumpQueue();
+    return { jobId: id, job: this.view(this.row(id), true) };
+  }
+
   async add(input: {
     magnet?: string;
     torrentFile?: string;
@@ -683,11 +786,7 @@ export class AcquisitionService {
     externalUrl?: string;
   }): Promise<{ jobId: string; job: AcquisitionJobView }> {
     const { engineId, info } = await this.engine();
-    const root = this.libraryRoot(input.pathId);
-    if (!root) throw new MangaError("NOT_FOUND", "that library path does not exist");
-    try { if (!fs.statSync(root).isDirectory()) throw new Error("not a folder"); } catch { throw new MangaError("LOCATION_UNAVAILABLE", "the library path cannot be reached", { details: { reason: "path-unreachable" } }); }
-    const subdir = normalizeSubdir(input.subdir);
-    if (subdir === null) throw new MangaError("VALIDATION_ERROR", "that folder name is not allowed", { details: { reason: "subdir" } });
+    const { subdir } = this.destination(input);
     const budget = this.cleanBudget(input.budget);
     const workId = input.workId?.trim() || null;
     const sourceId = input.sourceId?.trim() || null;
@@ -821,45 +920,30 @@ export class AcquisitionService {
     const already = entries.filter((entry) => entry.selected === 1).reduce((sum, entry) => sum + entry.length, 0);
     if (room !== null && room < Math.max(0, bytes - (row.state === "downloading" ? already : 0)) + MIN_ROOM) throw new MangaError("DISK_FULL", "there is not enough room for the chosen files", { details: { bytes, room } });
 
-    if (row.state === "queued" || row.state === "paused") {
-      this.sqlite.transaction(() => {
-        this.sqlite.prepare("UPDATE acquisition_entries SET selected = 0 WHERE job_id = ?").run(jobId);
-        const mark = this.sqlite.prepare("UPDATE acquisition_entries SET selected = 1 WHERE job_id = ? AND idx = ?");
-        for (const index of chosen) mark.run(jobId, index);
-      })();
-      this.patch(jobId, { selected_bytes: bytes, budget_json: JSON.stringify(nextBudget) });
-      return { job: this.view(this.row(jobId), true) };
+    const dormant = row.state === "queued" || row.state === "paused";
+    const fields: Record<string, string | number | null> = { selected_bytes: bytes, budget_json: JSON.stringify(nextBudget) };
+    if (!dormant) {
+      const { engineId } = await this.engine();
+      if (row.engine !== engineId) throw new MangaError("PROVIDER_UNAVAILABLE", "the engine that started this download is not running", { details: { reason: "not-running" } });
+      if (row.state === "choosing" && this.activeDownloadCount(jobId) >= this.getSettings().maxActiveDownloads) {
+        this.active.delete(jobId);
+        this.live.delete(jobId);
+        await this.o.engine.remove({ jobId, deleteFiles: false }).catch(() => undefined);
+        fields.state = "queued";
+        fields.queue_position = this.nextQueuePosition();
+      } else {
+        await this.o.engine.select({ jobId, indexes: chosen });
+        fields.state = "downloading";
+        fields.queue_position = null;
+      }
     }
-
-    const { engineId } = await this.engine();
-    if (row.engine !== engineId) throw new MangaError("PROVIDER_UNAVAILABLE", "the engine that started this download is not running", { details: { reason: "not-running" } });
-
-    const settings = this.getSettings();
-    const shouldQueue = row.state === "choosing" && this.activeDownloadCount(jobId) >= settings.maxActiveDownloads;
-    if (shouldQueue) {
-      this.active.delete(jobId);
-      this.live.delete(jobId);
-      await this.o.engine.remove({ jobId, deleteFiles: false }).catch(() => undefined);
-      this.sqlite.transaction(() => {
-        this.sqlite.prepare("UPDATE acquisition_entries SET selected = 0 WHERE job_id = ?").run(jobId);
-        const mark = this.sqlite.prepare("UPDATE acquisition_entries SET selected = 1 WHERE job_id = ? AND idx = ?");
-        for (const index of chosen) mark.run(jobId, index);
-      })();
-      this.patch(jobId, { selected_bytes: bytes, budget_json: JSON.stringify(nextBudget), state: "queued", queue_position: this.nextQueuePosition() }, false);
-      await this.applyLimits();
-      this.changed(jobId);
-      return { job: this.view(this.row(jobId), true) };
-    }
-
-    await this.o.engine.select({ jobId, indexes: chosen });
-    // Written in the same turn the engine's answer is handled in, before any event it sends after it.
     this.sqlite.transaction(() => {
       this.sqlite.prepare("UPDATE acquisition_entries SET selected = 0 WHERE job_id = ?").run(jobId);
       const mark = this.sqlite.prepare("UPDATE acquisition_entries SET selected = 1 WHERE job_id = ? AND idx = ?");
       for (const index of chosen) mark.run(jobId, index);
+      this.patch(jobId, fields, false);
     })();
-    this.patch(jobId, { selected_bytes: bytes, budget_json: JSON.stringify(nextBudget), state: "downloading", queue_position: null }, false);
-    await this.applyLimits();
+    if (!dormant) await this.applyLimits();
     this.changed(jobId);
     return { job: this.view(this.row(jobId), true) };
   }
@@ -898,6 +982,11 @@ export class AcquisitionService {
     const { engineId, info } = await this.engine();
     if (row.engine !== engineId) throw new MangaError("PROVIDER_UNAVAILABLE", "the engine that started this download is not running", { details: { reason: "not-running" } });
     if (row.resume_format !== info.resumeFormat) { this.fail(jobId, "transfer", { code: "RESUME_INCOMPATIBLE", message: "the engine cannot continue what an earlier engine left" }); throw new MangaError("API_INCOMPATIBLE", "the installed engine cannot continue this download; start it again"); }
+    await this.startTransfer(row);
+  }
+
+  private async startTransfer(row: JobRow): Promise<void> {
+    const jobId = row.id;
     const selected = this.entries(jobId).filter((entry) => entry.selected === 1).map((entry) => entry.idx);
     if (selected.length > 0 && this.activeDownloadCount(jobId) >= this.getSettings().maxActiveDownloads) {
       this.patch(jobId, { state: "queued", queue_position: this.nextQueuePosition(), paused_from: null, paused_reason: null, stage: null, error_json: null });
@@ -1121,7 +1210,6 @@ export class AcquisitionService {
         if (from === "publish") await this.publishAll(jobId);
         await this.importAll(jobId);
       } catch (error) {
-        if (error instanceof AcquisitionCrash) return;
         const stage: AcquisitionStage = this.maybeRow(jobId)?.state === "importing" ? "import" : "publish";
         const coded = codeOfError(error);
         this.fail(jobId, stage, stage === "import" && !(error instanceof Failure) ? { code: "SCAN_FAILED", message: coded.message } : coded);
@@ -1288,6 +1376,8 @@ export class AcquisitionService {
 
   /** The feature was switched off: every transfer is put on hold (the engine lets go of it and its process ends) and carries on when the feature is on again. */
   async suspend(): Promise<void> {
+    this.suspended = true;
+    for (const id of this.previews.keys()) this.discard(id);
     for (const row of this.sqlite.prepare("SELECT * FROM acquisition_jobs WHERE state IN ('metadata','choosing','downloading','verifying') OR (state = 'done' AND seeding = 1)").all() as JobRow[]) {
       await this.o.engine.remove({ jobId: row.id, deleteFiles: false }).catch(() => undefined);
       this.active.delete(row.id);
@@ -1299,6 +1389,7 @@ export class AcquisitionService {
 
   /** Called when the feature starts: what was in flight when the application ended is put where it can carry on. */
   recover(): void {
+    this.suspended = false;
     for (const row of this.sqlite.prepare("SELECT * FROM acquisition_jobs WHERE state IN ('metadata','choosing','downloading','verifying')").all() as JobRow[]) {
       this.patch(row.id, { state: "paused", paused_from: row.state === "verifying" ? "downloading" : row.state, paused_reason: "engine" }, false);
     }

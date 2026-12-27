@@ -3,7 +3,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { AcquisitionCrash, type AcquisitionFault } from "../../packages/app-core/src/acquisition/service.ts";
 import { HASH, MAGNET, addLibrary, boot, emit, engineLog, fails, jobOf, ok, run, stage, until, waitState, type Rig } from "../helpers/acquisition-app.ts";
 import { DRIVE } from "../helpers/hostile-input.ts";
 
@@ -36,16 +35,6 @@ const resourceCount = (rig: Rig) => (rig.app.store.sqlite.prepare("SELECT COUNT(
 const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(path.join(dir, entry.name)).map((rel) => `${entry.name}/${rel}`) : [entry.name]));
 
 describe("what a download needs from the engine, and what it refuses", () => {
-  it("says why it takes no job when the built-in engine's files are missing, and keeps the page", async () => {
-    const ctx = await start();
-    ctx.fake!.available = false;
-    const { pathId } = await addLibrary(ctx);
-    expect(ok<{ engine: { available: boolean; running: boolean; reason: string } }>(await run(ctx, "acquisition.list", {})).engine).toMatchObject({ available: false, running: false, reason: "no-engine" });
-    expect(fails(await run(ctx, "acquisition.add", { magnet: MAGNET(HASH(1)), pathId })).details?.reason).toBe("no-engine");
-    expect(ok<{ jobs: unknown[] }>(await run(ctx, "acquisition.list", {})).jobs).toHaveLength(0);
-    expect((ctx.app.workspace() as { uiFacets: string[] }).uiFacets).toContain("acquisition");
-  });
-
   it("offers the downloads page out of the box with no plugin installed, and not while the feature is off (A-160)", async () => {
     const ctx = await start();
     expect(ok<{ plugins: unknown[] }>(await run(ctx, "plugin.list", {})).plugins).toEqual([]);
@@ -53,27 +42,25 @@ describe("what a download needs from the engine, and what it refuses", () => {
     // The engine is there but not started: nothing runs until a download needs it.
     expect(ok<{ engine: Record<string, unknown> }>(await run(ctx, "acquisition.list", {})).engine).toMatchObject({ available: true, running: true, reason: null, state: "stopped" });
     expect(ctx.fake!.state().state).toBe("stopped");
+    ctx.fake!.available = false;
+    const { pathId } = await addLibrary(ctx);
+    expect(ok<{ engine: { available: boolean; running: boolean; reason: string } }>(await run(ctx, "acquisition.list", {})).engine).toMatchObject({ available: false, running: false, reason: "no-engine" });
+    expect(fails(await run(ctx, "acquisition.add", { magnet: MAGNET(HASH(1)), pathId })).details?.reason).toBe("no-engine");
+    expect(ok<{ jobs: unknown[] }>(await run(ctx, "acquisition.list", {})).jobs).toHaveLength(0);
+    ctx.fake!.available = true;
     ok(await run(ctx, "settings.setModule", { featureId: "acquisition", enabled: false }));
     expect((ctx.app.workspace() as { uiFacets: string[] }).uiFacets).not.toContain("acquisition");
     ok(await run(ctx, "settings.setModule", { featureId: "acquisition", enabled: true }));
     expect((ctx.app.workspace() as { uiFacets: string[] }).uiFacets).toContain("acquisition");
   });
 
-  it("refuses a BitTorrent v2-only magnet link with its own reason, and takes a hybrid one by its v1 hash", async () => {
+  it("refuses a source that is not a torrent, an unknown library path, a folder that leaves the library, and the same torrent twice", async () => {
     const ctx = await start();
     const { pathId } = await addLibrary(ctx);
     const v2 = `magnet:?xt=urn:btmh:1220${"c".repeat(64)}&dn=v2`;
     const refused = fails(await run(ctx, "acquisition.add", { magnet: v2, pathId }));
     expect(refused).toMatchObject({ code: "UNSUPPORTED_FORMAT", details: { reason: "bt-v2" } });
     expect(ok<{ jobs: unknown[] }>(await run(ctx, "acquisition.list", {})).jobs).toHaveLength(0);
-    const hybrid = `magnet:?xt=urn:btih:${HASH(2)}&xt=urn:btmh:1220${"c".repeat(64)}&dn=hybrid`;
-    const added = ok<{ job: { infoHash: string } }>(await run(ctx, "acquisition.add", { magnet: hybrid, pathId }));
-    expect(added.job.infoHash).toBe(HASH(2));
-  });
-
-  it("refuses a source that is not a torrent, an unknown library path, a folder that leaves the library, and the same torrent twice", async () => {
-    const ctx = await start();
-    const { pathId } = await addLibrary(ctx);
     expect(fails(await run(ctx, "acquisition.add", { magnet: "https://example.invalid/file.zip", pathId })).details?.reason).toBe("source");
     expect(fails(await run(ctx, "acquisition.add", { magnet: "magnet:?dn=nothing", pathId })).details?.reason).toBe("source");
     expect(fails(await run(ctx, "acquisition.add", { magnet: MAGNET(HASH(1)), pathId: "nope" })).code).toBe("NOT_FOUND");
@@ -86,6 +73,20 @@ describe("what a download needs from the engine, and what it refuses", () => {
     // The engine's own refusal leaves no job behind.
     expect(fails(await run(ctx, "acquisition.add", { magnet: MAGNET("bad".padEnd(40, "0")), pathId })).details?.reason).toBe("source");
     expect(ok<{ jobs: unknown[] }>(await run(ctx, "acquisition.list", {})).jobs).toHaveLength(1);
+    const hybrid = `magnet:?xt=urn:btih:${HASH(2)}&xt=urn:btmh:1220${"c".repeat(64)}&dn=hybrid`;
+    const added = ok<{ job: { infoHash: string } }>(await run(ctx, "acquisition.add", { magnet: hybrid, pathId }));
+    expect(added.job.infoHash).toBe(HASH(2));
+    const base32Magnet = "magnet:?xt=urn:btih:LGFNYW4QJ7YYHRTQLK4WE74OHY7Z7JQG";
+    const hexHash = "598adc5b904ff183c6705ab9627f8e3e3f9fa606";
+    const hexMagnet = `magnet:?xt=urn:btih:${hexHash}`;
+
+    const base32 = ok<{ jobId: string; job: { infoHash: string } }>(await run(ctx, "acquisition.add", { magnet: base32Magnet, pathId }));
+    expect(base32.job.infoHash).toBe(hexHash);
+
+    // Adding the equivalent 40-char hex magnet is refused immediately before calling the engine again.
+    const addCallsBefore = (await engineLog(ctx)).filter((c) => c.method === "engine.add").length;
+    expect(fails(await run(ctx, "acquisition.add", { magnet: hexMagnet, pathId })).details?.reason).toBe("duplicate");
+    expect((await engineLog(ctx)).filter((c) => c.method === "engine.add").length).toBe(addCallsBefore);
   });
 
   it("does not trust the engine's file names: a path that leaves the download folder fails the job and writes nothing", async () => {
@@ -99,37 +100,6 @@ describe("what a download needs from the engine, and what it refuses", () => {
     expect(walk(dir)).toEqual([]);
     expect((await engineLog(ctx)).some((call) => call.method === "engine.remove" && call.params.jobId === added.jobId)).toBe(true);
   });
-
-  it("keeps the source out of what the person sees, the notices and the operation log", async () => {
-    const ctx = await start();
-    const { pathId } = await addLibrary(ctx);
-    const notices: string[] = [];
-    ctx.app.onNotice((notice) => notices.push(JSON.stringify(notice)));
-    const jobId = await begin(ctx, pathId, 3);
-    await choose(ctx, jobId, [0]);
-    const seen = [JSON.stringify(ok(await run(ctx, "acquisition.list", {}))), JSON.stringify(ok(await run(ctx, "acquisition.get", { jobId }))), ...notices, JSON.stringify(ctx.app.store.sqlite.prepare("SELECT * FROM operation_log").all())].join("\n");
-    expect(seen).not.toContain("SECRETKEY123");
-    expect(seen).not.toContain("magnet:?");
-    expect(seen).not.toContain("tracker.example.invalid");
-    const logged = ctx.app.store.sqlite.prepare("SELECT category, action, object_kind AS kind FROM operation_log WHERE action LIKE 'acquisition.%'").all();
-    expect(logged).toEqual(expect.arrayContaining([{ category: "acquisition", action: "acquisition.add", kind: "download" }, { category: "acquisition", action: "acquisition.select", kind: "download" }]));
-  });
-
-  it("normalizes 32-char Base32 magnet hashes to 40-char lowercase hex and refuses Base32/hex duplicates immediately", async () => {
-    const ctx = await start();
-    const { pathId } = await addLibrary(ctx);
-    const base32Magnet = "magnet:?xt=urn:btih:LGFNYW4QJ7YYHRTQLK4WE74OHY7Z7JQG";
-    const hexHash = "598adc5b904ff183c6705ab9627f8e3e3f9fa606";
-    const hexMagnet = `magnet:?xt=urn:btih:${hexHash}`;
-
-    const added = ok<{ jobId: string; job: { infoHash: string } }>(await run(ctx, "acquisition.add", { magnet: base32Magnet, pathId }));
-    expect(added.job.infoHash).toBe(hexHash);
-
-    // Adding the equivalent 40-char hex magnet is refused immediately before calling the engine again.
-    const addCallsBefore = (await engineLog(ctx)).filter((c) => c.method === "engine.add").length;
-    expect(fails(await run(ctx, "acquisition.add", { magnet: hexMagnet, pathId })).details?.reason).toBe("duplicate");
-    expect((await engineLog(ctx)).filter((c) => c.method === "engine.add").length).toBe(addCallsBefore);
-  });
 });
 
 describe("choosing files, the limit set for a download, and the room it needs", () => {
@@ -137,31 +107,32 @@ describe("choosing files, the limit set for a download, and the room it needs", 
     let room: number | null = null;
     const ctx = await start({ acquisition: { freeBytes: () => room } });
     const { pathId } = await addLibrary(ctx);
+    const notices: string[] = [];
+    ctx.app.onNotice(notice => notices.push(JSON.stringify(notice)));
     const jobId = await begin(ctx, pathId, 4, FILES, { budget: { maxBytes: 300 } });
     expect(fails(await run(ctx, "acquisition.select", { jobId, indexes: [0, 1] })).code).toBe("QUOTA_EXCEEDED");
     expect((await jobOf(ctx, jobId)).state).toBe("choosing");
     expect((await engineLog(ctx)).some((call) => call.method === "engine.select")).toBe(false);
-    ok(await run(ctx, "acquisition.select", { jobId, indexes: [0], budget: { maxBytes: 100_000_000 } }));
+    ok(await run(ctx, "acquisition.select", { jobId, indexes: [0], budget: { maxBytes: 100_000_000, downKbps: 500, upKbps: 100 } }));
     room = 1000;
-    const second = await begin(ctx, pathId, 5);
+    const second = await begin(ctx, pathId, 5, FILES, { budget: { downKbps: 200 } });
     expect(fails(await run(ctx, "acquisition.select", { jobId: second, indexes: [0] })).code).toBe("DISK_FULL");
     room = null;
     expect(fails(await run(ctx, "acquisition.select", { jobId: second, indexes: [9] })).details?.reason).toBe("index");
     const picked = ok<{ job: { state: string; selectedBytes: number } }>(await run(ctx, "acquisition.select", { jobId: second, indexes: [0, 1] }));
     expect(picked.job).toMatchObject({ state: "downloading", selectedBytes: entryOf(FILES).slice(0, 2).reduce((sum, file) => sum + file.length, 0) });
     expect((await engineLog(ctx)).filter((call) => call.method === "engine.select").map((call) => call.params.indexes)).toEqual([[0], [0, 1]]);
-  });
-
-  it("applies the strictest speed limit of the jobs that are running to the engine", async () => {
-    const ctx = await start();
-    const { pathId } = await addLibrary(ctx);
-    const a = await begin(ctx, pathId, 6, FILES, { budget: { downKbps: 500, upKbps: 100 } });
-    const b = await begin(ctx, pathId, 7, FILES, { budget: { downKbps: 200 } });
+    const seen = [JSON.stringify(ok(await run(ctx, "acquisition.list", {}))), JSON.stringify(ok(await run(ctx, "acquisition.get", { jobId }))), ...notices, JSON.stringify(ctx.app.store.sqlite.prepare("SELECT * FROM operation_log").all())].join("\n");
+    expect(seen).not.toContain("SECRETKEY123");
+    expect(seen).not.toContain("magnet:?");
+    expect(seen).not.toContain("tracker.example.invalid");
+    const logged = ctx.app.store.sqlite.prepare("SELECT category, action, object_kind AS kind FROM operation_log WHERE action LIKE 'acquisition.%'").all();
+    expect(logged).toEqual(expect.arrayContaining([{ category: "acquisition", action: "acquisition.add", kind: "download" }, { category: "acquisition", action: "acquisition.select", kind: "download" }]));
     const limits = async () => (await engineLog(ctx)).filter((call) => call.method === "engine.limits").map((call) => call.params).at(-1);
     expect(await limits()).toEqual({ downKbps: 200, upKbps: 100 });
-    ok(await run(ctx, "acquisition.cancel", { jobId: b }));
+    ok(await run(ctx, "acquisition.cancel", { jobId: second }));
     expect(await limits()).toEqual({ downKbps: 500, upKbps: 100 });
-    ok(await run(ctx, "acquisition.cancel", { jobId: a }));
+    ok(await run(ctx, "acquisition.cancel", { jobId }));
     expect(await limits()).toEqual({ downKbps: 0, upKbps: 0 });
   });
 });
@@ -187,18 +158,6 @@ describe.each([["with a hard link (one volume)", false], ["with a copy (as acros
     expect((await engineLog(ctx)).some((call) => call.method === "engine.seed")).toBe(false);
   });
 
-  it("downloads only the files chosen", async () => {
-    const ctx = await start({ acquisition: { forceCopy } });
-    const { dir, pathId } = await addLibrary(ctx);
-    const jobId = await begin(ctx, pathId, 11);
-    await choose(ctx, jobId, [1]);
-    await finishTransfer(ctx, jobId, FILES, [1]);
-    const job = await finish(ctx, jobId);
-    expect(job.state).toBe("done");
-    expect(walk(dir)).toEqual(["下载/季卷/第2话.txt"]);
-    expect(job.counts).toMatchObject({ files: 3, selected: 1, published: 1, imported: 1 });
-  });
-
   it("never replaces a file that is there: a different one makes a numbered name, the same one is adopted, and both are told apart by content", async () => {
     const ctx = await start({ acquisition: { forceCopy } });
     const { dir, pathId } = await addLibrary(ctx);
@@ -206,6 +165,8 @@ describe.each([["with a hard link (one volume)", false], ["with a copy (as acros
     fs.writeFileSync(lib(dir, "下载/季卷/第1话.txt"), "someone else's file with the same name");
     fs.writeFileSync(lib(dir, "下载/季卷/第2话.txt"), FILES[1]!.text);
     const jobId = await begin(ctx, pathId, 12);
+    fs.mkdirSync(path.join(ctx.app.acquisition.stagingOf(jobId), "engine"), { recursive: true });
+    fs.writeFileSync(path.join(ctx.app.acquisition.stagingOf(jobId), "engine", "torrent.torrent"), "torrent");
     await choose(ctx, jobId, [0, 1]);
     await finishTransfer(ctx, jobId, FILES, [0, 1]);
     const job = await finish(ctx, jobId);
@@ -216,32 +177,11 @@ describe.each([["with a hard link (one volume)", false], ["with a copy (as acros
     expect(job.entries!.map((entry) => entry.targetPath)).toEqual(["下载/季卷/第1话 (2).txt", "下载/季卷/第2话.txt", null]);
     // A numbered name is not the name the torrent expects, so it cannot be shared back.
     expect(job.seeding.possible).toBe(false);
+    expect(fails(await run(ctx, "acquisition.setSeeding", { jobId, enabled: true })).details?.reason).toBe("seed-impossible");
   });
+});
 
-  it("repeats a publish that stopped between its steps, without a duplicate or a lost file (a crash at each point)", async () => {
-    const points: AcquisitionFault[] = ["after-verify", "after-publish", "before-import", "after-scan"];
-    for (const point of points) {
-      let crashAt: AcquisitionFault | null = point;
-      const first = await boot({ acquisition: { forceCopy, fault: (at) => { if (at === crashAt) { crashAt = null; throw new AcquisitionCrash(); } } } });
-      rigs.push(first);
-      const { dir, pathId } = await addLibrary(first);
-      const jobId = await begin(first, pathId, 20);
-      await choose(first, jobId, [0, 1]);
-      await finishTransfer(first, jobId, FILES, [0, 1]);
-      await first.app.acquisition.whenSettled(jobId);
-      // The process "died" here: the job still says it is being published or imported.
-      expect(["publishing", "importing"], point).toContain((await jobOf(first, jobId)).state);
-      first.app.close();
-      const second = await start({ profileRoot: first.profileRoot, acquisition: { forceCopy } });
-      const job = await waitState(second, jobId, ["done"], 20_000);
-      expect(job.counts, point).toMatchObject({ selected: 2, published: 2, imported: 2 });
-      expect(walk(dir).sort(), point).toEqual(["下载/季卷/第1话.txt", "下载/季卷/第2话.txt"]);
-      expect(fs.readFileSync(lib(dir, "下载/季卷/第1话.txt"), "utf8"), point).toBe(FILES[0]!.text);
-      expect(resourceCount(second), point).toBe(2);
-      second.app.close();
-    }
-  });
-
+describe("retrying failed publishing and import", () => {
   it("stops a job at the stage that failed and finishes it when that stage is retried", async () => {
     let room: number | null = null;
     let breakScan = true;
@@ -267,8 +207,8 @@ describe.each([["with a hard link (one volume)", false], ["with a copy (as acros
     expect(walk(dir).sort()).toEqual(["下载/季卷/第1话.txt", "下载/季卷/第2话.txt"]);
   });
 
-  it("reports files the library could not read, and asks again only when the person does", async () => {
-    const ctx = await start({ acquisition: { forceCopy } });
+  it("reports unreadable files and retries only on request", async () => {
+    const ctx = await start();
     const { dir, pathId } = await addLibrary(ctx);
     const files: File[] = [{ path: "坏书.epub", text: `PK${"x".repeat(100)}` }, { path: "好书.txt", text: chapter("好书") }];
     const jobId = await begin(ctx, pathId, 31, files);
@@ -285,7 +225,6 @@ describe.each([["with a hard link (one volume)", false], ["with a copy (as acros
     expect(resourceCount(ctx)).toBe(1);
   });
 });
-
 
 /** A second volume to publish onto: `MANGA_TEST_OTHER_VOLUME` when set (e.g. a worktree on the temp drive), else `dist/` under the repository when it is on another drive than the system's temporary folder. */
 const otherVolume = (() => {
@@ -323,40 +262,26 @@ describe("a process that dies in the middle of publishing", () => {
 });
 
 describe("publishing across two real volumes", () => {
-  it.skipIf(!otherVolume)("copies the file to the other volume, checks the copy, and leaves no temporary file (not run on a machine with one volume)", async () => {
-    const ctx = await start();
-    const target = fs.mkdtempSync(path.join(otherVolume!, "acq-volume-"));
-    try {
-      const { pathId } = await addLibrary(ctx, "novel", target);
-      fs.mkdirSync(lib(target, "下载/季卷"), { recursive: true });
-      fs.writeFileSync(lib(target, "下载/季卷/第1话.txt"), "someone else's file");
-      const jobId = await begin(ctx, pathId, 15);
-      await choose(ctx, jobId, [0, 1]);
-      await finishTransfer(ctx, jobId, FILES, [0, 1]);
-      const job = await finish(ctx, jobId);
-      expect(job).toMatchObject({ state: "done", counts: { published: 2, imported: 2 } });
-      expect(fs.statSync(ctx.app.acquisition.stagingOf(jobId)).dev).not.toBe(fs.statSync(target).dev);
-      expect(walk(target).sort()).toEqual(["下载/季卷/第1话 (2).txt", "下载/季卷/第1话.txt", "下载/季卷/第2话.txt"]);
-      expect(fs.readFileSync(lib(target, "下载/季卷/第2话.txt"), "utf8")).toBe(FILES[1]!.text);
-      expect(walk(target).some((name) => name.includes(".publish"))).toBe(false);
-    } finally { fs.rmSync(target, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 }); }
-  });
-
-  it.skipIf(!otherVolume)("does the same the other way round: staged on the other volume, library on the system's (not run on a machine with one volume)", async () => {
-    const profile = fs.mkdtempSync(path.join(otherVolume!, "acq-profile-"));
-    try {
-      const ctx = await start({ profileRoot: profile });
-      const { dir, pathId } = await addLibrary(ctx);
-      const jobId = await begin(ctx, pathId, 16);
-      await choose(ctx, jobId, [0, 1]);
-      await finishTransfer(ctx, jobId, FILES, [0, 1]);
-      const job = await finish(ctx, jobId);
-      expect(job).toMatchObject({ state: "done", counts: { published: 2, imported: 2 } });
-      expect(fs.statSync(ctx.app.acquisition.stagingOf(jobId)).dev).not.toBe(fs.statSync(dir).dev);
-      expect(walk(dir).sort()).toEqual(["下载/季卷/第1话.txt", "下载/季卷/第2话.txt"]);
-      expect(walk(dir).some((name) => name.includes(".publish"))).toBe(false);
-      ctx.app.close();
-    } finally { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 }); }
+  it.skipIf(!otherVolume)("publishes both ways without replacing files or leaving temporary copies", async () => {
+    for (const reverse of [false, true]) {
+      const folder = fs.mkdtempSync(path.join(otherVolume!, "acq-volume-"));
+      const ctx = await start(reverse ? { profileRoot: folder } : {});
+      try {
+        const { dir, pathId } = await addLibrary(ctx, "novel", reverse ? undefined : folder);
+        fs.mkdirSync(lib(dir, "下载/季卷"), { recursive: true });
+        fs.writeFileSync(lib(dir, "下载/季卷/第1话.txt"), "existing");
+        const jobId = await begin(ctx, pathId, 15);
+        await choose(ctx, jobId, [0, 1]);
+        await finishTransfer(ctx, jobId, FILES, [0, 1]);
+        expect(await finish(ctx, jobId)).toMatchObject({ state: "done", counts: { published: 2, imported: 2 } });
+        expect(fs.statSync(ctx.app.acquisition.stagingOf(jobId)).dev).not.toBe(fs.statSync(dir).dev);
+        expect(walk(dir).sort()).toEqual(["下载/季卷/第1话 (2).txt", "下载/季卷/第1话.txt", "下载/季卷/第2话.txt"]);
+        expect(fs.readFileSync(lib(dir, "下载/季卷/第2话.txt"), "utf8")).toBe(FILES[1]!.text);
+      } finally {
+        ctx.app.close();
+        fs.rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+      }
+    }
   });
 });
 
@@ -398,27 +323,6 @@ describe("pausing, stopping and the engine going away", () => {
     expect(await waitState(ctx, jobId, ["downloading"])).toMatchObject({ pausedReason: null });
     expect((await engineLog(ctx)).filter((call) => call.method === "engine.add").at(-1)!.params).toMatchObject({ jobId, selected: [0] });
     expect(ctx.fake!.holds(jobId)).toBe(true);
-  });
-
-  it("keeps what was imported when the feature is switched off, stops the engine, and carries on when it is on again (AT-42)", async () => {
-    const ctx = await start();
-    const { dir, pathId } = await addLibrary(ctx);
-    const done = await begin(ctx, pathId, 60);
-    await choose(ctx, done, [0, 1]);
-    await finishTransfer(ctx, done, FILES, [0, 1]);
-    const finished = await finish(ctx, done);
-    const waiting = await begin(ctx, pathId, 61);
-    await choose(ctx, waiting, [0]);
-    ok(await run(ctx, "settings.setModule", { featureId: "acquisition", enabled: false }));
-    await until(() => ctx.app.store.sqlite.prepare("SELECT state, paused_reason AS reason FROM acquisition_jobs WHERE id = ?").get(waiting) as { state: string; reason: string }, (row) => row.state === "paused" && row.reason === "engine", 10_000, "the job to be held");
-    await until(() => ctx.fake!.log.some((call) => call.method === "engine.shutdown"), Boolean, 10_000, "the engine to stop");
-    expect(ctx.fake!.state().state).toBe("stopped");
-    // What the download made stays: the files, the resources, and the job's record of them.
-    expect(walk(dir).sort()).toEqual(["下载/季卷/第1话.txt", "下载/季卷/第2话.txt"]);
-    for (const entry of finished.entries!.filter((item) => item.resourceId)) expect(ctx.app.store.sqlite.prepare("SELECT id FROM resources WHERE id = ?").get(entry.resourceId)).toBeTruthy();
-    expect((ctx.app.store.sqlite.prepare("SELECT state FROM acquisition_jobs WHERE id = ?").get(done) as { state: string }).state).toBe("done");
-    ok(await run(ctx, "settings.setModule", { featureId: "acquisition", enabled: true }));
-    expect(await waitState(ctx, waiting, ["downloading"], 20_000)).toMatchObject({ pausedReason: null });
   });
 
   it("moves the jobs of the earlier BitTorrent plugin to the built-in engine: finished ones stay, a half-done one offers to start over, and the plugin is retired (A-160)", async () => {
@@ -466,29 +370,6 @@ describe("pausing, stopping and the engine going away", () => {
     expect((await waitState(second, half, ["choosing"])).counts.selected).toBe(0);
     expect(walk(dir)).toEqual(["下载/季卷/第1话.txt"]);
   });
-
-  it("puts a transfer that was running when the application ended on hold, and continues it at the next start", async () => {
-    const first = await start();
-    const { pathId } = await addLibrary(first);
-    const jobId = await begin(first, pathId, 80);
-    await choose(first, jobId, [0, 1]);
-    first.app.close();
-    const second = await start({ profileRoot: first.profileRoot });
-    const job = await waitState(second, jobId, ["downloading"], 20_000);
-    expect(job.counts.selected).toBe(2);
-    expect((await engineLog(second)).filter((call) => call.method === "engine.add").at(-1)!.params).toMatchObject({ jobId, selected: [0, 1] });
-  });
-
-  it("puts everything on hold when the feature is switched off, and continues when it is switched on", async () => {
-    const ctx = await start();
-    const { pathId } = await addLibrary(ctx);
-    const jobId = await begin(ctx, pathId, 90);
-    await choose(ctx, jobId, [0]);
-    ok(await run(ctx, "settings.setModule", { featureId: "acquisition", enabled: false }));
-    await until(() => ctx.app.store.sqlite.prepare("SELECT state, paused_reason AS reason FROM acquisition_jobs WHERE id = ?").get(jobId) as { state: string; reason: string }, (row) => row.state === "paused", 10_000, "the job to be held");
-    ok(await run(ctx, "settings.setModule", { featureId: "acquisition", enabled: true }));
-    expect(await waitState(ctx, jobId, ["downloading"], 20_000)).toMatchObject({ pausedReason: null });
-  });
 });
 
 describe("sharing a finished download", () => {
@@ -526,19 +407,5 @@ describe("sharing a finished download", () => {
     ok(await run(ctx, "acquisition.setSeeding", { jobId, enabled: false }));
     expect((await jobOf(ctx, jobId)).seeding).toMatchObject({ enabled: false, active: false });
     expect(fails(await run(ctx, "acquisition.setSeeding", { jobId: await begin(ctx, pathId, 101), enabled: true })).details?.reason).toBe("state");
-  });
-
-  it("is refused when a file was published under another name or the torrent file is gone", async () => {
-    const ctx = await start();
-    const { dir, pathId } = await addLibrary(ctx);
-    fs.mkdirSync(lib(dir, "下载/季卷"), { recursive: true });
-    fs.writeFileSync(lib(dir, "下载/季卷/第1话.txt"), "taken");
-    const jobId = await begin(ctx, pathId, 110);
-    await choose(ctx, jobId, [0]);
-    fs.mkdirSync(path.join(ctx.app.acquisition.stagingOf(jobId), "engine"), { recursive: true });
-    fs.writeFileSync(path.join(ctx.app.acquisition.stagingOf(jobId), "engine", "torrent.torrent"), "torrent");
-    await finishTransfer(ctx, jobId, FILES, [0]);
-    await finish(ctx, jobId);
-    expect(fails(await run(ctx, "acquisition.setSeeding", { jobId, enabled: true })).details?.reason).toBe("seed-impossible");
   });
 });

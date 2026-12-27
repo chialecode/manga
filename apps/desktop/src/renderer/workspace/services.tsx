@@ -33,7 +33,7 @@ export type DownloadsLaunchOptions = {
 export type DownloadsOpenOptions = {
   filter?: AcquisitionStatusFilter;
   workId?: string | null;
-  tab?: "tasks" | "search";
+  tab?: "tasks" | "search" | "subscriptions";
   jobId?: string | null;
   view?: "search" | "tasks";
   query?: string;

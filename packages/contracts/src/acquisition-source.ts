@@ -302,7 +302,108 @@ export type AcquisitionSearchResult = {
   cached: boolean;
 };
 
+const localFacets = z.object({
+  fansub: z.string().max(200),
+  resolution: z.enum(["", "2160P", "1080P", "720P"]),
+  subtitle: z.enum(["", "chs", "cht", "bilingual", "softsub", "hardsub", "raw"]),
+  container: z.enum(["", "MKV", "MP4"]),
+  release: z.enum(["", "batch", "single"]),
+  onlySeeded: z.boolean(),
+  keyword: z.string().max(200),
+  sort: z.enum(["default", "seeders", "sizeDesc", "sizeAsc", "completed"]),
+}).strict();
+export type LocalFacetState = z.infer<typeof localFacets>;
+
+export const INITIAL_LOCAL_FACETS: LocalFacetState = {
+  fansub: "",
+  resolution: "",
+  subtitle: "",
+  container: "",
+  release: "",
+  onlySeeded: false,
+  keyword: "",
+  sort: "default",
+};
+
+/** Shared filter & sort over a fetched search page (zero extra network calls). */
+export function applyLocalFacets(items: readonly AcquisitionSearchItem[], state: LocalFacetState): AcquisitionSearchItem[] {
+  const kw = state.keyword.normalize("NFKC").trim().toLowerCase();
+  const filtered = items.filter((item) => {
+    if (state.fansub && (item.teamName ?? item.facets.fansub ?? "") !== state.fansub) return false;
+    if (state.resolution && item.facets.resolution !== state.resolution) return false;
+    if (state.subtitle && !item.facets.subtitles.includes(state.subtitle)) return false;
+    if (state.container && item.facets.container !== state.container) return false;
+    if (state.release === "batch" && !item.facets.isBatch) return false;
+    if (state.release === "single" && item.facets.isBatch) return false;
+    if (state.onlySeeded && (item.seeders === null || item.seeders <= 0)) return false;
+    if (kw) {
+      const rawHit = item.title.normalize("NFKC").toLowerCase().includes(kw) || (item.teamName ?? "").normalize("NFKC").toLowerCase().includes(kw);
+      const simpHit = item.facets.normalizedTitle.includes(kw);
+      const tradHit = (item.facets.normalizedTitleTrad ?? "").includes(kw);
+      if (!rawHit && !simpHit && !tradHit) return false;
+    }
+    return true;
+  });
+
+  if (state.sort === "default") return filtered;
+  filtered.sort((a, b) => {
+    if (state.sort === "seeders") return (b.seeders ?? -1) - (a.seeders ?? -1);
+    if (state.sort === "sizeDesc") return (b.sizeBytes ?? -1) - (a.sizeBytes ?? -1);
+    if (state.sort === "sizeAsc") return (a.sizeBytes ?? Number.MAX_SAFE_INTEGER) - (b.sizeBytes ?? Number.MAX_SAFE_INTEGER);
+    return (b.completed ?? -1) - (a.completed ?? -1);
+  });
+  return filtered;
+}
+
+const destination = z.object({
+  pathId: z.string().min(1).max(256), subdir: z.string().max(200), workId: z.string().min(1).max(256).optional(),
+}).strict();
+export type DownloadDestination = z.infer<typeof destination>;
+export const SubscriptionRuleSchema = destination.extend({
+  name: z.string().trim().min(1).max(200),
+  sourceRef: z.string().min(3).max(140),
+  query: z.string().trim().min(1).max(200),
+  category: z.string().max(64), order: z.string().max(64),
+  teamId: z.string().max(64), teamName: z.string().max(100),
+  filters: localFacets,
+  exclude: z.string().max(200),
+  start: z.number().int().nonnegative().max(8640000000000000),
+  end: z.number().int().positive().max(8640000000000000).nullable(),
+  interval: z.number().int().min(5).max(1440),
+  files: z.enum(["all", "video", "media", "custom"]),
+  fileInclude: z.string().max(200), fileExclude: z.string().max(200),
+}).refine((rule) => rule.end === null || rule.start < rule.end, { message: "结束时间应晚于开始时间" });
+export type SubscriptionRule = z.infer<typeof SubscriptionRuleSchema>;
+export type DownloadSubscription = {
+  id: string;
+  rule: SubscriptionRule;
+  enabled: boolean;
+  lastCheck: number | null;
+  nextCheck: number | null;
+  error: string | null;
+  checking: boolean;
+  history: Array<{ at: number; title: string; outcome: string; jobId?: string }>;
+};
+export type DownloadPreview = {
+  id: string; name: string; infoHash: string;
+  entries: import("./acquisition.ts").AcquisitionEntryView[];
+};
+const id = z.string().min(1).max(128);
 export const AcquisitionSourceCommandInputs = {
+  "acquisition.preview": z.object({
+    id, magnet: z.string().min(8).max(8192).optional(), pathHandle: z.string().min(1).max(256).optional(),
+  }).strict().refine((input) => Boolean(input.magnet) !== Boolean(input.pathHandle)),
+  "acquisition.discard": z.object({ id }).strict(),
+  "acquisition.space": z.object({ pathId: destination.shape.pathId }).strict(),
+  "acquisition.confirm": destination.extend({
+    id, indexes: z.array(z.number().int().nonnegative()).min(1).max(100_000),
+    sourceId: z.string().max(140).optional(), externalRef: z.string().max(512).optional(),
+    externalUrl: z.string().max(2048).regex(/^https?:\/\//i).optional(),
+  }),
+  "acquisition.subscriptions": z.object({}).strict(),
+  "acquisition.testRule": z.object({ rule: SubscriptionRuleSchema }).strict(),
+  "acquisition.saveRule": z.object({ id: id.optional(), rule: SubscriptionRuleSchema }).strict(),
+  "acquisition.manageRule": z.object({ id, action: z.enum(["pause", "resume", "delete", "check"]) }).strict(),
   /** Enabled acquisition sources and their declarative filter schemas + active baseUrl settings. */
   "acquisition.sources": z.object({}).strict(),
   /** Searches an enabled acquisition source with server-side filters and pagination. */

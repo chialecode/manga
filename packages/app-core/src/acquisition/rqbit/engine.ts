@@ -313,7 +313,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
       prev.disableTcpListen !== this.config.disableTcpListen ||
       prev.maxPeersPerTorrent !== this.config.maxPeersPerTorrent;
     // Never spawn eagerly on configure(); only recycle an idle running daemon if startup flags changed.
-    if (startupChanged && this.proc.isRunning && this.jobs.size === 0) {
+    if (startupChanged && this.proc.isRunning && this.jobs.size === 0 && !this.resolving) {
       await this.proc.stop();
     }
   }
@@ -397,10 +397,10 @@ export class RqbitTransferEngine implements AcquisitionEngine {
 
   private maybeScheduleIdleUnload(): void {
     this.clearIdleTimer();
-    if (this.disposed || this.jobs.size > 0 || !this.proc.isRunning || this.idleUnloadMs <= 0) return;
+    if (this.disposed || this.jobs.size > 0 || this.resolving > 0 || !this.proc.isRunning || this.idleUnloadMs <= 0) return;
     this.idleTimer = setTimeout(() => {
       this.idleTimer = null;
-      if (this.jobs.size === 0 && this.proc.isRunning) {
+      if (this.jobs.size === 0 && !this.resolving && this.proc.isRunning) {
         void this.proc.stop().catch(() => undefined);
       }
     }, this.idleUnloadMs);
@@ -465,6 +465,31 @@ export class RqbitTransferEngine implements AcquisitionEngine {
     for (const existing of this.jobs.values()) {
       if (existing.infoHash === infoHash) throw new Error("that torrent is already running");
     }
+  }
+
+  private resolving = 0;
+
+  async resolveMetadata(magnet: string, signal: AbortSignal): Promise<Buffer> {
+    this.offlineLock.assertNetworkAllowed("bittorrent");
+    const parsed = parseAndSanitizeMagnet(magnet);
+    const trackers = this.magnetFallback(parsed.trackers);
+    this.resolving++;
+    this.clearIdleTimer();
+    try {
+      const running = await this.ensureProcess();
+      signal.throwIfAborted();
+      return await running.client.resolveMagnet(appendMagnetTrackers(parsed.sanitizedMagnet, trackers), {
+        timeoutMs: this.metadataTimeoutMs, signal,
+      });
+    } finally {
+      this.resolving--;
+      this.maybeScheduleIdleUnload();
+    }
+  }
+
+  private magnetFallback(trackers: string[]) {
+    if (hasCredentialedTracker(trackers)) return [];
+    return effectivePublicTrackers({ ...this.config, defaultTrackers: this.config.defaultTrackers ?? this.publicTrackers?.() });
   }
 
   async add(request: AcquisitionAddRequest): Promise<{ infoHash: string }> {
@@ -570,7 +595,7 @@ export class RqbitTransferEngine implements AcquisitionEngine {
     const parsedMagnet = parseAndSanitizeMagnet(request.magnet!);
     this.validateNoDuplicates(request.jobId, parsedMagnet.infoHash);
     // Never announce a private magnet carrying credentialed trackers (e.g. ?passkey=) to public fallback trackers.
-    const resolveFallback = hasCredentialedTracker(parsedMagnet.trackers) ? [] : fallbackTrackers;
+    const resolveFallback = this.magnetFallback(parsedMagnet.trackers);
 
     const job: TrackedJob = {
       jobId: request.jobId,

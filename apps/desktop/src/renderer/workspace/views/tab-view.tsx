@@ -20,7 +20,7 @@ function DownloadsTab() {
     ? (target.filter as AcquisitionStatusFilter)
     : "all";
   const workId = typeof target.workId === "string" && target.workId ? target.workId : null;
-  const tab: "tasks" | "search" = target.tab === "search" ? "search" : "tasks";
+  const tab = target.tab === "search" || target.tab === "subscriptions" ? target.tab : "tasks";
   const focusJobId = typeof target.jobId === "string" && target.jobId ? target.jobId : null;
   const [launch, setLaunch] = useState<(DownloadsLaunchOptions & { n: number }) | null>(null);
   const consumeLaunch = useCallback((n: number) => {

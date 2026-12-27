@@ -48,6 +48,12 @@ function extractField(
   return applyExtractTransform(raw, spec, context);
 }
 
+function isEmptyResultMessage(text: string) {
+  const message = text.replace(/\s+/g, "");
+  const noMatches = /(?:[没沒]有|[无無]|未找到|未搜[索尋]到|找不到|查[无無])[^。！？<>]{0,40}(?:[資资]源|[種种]子|[結结]果|[資资]料|[記记][錄录]|主[題题]|[內内]容)/;
+  return noMatches.test(message) || /noresults|(?:^|\D)0(?:results|[條条個个筆笔](?:[資资]源|[結结]果|[記记][錄录]))/i.test(message);
+}
+
 function detectNextPage(document: DomNode, selector: string | undefined, currentPage: number): boolean {
   if (!selector) return false;
   for (const node of document.querySelectorAll(selector)) {
@@ -163,8 +169,12 @@ export function parseHtmlTableResponse(
   // Check whether the page structure looks like the declared site even when 0 rows matched the search query.
   const containerSelector = spec.rows.split(/\s+/)[0] ?? "";
   const hasContainer = Boolean(containerSelector && root.querySelector(containerSelector));
-  const bodyText = cleanText((document as unknown as { body?: { textContent?: string | null } }).body?.textContent, 4000);
-  const hasEmptyMarker = /沒有可顯示資源|没有可显示资源|no results|0\s*results/i.test(bodyText);
+  // Some providers replace the entire results table with a short message. Ignore scripts,
+  // templates and navigation markup, even when they occupy the first several KB of the page.
+  if (!hasContainer && !rows.length) {
+    for (const node of document.querySelectorAll("script, style, template, noscript")) node.remove();
+  }
+  const hasEmptyMarker = !hasContainer && !rows.length && isEmptyResultMessage(document.body?.textContent || document.documentElement?.textContent || "");
   const recognizedPage = items.length > 0 || hasContainer || hasEmptyMarker;
   const hasNextPage = detectNextPage(root, spec.nextPage, context.page);
 

@@ -1,3 +1,5 @@
+import { isValidTrackerUrl } from "@manga/contracts";
+import { mergeEffectiveTrackers, redactTrackerUrl } from "../../packages/app-core/src/acquisition/rqbit/trackers.ts";
 import { siteFixture } from "../helpers/sites.ts";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -112,7 +114,18 @@ describe("rqbit parser, redaction, and configuration helpers", () => {
     // Public mode (`dht !== false`) uses curated public/ACG fallback trackers and extended DHT bootstrap routers.
     const publicTrackers = effectivePublicTrackers({ defaultTrackers: DEFAULT_PUBLIC_TRACKERS });
     expect(publicTrackers).toEqual(DEFAULT_PUBLIC_TRACKERS);
-    expect(publicTrackers.length).toBeGreaterThanOrEqual(5);
+    expect(publicTrackers.length).toBeGreaterThanOrEqual(50);
+    expect(new Set(publicTrackers).size).toBe(publicTrackers.length);
+    for (const url of publicTrackers) {
+      expect(isValidTrackerUrl(url)).toBe(true);
+      expect(url).not.toMatch(/[?@]|^wss:/);
+    }
+    expect(mergeEffectiveTrackers({ dht: false, useDefaultTrackers: true, customTrackers: ["udp://custom.example:1337/announce"] })).toEqual([]);
+    const customOnly = mergeEffectiveTrackers({ dht: true, useDefaultTrackers: false, customTrackers: ["udp://custom.example:1337/announce", "wss://ignored.example"] });
+    expect(customOnly).toEqual(["udp://custom.example:1337/announce"]);
+    const merged = mergeEffectiveTrackers({ defaultTrackers: DEFAULT_PUBLIC_TRACKERS, dht: true, useDefaultTrackers: true, customTrackers: ["udp://custom.example:1337/announce"] });
+    expect(merged.length).toBe(DEFAULT_PUBLIC_TRACKERS.length + 1);
+    expect(merged.at(-1)).toBe("udp://custom.example:1337/announce");
     const publicArgs = buildRqbitArgs({ defaultOutputDir: "stage-out", dht: true }, null, false);
     const bootIdx = publicArgs.indexOf("--dht-bootstrap-addrs");
     expect(bootIdx).toBeGreaterThan(-1);
@@ -249,6 +262,12 @@ describe("rqbit parser, redaction, and configuration helpers", () => {
     expect(cleaned).not.toContain("SECRET1");
     expect(cleaned).not.toContain("u:p");
     expect(cleaned).not.toContain("tokenonly");
+    expect(redactTrackerUrl("https://tracker.example/announce?passkey=TOPSECRET123&foo=bar")).toBe("https://tracker.example/announce");
+    const authUrl = ["https://", "demo", ":", "pw", "@tracker.example/announce"].join("");
+    expect(redactTrackerUrl(authUrl)).toBe("https://tracker.example/announce");
+    expect(redactTrackerUrl("https://tracker.example/announce/0123456789abcdef0123456789abcdef")).toBe("https://tracker.example/announce/[redacted]");
+    expect(redactTrackerUrl("https://pt.example/aB3dE6fG9hJ2kL5mN8pQ1rS4tU7vW0xY/announce")).toBe("https://pt.example/[redacted]/announce");
+    expect(redactTrackerUrl("udp://tracker.opentrackr.org:1337/announce")).toBe("udp://tracker.opentrackr.org:1337/announce");
     expect(normalizePeerConnKind("Tcp")).toBe("tcp");
     expect(normalizePeerConnKind("Utp")).toBe("utp");
     expect(normalizePeerConnKind("Socks")).toBe("socks");
@@ -266,43 +285,6 @@ describe("rqbit parser, redaction, and configuration helpers", () => {
     expect(await engine.info()).toMatchObject({ engine: BUILTIN_RQBIT_ENGINE_ID, resumeFormat: BUILTIN_RQBIT_RESUME_FORMAT });
     expect(await engine.status()).toEqual({ jobs: [], pid: null });
     await expect(engine.getDhtStats?.()).resolves.toMatchObject({ enabled: false, nodes: 0 });
-  });
-
-  it("never false-positives PIECE_VERIFY on normal multi-piece in-flight buffers or >2.5s gaps", () => {
-    const state = createPoisonSwarmState(1_000);
-    const live = (fetched: number, checked: number, peers = { live: 3, connecting: 0, queued: 0, dead: 0, seen: 3, not_needed: 0 }): RqbitLiveStats => ({
-      snapshot: {
-        downloaded_and_checked_bytes: checked,
-        fetched_bytes: fetched,
-        uploaded_bytes: 0,
-        downloaded_and_checked_pieces: Math.floor(checked / 262_144),
-        total_piece_download_ms: 50,
-        peer_stats: peers,
-      },
-      download_speed: { mbps: 1.5, human_readable: "1.50 MiB/s" },
-      upload_speed: { mbps: 0, human_readable: "0.00 MiB/s" },
-    });
-
-    // Tick 1: first live tick initializes baseline with 1 MiB of concurrent in-flight chunks ahead of checked bytes.
-    expect(evaluatePoisonSwarmTick(state, { statsState: "live", live: live(1_048_576, 0), totalBytes: 10_000_000, now: 1_000, stallMs: 2_500 })).toEqual({
-      shouldFail: false,
-      shouldCheckPeerErrors: false,
-    });
-    expect(state.badPieceEvents).toBe(0);
-
-    // Tick 2: 4 seconds later, still downloading multiple pieces in flight (fetched - checked = 2 MiB > pieceLength), zero bad-piece errors.
-    expect(evaluatePoisonSwarmTick(state, { statsState: "live", live: live(2_097_152, 0), totalBytes: 10_000_000, now: 5_000, stallMs: 2_500 })).toEqual({
-      shouldFail: false,
-      shouldCheckPeerErrors: false,
-    });
-    expect(state.badPieceEvents).toBe(0);
-
-    // Even after 20 seconds with zero verified progress while live peers exist, healthy in-flight downloads never trigger PIECE_VERIFY.
-    expect(evaluatePoisonSwarmTick(state, { statsState: "live", live: live(3_145_728, 0), totalBytes: 10_000_000, now: 21_000, stallMs: 15_000 })).toEqual({
-      shouldFail: false,
-      shouldCheckPeerErrors: false,
-    });
-    expect(state.badPieceEvents).toBe(0);
   });
 
   it("handles resumed initializing -> live transition cleanly, resets badPieceEvents on verified progress, and scopes checksum logs", () => {
@@ -327,6 +309,15 @@ describe("rqbit parser, redaction, and configuration helpers", () => {
       download_speed: { mbps: 0.5, human_readable: "0.50 MiB/s" },
       upload_speed: { mbps: 0, human_readable: "0.00 MiB/s" },
     });
+
+    // An in-flight buffer with healthy peers can stay ahead of verified bytes for several seconds.
+    const healthy = createPoisonSwarmState(1_000);
+    for (const [now, fetched] of [[1_000, 1_048_576], [5_000, 2_097_152], [21_000, 3_145_728]] as const) {
+      expect(evaluatePoisonSwarmTick(healthy, {
+        statsState: "live", live: makeLive(fetched, 0, 0, 3), totalBytes: 10_000_000, now, stallMs: 2_500,
+      })).toEqual({ shouldFail: false, shouldCheckPeerErrors: false });
+      expect(healthy.badPieceEvents).toBe(0);
+    }
 
     // First live tick starts session-only `downloaded_and_checked_bytes` at 0 (not cumulative 512 KiB).
     expect(evaluatePoisonSwarmTick(state, { statsState: "live", live: makeLive(32_768, 0, 0, 2), totalBytes: 1_000_000, now: 5_000, stallMs: 2_500 })).toEqual({

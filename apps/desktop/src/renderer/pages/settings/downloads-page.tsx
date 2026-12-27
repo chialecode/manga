@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   DEFAULT_ACQUISITION_SETTINGS, isValidSocksProxyUrl, isValidTrackerUrl,
-  type AcquisitionSettings, type AcquisitionSettingsPatch,
+  type AcquisitionSourceDescriptor, type AcquisitionSettings, type AcquisitionSettingsPatch,
 } from "@manga/contracts";
 import type { Translator } from "@manga/i18n";
 import { asArray, attempt } from "../../lib/api.ts";
@@ -217,17 +217,9 @@ export function SettingsDownloadsPage(props: {
           />
         </SettingsRow>
 
-        <SettingsRow label={t("dlsettings.autoStartSingle")} hint={t("dlsettings.autoStartSingleHint")} htmlFor="dlsettings-auto-start">
-          <Switch
-            id="dlsettings-auto-start"
-            label={t("dlsettings.autoStartSingle")}
-            checked={settings.autoStartSingleFile}
-            disabled={busy}
-            onChange={(autoStartSingleFile) => void savePatch({ autoStartSingleFile })}
-          />
-        </SettingsRow>
       </SettingsSection>
 
+      <SourceSettings {...props} />
       <SettingsSection title={t("dlsettings.section.speed")} testId="downloads-settings-speed">
         <SettingsRow label={t("dlsettings.downKbps")} hint={t("dlsettings.downKbpsHint")} htmlFor="dlsettings-down-kbps">
           <input
@@ -415,5 +407,65 @@ export function SettingsDownloadsPage(props: {
         </SettingsRow>
       </SettingsSection>
     </SettingsPage>
+  );
+}
+
+function SourceSettings(props: { t: T; onError: (message: string) => void; onNotice: (message: string) => void }) {
+  const { t } = props;
+  const [sources, setSources] = useState<AcquisitionSourceDescriptor[]>([]);
+  useEffect(() => {
+    async function load() {
+      const response = await attempt<{ sources: AcquisitionSourceDescriptor[] }>("acquisition.sources", {});
+      if (response.ok) setSources(response.value.sources);
+      else props.onError(response.error.message);
+    }
+    void load();
+    return window.manga.onNotice?.(notice => {
+      if (notice.topic === "plugin.changed" || notice.topic === "acquisition.sourcesChanged") void load();
+    });
+  }, []);
+  return (
+    <SettingsSection title={t("downloads.search.settings")} testId="downloads-settings-sources">
+      {!sources.length && <p className="detail-muted">{t("downloads.search.noSourcesHint")}</p>}
+      {sources.map(source => <MirrorSettings key={source.ref + source.baseUrl} {...props} source={source} />)}
+    </SettingsSection>
+  );
+}
+
+function MirrorSettings({ t, source, onError, onNotice }: {
+  t: T; source: AcquisitionSourceDescriptor; onError: (message: string) => void; onNotice: (message: string) => void;
+}) {
+  const [url, setUrl] = useState(source.customBaseUrl ?? "");
+  const [busy, setBusy] = useState(false);
+  async function save(customBaseUrl: string | null) {
+    setBusy(true);
+    const result = await attempt("acquisition.setSourceConfig", { sourceRef: source.ref, customBaseUrl });
+    setBusy(false);
+    if (!result.ok) onError(result.error.message);
+    else onNotice(t(customBaseUrl ? "downloads.search.mirrorSaved" : "downloads.search.mirrorResetDone"));
+  }
+  async function test() {
+    setBusy(true);
+    const result = await attempt("acquisition.search", { sourceRef: source.ref, query: "", page: 1, bypassCache: true });
+    setBusy(false);
+    if (!result.ok) onError(result.error.message);
+    else onNotice(t("downloads.search.connected"));
+  }
+  return (
+    <div className="ds-mirror-box">
+      <div className="ds-filter-row">
+        <strong>{source.name}</strong><span className="detail-muted ds-wrap">{source.baseUrl}</span>
+        <button type="button" className="link-button" disabled={busy} onClick={() => void test()}>{t("downloads.search.test")}</button>
+      </div>
+      {source.allowCustomBaseUrl && <>
+        <span className="detail-muted">{t("downloads.search.mirrorHint", { url: source.defaultBaseUrl })}</span>
+        <div className="ds-filter-row">
+          <input className="ds-mirror-input" aria-label={t("downloads.search.mirrorTitle")} value={url} maxLength={2048}
+            placeholder={t("downloads.search.mirrorPlaceholder")} onChange={event => setUrl(event.target.value)} />
+          <button type="button" className="secondary-button" disabled={busy || !url.trim()} onClick={() => void save(url.trim())}>{t("downloads.search.mirrorSave")}</button>
+          {source.customBaseUrl && <button type="button" className="link-button" disabled={busy} onClick={() => void save(null)}>{t("downloads.search.mirrorReset")}</button>}
+        </div>
+      </>}
+    </div>
   );
 }

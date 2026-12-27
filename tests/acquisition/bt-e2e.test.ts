@@ -29,12 +29,15 @@ describe.skipIf(mediaPrerequisitesAbsent)("downloads through the built-in BitTor
     const ctx = await start();
     const { dir, pathId } = await addLibrary(ctx);
     const seeded = await seedBooks(s, "t1");
-    const jobId = await addMagnet(ctx, pathId, seeded);
-    const choosing = await waitState(ctx, jobId, ["choosing"]);
-    expect(choosing).toMatchObject({ name: "季卷", infoHash: seeded.infoHash, totalBytes: seeded.totalLength });
-    expect(choosing.entries!.map((entry) => entry.path)).toEqual(["季卷/第1话.txt", "季卷/第2话.txt", "季卷/第3话.txt"]);
-    expect(choosing.entries!.every((entry) => !entry.selected)).toBe(true);
-    await select(ctx, jobId, [0, 2]);
+    const preview = ok(await run(ctx, "acquisition.preview", { id: "test", magnet: seeded.magnet }));
+    expect(preview).toMatchObject({ name: "季卷", infoHash: seeded.infoHash });
+    expect(preview.entries.map((entry: { path: string }) => entry.path)).toEqual(["季卷/第1话.txt", "季卷/第2话.txt", "季卷/第3话.txt"]);
+    expect(ok(await run(ctx, "acquisition.list", {})).jobs).toHaveLength(0);
+    const plan = { id: "test", indexes: [0, 2], pathId, subdir: "下载" };
+    expect(fails(await run(ctx, "acquisition.confirm", { ...plan, subdir: "../outside" })).details?.reason).toBe("subdir");
+    expect(fails(await run(ctx, "acquisition.confirm", { ...plan, indexes: [3] })).code).toBe("VALIDATION_ERROR");
+    const { jobId } = ok(await run(ctx, "acquisition.confirm", plan));
+    expect(fails(await run(ctx, "acquisition.confirm", plan)).code).toBe("NOT_FOUND");
     const job = await waitState(ctx, jobId, ["done", "failed"], 60_000);
     expect(job, JSON.stringify(job.error)).toMatchObject({ state: "done", counts: { selected: 2, published: 2, imported: 2 } });
     expect(walk(dir).sort()).toEqual(["下载/季卷/第1话.txt", "下载/季卷/第3话.txt"]);
@@ -43,18 +46,6 @@ describe.skipIf(mediaPrerequisitesAbsent)("downloads through the built-in BitTor
     expect((ctx.app.store.sqlite.prepare("SELECT COUNT(*) AS n FROM resources").get() as { n: number }).n).toBe(2);
     // The built-in engine is idle again: no active job remains.
     expect((await ctx.app.acquisitionEngine.status()).jobs).toEqual([]);
-  }, 90_000);
-
-  it("takes a torrent file the person chose, and auto-starts single-file torrents by default (autoStartSingleFile)", async () => {
-    const s = await swarm();
-    const ctx = await start();
-    const { dir, pathId } = await addLibrary(ctx);
-    const seeded = await seedBooks(s, "t2", [BOOKS[0]!]);
-    const job = ok<{ jobId: string }>(await run(ctx, "acquisition.add", { pathHandle: ctx.app.registerPath("file", seeded.torrentFile), pathId, subdir: "下载" }));
-    // Single-file torrent auto-starts immediately without stopping at choosing.
-    expect(await waitState(ctx, job.jobId, ["done", "failed"], 60_000)).toMatchObject({ state: "done" });
-    expect(walk(dir)).toEqual(["下载/季卷/第1话.txt"]);
-    expect(fails(await run(ctx, "acquisition.add", { pathHandle: ctx.app.registerPath("file", seeded.torrentFile), pathId })).details?.reason).toBe("duplicate");
   }, 90_000);
 
   it("continues a transfer that was cut off by the application ending, from what is on disk", async () => {
@@ -81,24 +72,31 @@ describe.skipIf(mediaPrerequisitesAbsent)("downloads through the built-in BitTor
   it("holds a transfer while the download module is off, stops the engine, and carries on when it is back; what was imported stays (AT-42)", async () => {
     const s = await swarm();
     const ctx = await start();
-    ok(await run(ctx, "acquisition.updateSettings", { autoStartSingleFile: false }));
     const { dir, pathId } = await addLibrary(ctx);
     const small = await seedBooks(s, "t4a", [BOOKS[0]!]);
-    const one = await addMagnet(ctx, pathId, small);
-    await waitState(ctx, one, ["choosing"]);
-    await select(ctx, one, [0]);
+    const file = { pathHandle: ctx.app.registerPath("file", small.torrentFile) };
+    ok(await run(ctx, "acquisition.preview", { ...file, id: "single" }));
+    ok(await run(ctx, "acquisition.discard", { id: "single" }));
+    expect(fails(await run(ctx, "acquisition.confirm", { id: "single", indexes: [0], pathId, subdir: "" })).code).toBe("NOT_FOUND");
+    expect(ok(await run(ctx, "acquisition.list", {})).jobs).toEqual([]);
+    const one = ok(await run(ctx, "acquisition.add", { ...file, pathId, subdir: "下载" })).jobId;
     await waitState(ctx, one, ["done"], 60_000);
+    expect(fails(await run(ctx, "acquisition.preview", { ...file, id: "duplicate" })).details?.reason).toBe("duplicate");
     const big = await s.seed({ id: "t4b", root: tmpDir(), name: "大卷.bin", files: [{ path: "大卷.bin", bytes: 3 * 1024 * 1024 }], pieceLength: 64 * 1024 });
     await s.throttle(500);
+    ok(await run(ctx, "acquisition.updateSettings", { autoStartSingleFile: false }));
     const two = await addMagnet(ctx, pathId, big);
     await waitState(ctx, two, ["choosing"]);
     await select(ctx, two, [0]);
     await until(() => jobOf(ctx, two), downloaded, 40_000, "the transfer to start");
+    const pid = ctx.app.acquisitionEngine.state().pid!;
+    expect(pid).toBeGreaterThan(0);
     // Module switched off: the job waits, the engine process stops, and what was imported stays untouched.
     ok(await run(ctx, "settings.setModule", { featureId: "acquisition", enabled: false }));
     await until(() => ctx.app.store.sqlite.prepare("SELECT state, paused_reason AS reason FROM acquisition_jobs WHERE id = ?").get(two) as { state: string; reason: string }, (row) => row.state === "paused" && row.reason === "engine", 15_000, "the job to pause when module turns off");
     await until(() => ctx.app.acquisitionEngine.state().state, (state) => state !== "running", 15_000, "the built-in engine to stop");
     expect(walk(dir).sort()).toEqual(["下载/季卷/第1话.txt"]);
+    await until(() => { try { process.kill(pid, 0); return false; } catch { return true; } }, Boolean);
     const importedRow = ctx.app.store.sqlite.prepare("SELECT resource_id FROM acquisition_entries WHERE job_id = ? AND idx = 0").get(one) as { resource_id: string | null };
     expect(importedRow.resource_id).toBeTruthy();
     expect(ctx.app.store.sqlite.prepare("SELECT id FROM resources WHERE id = ?").get(importedRow.resource_id)).toBeTruthy();
@@ -114,10 +112,16 @@ describe.skipIf(mediaPrerequisitesAbsent)("downloads through the built-in BitTor
     ok(await run(ctx, "acquisition.updateSettings", { autoStartSingleFile: false }));
     const { dir, pathId } = await addLibrary(ctx);
     const seeded = await s.seed({ id: "t5", root: tmpDir(), name: "坏卷.bin", files: [{ path: "坏卷.bin", bytes: 256 * 1024 }], pieceLength: 32 * 1024, corrupt: { file: "坏卷.bin", offset: 100 * 1024 } });
+    const events: string[] = [];
+    const off = ctx.app.acquisitionEngine.onEvent(event => events.push(event.name));
     const jobId = await addMagnet(ctx, pathId, seeded);
     await waitState(ctx, jobId, ["choosing"]);
     await select(ctx, jobId, [0]);
     const job = await waitState(ctx, jobId, ["failed"], 60_000);
+    off();
+    expect(events).toContain("acq.pieceFailed");
+    expect(events).not.toContain("acq.verified");
+    expect((await ctx.app.acquisitionEngine.status()).jobs).toEqual([]);
     expect(job).toMatchObject({ stage: "transfer", error: { code: "PIECE_VERIFY" } });
     expect(walk(dir)).toEqual([]);
     expect(job.entries![0]).toMatchObject({ publishState: "none", verified: false });

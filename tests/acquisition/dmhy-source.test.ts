@@ -1,3 +1,8 @@
+import bencode from "bencode";
+import { FakeEngine } from "../helpers/fake-engine.ts";
+import { until } from "../helpers/acquisition-rig.ts";
+import { parseTorrentBytes } from "../../packages/app-core/src/acquisition/rqbit/bencode.ts";
+import { INITIAL_LOCAL_FACETS, type SubscriptionRule } from "@manga/contracts";
 import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -138,11 +143,12 @@ async function call(ctx: App, commandId: string, input: Record<string, unknown>)
   return ctx.app.call(ctx.actor, { commandId, idempotencyKey: `dmhy-${seq}`, input }, ctx.grant.handle);
 }
 
-async function bootWithDmhy(options: { testOrigin?: string; lookup?: (host: string) => Promise<string[]>; minIntervalMs?: number } = {}) {
+async function bootWithDmhy(options: { testOrigin?: string; lookup?: (host: string) => Promise<string[]>; minIntervalMs?: number } = {}, engine?: FakeEngine) {
   const ctx = await startApp({
     profileRoot: tempProfile(),
     options: {
       appVersion: "0.1.4",
+      ...(engine ? { acquisition: { engine, network: { dht: false } } } : {}),
       plugins: { firstPartyKeys: [{ publicKey: publisher.publicKey, label: publisher.label }] },
       acquisitionSources: { minIntervalMs: 0, ...options },
     },
@@ -280,7 +286,7 @@ describe("DMHY declarative source search, pagination, caching & challenge handli
   });
 
   it("classifies Cloudflare/Turnstile challenge and HTTP 429 cleanly with browseUrl and never bypasses", async () => {
-    let mode: "challenge" | "429" | "broken" = "challenge";
+    let mode: "challenge" | "429" | "broken" | "empty" = "challenge";
     let hits = 0;
     const server = await startFakeDmhyServer((_req, res) => {
       hits += 1;
@@ -292,7 +298,8 @@ describe("DMHY declarative source search, pagination, caching & challenge handli
         res.end("Too Many Requests");
       } else {
         res.writeHead(200, { "content-type": "text/html" });
-        res.end("<html><body><div id='maintenance'>under maintenance</div></body></html>");
+        const page = mode === "empty" ? "沒有找到您所搜尋的相關資源" : "<script>no results</script>under maintenance";
+        res.end("<html><body>" + "x".repeat(5000) + page + "</body></html>");
       }
     });
 
@@ -315,6 +322,51 @@ describe("DMHY declarative source search, pagination, caching & challenge handli
     const broken = await call(ctx, "acquisition.search", { sourceRef: ref, query: "test3", page: 1 });
     expect(broken.status).toBe("error");
     expect(broken.error?.details).toMatchObject({ reason: "parse-failed" });
+    mode = "empty";
+    expect(await call(ctx, "acquisition.search", { sourceRef: ref, query: "empty", page: 1 }))
+      .toMatchObject({ status: "ok", value: { items: [], hasNextPage: false } });
+  });
+
+  it("previews a rule without enqueuing, filters by publication time and persists selective subscription downloads", async () => {
+    const bytes = Buffer.from(bencode.encode({ info: {
+      name: "series", "piece length": 16384, pieces: Buffer.alloc(20),
+      files: ["episode.mkv", "episode.ass", "extra.txt"].map(name => ({ path: [name], length: 5 })),
+    } }));
+    const torrent = parseTorrentBytes(bytes);
+    const engine = Object.assign(new FakeEngine(), { resolveMetadata: async () => bytes });
+    let searches = 0;
+    const server = await startFakeDmhyServer((req, res) => {
+      searches++;
+      res.end(req.url?.includes("/page/2") ? DMHY_PAGE_2_HTML : DMHY_PAGE_1_HTML.replace(HASH_1, torrent.infoHash));
+    });
+    const { ctx, ref } = await bootWithDmhy({ testOrigin: server.origin }, engine);
+    const folder = await call(ctx, "library.paths.add", { pathHandle: ctx.app.registerPath("directory", tmpDir()), mediaKind: "video", autoScan: false });
+    const pathId = (folder.value as { path: { id: string } }).path.id;
+    const rule: SubscriptionRule = {
+      sourceRef: ref, name: "test", query: "学生会", category: "2", teamId: "641", teamName: "桜都字幕组", order: "date-desc",
+      filters: { ...INITIAL_LOCAL_FACETS, resolution: "1080P" }, exclude: "合集", pathId, subdir: "追番",
+      start: Date.parse("2026-12-11T00:00Z"), end: null, interval: 30, files: "media", fileInclude: "", fileExclude: "",
+    };
+    expect(await call(ctx, "acquisition.testRule", { rule })).toMatchObject({ status: "ok", value: { matches: [{ eligible: true }] } });
+    expect(ctx.app.acquisition.list().jobs).toHaveLength(0);
+    const saved = await call(ctx, "acquisition.saveRule", { rule });
+    expect(saved.status).toBe("ok");
+    const { id } = saved.value as { id: string };
+    const item = () => ctx.app.subscriptions.list()[0]!;
+    await until(item, result => !!result.lastCheck && !result.checking, 5000);
+    expect(item()).toMatchObject({ error: null, history: [{ outcome: "已加入下载" }] });
+    expect(ctx.app.acquisition.list().jobs).toMatchObject([{ subdir: "追番", counts: { selected: 2, files: 3 } }]);
+    expect(engine.log.find(entry => entry.method === "engine.add")?.params.selected).toEqual([0, 1]);
+    const manage = async (action: string) => expect((await call(ctx, "acquisition.manageRule", { id, action })).status).toBe("ok");
+    await manage("pause");
+    expect(item().enabled).toBe(false);
+    await manage("resume");
+    await until(item, result => searches >= 5 && !result.checking, 5000);
+    expect(item().history).toHaveLength(1);
+    expect(ctx.app.store.getMeta("acquisition.subscriptions.v1")).not.toContain("magnet:");
+    await manage("delete");
+    expect(ctx.app.subscriptions.list()).toEqual([]);
+    expect(ctx.app.acquisition.list().jobs).toHaveLength(1);
   });
 
   it("blocks redirect hops to undeclared hosts, blocks private DNS IPs, and allows TUN Fake-IP ranges", async () => {

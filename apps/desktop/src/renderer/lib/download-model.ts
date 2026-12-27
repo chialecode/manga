@@ -88,15 +88,6 @@ export function mergeJob(list: DownloadJob[], next: DownloadJob): DownloadJob[] 
 
 export const speedLabel = (bytesPerSecond: number): string => bytesLabel(Math.round(bytesPerSecond));
 
-/** Human-readable global speed limit summary for toolbar and sidebar pills. */
-export function formatSpeedLimits(t: Translator["t"], limits: { downKbps: number; upKbps: number }): string {
-  const parts: string[] = [];
-  if (limits.downKbps > 0) parts.push(t("downloads.speedPill.down", { speed: `${speedLabel(limits.downKbps * 1024)}/s` }));
-  if (limits.upKbps > 0) parts.push(t("downloads.speedPill.up", { speed: `${speedLabel(limits.upKbps * 1024)}/s` }));
-  if (parts.length === 0) return t("downloads.speedPill.unlimited");
-  return t("downloads.speedPill.limited", { value: parts.join(" · ") });
-}
-
 /** Formats remaining seconds into concise Chinese ETA text. */
 export function etaLabel(t: Translator["t"], seconds: number | null | undefined): string | null {
   if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds <= 0) return null;

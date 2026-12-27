@@ -1,12 +1,7 @@
-import { siteFixture } from "../helpers/sites.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { DEFAULT_ACQUISITION_SETTINGS, isValidSocksProxyUrl, isValidTrackerUrl } from "@manga/contracts";
-import {
-  mergeEffectiveTrackers,
-  redactTrackerUrl,
-} from "../../packages/app-core/src/acquisition/rqbit/trackers.ts";
+import { DEFAULT_ACQUISITION_SETTINGS, isValidSocksProxyUrl } from "@manga/contracts";
 import { parseAcquisitionSettingsTolerant } from "../../packages/app-core/src/acquisition/settings.ts";
 import type { AcquisitionInspectView, AcquisitionJobView } from "../../packages/app-core/src/acquisition/service.ts";
 import { HASH, MAGNET, addLibrary, boot, emit, engineLog, fails, jobOf, ok, run, stage, until, type Rig } from "../helpers/acquisition-app.ts";
@@ -16,37 +11,6 @@ afterEach(() => {
   while (rigs.length) {
     try { rigs.pop()!.app.close(); } catch { /* already closed */ }
   }
-});
-
-const DEFAULT_PUBLIC_TRACKERS = siteFixture("trackers").trackers;
-
-describe("curated public trackers & privacy redaction", () => {
-  it("provides 50+ unique standard public/ACG trackers with zero wss:// or credentials", () => {
-    expect(DEFAULT_PUBLIC_TRACKERS.length).toBeGreaterThanOrEqual(50);
-    const unique = new Set(DEFAULT_PUBLIC_TRACKERS);
-    expect(unique.size).toBe(DEFAULT_PUBLIC_TRACKERS.length);
-    for (const tr of DEFAULT_PUBLIC_TRACKERS) {
-      expect(isValidTrackerUrl(tr)).toBe(true);
-      expect(tr.startsWith("wss://")).toBe(false);
-      expect(tr).not.toMatch(/[?@]/);
-    }
-  });
-
-  it("merges default + custom trackers only when DHT is not disabled and redacts tracker secrets", () => {
-    expect(mergeEffectiveTrackers({ dht: false, useDefaultTrackers: true, customTrackers: ["udp://custom.example:1337/announce"] })).toEqual([]);
-    const customOnly = mergeEffectiveTrackers({ dht: true, useDefaultTrackers: false, customTrackers: ["udp://custom.example:1337/announce", "wss://ignored.example"] });
-    expect(customOnly).toEqual(["udp://custom.example:1337/announce"]);
-    const merged = mergeEffectiveTrackers({ defaultTrackers: DEFAULT_PUBLIC_TRACKERS, dht: true, useDefaultTrackers: true, customTrackers: ["udp://custom.example:1337/announce"] });
-    expect(merged.length).toBe(DEFAULT_PUBLIC_TRACKERS.length + 1);
-    expect(merged.at(-1)).toBe("udp://custom.example:1337/announce");
-
-    expect(redactTrackerUrl("https://tracker.example/announce?passkey=TOPSECRET123&foo=bar")).toBe("https://tracker.example/announce");
-    const authUrl = ["https://", "demo", ":", "pw", "@tracker.example/announce"].join("");
-    expect(redactTrackerUrl(authUrl)).toBe("https://tracker.example/announce");
-    expect(redactTrackerUrl("https://tracker.example/announce/0123456789abcdef0123456789abcdef")).toBe("https://tracker.example/announce/[redacted]");
-    expect(redactTrackerUrl("https://pt.example/aB3dE6fG9hJ2kL5mN8pQ1rS4tU7vW0xY/announce")).toBe("https://pt.example/[redacted]/announce");
-    expect(redactTrackerUrl("udp://tracker.opentrackr.org:1337/announce")).toBe("udp://tracker.opentrackr.org:1337/announce");
-  });
 });
 
 describe("acquisition settings persistence, validation, and engine lifecycle", () => {

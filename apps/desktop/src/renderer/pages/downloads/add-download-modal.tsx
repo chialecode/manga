@@ -1,279 +1,199 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ClipboardPaste, Download, FileUp, Settings, X } from "lucide-react";
-import type { Translator } from "@manga/i18n";
-import { asArray, attempt, type CommandError } from "../../lib/api.ts";
-import { folderName, parseMagnetInput, type DownloadJob, type LibraryPathOption } from "../../lib/download-model.ts";
-import type { SettingsPageId } from "../../lib/shell-model.ts";
+import { useEffect, useRef, useState } from "react";
+import { ClipboardPaste, Download, FileUp, X } from "lucide-react";
+import type { AcquisitionSearchItem, DownloadPreview } from "@manga/contracts";
+import { attempt, type CommandError } from "../../lib/api.ts";
+import { bytesLabel, parseMagnetInput, type DownloadJob } from "../../lib/download-model.ts";
 import { Modal } from "../../components/modal.tsx";
+import { DestinationFields, initialDestination, type DestinationProps } from "./destination.tsx";
+import { DownloadFileTree } from "./file-tree.tsx";
 
-type T = Translator["t"];
-type WorkOption = { id: string; title: string };
+type Source = { pathHandle: string } | { magnet: string };
+type Selection = DownloadPreview & { chosen: Set<number> };
 
-export function AddDownloadModal(props: {
-  t: T;
-  paths: LibraryPathOption[];
-  defaultLibraryPathId: string | null;
+export function AddDownloadModal(props: DestinationProps & {
   initialFile?: { pathHandle: string; name: string } | null;
   initialWorkId?: string | null;
+  search?: { item: AcquisitionSearchItem; subdir: string; mediaKind?: string };
   enabled: boolean;
   failure: (error: CommandError) => string;
-  onEnsureDefault: (mediaKind: string) => Promise<string | null>;
-  onOpenSettings: (page: SettingsPageId) => void;
-  onError: (message: string) => void;
   onAdded: (jobs: DownloadJob[], failedCount?: number) => void;
-  onClose: () => void;
 }) {
-  const { t } = props;
+  const { t, search } = props;
   const [magnet, setMagnet] = useState("");
-  const [file, setFile] = useState<{ pathHandle: string; name: string } | null>(props.initialFile ?? null);
-  const [pathId, setPathId] = useState(props.defaultLibraryPathId ?? "");
-  const [defaultKind, setDefaultKind] = useState("video");
-  const [subdir, setSubdir] = useState("");
-  const [workId, setWorkId] = useState(props.initialWorkId ?? "");
-  const [works, setWorks] = useState<WorkOption[]>([]);
+  const [file, setFile] = useState(props.initialFile ?? null);
   const [clipboardMagnet, setClipboardMagnet] = useState<string | null>(null);
+  const [target, setTarget] = useState(() => ({
+    ...initialDestination(props, search?.mediaKind), workId: props.initialWorkId ?? undefined, subdir: search?.subdir ?? "",
+  }));
+  const [sources, setSources] = useState<Source[]>(() => search ? [{ magnet: search.item.magnet }] : file ? [{ pathHandle: file.pathHandle }] : []);
+  const [plans, setPlans] = useState<Selection[]>([]);
+  const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState<string[]>([]);
   const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
+  const magnetLines = file ? [] : parseMagnetInput(magnet);
+  const isBatch = magnetLines.length > 1;
+  const previewing = sources.length > 0;
+  const selected = plans.flatMap(plan => plan.entries.filter(entry => plan.chosen.has(entry.index)));
+  const bytes = selected.reduce((sum, entry) => sum + entry.length, 0);
 
   useEffect(() => {
-    void attempt<{ items?: WorkOption[] }>("works.list", { limit: 200 }).then((res) => {
-      if (alive.current && res.ok) setWorks(asArray<WorkOption>(res.value.items));
-    });
+    alive.current = true;
+    if (!search && !props.initialFile && document.hasFocus()) {
+      void navigator.clipboard?.readText().then(raw => {
+        if (alive.current && /^magnet:\?/i.test(raw.trim())) setClipboardMagnet(raw.trim());
+      }).catch(() => undefined);
+    }
+    return () => { alive.current = false; };
   }, []);
 
   useEffect(() => {
-    if (props.initialFile) return;
-    if (typeof navigator === "undefined" || !navigator.clipboard?.readText) return;
-    if (typeof document !== "undefined" && !document.hasFocus()) return;
-    void navigator.clipboard.readText().then((raw) => {
-      if (!alive.current) return;
-      const trimmed = raw.trim();
-      if (/^magnet:\?/i.test(trimmed)) setClipboardMagnet(trimmed);
-    }).catch(() => undefined);
-  }, [props.initialFile]);
-
-  const chosenPath = useMemo(() => {
-    const picked = props.paths.find((item) => item.id === pathId && item.reachable);
-    if (picked) return picked.id;
-    const def = props.defaultLibraryPathId
-      ? props.paths.find((item) => item.id === props.defaultLibraryPathId && item.reachable)
-      : undefined;
-    if (def) return def.id;
-    return props.paths.find((item) => item.reachable)?.id ?? "";
-  }, [pathId, props.defaultLibraryPathId, props.paths]);
-
-  const magnetLines = useMemo(() => (file ? [] : parseMagnetInput(magnet)), [file, magnet]);
-  const isBatch = !file && magnetLines.length > 1;
+    setPlans([]);
+    setErrors([]);
+    if (!sources.length) { setLoading(false); return; }
+    let cancelled = false;
+    const ids: string[] = [];
+    setLoading(true);
+    async function load() {
+      for (const source of sources) {
+        const id = crypto.randomUUID();
+        ids.push(id);
+        const result = await attempt<DownloadPreview>("acquisition.preview", { id, ...source });
+        if (cancelled) return;
+        if (result.ok) {
+          const chosen = new Set(result.value.entries.map(entry => entry.index));
+          setPlans(current => [...current, { ...result.value, chosen }]);
+        } else {
+          setErrors(current => [...current, props.failure(result.error)]);
+        }
+      }
+      setLoading(false);
+    }
+    void load();
+    return () => {
+      cancelled = true;
+      for (const id of ids) void attempt("acquisition.discard", { id });
+    };
+  }, [sources, props.failure]);
 
   async function chooseFile() {
-    if (!window.manga.pick) return;
-    const result = await window.manga.pick({ mode: "file", filter: "torrent" });
+    const result = await window.manga.pick?.({ mode: "file", filter: "torrent" });
     if (result && alive.current) setFile({ pathHandle: result.pathHandle, name: result.name });
   }
 
-  async function useDefaultFolder() {
-    const id = await props.onEnsureDefault(defaultKind);
-    if (id && alive.current) setPathId(id);
-  }
-
   async function submit() {
-    if (!file && magnetLines.length === 0) {
-      props.onError(t("downloads.add.needSource"));
+    if (busy || loading) return;
+    if (!previewing) {
+      if (!file && !magnetLines.length) return setErrors([t("downloads.add.needSource")]);
+      if (magnetLines.length > 50) return setErrors([t("downloads.add.tooMany")]);
+      setSources(file ? [{ pathHandle: file.pathHandle }] : magnetLines.map(line => ({ magnet: line })));
       return;
     }
+    if (!selected.length || !target.pathId) return;
     setBusy(true);
-    const trimmedSubdir = subdir.trim();
-    if (isBatch) {
-      const result = await attempt<{ added: DownloadJob[]; errors: Array<{ index: number; code: string; message: string }> }>(
-        "acquisition.addBatch",
-        {
-          magnets: magnetLines,
-          pathId: chosenPath,
-          ...(trimmedSubdir ? { subdir: trimmedSubdir } : {}),
-          ...(workId ? { workId } : {}),
-        },
-      );
+    const added: DownloadJob[] = [];
+    const failed: string[] = [];
+    for (const plan of plans) {
+      if (!plan.chosen.size) continue;
+      const result = await attempt<{ job: DownloadJob }>("acquisition.confirm", {
+        ...target, id: plan.id, indexes: [...plan.chosen], sourceId: search?.item.sourceRef,
+        externalRef: search?.item.id, externalUrl: search?.item.detailUrl ?? undefined,
+      });
       if (!alive.current) return;
-      setBusy(false);
-      if (!result.ok) {
-        props.onError(props.failure(result.error));
-        return;
-      }
-      const failedList = result.value.errors ?? [];
-      if (result.value.added.length === 0 && failedList.length > 0) {
-        props.onError(failedList[0]!.message);
-        return;
-      }
-      props.onAdded(result.value.added, failedList.length);
-      props.onClose();
-      return;
+      if (result.ok) added.push(result.value.job);
+      else failed.push(props.failure(result.error));
     }
-
-    const result = await attempt<{ job: DownloadJob }>("acquisition.add", {
-      ...(file ? { pathHandle: file.pathHandle } : { magnet: magnetLines[0] }),
-      pathId: chosenPath,
-      ...(trimmedSubdir ? { subdir: trimmedSubdir } : {}),
-      ...(workId ? { workId } : {}),
-    });
-    if (!alive.current) return;
     setBusy(false);
-    if (!result.ok) {
-      props.onError(props.failure(result.error));
-      return;
-    }
-    props.onAdded([result.value.job], 0);
+    if (!added.length) return setErrors(failed);
+    props.onAdded(added, failed.length + sources.length - plans.length);
     props.onClose();
   }
 
   return (
-    <Modal
-      testId="downloads-add-modal"
-      title={t("downloads.add.title")}
-      closeLabel={t("common.close")}
-      className="dl-add-modal"
-      onClose={props.onClose}
+    <Modal testId="downloads-add-modal" title={t(previewing ? "downloads.add.confirm" : "downloads.add.title")}
+      className="dl-add-modal" closeLabel={t("common.close")} onClose={() => { if (!busy) props.onClose(); }}
       footer={(
         <>
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={props.onClose}
-          >
-            {t("common.cancel")}
-          </button>
-          <button
-            type="submit"
-            form="downloads-add-form"
-            className="primary-button"
-            data-testid="downloads-add-submit"
-            disabled={busy || !props.enabled || !chosenPath}
-          >
-            <Download size={15} aria-hidden="true" />
-            {isBatch ? t("downloads.add.submitBatch", { count: magnetLines.length }) : t("downloads.add.submit")}
+          {previewing && !search && <button type="button" className="link-button" disabled={busy} onClick={() => setSources([])}>{t("downloads.add.back")}</button>}
+          <button type="button" className="secondary-button" disabled={busy} onClick={props.onClose}>{t("common.cancel")}</button>
+          <button type="submit" form="downloads-add-form" className="primary-button" data-testid="downloads-add-submit"
+            disabled={busy || loading || !props.enabled || (previewing && (!target.pathId || !selected.length))}>
+            <Download size={15} aria-hidden="true" />{t(previewing ? "downloads.add.confirm" : "downloads.add.submit")}
           </button>
         </>
-      )}
-    >
-      <form
-        id="downloads-add-form"
-        className="dl-add-form"
-        onSubmit={(event) => { event.preventDefault(); void submit(); }}
-      >
-        {clipboardMagnet && !magnet && !file ? (
-          <div className="dl-clipboard-hint" data-testid="downloads-clipboard-hint">
-            <ClipboardPaste size={14} aria-hidden="true" />
-            <span className="truncate">{t("downloads.add.clipboardHint")}</span>
-            <button
-              type="button"
-              className="secondary-button btn-sm"
-              data-testid="downloads-clipboard-use"
-              onClick={() => { setMagnet(clipboardMagnet); setClipboardMagnet(null); }}
-            >
-              {t("downloads.add.clipboardUse")}
-            </button>
-          </div>
-        ) : null}
-
-        <label className="dl-field dl-field-stack">
-          <span className="dl-field-label">{t("downloads.add.magnet")}</span>
-          <textarea
-            data-testid="downloads-add-magnet"
-            className="dl-textarea"
-            rows={3}
-            spellCheck={false}
-            placeholder={t("downloads.add.magnetHint")}
-            value={magnet}
-            disabled={Boolean(file)}
-            onChange={(event) => setMagnet(event.target.value)}
-          />
-        </label>
-
-        {isBatch ? (
-          <p className="dl-batch-badge" data-testid="downloads-add-batch-hint">
-            {t("downloads.add.batchHint", { count: magnetLines.length })}
-          </p>
-        ) : null}
-
-        <div className="dl-add-file-row">
-          <span className="detail-muted">{t("downloads.add.orFile")}</span>
-          <button type="button" className="secondary-button btn-sm" data-testid="downloads-add-pick" onClick={() => void chooseFile()}>
-            <FileUp size={14} aria-hidden="true" /> {t("downloads.add.pickFile")}
-          </button>
-          {file ? (
-            <span className="dl-picked-file">
-              <span className="truncate" data-testid="downloads-add-file">{t("downloads.add.fileChosen", { name: file.name })}</span>
-              <button type="button" className="icon-button" aria-label={t("downloads.add.clearFile")} title={t("downloads.add.clearFile")} data-testid="downloads-add-clear" onClick={() => setFile(null)}>
-                <X size={14} />
+      )}>
+      <form id="downloads-add-form" onSubmit={event => { event.preventDefault(); void submit(); }}>
+        <fieldset disabled={busy} className="dl-add-form">
+          {!previewing ? <>
+            {clipboardMagnet && !magnet && !file ? (
+              <div className="dl-clipboard-hint" data-testid="downloads-clipboard-hint">
+                <ClipboardPaste size={14} aria-hidden="true" />
+                <span className="truncate">{t("downloads.add.clipboardHint")}</span>
+                <button
+                  type="button"
+                  className="secondary-button btn-sm"
+                  data-testid="downloads-clipboard-use"
+                  onClick={() => { setMagnet(clipboardMagnet); setClipboardMagnet(null); }}
+                >
+                  {t("downloads.add.clipboardUse")}
+                </button>
+              </div>
+            ) : null}
+            <label className="dl-field dl-field-stack">
+              <span className="dl-field-label">{t("downloads.add.magnet")}</span>
+              <textarea
+                data-testid="downloads-add-magnet"
+                className="dl-textarea"
+                rows={3}
+                spellCheck={false}
+                placeholder={t("downloads.add.magnetHint")}
+                value={magnet}
+                disabled={Boolean(file)}
+                onChange={(event) => setMagnet(event.target.value)}
+              />
+            </label>
+            {isBatch ? (
+              <p className="dl-batch-badge" data-testid="downloads-add-batch-hint">
+                {t("downloads.add.batchHint", { count: magnetLines.length })}
+              </p>
+            ) : null}
+            <div className="dl-add-file-row">
+              <span className="detail-muted">{t("downloads.add.orFile")}</span>
+              <button type="button" className="secondary-button btn-sm" data-testid="downloads-add-pick" onClick={() => void chooseFile()}>
+                <FileUp size={14} aria-hidden="true" /> {t("downloads.add.pickFile")}
               </button>
-            </span>
-          ) : null}
-        </div>
-
-        {props.paths.length === 0 ? (
-          <div className="dl-setup-callout" data-testid="downloads-add-no-path">
-            <p className="detail-muted">{t("downloads.add.pathNone")}</p>
-            <div className="dl-setup-actions">
-              <span className="detail-muted">{t("downloads.add.defaultHint")}</span>
-              <select aria-label={t("library.path.kind")} data-testid="downloads-default-kind" value={defaultKind} onChange={(event) => setDefaultKind(event.target.value)}>
-                {(["video", "comic", "novel"] as const).map((kind) => <option key={kind} value={kind}>{t(`shelf.kind.${kind}`)}</option>)}
-              </select>
-              <button type="button" className="secondary-button btn-sm" data-testid="downloads-default-use" onClick={() => void useDefaultFolder()}>
-                {t("downloads.add.defaultUse")}
-              </button>
-              <button type="button" className="secondary-button btn-sm" data-testid="downloads-open-library" onClick={() => { props.onClose(); props.onOpenSettings("library"); }}>
-                {t("downloads.openLibrary")}
-              </button>
+              {file ? (
+                <span className="dl-picked-file">
+                  <span className="truncate" data-testid="downloads-add-file">{t("downloads.add.fileChosen", { name: file.name })}</span>
+                  <button type="button" className="icon-button" aria-label={t("downloads.add.clearFile")} title={t("downloads.add.clearFile")} data-testid="downloads-add-clear" onClick={() => setFile(null)}>
+                    <X size={14} />
+                  </button>
+                </span>
+              ) : null}
             </div>
-          </div>
-        ) : (
-          <label className="dl-field">
-            <span className="dl-field-label">{t("downloads.add.path")}</span>
-            <select data-testid="downloads-add-path" value={chosenPath} onChange={(event) => setPathId(event.target.value)}>
-              {props.paths.map((item) => (
-                <option key={item.id} value={item.id} disabled={!item.reachable}>
-                  {folderName(item.path)} · {t(`shelf.kind.${item.mediaKind}` as "shelf.kind.novel")}
-                </option>
+          </> : (
+            <>
+              {search && <strong className="ds-wrap">{search.item.title}</strong>}
+              {plans.map((plan, index) => (
+                <div key={plan.id}>
+                  <strong className="ds-wrap">{plan.name}</strong>
+                  <DownloadFileTree t={t} job={{ state: "choosing", workId: target.workId ?? null }} entries={plan.entries}
+                    prefix={"preview-" + index} editable chosen={plan.chosen}
+                    onPick={chosen => setPlans(current => current.map(item => item.id === plan.id ? { ...item, chosen } : item))} />
+                </div>
               ))}
-            </select>
-          </label>
-        )}
-
-        <div className="dl-add-grid">
-          <label className="dl-field">
-            <span className="dl-field-label">{t("downloads.add.subdir")}</span>
-            <input
-              data-testid="downloads-add-subdir"
-              maxLength={200}
-              placeholder={t("downloads.add.subdirHint")}
-              value={subdir}
-              onChange={(event) => setSubdir(event.target.value)}
-            />
-          </label>
-
-          <label className="dl-field">
-            <span className="dl-field-label">{t("downloads.add.work")}</span>
-            <select data-testid="downloads-add-work" value={workId} onChange={(event) => setWorkId(event.target.value)}>
-              <option value="">{t("downloads.add.workNone")}</option>
-              {works.map((work) => (
-                <option key={work.id} value={work.id}>{work.title}</option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        <div className="dl-add-speed-note">
-          <Settings size={13} aria-hidden="true" />
-          <span>{t("downloads.add.speedLink")}</span>
-          <button
-            type="button"
-            className="dl-link-btn"
-            data-testid="downloads-add-open-settings"
-            onClick={() => { props.onClose(); props.onOpenSettings("downloads"); }}
-          >
-            {t("downloads.openSettings")}
-          </button>
-        </div>
+              {loading && <span role="status">{t("downloads.add.loading")}</span>}
+              {plans.length > 0 && <>
+                <strong>{t("downloads.choose.summary", { count: selected.length, total: plans.reduce((sum, plan) => sum + plan.entries.length, 0), size: bytesLabel(bytes) })}</strong>
+                <DestinationFields {...props} value={target} bytes={bytes} onChange={patch => setTarget(current => ({ ...current, ...patch }))} />
+              </>}
+            </>
+          )}
+          {errors.length > 0 && <div role="alert" className="ds-error-card">
+            {[...new Set(errors)].join(" · ")}
+            {previewing && !loading && <button type="button" className="secondary-button" onClick={() => setSources([...sources])}>{t("downloads.search.retry")}</button>}
+          </div>}
+        </fieldset>
       </form>
     </Modal>
   );

@@ -71,22 +71,6 @@
   border-radius: 50%;
   background: currentColor;
 }
-.dl-speed-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 11px;
-  border-radius: 8px;
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  color: var(--color-subtle);
-  font-size: var(--text-caption);
-  font-variant-numeric: tabular-nums;
-}
-.dl-speed-pill:hover {
-  border-color: var(--color-accent);
-  color: var(--color-text);
-}
 
 /* ---- Banners & Work Filter ---- */
 .dl-banner {
@@ -505,10 +489,15 @@
 }
 
 /* ---- Add-Task Modal ---- */
-.dl-add-modal {
-  width: min(560px, 94vw);
+.modal-content.dl-add-modal {
+  width: min(700px, 94vw);
+  max-width: 94vw;
 }
 .dl-add-form {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -529,6 +518,7 @@
   min-width: 0;
 }
 .dl-field {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -582,18 +572,6 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-}
-.dl-add-speed-note {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--color-sidebar);
-  border: 1px solid var(--color-border);
-  font-size: var(--text-caption);
-  line-height: var(--leading-normal);
-  color: var(--color-subtle);
 }
 
 /* ---- Task Detail Drawer ---- */

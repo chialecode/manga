@@ -1,80 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, ExternalLink, Filter, Globe, Plug, RefreshCw, Search, Settings2, X } from "lucide-react";
-import type {
-  AcquisitionResolution,
-  AcquisitionSearchItem,
-  AcquisitionSearchResult,
-  AcquisitionSourceDescriptor,
-  AcquisitionSubtitleTag,
+import { Download, ExternalLink, Copy, Plug, RefreshCw, Search, BellPlus, X } from "lucide-react";
+import {
+  applyLocalFacets, INITIAL_LOCAL_FACETS, type LocalFacetState, type SubscriptionRule,
+  type AcquisitionSearchItem,
+  type AcquisitionSearchResult,
+  type AcquisitionSourceDescriptor,
 } from "@manga/contracts/acquisition-source";
 import type { MessageKey, Translator } from "@manga/i18n";
 import { asArray, attempt, type CommandError } from "../../lib/api.ts";
-import { bytesLabel, folderName, type DownloadJob, type LibraryPathOption } from "../../lib/download-model.ts";
+import { bytesLabel, type DownloadJob, type LibraryPathOption } from "../../lib/download-model.ts";
+import { AddDownloadModal } from "./add-download-modal.tsx";
+import { SubscriptionModal } from "./subscriptions.tsx";
+import { FacetFields } from "./facets.tsx";
 import type { SettingsPageId } from "../../lib/shell-model.ts";
 import type { DownloadsLaunchOptions } from "../../workspace/services.tsx";
 
 type T = Translator["t"];
-type LocalSortMode = "default" | "seeders" | "sizeDesc" | "sizeAsc" | "completed";
-type ReleaseFilter = "" | "batch" | "single";
-
-const SUBTITLE_OPTIONS: readonly AcquisitionSubtitleTag[] = ["chs", "cht", "bilingual", "softsub", "hardsub", "raw"];
-const RESOLUTION_OPTIONS: readonly AcquisitionResolution[] = ["2160P", "1080P", "720P"];
-const CONTAINER_OPTIONS = ["MKV", "MP4"] as const;
+type LocalSortMode = LocalFacetState["sort"];
 const LOCAL_SORT_OPTIONS: readonly LocalSortMode[] = ["default", "seeders", "sizeDesc", "sizeAsc", "completed"];
 const KNOWN_ERROR_REASONS = new Set(["site-challenge", "rate-limited", "network-unreachable", "parse-failed", "plugin-disabled"]);
-
-export type LocalFacetState = {
-  fansub: string;
-  resolution: "" | AcquisitionResolution;
-  subtitle: "" | AcquisitionSubtitleTag;
-  container: "" | "MKV" | "MP4";
-  release: ReleaseFilter;
-  onlySeeded: boolean;
-  keyword: string;
-  sort: LocalSortMode;
-};
-
-export const INITIAL_LOCAL_FACETS: LocalFacetState = {
-  fansub: "",
-  resolution: "",
-  subtitle: "",
-  container: "",
-  release: "",
-  onlySeeded: false,
-  keyword: "",
-  sort: "default",
-};
-
-/** Pure client-side smart filter & sort over a fetched search page (zero extra network calls). */
-export function applyLocalFacets(items: readonly AcquisitionSearchItem[], state: LocalFacetState): AcquisitionSearchItem[] {
-  const kw = state.keyword.normalize("NFKC").trim().toLowerCase();
-  const filtered = items.filter((item) => {
-    if (state.fansub && (item.teamName ?? item.facets.fansub ?? "") !== state.fansub) return false;
-    if (state.resolution && item.facets.resolution !== state.resolution) return false;
-    if (state.subtitle && !item.facets.subtitles.includes(state.subtitle)) return false;
-    if (state.container && item.facets.container !== state.container) return false;
-    if (state.release === "batch" && !item.facets.isBatch) return false;
-    if (state.release === "single" && item.facets.isBatch) return false;
-    if (state.onlySeeded && (item.seeders === null || item.seeders <= 0)) return false;
-    if (kw) {
-      const rawHit = item.title.normalize("NFKC").toLowerCase().includes(kw) || (item.teamName ?? "").normalize("NFKC").toLowerCase().includes(kw);
-      const simpHit = item.facets.normalizedTitle.includes(kw);
-      const tradHit = (item.facets.normalizedTitleTrad ?? "").includes(kw);
-      if (!rawHit && !simpHit && !tradHit) return false;
-    }
-    return true;
-  });
-
-  if (state.sort === "default") return filtered;
-  const copy = filtered.slice();
-  copy.sort((a, b) => {
-    if (state.sort === "seeders") return (b.seeders ?? -1) - (a.seeders ?? -1);
-    if (state.sort === "sizeDesc") return (b.sizeBytes ?? -1) - (a.sizeBytes ?? -1);
-    if (state.sort === "sizeAsc") return (a.sizeBytes ?? Number.MAX_SAFE_INTEGER) - (b.sizeBytes ?? Number.MAX_SAFE_INTEGER);
-    return (b.completed ?? -1) - (a.completed ?? -1);
-  });
-  return copy;
-}
 
 function defaultCategoryFor(source: AcquisitionSourceDescriptor | undefined, mediaKind?: string): string {
   const cat = source?.filters.category;
@@ -154,14 +98,8 @@ export function DownloadSearchView(props: {
   const [searching, setSearching] = useState(false);
 
   const [localFacets, setLocalFacets] = useState<LocalFacetState>(INITIAL_LOCAL_FACETS);
-  const [pathId, setPathId] = useState("");
-  const [subdir, setSubdir] = useState("");
-  const [addingId, setAddingId] = useState<string | null>(null);
-
-  const [mirrorOpen, setMirrorOpen] = useState(false);
-  const [mirrorInput, setMirrorInput] = useState("");
-  const [savingMirror, setSavingMirror] = useState(false);
-
+  const [download, setDownload] = useState<AcquisitionSearchItem | null>(null);
+  const [rule, setRule] = useState<Partial<SubscriptionRule> | null>(null);
   const alive = useRef(true);
   const searchSeq = useRef(0);
   const handledLaunchN = useRef(0);
@@ -172,15 +110,6 @@ export function DownloadSearchView(props: {
   const activeSource = useMemo(
     () => (sources ?? []).find((item) => item.ref === selectedRef) ?? (sources ?? [])[0],
     [sources, selectedRef],
-  );
-
-  const chosenPath = useMemo(
-    () => props.paths.find((item) => item.id === pathId && item.reachable)?.id
-      ?? (props.defaultLibraryPathId ? props.paths.find((item) => item.id === props.defaultLibraryPathId && item.reachable)?.id : undefined)
-      ?? props.paths.find((item) => item.reachable && workContext?.mediaKind && item.mediaKind === workContext.mediaKind)?.id
-      ?? props.paths.find((item) => item.reachable)?.id
-      ?? "",
-    [props.paths, pathId, props.defaultLibraryPathId, workContext?.mediaKind],
   );
 
   const loadSources = useCallback(async () => {
@@ -204,6 +133,11 @@ export function DownloadSearchView(props: {
   useEffect(() => {
     const off = window.manga.onNotice?.((notice) => {
       if (notice.topic === "plugin.changed" || notice.topic === "acquisition.sourcesChanged") {
+        searchSeq.current++;
+        setSearching(false);
+        setResult(null);
+        setSearchError(null);
+        setTeam(null);
         void loadSources();
       }
     });
@@ -212,7 +146,6 @@ export function DownloadSearchView(props: {
 
   useEffect(() => {
     if (!activeSource) return;
-    setMirrorInput(activeSource.customBaseUrl ?? "");
     setCategory((current) => {
       const options = activeSource.filters.category?.options ?? [];
       if (current && options.some((opt) => opt.value === current)) return current;
@@ -236,6 +169,7 @@ export function DownloadSearchView(props: {
   }) => {
     if (!params.sourceRef) return;
     const seq = ++searchSeq.current;
+    setResult(null);
     setSearching(true);
     setSearchError(null);
     const res = await attempt<AcquisitionSearchResult>("acquisition.search", {
@@ -279,7 +213,7 @@ export function DownloadSearchView(props: {
     setTeam(null);
     setPage(1);
     setLocalFacets(INITIAL_LOCAL_FACETS);
-    setSubdir(sanitizeSubdirSuggestion(launch.workTitle));
+
     setWorkContext(launch.workId || launch.workTitle || candidates.length > 0 ? {
       workId: launch.workId,
       workTitle: launch.workTitle,
@@ -310,6 +244,7 @@ export function DownloadSearchView(props: {
     if (overrides?.category !== undefined) setCategory(nextCategory);
     if (overrides?.order !== undefined) setOrder(nextOrder);
     if (overrides && "team" in overrides) setTeam(nextTeam);
+    if (nextQuery.trim() !== result?.query) setLocalFacets(INITIAL_LOCAL_FACETS);
     setPage(nextPage);
     void runSearch({
       sourceRef: activeSource.ref,
@@ -322,56 +257,12 @@ export function DownloadSearchView(props: {
     });
   };
 
-  async function saveMirror(nextUrl: string | null) {
-    if (!activeSource || savingMirror) return;
-    setSavingMirror(true);
-    const res = await attempt<{ source: AcquisitionSourceDescriptor }>("acquisition.setSourceConfig", {
-      sourceRef: activeSource.ref,
-      customBaseUrl: nextUrl,
-    });
-    if (!alive.current) return;
-    setSavingMirror(false);
-    if (!res.ok) {
-      props.onError(res.error.message);
-      return;
-    }
-    setSources((prev) => (prev ?? []).map((item) => (item.ref === res.value.source.ref ? res.value.source : item)));
-    setMirrorInput(res.value.source.customBaseUrl ?? "");
-    setMirrorOpen(false);
-    props.onNotice(t(nextUrl ? "downloads.search.mirrorSaved" : "downloads.search.mirrorResetDone"));
-  }
-
-  async function downloadItem(item: AcquisitionSearchItem) {
-    if (addingId) return;
-    setAddingId(item.id);
+  async function copyLink(item: AcquisitionSearchItem) {
     try {
-      let targetPathId = chosenPath;
-      if (!targetPathId) {
-        const defaultKind = workContext?.mediaKind ?? "video";
-        const created = await props.onEnsureDefault(defaultKind);
-        if (!alive.current) return;
-        if (!created) return;
-        targetPathId = created;
-        setPathId(created);
-      }
-      const res = await attempt<{ job: DownloadJob }>("acquisition.add", {
-        magnet: item.magnet,
-        pathId: targetPathId,
-        ...(subdir.trim() ? { subdir: subdir.trim() } : {}),
-        ...(workContext?.workId ? { workId: workContext.workId } : {}),
-        ...(activeSource ? { sourceId: activeSource.ref } : {}),
-        ...(item.id ? { externalRef: item.id } : {}),
-        ...(item.detailUrl && /^https?:\/\//i.test(item.detailUrl) ? { externalUrl: item.detailUrl } : {}),
-      });
-      if (!alive.current) return;
-      if (!res.ok) {
-        props.onError(props.failure(res.error));
-        return;
-      }
-      props.onAdded(res.value.job);
-      props.onNotice(t("downloads.search.addedNotice"));
-    } finally {
-      if (alive.current) setAddingId(null);
+      await navigator.clipboard.writeText(item.magnet);
+      props.onNotice(t("downloads.search.copied"));
+    } catch {
+      props.onError(t("downloads.search.copyFailed"));
     }
   }
 
@@ -421,7 +312,7 @@ export function DownloadSearchView(props: {
             type="button"
             className="link-button"
             data-testid="download-search-work-clear"
-            onClick={() => { setWorkContext(null); setSubdir(""); }}
+            onClick={() => { setWorkContext(null); }}
           >
             {t("downloads.search.workClear")}
           </button>
@@ -429,87 +320,19 @@ export function DownloadSearchView(props: {
       ) : null}
 
       <section className="ds-panel">
-        <div className="ds-source-bar">
-          <label className="ds-inline-field">
-            <span className="detail-muted">{t("downloads.search.sourceLabel")}</span>
-            <select
-              data-testid="download-search-source"
-              value={activeSource?.ref ?? ""}
-              onChange={(event) => {
-                setSelectedRef(event.target.value);
-                setTeam(null);
-                setPage(1);
-                setResult(null);
-                setSearchError(null);
-              }}
-            >
-              {sources.map((src) => <option key={src.ref} value={src.ref}>{src.name}</option>)}
-            </select>
-          </label>
-          {activeSource ? <span className="chip chip-muted ds-host-chip"><Globe size={12} aria-hidden="true" /> {activeSource.baseUrl}</span> : null}
-          {activeSource?.allowCustomBaseUrl ? (
-            <button
-              type="button"
-              className="secondary-button ds-compact-btn"
-              data-testid="download-search-mirror-toggle"
-              aria-expanded={mirrorOpen}
-              onClick={() => setMirrorOpen((open) => !open)}
-            >
-              <Settings2 size={14} aria-hidden="true" /> {t("downloads.search.mirrorToggle")}
-            </button>
-          ) : null}
-        </div>
-
-        {mirrorOpen && activeSource?.allowCustomBaseUrl ? (
-          <div className="ds-mirror-box" data-testid="download-search-mirror-panel">
-            <p className="ds-mirror-title">{t("downloads.search.mirrorTitle")}</p>
-            <p className="detail-muted">{t("downloads.search.mirrorHint", { url: activeSource.defaultBaseUrl })}</p>
-            <div className="downloads-row">
-              <input
-                className="ds-mirror-input"
-                data-testid="download-search-mirror-input"
-                value={mirrorInput}
-                placeholder={t("downloads.search.mirrorPlaceholder")}
-                onChange={(event) => setMirrorInput(event.target.value)}
-              />
-              <button
-                type="button"
-                className="primary-button ds-compact-btn"
-                data-testid="download-search-mirror-save"
-                disabled={savingMirror || !mirrorInput.trim()}
-                onClick={() => void saveMirror(mirrorInput.trim())}
-              >
-                {t("downloads.search.mirrorSave")}
-              </button>
-              {activeSource.customBaseUrl ? (
-                <button
-                  type="button"
-                  className="secondary-button ds-compact-btn"
-                  data-testid="download-search-mirror-reset"
-                  disabled={savingMirror}
-                  onClick={() => void saveMirror(null)}
-                >
-                  {t("downloads.search.mirrorReset")}
-                </button>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
-
         <form
           className="ds-search-form"
           data-testid="download-search-form"
           onSubmit={(event) => { event.preventDefault(); submitSearch({ page: 1 }); }}
         >
-          <input
-            className="ds-query-input"
-            data-testid="download-search-input"
-            value={query}
-            placeholder={t("downloads.search.queryPlaceholder")}
-            onChange={(event) => setQuery(event.target.value)}
-          />
+          <label className="ds-query">
+            <Search size={19} aria-hidden="true" />
+            <input type="search" aria-label={t("downloads.tab.search")} maxLength={200}
+              className="ds-query-input" data-testid="download-search-input" value={query}
+              placeholder={t("downloads.search.queryPlaceholder")} onChange={event => setQuery(event.target.value)} />
+          </label>
           <button type="submit" className="primary-button" data-testid="download-search-submit" disabled={searching}>
-            <Search size={15} aria-hidden="true" /> {searching ? t("downloads.search.searching") : t("downloads.search.submit")}
+            {searching ? t("downloads.search.searching") : t("downloads.search.submit")}
           </button>
           <button
             type="button"
@@ -545,6 +368,25 @@ export function DownloadSearchView(props: {
         ) : null}
 
         <div className="ds-filter-row" data-testid="download-search-server-filters">
+          <label className="ds-inline-field">
+            <span className="detail-muted">{t("downloads.search.sourceLabel")}</span>
+            <select
+              data-testid="download-search-source"
+              value={activeSource?.ref ?? ""}
+              onChange={(event) => {
+                searchSeq.current++;
+                setSearching(false);
+                setLocalFacets(INITIAL_LOCAL_FACETS);
+                setSelectedRef(event.target.value);
+                setTeam(null);
+                setPage(1);
+                setResult(null);
+                setSearchError(null);
+              }}
+            >
+              {sources.map((src) => <option key={src.ref} value={src.ref}>{src.name}</option>)}
+            </select>
+          </label>
           {activeSource?.filters.category ? (
             <label className="ds-inline-field">
               <span className="detail-muted">{t("downloads.search.category")}</span>
@@ -606,101 +448,23 @@ export function DownloadSearchView(props: {
               </button>
             </span>
           ) : null}
-        </div>
-
-        <div className="ds-target-row">
-          <label className="ds-inline-field">
-            <span className="detail-muted">{t("downloads.search.targetPath")}</span>
-            {props.paths.length > 0 ? (
-              <select data-testid="download-search-path" value={chosenPath} onChange={(event) => setPathId(event.target.value)}>
-                {props.paths.map((item) => (
-                  <option key={item.id} value={item.id} disabled={!item.reachable}>
-                    {folderName(item.path)} · {t(`shelf.kind.${item.mediaKind}` as "shelf.kind.novel")}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <span className="detail-muted">{t("downloads.search.targetDefault")}</span>
-            )}
-          </label>
-          <label className="ds-inline-field ds-subdir-field">
-            <span className="detail-muted">{t("downloads.search.targetSubdir")}</span>
-            <input
-              data-testid="download-search-subdir"
-              maxLength={200}
-              placeholder={t("downloads.add.subdirHint")}
-              value={subdir}
-              onChange={(event) => setSubdir(event.target.value)}
-            />
-          </label>
+          <button type="button" className="secondary-button ds-compact-btn ds-subscribe" data-testid="download-search-subscribe"
+            disabled={!activeSource || !query.trim() || searching} onClick={() => setRule({
+              sourceRef: activeSource!.ref, query: query.trim(), category, order,
+              teamId: team?.id ?? "", teamName: team?.name ?? "", filters: localFacets,
+              workId: workContext?.workId, subdir: sanitizeSubdirSuggestion(workContext?.workTitle),
+            })}>
+            <BellPlus size={15} aria-hidden="true" />{t("downloads.rule.create")}
+          </button>
         </div>
       </section>
 
       {allItems.length > 0 ? (
         <section className="ds-facets-bar" data-testid="download-search-facets" aria-label={t("downloads.search.facetsTitle")}>
-          <div className="ds-filter-row">
-            <span className="ds-facets-label"><Filter size={13} aria-hidden="true" /> {t("downloads.search.facetsTitle")}</span>
-            <select
-              aria-label={t("downloads.search.facetFansub")}
-              data-testid="download-search-facet-fansub"
-              value={localFacets.fansub}
-              onChange={(event) => setLocalFacets((cur) => ({ ...cur, fansub: event.target.value }))}
-            >
-              <option value="">{t("downloads.search.facetFansub")}</option>
-              {fansubChoices.map((name) => <option key={name} value={name}>{name}</option>)}
-            </select>
-            <select
-              aria-label={t("downloads.search.facetResolution")}
-              data-testid="download-search-facet-resolution"
-              value={localFacets.resolution}
-              onChange={(event) => setLocalFacets((cur) => ({ ...cur, resolution: event.target.value as LocalFacetState["resolution"] }))}
-            >
-              <option value="">{t("downloads.search.facetResolution")}</option>
-              {RESOLUTION_OPTIONS.map((resOpt) => <option key={resOpt} value={resOpt}>{resOpt}</option>)}
-            </select>
-            <select
-              aria-label={t("downloads.search.facetSubtitle")}
-              data-testid="download-search-facet-subtitle"
-              value={localFacets.subtitle}
-              onChange={(event) => setLocalFacets((cur) => ({ ...cur, subtitle: event.target.value as LocalFacetState["subtitle"] }))}
-            >
-              <option value="">{t("downloads.search.facetSubtitle")}</option>
-              {SUBTITLE_OPTIONS.map((sub) => (
-                <option key={sub} value={sub}>{t(`downloads.search.sub.${sub}` as MessageKey)}</option>
-              ))}
-            </select>
-            <select
-              aria-label={t("downloads.search.facetContainer")}
-              data-testid="download-search-facet-container"
-              value={localFacets.container}
-              onChange={(event) => setLocalFacets((cur) => ({ ...cur, container: event.target.value as LocalFacetState["container"] }))}
-            >
-              <option value="">{t("downloads.search.facetContainer")}</option>
-              {CONTAINER_OPTIONS.map((container) => <option key={container} value={container}>{container}</option>)}
-            </select>
-            <select
-              aria-label={t("downloads.search.facetRelease")}
-              data-testid="download-search-facet-release"
-              value={localFacets.release}
-              onChange={(event) => setLocalFacets((cur) => ({ ...cur, release: event.target.value as ReleaseFilter }))}
-            >
-              <option value="">{t("downloads.search.facetRelease")}</option>
-              <option value="batch">{t("downloads.search.releaseBatch")}</option>
-              <option value="single">{t("downloads.search.releaseSingle")}</option>
-            </select>
-            <button
-              type="button"
-              className={`ds-chip-btn${localFacets.onlySeeded ? " is-active" : ""}`}
-              data-testid="download-search-facet-seeded"
-              aria-pressed={localFacets.onlySeeded}
-              onClick={() => setLocalFacets((cur) => ({ ...cur, onlySeeded: !cur.onlySeeded }))}
-            >
-              {t("downloads.search.onlySeeded")}
-            </button>
-          </div>
+          <FacetFields t={t} localFacets={localFacets} setLocalFacets={setLocalFacets} fansubChoices={fansubChoices} />
           <div className="ds-filter-row">
             <input
-              className="ds-local-input"
+              className="ds-local-input" maxLength={200}
               data-testid="download-search-local-filter"
               placeholder={t("downloads.search.localFilterPlaceholder")}
               value={localFacets.keyword}
@@ -735,6 +499,7 @@ export function DownloadSearchView(props: {
       {searchError ? (
         <div className="ds-error-card" role="alert" data-testid="download-search-error">
           <p>{searchError.message}</p>
+          <button type="button" className="link-button" onClick={() => props.onOpenSettings("downloads")}>{t("downloads.openSettings")}</button>
           <div className="downloads-row">
             <button type="button" className="secondary-button ds-compact-btn" data-testid="download-search-retry" onClick={() => submitSearch({ page, bypassCache: true })}>
               {t("downloads.search.retry")}
@@ -758,7 +523,7 @@ export function DownloadSearchView(props: {
       ) : null}
 
       {!searching && !searchError && result !== null && visibleItems.length === 0 ? (
-        <p className="detail-muted" data-testid="download-search-empty">{t("downloads.search.emptyResults")}</p>
+        <p className="detail-muted" data-testid="download-search-empty">{t(allItems.length ? "downloads.search.filteredEmpty" : "downloads.search.emptyResults")}</p>
       ) : null}
 
       {visibleItems.length > 0 ? (
@@ -821,15 +586,18 @@ export function DownloadSearchView(props: {
                     type="button"
                     className="primary-button ds-compact-btn"
                     data-testid="download-search-add"
-                    disabled={!props.engineRunning || addingId !== null}
-                    onClick={() => void downloadItem(item)}
+                    disabled={!props.engineRunning}
+                    onClick={() => setDownload(item)}
                   >
-                    <Download size={14} aria-hidden="true" /> {addingId === item.id ? t("downloads.search.adding") : t("downloads.search.download")}
+                    <Download size={14} aria-hidden="true" /> {t("downloads.search.download")}
+                  </button>
+                  <button type="button" className="secondary-button ds-compact-btn" data-testid="download-search-copy" onClick={() => void copyLink(item)}>
+                    <Copy size={14} aria-hidden="true" />{t("downloads.search.copy")}
                   </button>
                   {item.detailUrl ? (
                     <button
                       type="button"
-                      className="secondary-button ds-compact-btn"
+                      className="link-button ds-compact-btn"
                       data-testid="download-search-detail"
                       onClick={() => { void window.manga.openExternal?.(item.detailUrl!); }}
                     >
@@ -843,7 +611,11 @@ export function DownloadSearchView(props: {
         </ul>
       ) : null}
 
-      {result ? (
+      {download && <AddDownloadModal {...props} enabled={props.engineRunning} initialWorkId={workContext?.workId}
+        search={{ item: download, subdir: sanitizeSubdirSuggestion(workContext?.workTitle), mediaKind: workContext?.mediaKind }}
+        onAdded={jobs => { jobs.forEach(props.onAdded); props.onNotice(t("downloads.search.addedNotice")); }} onClose={() => setDownload(null)} />}
+      {rule && <SubscriptionModal {...props} initial={rule} sources={sources} onClose={() => setRule(null)} />}
+      {result && (allItems.length > 0 || page > 1) ? (
         <nav className="ds-pager" data-testid="download-search-pager">
           <button
             type="button"

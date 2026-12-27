@@ -67,6 +67,7 @@ import { NetworkBroker, type BrokerOptions } from "./net/broker.ts";
 import { createOfflineGuardedFetch, OfflinePrivacyLock, type OfflinePrivacyLockOptions } from "./net/offline-lock.ts";
 import { ScanService } from "./library-scan/service.ts";
 import { checkOpenable, inLibrarySql, resourcesListed } from "./library-locations.ts";
+import { DownloadSubscriptions } from "./acquisition/subscriptions.ts";
 import { AcquisitionService, type AcquisitionOptions } from "./acquisition/service.ts";
 import { AcquisitionSourceRegistry, type AcquisitionSource } from "./acquisition/sources/registry.ts";
 import type { AcquisitionEngine } from "./acquisition/engine-port.ts";
@@ -217,6 +218,7 @@ export class MangaProductApp {
   readonly plugins: PluginService;
   readonly providers: ProviderRegistry;
   readonly pluginRuntime: PluginRuntime;
+  readonly subscriptions: DownloadSubscriptions;
   readonly acquisition: AcquisitionService;
   /** Enabled declarative (and optional host-registered) download search sources (ACQ-04, A-161). */
   readonly acquisitionSources: AcquisitionSourceRegistry;
@@ -374,6 +376,7 @@ export class MangaProductApp {
         if (topic === "plugin.changed") {
           this.providers.cancelUnavailable();
           this.acquisitionSources.cancelUnavailable();
+          this.subscriptions.cancelUnavailable();
           clearStaleProviderFailures(this);
           this.notify("settings.changed", {});
         }
@@ -417,6 +420,8 @@ export class MangaProductApp {
       offlineLock: this.offlineLock,
       notify: (topic, payload) => this.notify(topic, payload), ...acquisitionOptions,
     });
+    this.subscriptions = new DownloadSubscriptions(this.store, this.acquisition, this.acquisitionSources,
+      () => this.notify("acquisition.subscriptionsChanged", {}), () => this.assertWritable());
     if (this.store.migration) {
       this.log.record({ actorKind: "system", category: "backup", action: "migration", summaryKey: "log.migration", summaryParams: { from: this.store.migration.from, to: this.store.migration.to, covers: this.store.migration.coversImported }, outcome: "ok" });
     }
@@ -790,6 +795,7 @@ export class MangaProductApp {
     try { this.exportAbort?.abort(); } catch { /* ignore */ }
     try { this.interruptRuns("application quitting for update"); } catch { /* ignore */ }
     try { this.voice.pipeline.abortAll(); } catch { /* ignore */ }
+    this.subscriptions.stop();
     await wait(this.acquisition.suspend());
     await wait(Promise.all([
       this.whenLayoutSettled(),
@@ -810,6 +816,7 @@ export class MangaProductApp {
     this.noteFiles.dispose();
     for (const timer of this.mediaSweepTimers.splice(0)) clearTimeout(timer);
     this.scan.dispose();
+    this.subscriptions.stop();
     this.acquisitionSources.cancelAll();
     this.acquisition.dispose();
     void this.acquisitionEngine.shutdown().catch(() => undefined);
@@ -968,6 +975,7 @@ export class MangaProductApp {
     if (featureId === "plugins") {
       if (!enabled) {
         this.acquisitionSources.cancelUnavailable();
+        this.subscriptions.cancelUnavailable();
         this.providers.cancelUnavailable();
         this.plugins.stopSites();
       }

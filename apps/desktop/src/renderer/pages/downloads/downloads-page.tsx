@@ -1,12 +1,13 @@
+import { SubscriptionList } from "./subscriptions.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import {
-  AlertCircle, CheckCircle2, Download, FileUp, Film, FolderOpen, Gauge, Info, Pause, Play, Plus, RefreshCw, Share2, Square, Trash2, X,
+  AlertCircle, CheckCircle2, Download, FileUp, Film, FolderOpen, Info, Pause, Play, Plus, RefreshCw, Share2, Square, Trash2, X,
 } from "lucide-react";
 import { DEFAULT_ACQUISITION_SETTINGS, type AcquisitionSettings, type AcquisitionStatusFilter } from "@manga/contracts";
 import type { MessageKey, Translator } from "@manga/i18n";
 import { asArray, attempt, type CommandError } from "../../lib/api.ts";
 import {
-  bytesLabel, errorKey, etaLabel, formatSpeedLimits, matchesDownloadFilter, mergeJob, progressOf, reasonKey, speedLabel,
+  bytesLabel, errorKey, etaLabel, matchesDownloadFilter, mergeJob, progressOf, reasonKey, speedLabel,
   type DownloadJob, type DownloadList, type LibraryPathOption,
 } from "../../lib/download-model.ts";
 import type { SettingsPageId } from "../../lib/shell-model.ts";
@@ -15,10 +16,11 @@ import { Modal } from "../../components/modal.tsx";
 import { AddDownloadModal } from "./add-download-modal.tsx";
 import { DownloadFileTree } from "./file-tree.tsx";
 import { TaskDetailDrawer } from "./task-detail-drawer.tsx";
-import type { DownloadsLaunchOptions } from "../../workspace/services.tsx";
+import type { DownloadsLaunchOptions, DownloadsOpenOptions } from "../../workspace/services.tsx";
 import { DownloadSearchView } from "./search-view.tsx";
 
 type T = Translator["t"];
+type DownloadTab = NonNullable<DownloadsOpenOptions["tab"]>;
 
 /**
  * The downloads page (ACQ-01—03): lifecycle-separated download manager powered by the built-in BitTorrent engine.
@@ -32,11 +34,11 @@ export function DownloadsPage(props: {
   t: T;
   filter?: AcquisitionStatusFilter;
   workId?: string | null;
-  tab?: "tasks" | "search";
+  tab?: DownloadTab;
   focusJobId?: string | null;
   launch?: (DownloadsLaunchOptions & { n: number }) | null;
   onConsumeLaunch?: (n: number) => void;
-  onFilterChange?: (next: { filter?: AcquisitionStatusFilter; workId?: string | null; tab?: "tasks" | "search" }) => void;
+  onFilterChange?: (next: { filter?: AcquisitionStatusFilter; workId?: string | null; tab?: DownloadTab }) => void;
   onOpenSettings: (page: SettingsPageId) => void;
   onOpenResource?: (input: { resourceId: string; mediaKind?: WorkMediaKind | null; workId?: string | null }) => void;
   onOpenWork?: (workId: string, options?: { title?: string }) => void;
@@ -48,7 +50,7 @@ export function DownloadsPage(props: {
   const { t } = props;
   const activeFilter: AcquisitionStatusFilter = props.filter ?? "all";
   const activeWorkId = props.workId ?? null;
-  const [view, setView] = useState<"tasks" | "search">(props.tab === "search" || props.launch?.view === "search" ? "search" : "tasks");
+  const [view, setView] = useState<DownloadTab>(props.launch?.view ?? props.tab ?? "tasks");
   const lastLaunchN = useRef(0);
   useEffect(() => {
     if (props.tab) setView(props.tab);
@@ -62,7 +64,7 @@ export function DownloadsPage(props: {
       props.onConsumeLaunch?.(props.launch.n);
     }
   }, [props.launch, props.onConsumeLaunch]);
-  const switchView = (next: "tasks" | "search") => {
+  const switchView = (next: DownloadTab) => {
     setView(next);
     if (next === "tasks" && props.launch) props.onConsumeLaunch?.(props.launch.n);
     props.onFilterChange?.({ tab: next });
@@ -119,17 +121,16 @@ export function DownloadsPage(props: {
   }, [put]);
 
   const load = useCallback(async () => {
-    const [downloads, library, cfg] = await Promise.all([
-      attempt<DownloadList>("acquisition.list", {}),
+    const [downloads, library] = await Promise.all([
+      attempt<DownloadList & { settings: AcquisitionSettings }>("acquisition.list", {}),
       attempt<{ paths: LibraryPathOption[] }>("library.paths.list", {}),
-      attempt<{ settings: AcquisitionSettings }>("acquisition.getSettings", {}),
     ]);
     if (!alive.current) return;
     if (!downloads.ok) { callbacksRef.current.onError(failure(downloads.error)); return; }
     const jobs = asArray<DownloadJob>(downloads.value.jobs);
     put({ engine: downloads.value.engine, jobs });
     if (library.ok) setPaths(asArray<LibraryPathOption>(library.value.paths));
-    if (cfg.ok && cfg.value?.settings) setSettings(cfg.value.settings);
+    setSettings(downloads.value.settings);
     for (const job of jobs) {
       if (job.state === "choosing" || job.state === "done") void refreshJob(job.id);
     }
@@ -261,7 +262,6 @@ export function DownloadsPage(props: {
   }, [allJobs, activeWorkId]);
   const detailJob = detailJobId ? allJobs.find((job) => job.id === detailJobId) ?? null : null;
   const engine = list?.engine;
-  const speedText = formatSpeedLimits(t, { downKbps: settings.downKbps, upKbps: settings.upKbps });
   const headingLabel = activeFilter === "all" ? t("downloads.title") : `${t("downloads.title")} · ${t(`downloads.filter.${activeFilter}` as MessageKey)}`;
 
   return (
@@ -276,28 +276,13 @@ export function DownloadsPage(props: {
     >
       <header className="dl-toolbar">
         <div className="dl-toolbar-left">
-          <h2 id="downloads-title">{view === "search" ? t("downloads.tab.search") : headingLabel}</h2>
+          <h2 id="downloads-title">{view === "tasks" ? headingLabel : t("downloads.title")}</h2>
           <div className="downloads-view-tabs" role="tablist" aria-label={t("downloads.title")}>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={view === "tasks"}
-              className={`downloads-view-tab${view === "tasks" ? " is-active" : ""}`}
-              data-testid="downloads-view-tasks"
-              onClick={() => switchView("tasks")}
-            >
-              {t("downloads.tab.tasks")}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={view === "search"}
-              className={`downloads-view-tab${view === "search" ? " is-active" : ""}`}
-              data-testid="downloads-view-search"
-              onClick={() => switchView("search")}
-            >
-              {t("downloads.tab.search")}
-            </button>
+            {(["tasks", "search", "subscriptions"] as const).map(tab => (
+              <button type="button" role="tab" key={tab} aria-selected={view === tab}
+                className={"downloads-view-tab" + (view === tab ? " is-active" : "")} data-testid={"downloads-view-" + tab}
+                onClick={() => switchView(tab)}>{t("downloads.tab." + tab as MessageKey)}</button>
+            ))}
           </div>
           <span
             className={`dl-engine-pill${engine?.running ? " dl-engine-ok" : " dl-engine-warn"}`}
@@ -309,15 +294,6 @@ export function DownloadsPage(props: {
           </span>
         </div>
         <div className="dl-toolbar-right">
-          <button
-            type="button"
-            className="dl-speed-pill"
-            data-testid="downloads-speed-pill"
-            onClick={() => props.onOpenSettings("downloads")}
-          >
-            <Gauge size={14} aria-hidden="true" />
-            <span>{speedText}</span>
-          </button>
           <button
             type="button"
             className="primary-button"
@@ -337,7 +313,10 @@ export function DownloadsPage(props: {
         </div>
       ) : null}
 
-      {view === "search" ? (
+      {view === "subscriptions" ? (
+        <SubscriptionList t={t} paths={paths} defaultLibraryPathId={settings.defaultLibraryPathId} onEnsureDefault={ensureDefault}
+          onOpenSettings={props.onOpenSettings} onNotice={props.onNotice} onError={props.onError} />
+      ) : view === "search" ? (
         <DownloadSearchView
           t={t}
           paths={paths}
@@ -441,7 +420,6 @@ export function DownloadsPage(props: {
           failure={failure}
           onEnsureDefault={ensureDefault}
           onOpenSettings={props.onOpenSettings}
-          onError={props.onError}
           onAdded={(added, failedCount = 0) => {
             put((current) => {
               if (!current) return current;
