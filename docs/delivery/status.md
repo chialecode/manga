@@ -1,10 +1,10 @@
 # 实现现状
 
-核对日期：2026-12-25。用例定义与需求追踪矩阵仅在[交付计划](roadmap-and-acceptance.md)维护；本页提供精简的当前实现概览、验证基线与 9 项 POC 追踪。正在做与待做的事项见 GitHub Issues（需要用户决定、人工检查、授权与外部配置的事项带 `needs-user` 标签，A-138）。
+用例定义与需求追踪矩阵在[交付计划](roadmap-and-acceptance.md)维护。本页提供实现概览、验证基线与 9 项 POC 追踪。后续工作、人工检查与待用户决定的事项见[工作记录](../dev-rules/worklog.md)。
 
 > **详录与历史台账**：原单文件里的完整历史合并记录（旧记录 5–旧记录 28）、14 项能力完整演进明细、30 项性能基准表、动画支持矩阵、真实服务与真实库试验、依赖选型记录、实现默认项、已处理审查发现、人工检查历史与原 LOOP 去向已拆分至 [实现详录、性能基准与历史台账](benchmarks-and-history.md)（正文零删减）。
 
-当前全部基本功能 MVP、单一工作区、右侧下拉式情境停靠栏、独立视频片段与 7 源粗剪素材箱、Schema v22 内置受管 `rqbit v9.1.0` BitTorrent 下载与声明式 `acquisition.source`（随包可选 DMHY 插件）、应用内离线听写、DeepSeek 声明式插件与可选站点插件、轻量打开（`--manga-light`）及正式版更新退路已在当前源码实现；此后按 issue 驱动的小 PR 持续演进（A-138），尚未对外发布正式 GitHub Release，产品验收没有任何一项被自动标为通过（DeepSeek 插件批次的人工检查 H-112—H-123 仍为 not-run，见 旧记录 63、旧记录 64）。
+当前全部基本功能 MVP、单一工作区、右侧下拉式情境停靠栏、独立视频片段与 7 源粗剪素材箱、Schema v22 内置受管 `rqbit v9.1.0` BitTorrent 下载与声明式 `acquisition.source`（随包可选 DMHY 插件）、应用内离线听写、DeepSeek 声明式插件与可选站点插件、轻量打开（`--manga-light`）及正式版更新退路已在当前源码实现；尚未对外发布正式 GitHub Release，产品验收没有任何一项被自动标为通过（DeepSeek 插件批次的人工检查 H-112—H-123 仍为 not-run，见 旧记录 63、旧记录 64）。
 
 A-167 将本地网页正文提取纳入研究工具。五个站点插件独立安装、授权和启停。启用资料来源后可预览并创建没有文件的作品，资源搜索保留窗口会话。弹幕默认固定字号。下方历史门禁记录对应当时的版本，本次人工验收待执行。
 
@@ -37,7 +37,7 @@ A-167 将本地网页正文提取纳入研究工具。五个站点插件独立�
 | 真实调用 | Bangumi 只读（9 请求）、ASR（3 请求）、真实模型契约、弹弹play（5 请求）与 DeepSeek 真实契约均已通过有限合成测试；Bangumi 详情与 `input_audio`（ACT-21）及 Responses 真实端点为 `not-run` | [真实服务与真实库试验](benchmarks-and-history.md#真实服务与真实库试验聚合结果)、[质量门禁 2.1](../dev-rules/quality-gates.md#21-真实服务与本机资源默认关闭不进-ci) |
 | 人工反馈 | 早期原型与试用反馈已沉淀；正式人工检查 H-06—H-123 与 H-01 复核仍为 `not-run`（已作废项见历史表） | [人工检查历史](benchmarks-and-history.md#manual-history)、`needs-user` issues |
 | 文档治理 | Gen-2 自动化文档治理（已退役手工 `document-registry.json` 与未启用的 `.gitbook.yaml` / `docs/SUMMARY.md`，以 `docs/README.md` 为唯一导航正本）；`scripts/check-docs.mjs` 自动校验目录白名单、命名规范、链接/锚点、103 项需求 / 200 条用例 / 9 项 POC 追踪、去阶段标签（A-57）与 4 项代码-文档新鲜度守卫；`scripts/check-publication.mjs` 动态发现同级 `.git` 仓库并双快照拦截工作区与暂存区泄漏 | [文档治理](../governance/documentation-policy.md)、[开发流程 4.2](../dev-rules/development-workflow.md#local-reference) |
-| Git、CI 与发布检查 | `main` 保护 + 必需检查 `repository-quality`（`ci.yml` 强制机械校验 DCO `Signed-off-by`）；每周只读 `Release Build Check`（`.github/workflows/release.yml`，A-142，PR `旧记录 218` 空闲周跳过重型 Windows 构建并保留外链与漏洞审计，零 `contents: write`，不自动发布 GitHub Release）；2026-11-24 起改为 issue 驱动小 PR（A-138） | [Git 与 GitHub](../dev-rules/git-and-github.md)、[历史合并记录](benchmarks-and-history.md#merge-history) |
+| Git、CI 与发布检查 | 日常在 `local` 完成 DCO、验证、审查与安装。CI 和只读发布构建演练仅手动触发 | [Git 与 GitHub](../dev-rules/git-and-github.md)、[历史合并记录](benchmarks-and-history.md#merge-history) |
 | 许可证与公开检查 | MIT；[LICENSE](../../LICENSE)、[THIRD-PARTY-NOTICES.txt](../../THIRD-PARTY-NOTICES.txt) 与随包 FFmpeg 与 MPV（LGPL）、electron-libmpv、Silero VAD、GTCRN（MIT）、`rqbit`（Apache-2.0）许可声明由打包脚本随包放入，分发决定为 Q-17 | [公开门禁](../dev-rules/quality-gates.md#11-公开内容检查) |
 | 默认项与回归历史 | 可逆实现默认项、已处理审查回归守护与原 LOOP 条目去向已单独归档，保持正本精简 | [实现中采用的默认](benchmarks-and-history.md#defaults)、[原 LOOP 去向](benchmarks-and-history.md#followup-loops) |
 

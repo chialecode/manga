@@ -122,7 +122,7 @@ function hasExactPermissions(perms, expected) {
 
 /**
  * Validate `.github/workflows/ci.yml` and `.github/workflows/release.yml` against `.github/actions-policy.json`
- * and the weekly Release Build Check workflow's security boundaries (A-126, A-142, AT-163).
+ * and the manual Release Build Check workflow's security boundaries (A-126, A-142, AT-163).
  */
 export function validateWorkflows({
   root = rootDir,
@@ -174,11 +174,8 @@ export function validateWorkflows({
   if (/\bsecrets\./.test(ciText)) {
     errors.push("ci.yml: must not reference secrets");
   }
-  if (/^\s*schedule:/m.test(ciText)) {
-    errors.push("ci.yml: must not use schedule trigger");
-  }
-  if (/^\s*paths(?:-ignore)?:/m.test(ciOnBlock)) {
-    errors.push("ci.yml: must not use on.pull_request paths/paths-ignore filters (required check repository-quality must always run)");
+  if (stripYamlComments(ciOnBlock).trim() !== "workflow_dispatch:") {
+    errors.push("ci.yml: only bare workflow_dispatch is allowed");
   }
   const ciJobs = extractJobsBlocks(normalizedCi);
   if (!ciJobs["repository-quality"]) {
@@ -210,20 +207,11 @@ export function validateWorkflows({
   if (!/^name:\s*Release Build Check\s*$/m.test(normalizedRelease)) {
     errors.push("release.yml: workflow name must be 'Release Build Check'");
   }
-  if (!/^\s*schedule:\s*\n\s*-\s*cron:\s*["']0 0 \* \* 1["']/m.test(onBlock)) {
-    errors.push("release.yml: missing Monday 00:00 UTC schedule cron '0 0 * * 1'");
-  }
-  if (!/^  workflow_dispatch:\s*$/m.test(onBlock)) {
-    errors.push("release.yml: missing bare workflow_dispatch trigger");
+  if (stripYamlComments(onBlock).trim() !== "workflow_dispatch:") {
+    errors.push("release.yml: only bare workflow_dispatch is allowed");
   }
   if (hasIndentedBlockAfter(onBlock, "workflow_dispatch") || /^\s+inputs:/m.test(onBlock) || /\binputs\.dry_run\b/.test(releaseActiveText)) {
     errors.push("release.yml: workflow_dispatch must be bare without inputs or dry_run");
-  }
-  for (const forbiddenTrigger of ["push", "pull_request", "pull_request_target", "issue_comment", "discussion", "release", "workflow_run", "workflow_call"]) {
-    const triggerRe = new RegExp(`^  ${forbiddenTrigger}:`, "m");
-    if (triggerRe.test(onBlock)) {
-      errors.push(`release.yml: forbidden trigger "${forbiddenTrigger}" present`);
-    }
   }
 
   // Top-level permissions & concurrency

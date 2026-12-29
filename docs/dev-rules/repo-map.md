@@ -34,7 +34,7 @@
 | `scripts/deps.mjs`、`generate-icons.mjs`、`capture-docs-shots.mjs`、`terminal-sanitize.mjs`、`generate-bangumi-types.mjs`、`live-models.mjs`、`pack-plugin.mjs`、`desktop-plugins.ts` | 依赖盘点/升级检查/`THIRD-PARTY-NOTICES.txt` 对齐校验、SVG→PNG/ICO 图标生成与 `--check` 门禁、基于 100% 合成临时 Profile 的文档实机截图生成（`MANGA_QUIET=1` + `MANGA_OFFLINE_LOCK=1`）、CLI/阶段诊断 JSON 的 C0/C1/BiDi 终端控制字符转义、Bangumi OpenAPI 类型再生、模型有限真实短测、插件构建与签名 |
 | `release-keys/release-signing-keys.json` | 随仓校验的正式版更新与第一方插件 Ed25519 公钥字节镜像（与编译内置公钥做位级一致性断言；绝不含私钥） |
 | `.node-version` | CI 与本地 Node 版本 |
-| `.github/workflows/ci.yml`、`release.yml` | `ci.yml` 为 PR/手动检查（job 名 `repository-quality`，先无条件校验提交 DCO `Signed-off-by` 再按 `scripts/ci-scope.mjs` 判定纯文档快路径）；`release.yml`（`Release Build Check`）为每周一 00:00 UTC 定时与无参数手动触发的正式版构建、签名、演练与 7 天制品留存检查（`decide` → `check` → `build`，空闲周跳过重型 Windows 构建并保留外链与漏洞检查，零 `contents: write`，不自动发布 GitHub Release） |
+| `.github/workflows/ci.yml`、`release.yml` | 按需手动检查和构建演练，见 [Git 与 GitHub](git-and-github.md#release-build-check) |
 | `.github/rulesets/`、`.github/*settings.json`、`.github/actions-policy.json`、`dependabot.yml` | 可审阅的远端期望配置 |
 | `.githooks/pre-push`、`.githooks/prepare-commit-msg`、`.gitattributes`、`.gitignore`、`.editorconfig` | 本地验证提醒、提交 DCO 签名与文本规范 |
 | `SECURITY.md` | 私密安全报告说明 |
@@ -79,7 +79,7 @@
 | `node scripts/stage.mjs bench` | 可用 | 10k 元数据 / 50k 块的服务与隐藏 Electron 窗口基准，另含 5000 文件后台扫描、200 封面读取与 1000 条消息停靠栏的打包窗口测量（`scripts/stage/bench-scan-pane.mjs`，需先有打包产物），再加语义检索（1 万片）、粗剪导出开销、本机回环 BT 下载 200 MB（`bench-creative.mjs`、`bench-bt.mjs`）、白板/导图交互（`bench-canvas.mjs`，隐藏窗口）、5000 条消息的对话（打包窗口的 `bench-chat` 阶段）、任务媒体（60 s 片段、4 MB 图像、迁移与 500 MB 升级复制，`bench-agent-media.mjs`）、轻量冷启动（`light-open.mjs`）以及本地极速模型松键上屏与万词音近替换基准（`bench-dictation.mjs`），保留原始样本 |
 | `node scripts/stage.mjs package` | Windows 可用 | Forge 未签名包及打包烟测（含媒体、录音与听写 `voice` / `dictation-*`、`window-walk`、创作工作区 `creative`、插件下载 `plugins`、长对话与任务媒体 `loop`、更新 `update`、轻量打开 `light`、旧版凭据 `credentials-async`、schema 迁移与数据位置 `data-locations-*` 并写 `scenarios.json`；再用 electron-builder 做出本通道的按用户安装包（不签名）。需先生成合成样本与旧版凭据 Profile（`scripts/samples/build-legacy-credentials.mjs`），拉取门禁离线极速 ASR 模型（`scripts/tools/fetch-speech-asr.mjs`），并有第一方私钥来签随包插件） |
 | `node scripts/stage.mjs installer` | Windows 可用 | 把打好的包做成测试身份安装包（`MANGA Test`），真实安装到临时目录、启动、做 `0.1.1` → `0.1.2` 覆盖升级演练与启动失败回退演练、卸载，并核对本机真实安装的快照与注册表前后完全一致（`scripts/stage/installer.mjs`） |
-| `node scripts/stage.mjs install-local` | Windows 可用 | 按当前用户安装正式版并核对启动版本，详见[开发流程](development-workflow.md#local-install-at-handoff) |
+| `python scripts/local_install.py install` | Windows 可用 | 检查基线并为当前用户更新正式版，核对启动版本，详见[开发流程](development-workflow.md#local-install-at-handoff) |
 | `node scripts/stage.mjs release` | Windows 可用 | 在门禁通过的干净 `main` 上打包正式版、签发 `.sig`、生成 `latest.yml` / `.blockmap` / `SHA256SUMS` / `RELEASE-NOTES.md` 并完成升级演练，输出到 `dist/release/v0.1.x/`；无当次发布授权时不创建标签或调用 `gh release create` |
 | `node scripts/stage.mjs report` | 可用 | 核对必需文件/用例/指纹（每份结果只比它依赖的组）/基准/包（连续通过次数）/安装；缺项或失败非零退出，不计算产品验收 |
 | `node scripts/samples/generate-media-samples.mjs` | 可用 | 生成合成漫画/视频/字幕/录音样本到 `dist/samples/media` |
@@ -107,4 +107,4 @@
 
 ## 建立工程时登记
 
-Electron、TypeScript、monorepo 为已确认方向；Windows 11 x64 为首发基线。UI、编辑、SQLite 驱动及对应工程基础已按 [ADR-0007](../decisions/0007-technology-stack.md) 选定，当前实际目录/依赖按上表，产品验收另行记录。数据位置按 A-118 分两个根（应用数据在 `%LOCALAPPDATA%\MANGA`，用户文件在系统登记的“文档”下的 `MANGA`，下载在“下载”下的 `MANGA`；源码运行使用工作区沙箱，品牌目录为 `MANGA`，内部目录、数据库和技术标识用小写），全部生成位置可配置、通道隔离，启动定位在 `packages/app-core/src/locations.ts`。组合运行时、写入宿主与媒体后端的技术定稿见`needs-user` issue与 [ADR-0007](../decisions/0007-technology-stack.md)。密钥示例用占位值，实际依赖由锁文件维护。
+Electron、TypeScript、monorepo 为已确认方向；Windows 11 x64 为首发基线。UI、编辑、SQLite 驱动及对应工程基础已按 [ADR-0007](../decisions/0007-technology-stack.md) 选定，当前实际目录/依赖按上表，产品验收另行记录。数据位置按 A-118 分两个根（应用数据在 `%LOCALAPPDATA%\MANGA`，用户文件在系统登记的“文档”下的 `MANGA`，下载在“下载”下的 `MANGA`；源码运行使用工作区沙箱，品牌目录为 `MANGA`，内部目录、数据库和技术标识用小写），全部生成位置可配置、通道隔离，启动定位在 `packages/app-core/src/locations.ts`。组合运行时、写入宿主与媒体后端的技术定稿见[工作记录](worklog.md)与 [ADR-0007](../decisions/0007-technology-stack.md)。密钥示例用占位值，实际依赖由锁文件维护。

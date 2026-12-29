@@ -1,12 +1,14 @@
 # MANGA 文档导航
 
+[本地待办、设计取舍与流程试验](dev-rules/worklog.md)随代码交接。
+
 | 项目 | 内容 |
 | --- | --- |
 | 文档版本 | 1.2（用户与开发分层导航；各设计文档独立版本） |
 | 编写日期 | 2026-09-19；2026-12-12 更新 |
 | 状态 | 导航与治理入口生效；产品与设计细化仍按各文档状态 |
 | 产品主线 | 围绕二次元内容，让阅读观看、随手记录、素材整理和辅助创作形成连续的工作流 |
-| 实现状态 | 小说（含 GBK/GB18030 自动切章）、漫画、动漫阅读播放、弹幕、笔记与离线听写（`sherpa-onnx` + GTCRN）、Bangumi 元数据、双运行时 Agent 与提议卡片、右侧下拉式情境停靠栏与独立视频片段/7 源粗剪、白板/导图/文稿与互嵌、跨作品 MRU 标签、重构后的全部 19 个设置页、DeepSeek 声明式插件与可选站点插件、内置可启停 `rqbit` BitTorrent 下载（Schema v22）与声明式 `acquisition.source`（随包可选 DMHY 插件）、轻量打开（`--manga-light`）与自动更新退路均已合入 `main`；当前按 issue 驱动的小 PR 持续演进（A-138），尚未发布对外正式版，详细状态与验证基线见[实现现状](delivery/status.md) |
+| 实现状态 | 小说（含 GBK/GB18030 自动切章）、漫画、动漫阅读播放、弹幕、笔记与离线听写（`sherpa-onnx` + GTCRN）、Bangumi 元数据、双运行时 Agent 与提议卡片、右侧下拉式情境停靠栏与独立视频片段/7 源粗剪、白板/导图/文稿与互嵌、跨作品 MRU 标签、重构后的全部 19 个设置页、DeepSeek 声明式插件与可选站点插件、内置可启停 `rqbit` BitTorrent 下载（Schema v22）与声明式 `acquisition.source`（随包可选 DMHY 插件）、轻量打开（`--manga-light`）与自动更新退路已在本地实现，按独立目标持续演进，尚未发布对外正式版，详细状态与验证基线见[实现现状](delivery/status.md) |
 
 ## 1. 用户与运维文档
 
@@ -23,7 +25,7 @@
 
 ## 2. 架构、规范与开发正本
 
-开始开发或协作提交 PR 前，先读根 [AGENTS.md](../AGENTS.md) 和 [实现现状](delivery/status.md)，再按变更范围进入对应正本。
+开始开发或协作前，先读根 [AGENTS.md](../AGENTS.md) 和 [实现现状](delivery/status.md)，再按变更范围进入对应正本。
 
 ### 2.1 治理、规则与决策
 
@@ -33,14 +35,14 @@
 | [文档治理](governance/documentation-policy.md) | 权威范围、状态、责任、更新与归档；`scripts/check-docs.mjs` 自动校验目录白名单、命名规范、链接/锚点、需求追踪与代码-文档新鲜度 |
 | [产品规则](product-rules/README.md) | 已确认方向与长期承诺 |
 | [开发规则](dev-rules/README.md) / [仓库地图](dev-rules/repo-map.md) | 工作流、模块/契约、数据、Agent、真实目录树与命令 |
-| [开发流程](dev-rules/development-workflow.md#change-loop) / [什么时候找用户](dev-rules/development-workflow.md#user-actions) | 一个 issue 一个小 PR，CI 与独立审查后合并；需要用户的事建 `needs-user` issue |
+| [开发流程](dev-rules/development-workflow.md#change-loop) / [什么时候找用户](dev-rules/development-workflow.md#user-actions) | 本地开发、验证、审查和交付，待实测与待决定事项记入工作记录 |
 | [设计规则](design-rules/README.md) | UI 治理、可访问性与视觉证据 |
-| Issues | 需求、缺陷与后续项的唯一队列；用户需要做的事带 `needs-user` 标签 |
+| [工作记录](dev-rules/worklog.md) | 需求、缺陷与后续项的唯一队列，区分待决定与待实测 |
 | [决定索引](decisions/README.md) / [基础技术栈 (ADR-0007)](decisions/0007-technology-stack.md) | 已确认决定、开源选型与边界（精确补丁版本号以各包 `package.json` 为准） |
 | [模板](templates/README.md) | 提案、模块规格、决定与验证报告 |
 | [最近一次门禁证据](evidence/gate/) | 最近一次整套门禁（test、package、bench、report）的脱敏结果，下一次整套门禁覆盖；稳定策划截图见 `docs/assets/` |
 | [模块规格](modules/library.md) | 各内置模块的数据所有权、命令、上下文、停用与恢复：[library](modules/library.md) · [notes](modules/notes.md) · [settings](modules/settings.md) · [inventory](modules/inventory.md) · [agent](modules/agent.md) · [comic](modules/comic.md) · [video](modules/video.md) · [metadata](modules/metadata.md) · [voice](modules/voice.md) · [projects](modules/projects.md) · [whiteboard](modules/whiteboard.md) · [mindmap](modules/mindmap.md) · [embeds](modules/embeds.md) · [copywriting](modules/copywriting.md) · [research](modules/research.md) · [semantic](modules/semantic.md) · [danmaku](modules/danmaku.md) · [roughcut](modules/roughcut.md) · [plugins](modules/plugins.md) · [acquisition](modules/acquisition.md) |
-| [Git 与 GitHub](dev-rules/git-and-github.md) | 本地验证、远端协作、CI DCO 校验与只读每周发布检查（`docs/README.md` 为唯一文档导航正本） |
+| [Git 与 GitHub](dev-rules/git-and-github.md) | 本地分支与 DCO、展示同步与手动构建演练（`docs/README.md` 为唯一文档导航正本） |
 
 ### 2.2 产品与系统设计正本
 
@@ -62,7 +64,7 @@
 ## 3. 已确认要求、假设与范围表达
 
 - 长期方向的唯一摘要见 [核心产品原则](product-rules/core-product-principles.md)。本地单用户、基础功能无需登录、Windows 11 x64 首发，其他桌面系统后续独立验收；正式产品尚未验收，已实现的能力见[实现现状](delivery/status.md)。
-- [已确认决定](decisions/confirmed-decisions.md)保留近期活跃决定（`A-121`–`A-161`）与职责正本（早期 `A-01`–`A-120` 归档于[历史决定归档](decisions/archive-decisions.md)）；尚需用户决定、人工检查、配置与外部授权的是带 `needs-user` 标签的 issue，Agent 侧的非阻塞后续项也是 issue（A-138）。软件先贯通[全部基本功能 MVP](delivery/roadmap-and-acceptance.md#mvp-loop)，再据反馈迭代。
+- [已确认决定](decisions/confirmed-decisions.md)保留近期活跃决定（`A-121`–`A-161`）与职责正本（早期 `A-01`–`A-120` 归档于[历史决定归档](decisions/archive-decisions.md)）；尚需用户决定、人工检查、配置、外部授权与 Agent 后续工作见[工作记录](dev-rules/worklog.md)。软件先贯通[全部基本功能 MVP](delivery/roadmap-and-acceptance.md#mvp-loop)，再据反馈迭代。
 - **必须 / 应当 / 可以**：分别表示发布硬约束、默认设计与可选能力；文档仅使用 **已实现 / 本阶段 / 待实现**（[文档治理 8.3](governance/documentation-policy.md#destaging)），性能与质量数字为目标而非已测指标。
 
 ## 4. 文档维护规则

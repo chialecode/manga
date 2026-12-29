@@ -1,11 +1,6 @@
 name: CI
 
-# Keep this job name in sync with the main ruleset. No path filters:
-# every PR must produce the required check, including documentation-only PRs.
 on:
-  pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened]
   workflow_dispatch:
 
 permissions:

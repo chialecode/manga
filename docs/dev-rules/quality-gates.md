@@ -13,7 +13,7 @@ node scripts/verify.mjs
 
 `verify.mjs` 是本地与 CI 共用的统一入口，并行执行独立的静态检查与批量脚本自测：`scripts/` 下全部 MJS 语法；GitHub 配置 JSON；Gen-2 文档结构与新鲜度门禁（`check-docs.mjs`）；随包工具与门禁模型锁文件引用形态（`check-tool-links.mjs --pins`：离线核对 FFmpeg 锁定月末保留标签而非会被清理的每日标签，Silero VAD、字幕字体与 GTCRN 许可锁定 40 位完整提交 SHA，GTCRN 模型与门禁离线 ASR 模型锁定明确 GitHub Release 标签、同名资产、64 位十六进制 SHA-256 与字节数，含反例自测）；GitHub Actions 工作流静态安全检查（`check-workflows.mjs`）；公开内容检查（通过单次 `git cat-file --batch` 批量读暂存区）及其反例；文档检查、CI 范围判定、pre-push、终端控制字符转义、第三方许可声明对齐、Job Object 退让/NSIS `ClearErrors`、应用图标一致与阶段报告门禁的反例自测；`THIRD-PARTY-NOTICES.txt` 依赖覆盖率与许可证校验（`deps.mjs --check-notices`）；SVG→PNG/ICO 应用图标一致性检查（`generate-icons.mjs --check`）；包依赖方向、主进程与轻量入口闭包边界（`check-deps.mjs`，含 `checkLightClosure`、`sherpa-onnx-node` / `asr-host.ts` 仅限推理子进程加载、安装包配置禁止 `fileAssociations` 及内置反例）；根与 `apps/desktop` 两个 `tsc --noEmit`；未使用代码与依赖（`knip`）；`gate.json` 必需用例与 `optionalSampleTests` 正则匹配检查（`check-gate-cases.mjs` 及其反例自测 `check-gate-cases.test.mjs`，收集 Vitest 测试全名含被跳过用例以及阶段自测文件，在 `--skip-tests` 与 CI 下照常运行，仅本地 `pre-push` 在未改测试/`gate.json` 时传 `--skip-gate-cases`）；烟测无未注释 `sleep(` 检查（`findUncommentedSmokeSleeps()`）；全部 Vitest（`--docs-only` 仅用于纯文档 PR 的 CI 轻量路径，跳过 `node_modules`/类型/Vitest）；`git diff --check` 与 `git diff --cached --check`。它不安装依赖；缺少 `node_modules` 或 vitest 时非零退出（`--docs-only` 除外），不使用 `--if-present`。10 MiB TXT 与 30 MiB EPUB 等大文件用例只在 `MANGA_LARGE_FILES=1` 时运行，阶段入口会设置它。需要合成样本、固定 FFmpeg 或语音模型的用例在这些前置缺失时失败；只有声明了 `MANGA_MEDIA_PREREQUISITES=absent` 的环境（CI）才把它们记为跳过，阶段入口会清除这个变量。
 
-开发启动用 `pnpm dev`，自动检查 Electron SQLite ABI 并隔离开发 Profile；目录约定见 [仓库地图](repo-map.md#生成物约定)。人工检查的启动、样本、操作和预期写在`needs-user` issue，写到用户能直接照做，不只引用本页。
+开发启动用 `pnpm dev`，自动检查 Electron SQLite ABI 并隔离开发 Profile；目录约定见 [仓库地图](repo-map.md#生成物约定)。人工检查的启动、样本、操作和预期写在[工作记录](worklog.md)，写到用户能直接照做，不只引用本页。
 
 ### 1.1 公开内容检查
 
@@ -40,7 +40,7 @@ node scripts/verify.mjs
 
 ## 2. 阶段证据入口
 
-阶段门禁的配置是 `scripts/stage/gate.json`（指纹覆盖范围、必需用例、基准目标与规模、包烟测阶段与窗口场景），阶段标签固定为 `issue-driven`（A-138），所以命令不带阶段名；改动涉及门禁范围（用例、基准、烟测阶段）时在同一个 PR 里更新这份配置，统一入口为：
+阶段门禁的配置是 `scripts/stage/gate.json`（指纹覆盖范围、必需用例、基准目标与规模、包烟测阶段与窗口场景），阶段标签固定为 `issue-driven`（A-138），所以命令不带阶段名；改动涉及门禁范围（用例、基准、烟测阶段）时在同一次变更里更新这份配置，统一入口为：
 
 ```powershell
 node scripts/quick-gate.mjs [--base ref] [--phases a,b] # 日常的快速门禁（约 5 分钟内，见下方“门禁分级”）：verify、与分支/工作区改动相关的测试、点名的打包烟测阶段；不写证据
@@ -53,7 +53,7 @@ node scripts/stage.mjs test        # 全部 Vitest + 脚本自测，按必需用
 node scripts/stage.mjs bench       # 10,000 元数据 / 50,000 检索块的服务与隐藏 Electron 窗口基准，另含 5000 文件后台扫描、封面读取与 1000 条消息停靠栏、3000 条弹幕的播放、后台保留一个播放器的内存增量、调用追踪的开销与笔记写成 Markdown 文件的耗时，以及更新与发布的记录项
 node scripts/stage.mjs package     # Windows 未签名包及其烟测阶段，写 package.json 与 scenarios.json，做出本通道的按用户安装包；不更新本机正式版
 node scripts/stage.mjs installer   # 以 MANGA Test 在临时目录演练首次安装、升级、回退与卸载，核对真实安装快照
-node scripts/stage.mjs install-local # 验证后单独安装当前用户的 MANGA 正式版，记录版本、提交及后台启动结果（开发流程 2.2）
+python scripts/local_install.py install # 从 local 检查并更新当前用户的 MANGA 正式版，记录版本、提交及后台启动结果（开发流程 2.2）
 node scripts/stage.mjs release     # 在门禁通过的干净 main 上生成正式版安装包、块图、latest.yml、.sig、SHA256SUMS、发布说明并完成升级演练，写 release.json（无当次授权时不发布）
 node scripts/stage.mjs report      # 核对上述结果并写 report.json
 ```
@@ -64,7 +64,7 @@ node scripts/stage.mjs report      # 核对上述结果并写 report.json
   - **发布门禁**用于发布前和安装、更新、签名及发布链路变更。`node scripts/stage.mjs gate --full` 在标准检查基础上追加安装演练和性能基准，生成 `report.json`。独立运行 `report` 和发布检查均要求完整证据。每周的正式版构建检查按 `release.yml`（`Release Build Check`）执行：工具链接与依赖漏洞每周无条件核对，`main` 有新提交或手动触发时跑完整 Windows 检查、构建与演练。
   - **快速门禁 `node scripts/quick-gate.mjs`**：用于日常的 PR、审查修复与按用户反馈的修复。目标 5 分钟内，依次跑：
     - `verify --skip-tests`；
-    - 与分支提交及工作区改动相关的 Vitest。用 `--base ref` 指定比较基线，默认用 `origin/main`，缺失时用 `HEAD~1`。`--all-tests` 跑全部，`pnpm test:fast` 跑本机全套快速回归（排除 `voice-long`）；
+    - 与分支提交及工作区改动相关的 Vitest。用 `--base ref` 指定比较基线，默认与 `local~1` 的共同祖先比较，覆盖本机主线最近一次提交和当前任务的改动。缺少本机主线时依次尝试 `origin/main`、`HEAD~1`。跨多次提交的主线任务用 `--base` 指定开工前的提交。`--all-tests` 跑全部，`pnpm test:fast` 跑本机全套快速回归（排除 `voice-long`）；
     - `--phases` 点名的打包烟测阶段（同 `MANGA_PACKAGE_PHASES`，只点改动涉及的，默认不跑）。
   - 快速门禁超过 300 秒时会提示，下次少点几个阶段；它不写证据，不能代替整套门禁。
   - 交付报告写清楚：整套门禁证据对应哪一份源码，之后的修改用快速门禁验证了什么。
@@ -74,7 +74,7 @@ node scripts/stage.mjs report      # 核对上述结果并写 report.json
 - **连续通过与安装。** `package.json` 记下在同一组输入上连续通过的次数（`passStreak`）：完整运行开始时先删掉旧结果，失败就不留结果、下次从 1 数起；分阶段运行不写结果、也不影响计数。连续的几次运行要证明的是窗口观察稳定，不是重新打包：打包后在打包目录写 `build-stamp.json`（`packaged` 各组的指纹、构建环境的摘要与打包目录全部文件的摘要），下一次运行时这三项都没变就直接用这份包，同一份包打出的安装包也在字节与配置核对一致后沿用；用一次性插件签名密钥打的包不沿用。`package.json` 的 `build` 写明本次是否沿用。`installer` 一开始就同时打出它要用的 2 个测试身份安装包（`0.1.1` 和 `0.1.2`，各用自己的工作目录），不再一个一个打；它只接受用当前输入打出的包，结果 `installer.json` 也由报告核对。
 - **Electron 的校验和。** 打包时用已安装的 `electron` 包自带的 `checksums.json` 校验 Electron 压缩包，不再每次从 GitHub 取 `SHASUMS256.txt`，GitHub 出错不会让缓存里已有压缩包的打包失败。
 - 报告门禁核对上述指纹；结果缺失、指纹不一致、必需用例缺项/重复/重分类/未通过、基准指标缺失或超目标、规模不足、打包烟测阶段缺失，一律非零退出。已声明的 blocked / not-run 项必须带负责人和复测入口（`limits.json`）。报告固定 `productAcceptance: "not-run"`，不计算阶段验收。
-- 必需用例由测试的完整名称（含 `describe`）用正则匹配到用例编号。**改名或删除测试（包括随功能一起删掉）时，在同一个 PR 里分别按 `describe` 名与 `it` 名在 `scripts/stage/gate.json` 里搜**（正则常只写 `describe` 前缀，括号与点带转义）：改名就改正则，删除就去掉或改指接替它的用例；`verify.mjs`（含快速门禁的 `verify --skip-tests` 与 CI 的 `repository-quality`）已通过 `scripts/check-gate-cases.mjs` 收集全部测试全名（含被跳过的测试及阶段自测文件），强制每条必需用例正则与 `optionalSampleTests` 的每个键都能匹配到至少一个测试，失配或正则非法时直接失败并指出用例编号与正则（由 LESSONS 提升：旧记录 28、旧记录 160、旧记录 173 三次；旧记录 183 纳入自动检查）。`scripts/stage-report.test.mjs` 用夹具验证缺项、旧指纹、失败基准、被重命名的用例和越权的验收声明都会被拒绝；`scripts/check-gate-cases.test.mjs` 用夹具验证未匹配正则、未知/未匹配 `optionalSampleTests` 键、非法正则与测试改名都会被拒绝。
+- 必需用例由测试的完整名称（含 `describe`）用正则匹配到用例编号。**改名或删除测试（包括随功能一起删掉）时，在同一次变更里分别按 `describe` 名与 `it` 名在 `scripts/stage/gate.json` 里搜**（正则常只写 `describe` 前缀，括号与点带转义）：改名就改正则，删除就去掉或改指接替它的用例；`verify.mjs`（含快速门禁的 `verify --skip-tests` 与 CI 的 `repository-quality`）已通过 `scripts/check-gate-cases.mjs` 收集全部测试全名（含被跳过的测试及阶段自测文件），强制每条必需用例正则与 `optionalSampleTests` 的每个键都能匹配到至少一个测试，失配或正则非法时直接失败并指出用例编号与正则（由 LESSONS 提升：旧记录 28、旧记录 160、旧记录 173 三次；旧记录 183 纳入自动检查）。`scripts/stage-report.test.mjs` 用夹具验证缺项、旧指纹、失败基准、被重命名的用例和越权的验收声明都会被拒绝；`scripts/check-gate-cases.test.mjs` 用夹具验证未匹配正则、未知/未匹配 `optionalSampleTests` 键、非法正则与测试改名都会被拒绝。
 - 打包烟测用真实 Windows 包在合成样本和隔离 Profile 上驱动：初次启动/重启、Agent 发送与重启恢复（含运行中与停止态、重启后会话恢复）、阅读→记录→来源→重启恢复、四类格式页（含 LOOP-06：选中时页面只绘制一次且节点仍在文档中）、媒体（漫画与视频样本矩阵）、录音（Chromium 假采集设备播放合成语音）、`trace`（调用追踪时间线与复制：受控的假模型走一个带工具调用的任务，对话框、复制出的 JSON 与日志里搜不到密钥、认证头、令牌与本机路径）、`window-walk`（独立的全新 Profile，走过壳与导航、作品主页、停靠栏聊天窗口、调试面板、设置各页、扫描、手动匹配、快捷任务与三种窗口尺寸（含悬浮胶囊不压住播放器与漫画页的任何控件），再走工作区的窗口观察（`workspace-walk.ts`）：`workspace-frame`、`workspace-menu`、`tabs-open-restore`、`split-presets`、`split-move-video`、`split-focus-keys`、`context-switch`、`same-file-contexts`、`dock-follows-focus`，再走图标栏、侧栏、搜索框与设置视图的窗口观察（`rail-walk.ts`，A-99—A-102）：`rail-views`（主页与每个视图的侧栏内容，管理入口，点一项先切上下文再打开）、`rail-hide-more`（右键隐藏、“…”、图钉放回、矮窗、重启后保留）、`rail-hover-card`（真实鼠标与键盘走过侧栏收起时的悬浮卡片）、`search-popup`（范围、即时名字结果、正文结果、打开到正确的上下文、Esc 还焦点）、`settings-view`（进入与离开设置时工作区保持挂载，播放中的视频 `currentTime` 连续且没有 `emptied`）、`legacy-tabs-dropped`（保存了搜索、设置、插件、键盘快捷键标签的旧布局载入后去掉这些标签），每个场景写入 `scenarios.json`，`productAcceptance` 恒为 not-run）、`workspace-restart`（`workspace-restart.ts`：重启 `window-walk` 用过的那份 Profile，核对两个上下文的标签、布局与获得焦点的标签原样恢复；写完报告后换一种布局，60 ms 后用窗口自己的关闭真的关窗）、`workspace-closed`（再启动同一份 Profile，核对关窗前选的布局在库里与窗口里，页面在关窗之前回执，`close-saves-layout`）、`workspace-migrated`（用测试夹具 `tests/helpers/legacy-v11.ts` 在启动前做出的合成 v11 资料第一次启动，核对对话、已打开的资源与进度的去向，`migrated-profile`）；包内缺少随包工具时必须在启动时报错并点名。烟测装置在 `apps/desktop/src/main/smoke/`，只在 `--manga-smoke` 时动态加载，正常启动不加载（`tests/package/smoke-isolation.test.ts`）。
 - 合成样本由 `node scripts/samples/generate-media-samples.mjs` 生成到 `dist/samples/media`（含清单与哈希），离线语音评测集由 `node scripts/voice-eval/generate-corpus.mjs` 生成到 `dist/samples/voice-eval`，均不提交；随包工具与门禁离线模型由 `scripts/tools/fetch-ffmpeg.mjs`、`fetch-silero-vad.mjs`、`fetch-subtitle-font.mjs`（ASS 字幕默认回退字体 Noto Sans SC 及其许可，OFL-1.1）、`fetch-gtcrn.mjs`（随包 16 kHz GTCRN 降噪模型 `gtcrn_simple.onnx` 及其 MIT 许可）与 `fetch-speech-asr.mjs`（仅缓存到 `dist/tools/asr/sense-voice-funasr-nano-int8/` 供本地测试、打包烟测与基准使用，绝不打进安装包）按锁定版本与哈希下载到 `dist/tools`。
 - 扫描与停靠栏基准（`scripts/stage/bench-scan-pane.mjs`）：合成 5000 个文件（20 个系列 × 100 + 3000 个零散文件）的后台扫描（轮次由 `gate.json` `bench.scan.runs` 指定，现为 1 次），门禁要求主进程事件循环延迟 p99 ≤ 100 ms（≥ 400 个 5 ms 采样）、扫描期间常用操作反馈 p95 ≤ 100 ms（≥ 100 个答复样本），并记录扫描吞吐、200 个封面的图片表读取与句柄冷/热读、1000 条消息的停靠栏滚动与输入（在打包窗口的 `bench-pane` 阶段测量，页面实际载入 ≥ 1000 条）；原始样本与摘要一致性同样核对。
@@ -142,8 +142,8 @@ node scripts/stage.mjs report      # 核对上述结果并写 report.json
 
 ## 5. CI 接线与扩展
 
-`.github/workflows/ci.yml` 在面向 main 的 PR 更新及手动触发时运行统一入口，必需状态名称为 `repository-quality`。不设置路径过滤、main push 重复检查或定时全量扫描；触发、权限、Ruleset 与失败处理见 [Git 与 GitHub](git-and-github.md)，实际远端结果以对应 PR 为准。
+[CI](../../.github/workflows/ci.yml) 手动触发 `repository-quality`，权限与发布边界见 [Git 与 GitHub](git-and-github.md)。
 
-当前 CI 在 `repository-quality` 内对纯文档 PR 走 `verify.mjs --docs-only` 快速路径（不装 `node_modules`）；对其余 PR 与手动触发使用 `actions/cache` 复用 pnpm store、`ELECTRON_SKIP_BINARY_DOWNLOAD=1` 安装锁定依赖并运行完整 `verify.mjs`。Windows 包、完整阶段测试与性能走阶段入口，不纳入无 Windows 桌面的 CI；CI 以 `MANGA_MEDIA_PREREQUISITES=absent` 运行，需要合成样本、固定 FFmpeg 或语音模型的用例（约 140 个）在 CI 记为跳过，由本地 `verify.mjs` 与 `stage test` 覆盖（`tests/helpers/prerequisites.ts`）；真实服务与设备项不进 CI。人工评审仍负责语义和证据质量。不把 CI 成功当作阶段退出或产品发布验证。新增 Actions 需同时更新远端 allowlist，新增必需 job 需先验证真实产出再切换 Ruleset。
+手动验证使用 `actions/cache` 复用 pnpm store、`ELECTRON_SKIP_BINARY_DOWNLOAD=1` 安装锁定依赖并运行完整 `verify.mjs`。Windows 包、完整阶段测试与性能走阶段入口，不纳入无 Windows 桌面的 CI；CI 以 `MANGA_MEDIA_PREREQUISITES=absent` 运行，需要合成样本、固定 FFmpeg 或语音模型的用例（约 140 个）在 CI 记为跳过，由本地 `verify.mjs` 与 `stage test` 覆盖（`tests/helpers/prerequisites.ts`）；真实服务与设备项不进 CI。人工评审仍负责语义和证据质量。不把 CI 成功当作阶段退出或产品发布验证。新增 Actions 需同时更新远端 allowlist，新增必需 job 需先验证真实产出再切换 Ruleset。
 
 门禁反例：`scripts/check-deps.mjs` 内置错误导入自测（含越出包目录的相对导入必须报错、包内相对导入必须通过）；`scripts/stage-report.test.mjs` 检查报告对缺项、陈旧指纹、失败包和性能的拒绝；`scripts/check-docs.test.mjs` 检查过期文档与登记缺口会被拒绝；`scripts/check-gate-cases.test.mjs` 检查未匹配正则、未知/未匹配 `optionalSampleTests` 键、非法正则与测试改名会被拒绝。失败必须非零。

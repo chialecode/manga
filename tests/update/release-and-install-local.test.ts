@@ -481,7 +481,7 @@ describe("One-command release `stage release` & upgrade rehearsal (AT-161)", () 
   });
 });
 
-describe("GitHub Actions weekly release workflow, `decideWeeklyRelease`, and `--ci` missing-key guard (AT-163)", () => {
+describe("Manual release workflow, release planning and missing-key guard (AT-163)", () => {
   it("statically validates `.github/workflows/release.yml` and rejects security boundary violations (AT-163)", () => {
     const valid = validateWorkflows();
     expect(valid.ok).toBe(true);
@@ -567,13 +567,13 @@ describe("GitHub Actions weekly release workflow, `decideWeeklyRelease`, and `--
     );
     expect(validateWorkflows({ releaseYamlText: withoutHeavyGate }).ok).toBe(false);
 
-    // 9b. Adding on.pull_request.paths, dropping ELECTRON_SKIP_BINARY_DOWNLOAD, or dropping DCO check in ci.yml must fail
+    // 9b. Reject automatic CI triggers, missing Electron download guard or missing DCO.
     const ciYaml = fs.readFileSync(path.resolve(".github/workflows/ci.yml"), "utf8");
-    const ciWithPaths = ciYaml.replace(
-      "    branches: [main]\n",
-      "    branches: [main]\n    paths:\n      - 'packages/**'\n",
-    );
-    expect(validateWorkflows({ ciYamlText: ciWithPaths }).ok).toBe(false);
+    for (const trigger of ["push", "pull_request", "schedule"]) {
+      const automatic = "on:\n  " + trigger + ":\n";
+      expect(validateWorkflows({ ciYamlText: ciYaml.replace("on:\n", automatic) }).ok).toBe(false);
+      expect(validateWorkflows({ releaseYamlText: releaseYaml.replace("on:\n", automatic) }).ok).toBe(false);
+    }
     const ciWithoutElectronSkip = ciYaml.replace('          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"\n', "");
     expect(ciWithoutElectronSkip).not.toBe(ciYaml);
     expect(validateWorkflows({ ciYamlText: ciWithoutElectronSkip }).ok).toBe(false);

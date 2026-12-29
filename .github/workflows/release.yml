@@ -1,15 +1,7 @@
 name: Release Build Check
 
-# Weekly official-channel release build, signing, and upgrade-rehearsal check (A-126, A-142, AT-163).
-# Runs every Monday at 00:00 UTC (08:00 CST) or on manual workflow_dispatch (main branch only).
-# On idle weeks where main HEAD has not changed since the last successful scheduled/manual run,
-# Linux `decide` still runs tool-link HEAD checks and dependency vulnerability audit unconditionally,
-# while skipping the heavy Windows `check` and `build` jobs (`workflow_dispatch` always runs full).
-# Uploads signed artifacts for 7-day inspection; never creates tags or publishes GitHub Releases.
-# Never runs on push, pull_request, or any fork event.
+# Manual verification on main. Signing, artifact retention and read-only permissions are enforced below.
 on:
-  schedule:
-    - cron: "0 0 * * 1"
   workflow_dispatch:
 
 permissions: {}

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 // The everyday tier of the gate (person's decision of 2026-11-14): after a change inside a stage, after A's fixes and after an
 // in-stage addition, run this instead of `stage gate`. It aims at five minutes:
 //   1. `verify --skip-tests` (types, knip, docs, publication, dependency boundaries);
-//   2. the Vitest files related to the files changed since origin/main (or HEAD~1) plus working-tree edits (`--all-tests`: every test);
+//   2. the Vitest files related to the files changed against the local integration line plus working-tree edits (`--all-tests`: every test);
 //   3. only the packaged window-observation phases the change touches (`--phases`, as MANGA_PACKAGE_PHASES; none by default).
 // It writes no evidence and does not stand in for the full gate, which runs once when B hands over a whole stage
 // (docs/dev-rules/quality-gates.md#gate-tiers).
@@ -42,7 +42,9 @@ function run(name, command, commandArgs, env = {}) {
 /** Files changed from the comparison base plus working-tree and untracked edits, as repository-relative paths. */
 function changedFiles() {
   const git = (gitArgs) => spawnSync("git", gitArgs, { cwd: root, encoding: "utf8" });
-  const base = git(["merge-base", "HEAD", baseRef ?? "origin/main"]);
+  // Include the tip on local and every commit of a branch forked from it, even with no remote.
+  const local = git(["merge-base", "HEAD", "refs/heads/local~1"]);
+  const base = !baseRef && local.status === 0 ? local : git(["merge-base", "HEAD", baseRef ?? "origin/main"]);
   if (baseRef && base.status !== 0) throw new Error(`could not find a merge base for ${baseRef}`);
   const ref = base.status === 0 && base.stdout.trim() ? base.stdout.trim() : "HEAD~1";
   const committed = git(["diff", "--name-only", `${ref}...HEAD`]);

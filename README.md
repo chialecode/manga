@@ -10,9 +10,9 @@
 不用在阅读器、笔记软件、白板和聊天窗口之间来回切屏，所有灵感与素材自然串成一条创作线。<br>
 本地优先、无需登录，你的原文件和笔记始终留在自己硬盘里。
 
-[![License](https://img.shields.io/badge/license-MIT-111111)](LICENSE) [![CI](https://img.shields.io/github/actions/workflow/status/manga/ci.yml?branch=main&label=CI&color=111111)](本地工程记录) ![Windows 11](https://img.shields.io/badge/Windows_11-0078D4?logo=windows&logoColor=white)
+[![License](https://img.shields.io/badge/license-MIT-111111)](LICENSE) ![Windows 11](https://img.shields.io/badge/Windows_11-0078D4?logo=windows&logoColor=white)
 
-**[快速开始](#快速开始)** &nbsp;·&nbsp; **[使用指南](docs/guides/quick-start.md)** &nbsp;·&nbsp; **[参考文档](docs/reference/cli-and-env.md)** &nbsp;·&nbsp; **[更新日志](CHANGELOG.md)** &nbsp;·&nbsp; **讨论区** &nbsp;·&nbsp; **简体中文** · [English](README.en.md)
+**[快速开始](#快速开始)** &nbsp;·&nbsp; **[使用指南](docs/guides/quick-start.md)** &nbsp;·&nbsp; **[参考文档](docs/reference/cli-and-env.md)** &nbsp;·&nbsp; **[更新日志](CHANGELOG.md)** &nbsp;·&nbsp; **简体中文** · [English](README.en.md)
 
 <br>
 
@@ -40,11 +40,10 @@
 
 ## 快速开始
 
-**1 · 克隆并启动。**
+**1 · 从源码启动。**
 
 ```bash
-git clone 本地工程记录
-cd manga
+# 在本地仓库根目录执行
 pnpm install
 pnpm dev
 ```
@@ -133,6 +132,6 @@ MANGA 默认完全本地运行，不要求注册账号，不收集使用遥测�
 
 ## 社区与许可证
 
-有使用疑问、功能想法或发现了问题，欢迎前往 **Discussions** 交流，或在 **Issues** 提交反馈；参与开发请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
+本地开发与审查流程见[贡献指南](CONTRIBUTING.md)。敏感问题请按[安全说明](SECURITY.md)私下报告。
 
 基于 [MIT](LICENSE) 许可开源；第三方组件与许可声明见 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)。

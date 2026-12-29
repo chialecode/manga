@@ -1,6 +1,6 @@
 # 教训
 
-开发中踩过、值得后来者避开的坑。每条：**规则** → 原因 → 证据（PR 号或日期）→ 出现次数。出现 3 次的提升进[开发规则](docs/dev-rules/development-workflow.md#lessons)或 [AGENTS](AGENTS.md)，并从这里删除。对其他项目也适用的教训，去那些仓库开 issue 分享。
+记录确实发生过的失败、原因、证据和可复用的防线。能用回归用例捕获就优先加用例，已有检查覆盖的条目及时合并或移除。主观偏好、待办与流程试验写入[工作记录](docs/dev-rules/worklog.md)。
 
 ## 本机环境
 
@@ -21,9 +21,9 @@
 - **测试里不要写死会过期的日期。** 固定的过期时间、证书有效期或“未来”日期到期后测试会突然失败；用相对当前时间计算。同一测试里一条记录按时钟写入、另一条写死“更晚”的日期来比新旧，也会在那一天之后翻转；“更晚”从前一条记录的时间往后推。证据：2026-11-24 另一个项目的 CI；`virtual-entry-resolver` 的多版本用例在 2026-12-01 起在 `main` 上失败。出现 2 次。
 - **测试临时目录要随夹具清理。** 一次完整的测试曾在系统临时目录留下多个 `manga-*` 目录；夹具统一带清理，阶段入口在 Vitest 前后数目录，多出来算失败。证据：原 LOOP-25、LOOP-28。出现 2 次。
 - **失败时故意保留的诊断目录不能再算成遗留目录。** 否则真正的失败原因被“临时目录没清理”盖住；失败输出先列失败的测试和没被接受的用例。证据：旧记录 94。出现 1 次。
-- **叠在别的 PR 上的 PR 拿不到 `repository-quality`。** CI 只对目标为 `main` 的 PR 运行，叠放的 PR 只有 DCO；验证证据写明这一点，等下层合并、改指 `main` 后再看 CI，不要把“没有失败的检查”当成通过。证据：旧记录 173、旧记录 174，2026-12-01。出现 1 次。
-- **把界面挪了地方，或改了命令输入、列表行的字段、迁移结果，要在同一个 PR 里跑读它的打包烟测阶段。** 打包烟测在主页面里按 `data-testid` 找东西、按整段 JSON 搜编号、调命令不看返回状态，只在整套门禁里运行；旧记录 178 把截图后的提示换成独立的截图窗口，旧记录 175 给主页笔记行加了指向资源的 `place`，`session.open` 的 `contextId` 改为必填，三处都让 `window-walk` 失败；旧记录 168 的 v18 迁移清掉没有一轮对话的绑定会话，改了单元测试与 `loop` 的长对话夹具，却没改同一份旧库的打包烟测 `workspace-migrated` 和基准里仍拿 1000 条笔记当消息的右栏测量；旧记录 149 的右侧把手收起时停在主区右边之外等着滑入，`creative` 的窗口尺寸检查把它当成超出主区的内容。整套门禁每次停在第一个失败的阶段，这些直到发布前才逐个发现，而且失败说的是“白板上没有卡片”“侧栏没有这个视频”这类下游现象。改动前用 `grep` 在 `apps/desktop/src/main/smoke/` 里搜受影响的 testid、命令名、字段与测试夹具里的编号，PR 里跑 `node scripts/quick-gate.mjs --phases <阶段>`；烟测调命令用 `callOk`，让输入校验错误直接说出来。证据：2026-12-01 整套门禁，修正见本条所在 PR。出现 1 次。
-- **合成样本生成器的源码（连注释）就是样本的指纹，改它们之前想清楚。** `scripts/samples/media-manifest.mjs` 的 `generatorFiles`（`generate-media-samples.mjs`、`media-draw.mjs`、`media-writers.mjs`、`pdf-embedded-font.ts`）整份参与哈希，只改一行注释也会让每台机器上已生成的样本失效，几十个用到样本的测试文件报“samples were produced by a different version of the generator”，看起来像大面积回归。只为整理注释时跳过这几个文件；确实要改就在同一个 PR 里说明，并在本机重跑 `node scripts/samples/generate-media-samples.mjs` 再跑门禁。证据：旧记录 260 的快速门禁，2026-12-12。出现 1 次。
+- **验收以跑过的命令和结果为准。** 旧流程中叠放的改动曾因基准分支不匹配而漏跑 CI（旧记录 173、旧记录 174）。本机按改动范围运行检查并交代未验证项。
+- **把界面挪了地方，或改了命令输入、列表行的字段、迁移结果，要在同一轮改动中跑读它的打包烟测阶段。** 打包烟测在主页面里按 `data-testid` 找东西、按整段 JSON 搜编号、调命令不看返回状态，只在整套门禁里运行；旧记录 178 把截图后的提示换成独立的截图窗口，旧记录 175 给主页笔记行加了指向资源的 `place`，`session.open` 的 `contextId` 改为必填，三处都让 `window-walk` 失败；旧记录 168 的 v18 迁移清掉没有一轮对话的绑定会话，改了单元测试与 `loop` 的长对话夹具，却没改同一份旧库的打包烟测 `workspace-migrated` 和基准里仍拿 1000 条笔记当消息的右栏测量；旧记录 149 的右侧把手收起时停在主区右边之外等着滑入，`creative` 的窗口尺寸检查把它当成超出主区的内容。整套门禁每次停在第一个失败的阶段，这些直到发布前才逐个发现，而且失败说的是“白板上没有卡片”“侧栏没有这个视频”这类下游现象。改动前用 `grep` 在 `apps/desktop/src/main/smoke/` 里搜受影响的 testid、命令名、字段与测试夹具里的编号，PR 里跑 `node scripts/quick-gate.mjs --phases <阶段>`；烟测调命令用 `callOk`，让输入校验错误直接说出来。证据：2026-12-01 整套门禁，修正见本条所在 PR。出现 1 次。
+- **合成样本生成器的源码（连注释）就是样本的指纹，改它们之前想清楚。** `scripts/samples/media-manifest.mjs` 的 `generatorFiles`（`generate-media-samples.mjs`、`media-draw.mjs`、`media-writers.mjs`、`pdf-embedded-font.ts`）整份参与哈希，只改一行注释也会让每台机器上已生成的样本失效，几十个用到样本的测试文件报“samples were produced by a different version of the generator”，看起来像大面积回归。只为整理注释时跳过这几个文件；确实要改就在同一轮改动中说明，并在本机重跑 `node scripts/samples/generate-media-samples.mjs` 再跑门禁。证据：旧记录 260 的快速门禁，2026-12-12。出现 1 次。
 - **拿来对比“没有再变”的基准值，要等它真正定下来再读。** 等到的是中途可见的东西（文字层已插进页面）、而计数在之后才加一时，慢的机器上读到的是旧值，随后的“没有变化”断言就失败；先等基准值到达预期再记下。证据：`renderer-regressions` 的 PDF 用例，2026-12-01 先在一次全量 pre-push、再在 旧记录 175 的 CI 里失败，旧记录 177 修正。出现 2 次。
 
 ## 界面
@@ -55,5 +55,5 @@
 ## 打包与安装
 
 - **electron-builder 的卸载项不写 `InstallLocation`。** 它只把目录写进 `HKCU\Software\<guid>`；要让卸载项自己带目录，在 `customInstall`（在它自己的注册表写入之后运行）里写 `WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" InstallLocation "$INSTDIR"`。卸载项的名字来自 `nsis.guid`（不设时由 `appId` 算出一个 UUID）。证据：旧记录 96。出现 1 次。
-- **几个 PR 轮流装同一个 `MANGA Dev` 时，先看它现在装的是哪个分支、资料库有没有被别的分支迁移过。** 带新迁移的分支一启动就把资料库升上去，之后再装没有这个迁移的分支，安装完成了却启动不了（`API_INCOMPATIBLE`；旧记录 267 修好之前连提示都没有），还覆盖了别人交给用户测试的构建。装之前看 `install-dev.json` 的 `branch` 与 `oldVersion`：对方分支带迁移就先不装，在 PR 里说明，等它合并、本分支 rebase 后再装（旧记录 268 会让 `install-dev` 自己跳过）。证据：旧记录 259 与 旧记录 264，2026-12-13。出现 1 次。
+- **覆盖安装前同时核对已装提交和数据库。** 旧开发版曾被缺少迁移的分支覆盖，导致 `API_INCOMPATIBLE`（旧记录 259、旧记录 264、旧记录 267）。先从本仓 `local` 整合最新工作，通过 `python scripts/local_install.py check` 后再走[交付入口](AGENTS.md)。分支预览使用隔离身份与资料。
 - **会进公开证据的回执不能写本机路径。** `install-dev.json` 会复制进 `docs/evidence/`，公开内容检查把任何带盘符的路径当本机路径；目录写成 `%LOCALAPPDATA%\Programs\...` 这样的形式。证据：旧记录 96。出现 1 次。

@@ -10,9 +10,9 @@
 Stop bouncing between readers, note apps, whiteboards, and chat windows—ideas and source material flow straight into one creative pipeline.<br>
 Local-first with no account required; your original files and notes always stay on your own drive.
 
-[![License](https://img.shields.io/badge/license-MIT-111111)](LICENSE) [![CI](https://img.shields.io/github/actions/workflow/status/manga/ci.yml?branch=main&label=CI&color=111111)](本地工程记录) ![Windows 11](https://img.shields.io/badge/Windows_11-0078D4?logo=windows&logoColor=white)
+[![License](https://img.shields.io/badge/license-MIT-111111)](LICENSE) ![Windows 11](https://img.shields.io/badge/Windows_11-0078D4?logo=windows&logoColor=white)
 
-**[Quick Start](#quick-start)** &nbsp;·&nbsp; **[Guide (zh-CN)](docs/guides/quick-start.md)** &nbsp;·&nbsp; **[Reference (zh-CN)](docs/reference/cli-and-env.md)** &nbsp;·&nbsp; **[Changelog](CHANGELOG.md)** &nbsp;·&nbsp; **Discussions** &nbsp;·&nbsp; [简体中文](README.md) · **English**
+**[Quick Start](#quick-start)** &nbsp;·&nbsp; **[Guide (zh-CN)](docs/guides/quick-start.md)** &nbsp;·&nbsp; **[Reference (zh-CN)](docs/reference/cli-and-env.md)** &nbsp;·&nbsp; **[Changelog](CHANGELOG.md)** &nbsp;·&nbsp; [简体中文](README.md) · **English**
 
 <br>
 
@@ -40,11 +40,10 @@ First-class target is Windows 11 (64-bit). Prebuilt public installers are not pu
 
 ## Quick Start
 
-**1 · Clone and launch.**
+**1 · Run from source.**
 
 ```bash
-git clone 本地工程记录
-cd manga
+# From the repository root
 pnpm install
 pnpm dev
 ```
@@ -133,6 +132,6 @@ MANGA runs locally by default with no account sign-in and zero telemetry. Your m
 
 ## Community & License
 
-Questions, feature ideas, or bug reports? Join **Discussions** or open an **Issue**; contributors can start with [CONTRIBUTING.md](CONTRIBUTING.md).
+For local development and review, see [Contributing](CONTRIBUTING.md). Report sensitive issues privately as described in [Security](SECURITY.md).
 
 Released under the [MIT](LICENSE) license; third-party notices live in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

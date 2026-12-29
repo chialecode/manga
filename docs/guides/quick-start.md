@@ -12,11 +12,9 @@
 - **Node.js**：`24.19.0` 或更高版本（锁定版本见仓库根目录 `.node-version`）。
 - **pnpm**：`11.24.0`（可通过 Corepack 启用：`corepack enable && corepack prepare pnpm@11.24.0 --activate`）。
 
-克隆仓库并安装锁定依赖：
+在仓库根目录安装锁定依赖：
 
 ```powershell
-git clone 本地工程记录
-cd manga
 pnpm install --frozen-lockfile
 ```
 
@@ -44,7 +42,7 @@ pnpm dev --isolated     # 完全隔离：全部数据、文档与下载写入仓
 
 启动脚本 `scripts/dev-desktop.mjs` 会先执行 `scripts/verify-electron-sqlite.mjs` 自动校验并准备与当前 Electron ABI 匹配的 `better-sqlite3` 原生绑定，无需手动执行 `rebuild`，也不会破坏供 Node / Vitest 使用的原生模块。
 
-在 Windows x64 上交付时，维护者在验证后运行 `node scripts/stage.mjs install-local`，首次安装与后续更新共用当前用户的 MANGA。通过开始菜单打开应用，在“设置 › 更新”中核对版本与提交。原 MANGA Dev 的资料保留在原路径。
+Windows x64 本机更新从干净的 `local` 运行 `python scripts/local_install.py install`。全新电脑确认没有旧资料后，可从已验证的 `local` 运行一次 `node scripts/stage.mjs install-local`，首次启动后用 `python scripts/local_install.py init` 建立基线。通过开始菜单打开应用，在“设置 › 更新”中核对版本与提交。原 MANGA Dev 的资料保留在原路径。
 
 ## 4. 首次配置建议
 

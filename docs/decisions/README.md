@@ -4,7 +4,7 @@
 | --- | --- |
 | [已确认决定（A-121–A-159）](confirmed-decisions.md) | 近期活跃 A 编号索引、有效决定与职责正本 |
 | [历史已确认决定归档（A-01–A-120）](archive-decisions.md) | 已吸收进各职责正本的早期已确认决定完整归档 |
-| `needs-user` issue | 仍待用户处理的决定（含 Agent 当前在用的默认值）、人工检查与授权的唯一入口；决定答复后回写到确认记录 |
+| [工作记录](../dev-rules/worklog.md) | 待用户处理的决定、Agent 默认选择与备选、人工检查与授权。用户答复后回写到确认记录 |
 | [ADR-0001：建立文档治理框架](0001-document-governance.md) | 本次文档组织与治理选择 |
 | [ADR-0002：本地验证优先的 GitHub 协作](0002-local-first-github.md) | 独立 Git 历史、必要 CI、单人维护 Ruleset 与低频操作 |
 | [ADR-0007：基础技术栈](0007-technology-stack.md) | accepted：UI、编辑、存储驱动及对应工程基础，含依赖刷新结果与开源选型记录 |
