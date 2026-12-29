@@ -914,13 +914,13 @@ async function observeReleaseWorkflow() {
 
     const caseNoTags = decideWeeklyRelease({
       tags: [],
-      commitsSinceTag: ["c79f49a\tfeat: 待审操作与门禁提速 (#9)"],
-      headSha: "c79f49a",
+      commitsSinceTag: ["a1b2c3d\tfeat: 待审操作与门禁提速 (#9)"],
+      headSha: "a1b2c3d",
     });
     const caseNoCommits = decideWeeklyRelease({
       tags: ["v0.1.1", "v0.1.3"],
       commitsSinceTag: [],
-      headSha: "c79f49a",
+      headSha: "a1b2c3d",
     });
     const caseTwoPrs = decideWeeklyRelease({
       tags: ["v0.1.1", "v0.1.3"],

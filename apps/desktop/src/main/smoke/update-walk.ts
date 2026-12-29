@@ -173,7 +173,7 @@ export async function runUpdateSmoke(input: {
 
   const commit = appService.buildInfo.commit && appService.buildInfo.commit !== "unknown"
     ? appService.buildInfo.commit
-    : "c79f49a";
+    : "a1b2c3d";
   const builtAt = "2026-11-08T10:00:00.000Z";
 
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "manga-package-update-"));

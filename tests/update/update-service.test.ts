@@ -466,7 +466,7 @@ describe("Release UpdateService, Ed25519 signature verification & publisherName 
       buildInfo: {
         version: "0.1.2",
         channel: "development",
-        commit: "c79f49a",
+        commit: "a1b2c3d",
         builtAt: "2026-11-08T12:00:00.000Z",
         schemaVersion: 14,
       },

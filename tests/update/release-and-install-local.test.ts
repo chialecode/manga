@@ -391,8 +391,8 @@ describe("One-command release `stage release` & upgrade rehearsal (AT-161)", () 
       gateEvaluateFn: () => ({ automationStatus: "self-check-passed", errors: [] }),
       gitInputs: {
         tags: ["v0.1.1"],
-        commitsSinceTag: ["c79f49a\tfeat: 支持自动更新与每周发布 (#10)"],
-        headSha: "c79f49a000000000000000000000000000000000",
+        commitsSinceTag: ["a1b2c3d\tfeat: 支持自动更新与每周发布 (#10)"],
+        headSha: "a1b2c3d000000000000000000000000000000000",
       },
       signingKeyPath: keyInfo.keyPath,
       publicKeys: keyInfo.publicKeys,
@@ -707,8 +707,8 @@ describe("Manual release workflow, release planning and missing-key guard (AT-16
     // Scenario 1: No v0.1.* tag yet -> release 0.1.1
     const first = decideWeeklyRelease({
       tags: [],
-      commitsSinceTag: ["c79f49a\tfeat: 待审操作与门禁提速 (#9)"],
-      headSha: "c79f49a",
+      commitsSinceTag: ["a1b2c3d\tfeat: 待审操作与门禁提速 (#9)"],
+      headSha: "a1b2c3d",
     });
     expect(first.shouldRelease).toBe(true);
     expect(first.version).toBe("0.1.1");
@@ -720,7 +720,7 @@ describe("Manual release workflow, release planning and missing-key guard (AT-16
     const skipped = decideWeeklyRelease({
       tags: ["v0.1.1", "v0.1.3", "v0.1.2"],
       commitsSinceTag: [],
-      headSha: "c79f49a",
+      headSha: "a1b2c3d",
     });
     expect(skipped.shouldRelease).toBe(false);
     expect(skipped.version).toBeNull();
@@ -755,7 +755,7 @@ describe("Manual release workflow, release planning and missing-key guard (AT-16
     const zeroCommits = decideWeeklyRelease({
       tags: ["v0.1.1", "v0.1.3", "v0.1.2"],
       commitsSinceTag: [],
-      headSha: "c79f49a",
+      headSha: "a1b2c3d",
       alwaysBuild: true,
     });
     expect(zeroCommits.shouldRelease).toBe(true);
@@ -768,7 +768,7 @@ describe("Manual release workflow, release planning and missing-key guard (AT-16
     const noTags = decideWeeklyRelease({
       tags: [],
       commitsSinceTag: [],
-      headSha: "c79f49a",
+      headSha: "a1b2c3d",
       alwaysBuild: true,
     });
     expect(noTags.shouldRelease).toBe(true);
@@ -780,7 +780,7 @@ describe("Manual release workflow, release planning and missing-key guard (AT-16
     const fromZero = decideWeeklyRelease({
       tags: ["v0.1.0"],
       commitsSinceTag: [],
-      headSha: "c79f49a",
+      headSha: "a1b2c3d",
       alwaysBuild: true,
     });
     expect(fromZero.shouldRelease).toBe(true);
@@ -821,7 +821,7 @@ describe("Manual release workflow, release planning and missing-key guard (AT-16
       publish: false,
       version: "0.1.2",
       gitStatusFn: () => "",
-      gitInputs: { tags: ["v0.1.1"], commitsSinceTag: ["c79f49a\tfeat: update (#10)"], headSha: "c79f49a000000000000000000000000000000000" },
+      gitInputs: { tags: ["v0.1.1"], commitsSinceTag: ["a1b2c3d\tfeat: update (#10)"], headSha: "a1b2c3d000000000000000000000000000000000" },
       signingKeyPath: keyInfo.keyPath,
       publicKeys: keyInfo.publicKeys,
       releaseRootDir,
