@@ -5,7 +5,7 @@
 | 文档编号 | PRD-MANGA-001 |
 | 版本与日期 | 0.6 / 2026-09-25 |
 | 状态 | 需求基线；本次优先级与首发范围已确认，实际实现/验收见执行台账 |
-| 治理与决定 | [文档治理](../governance/documentation-policy.md)；`needs-user` issue；文档状态不代表实现通过 |
+| 治理与决定 | [文档治理](../governance/documentation-policy.md)；工作记录；文档状态不代表实现通过 |
 | 相关文档 | [总体架构](../design/architecture.md)、[领域模型](../design/domain-model.md)、[交付与验收](../delivery/roadmap-and-acceptance.md) |
 
 ## 1. 产品定位与价值

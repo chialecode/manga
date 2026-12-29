@@ -5,7 +5,7 @@
 | 文档编号 | DESIGN-MANGA-DATA |
 | 版本与日期 | 0.2 / 2026-09-19 |
 | 状态 | 评审稿；以下类型表达协议语义，尚非应用源码 |
-| 治理与决定 | [文档治理](../governance/documentation-policy.md)；`needs-user` issue；文档状态不代表实现通过 |
+| 治理与决定 | [文档治理](../governance/documentation-policy.md)；工作记录；文档状态不代表实现通过 |
 | 对应需求 | LIB、READ、NOTE、VOICE、CTX、CRE、CLIP、DATA 系列 |
 | 相关文档 | [总体架构](architecture.md)、[Agent 与插件](agent-and-plugins.md) |
 

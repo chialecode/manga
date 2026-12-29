@@ -5,7 +5,7 @@
 | 文档编号 | DESIGN-MANGA-PROVIDERS |
 | 版本与日期 | 0.2 / 2026-09-19 |
 | 状态 | 评审稿；接口与配置均为拟议契约，未实现或完成站点验证 |
-| 治理与决定 | [文档治理](../governance/documentation-policy.md)；`needs-user` issue；文档状态不代表实现通过 |
+| 治理与决定 | [文档治理](../governance/documentation-policy.md)；工作记录；文档状态不代表实现通过 |
 | 上位方案 | [可组合与 AI-Native 架构](composable-ai-native-architecture.md) |
 | 关联协议 | [领域模型](domain-model.md)、[Agent 与插件](agent-and-plugins.md)、[交付验收](../delivery/roadmap-and-acceptance.md) |
 

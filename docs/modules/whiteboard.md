@@ -3,7 +3,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | 模块 ID / 产品名称 / 负责人 | `manga.whiteboard` / 白板 / 开发者 |
-| 文档状态 / 实现状态 | 已实现并自检（产品验收 not-run，见[实现现状](../delivery/status.md)）；手感检查见`needs-user` issue |
+| 文档状态 / 实现状态 | 已实现并自检（产品验收 not-run，见[实现现状](../delivery/status.md)）；手感检查见工作记录 |
 | 需求 / 设计依据 | CRE-02、CRE-04、AT-26；[领域模型](../design/domain-model.md)、[交互设计](../design/interaction-and-workflows.md) |
 | 包与公开入口 | `packages/app-core/src/creative/whiteboard.ts`、`ops.ts`、`sort-key.ts`；命令 `whiteboard.list`、`create`、`get`、`rename`、`delete`、`edit`、`setViewport`、`undo`、`redo`；界面 `apps/desktop/src/renderer/pages/projects/canvas/` |
 

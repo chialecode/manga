@@ -3,7 +3,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | 模块 ID / 产品名称 / 负责人 | `manga.acquisition` / 下载 / 开发者 |
-| 文档状态 / 实现状态 | 已实现并自检（产品验收 not-run，见[实现现状](../delivery/status.md)）；公网与真实资源未测（只在本机回环地址上测过），手动检查见`needs-user` issue |
+| 文档状态 / 实现状态 | 已实现并自检（产品验收 not-run，见[实现现状](../delivery/status.md)）；公网与真实资源未测（只在本机回环地址上测过），手动检查见工作记录 |
 | 需求 / 设计依据 | ACQ-01、ACQ-02、ACQ-03、AT-42、AT-43、AT-46、AT-47、AT-56；[外部扩展设计](../design/external-providers-and-acquisition.md)、[数据与安全](../dev-rules/data-and-security.md) |
 | 包与公开入口 | `packages/app-core/src/acquisition/`（`service.ts` 任务与流水线、`settings.ts` 宽容设置读写、`files.ts` 发布与目标名、`engine-port.ts` 传输引擎接口、`locate-rqbit.ts` 二进制定位、`rqbit/` 受管 `rqbit` 客户端、子进程与公共 Tracker 目录 `trackers.ts`、`sources/` 声明式下载来源注册表、HTML/RSS/JSON 适配器与中文番剧分面解析）；契约 `packages/contracts/src/acquisition.ts`、`inputs-acquisition.ts`、`acquisition-source.ts`；随包锁定 `scripts/tools/rqbit.lock.json`（`resources/rqbit/`）与随包可选来源插件 `plugins/source-dmhy/`；命令 `acquisition.list`、`get`、`add`、`addBatch`、`select`、`updateFiles`、`pause`、`resume`、`cancel`、`remove`、`retryPublish`、`retryImport`、`restart`、`setSeeding`、`inspect`、`getSettings`、`updateSettings`、`revealEntry`、`sources`、`search`、`setSourceConfig`；界面 `apps/desktop/src/renderer/pages/downloads/`（含 `search-view.tsx`）与 `apps/desktop/src/renderer/pages/settings/downloads-page.tsx` |
 

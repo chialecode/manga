@@ -5,7 +5,7 @@
 | 文档编号 | DESIGN-MANGA-AGENT |
 | 版本与日期 | 0.4 / 2026-09-19 |
 | 状态 | 评审稿；类型片段用于定义契约语义 |
-| 治理与决定 | [文档治理](../governance/documentation-policy.md)；`needs-user` issue；文档状态不代表实现通过 |
+| 治理与决定 | [文档治理](../governance/documentation-policy.md)；工作记录；文档状态不代表实现通过 |
 | 对应需求 | BASE-01、CTX、AGENT、MODEL、SEARCH、PLUG 系列 |
 | 相关文档 | [总体架构](architecture.md)、[领域与数据](domain-model.md)、[交互流程](interaction-and-workflows.md) |
 

@@ -5,7 +5,7 @@
 | 文档编号 | DESIGN-MANGA-COMPOSITION |
 | 版本与日期 | 0.5 / 2026-09-25 |
 | 状态 | 架构评审稿；自研 kernel 与内置模块已按本方案实现（ADR-0005），第三方执行隔离未定；协议示例仍可能在定稿后调整 |
-| 治理与决定 | [文档治理](../governance/documentation-policy.md)；`needs-user` issue；文档状态不代表实现通过 |
+| 治理与决定 | [文档治理](../governance/documentation-policy.md)；工作记录；文档状态不代表实现通过 |
 | 设计输入 | 当前 MANGA 文档、用户对功能拆卸/下载扩展/多动漫数据库组合的要求 |
 | 配套文档 | [外部数据库与下载扩展](external-providers-and-acquisition.md)、[总体架构](architecture.md)、[Agent 与插件](agent-and-plugins.md)、[领域模型](domain-model.md)、[交付验收](../delivery/roadmap-and-acceptance.md) |
 

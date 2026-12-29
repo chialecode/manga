@@ -17,7 +17,7 @@ A-167 将本地网页正文提取纳入研究工具。五个站点插件独立�
 | 数据与存储 | `better-sqlite3` + Drizzle 单写入宿主，SQLite **Schema v22**（`acquisition_jobs` 作品关联/队列字段与 `acquisition.settings` 设置、独立视频片段 `video_clips`、跨作品 MRU 标签与批量打标、统一项目对话、虚拟条目坐标、提供者账户与用量、词库别名/听写记录、待审提议、任务图像去重与保留期）；迁移前/更新前自动脱敏备份并 `VACUUM`，Electron 异步 `safeStorage` 凭据保险库 | 自动化 passed（覆盖 v7 → v22 迁移与旧版拒开回归）；真实 Profile 迁移重放待授权（ACT-11） |
 | 授权与组合运行时 | 宿主 `ScopeGrant`、幂等回执、UI Facet、模块启停与旧代次结果拒绝；自研 `kernel` 定稿（[ADR-0005](../decisions/0005-composition-runtime.md)） | 自动化 passed；第三方插件沙箱未定（Q-06） |
 | Agent | Chat Completions / Responses 双协议、自研与 `@earendil-works/pi-ai` 双运行时对等切换；防剧透、材料快照、高风险操作走 `proposal.*` 提议卡片审批后原子消费；工具栏按次授权联网/抓取/搜索；调用记录脱敏可复制 | 自动化与窗口观察 passed；真实模型契约 passed；人工模型体验 not-run（旧记录 58、旧记录 60） |
-| 阅读与笔记 | TXT（含 GBK/GB18030 自动编码识别与自动切章，PR `旧记录 238`）、EPUB、MOBI、PDF（PDF.js）；默认翻页、窗口全屏高透深色毛玻璃与屏幕全屏、最近 2 个不可见阅读器常驻；Tiptap / CodeMirror 6 块笔记、来源跳转与单向 Markdown 镜像文件 | 自动化与窗口 passed；实机与输入法人工检查 not-run（见 `needs-user` issues） |
+| 阅读与笔记 | TXT（含 GBK/GB18030 自动编码识别与自动切章，PR `旧记录 238`）、EPUB、MOBI、PDF（PDF.js）；默认翻页、窗口全屏高透深色毛玻璃与屏幕全屏、最近 2 个不可见阅读器常驻；Tiptap / CodeMirror 6 块笔记、来源跳转与单向 Markdown 镜像文件 | 自动化与窗口 passed；实机与输入法人工检查 not-run（见工作记录） |
 | 漫画 | 图片目录、CBZ（ComicInfo、安全解压）、全图片 PDF/EPUB/MOBI；单页/双页/条漫、滚轮翻页与 `Ctrl+滚轮` 指针缩放、原图分辨率框选截图与末页下一卷卡片 | 自动化与窗口观察 passed；手感 not-run（旧记录 56—旧记录 58） |
 | 动画 | libmpv 0.42.0（electron-libmpv 1.2.6）直接播放原文件；FFmpeg 8.1 LGPL 保留探测、帧时间表与显式恢复副本；MPV 渲染 ASS / SSA / PGS，SRT / WebVTT 使用 MANGA 国标排版；A–B 区间一键存为 `video_clips`、带字幕/弹幕原图截图、短按/长按倍速与快退 | 打包窗口的原件播放、帧落点、字幕与截图通过；详见[支持矩阵](benchmarks-and-history.md#support-matrix)；软件 HEVC 的持续播放性能与实机手感待验证（旧记录 56、旧记录 58） |
 | 弹幕 | 弹弹play 开放 API v2 + `danmaku` canvas 引擎、Bangumi 自动匹配剧集与三档缓存、显示设置与过滤；签名凭据仅留主进程、Agent 仅读已看进度附近缓存 | 自动化、窗口观察与 3000 弹幕帧率基准 passed；真实接口契约 passed；观感 not-run（旧记录 58） |
@@ -35,7 +35,7 @@ A-167 将本地网页正文提取纳入研究工具。五个站点插件独立�
 | --- | --- | --- |
 | 技术栈 | pnpm 11 hoisted workspace（精确版本以各包 `package.json`、`.node-version` 与 `pnpm-lock.yaml` 为唯一正本，由 `scripts/check-docs.mjs` 工具链守卫自动核对）；核心栈为 Electron 45、React 19、TypeScript 7、Vite 8、`better-sqlite3` + Drizzle（Schema v22）、`dockview-react`、`@xyflow/react`、PDF.js、libmpv 0.42.0 + FFmpeg 8.1 LGPL、`danmaku`、Silero VAD + GTCRN + `sherpa-onnx-node`、内置受管 `rqbit` v9.1.0（Apache-2.0）、`@earendil-works/pi-ai`、NSIS + `electron-updater` | [ADR-0007](../decisions/0007-technology-stack.md)、[依赖与选型记录](benchmarks-and-history.md#reader-engines) |
 | 真实调用 | Bangumi 只读（9 请求）、ASR（3 请求）、真实模型契约、弹弹play（5 请求）与 DeepSeek 真实契约均已通过有限合成测试；Bangumi 详情与 `input_audio`（ACT-21）及 Responses 真实端点为 `not-run` | [真实服务与真实库试验](benchmarks-and-history.md#真实服务与真实库试验聚合结果)、[质量门禁 2.1](../dev-rules/quality-gates.md#21-真实服务与本机资源默认关闭不进-ci) |
-| 人工反馈 | 早期原型与试用反馈已沉淀；正式人工检查 H-06—H-123 与 H-01 复核仍为 `not-run`（已作废项见历史表） | [人工检查历史](benchmarks-and-history.md#manual-history)、`needs-user` issues |
+| 人工反馈 | 早期原型与试用反馈已沉淀；正式人工检查 H-06—H-123 与 H-01 复核仍为 `not-run`（已作废项见历史表） | [人工检查历史](benchmarks-and-history.md#manual-history)、工作记录 |
 | 文档治理 | Gen-2 自动化文档治理（已退役手工 `document-registry.json` 与未启用的 `.gitbook.yaml` / `docs/SUMMARY.md`，以 `docs/README.md` 为唯一导航正本）；`scripts/check-docs.mjs` 自动校验目录白名单、命名规范、链接/锚点、103 项需求 / 200 条用例 / 9 项 POC 追踪、去阶段标签（A-57）与 4 项代码-文档新鲜度守卫；`scripts/check-publication.mjs` 动态发现同级 `.git` 仓库并双快照拦截工作区与暂存区泄漏 | [文档治理](../governance/documentation-policy.md)、[开发流程 4.2](../dev-rules/development-workflow.md#local-reference) |
 | Git、CI 与发布检查 | 日常在 `main` 完成 DCO、验证、审查与安装。CI 和只读发布构建演练仅手动触发 | [Git 与 GitHub](../dev-rules/git-and-github.md)、[历史合并记录](benchmarks-and-history.md#merge-history) |
 | 许可证与公开检查 | MIT；[LICENSE](../../LICENSE)、[THIRD-PARTY-NOTICES.txt](../../THIRD-PARTY-NOTICES.txt) 与随包 FFmpeg 与 MPV（LGPL）、electron-libmpv、Silero VAD、GTCRN（MIT）、`rqbit`（Apache-2.0）许可声明由打包脚本随包放入，分发决定为 Q-17 | [公开门禁](../dev-rules/quality-gates.md#11-公开内容检查) |
@@ -63,7 +63,7 @@ passed 仅指注明的原型子集；原型工程已不在工作树里，表中�
 | 编号 | 已测范围及状态 | 现在 |
 | --- | --- | --- |
 | POC-01 | passed：文本解析、码点定位（UTF-8 BOM、中日文/emoji/ZWJ）、旧修订、局部 DOM 选区；重复句进入 `needs_review`，拒绝路径穿越与超大条目；非 UTF-8 实档与复杂 CFI 未测 | 由 `tests/reading`、`tests/notes` 守护；PDF.js 已采用，正式验收 not-run |
-| POC-02 | passed：软件时间线映射、原件保留、回放；设备与硬件定位 not-run | 已由录音与位置映射的产品测试替代；设备项见 `needs-user` issue H-11 |
+| POC-02 | passed：软件时间线映射、原件保留、回放；设备与硬件定位 not-run | 已由录音与位置映射的产品测试替代；设备项见工作记录 H-11 |
 | POC-03 | passed：格式探测、H.264 实际播放、有限切/拼接；HEVC 解码 rejected 已记录 | 按“容器 × 编码 × 音频 × 字幕 × 播放路径”重测，见[支持矩阵](benchmarks-and-history.md#support-matrix)；切/拼接由粗剪的无转码导出测试守护 |
 | POC-04 | passed：命令/代次/提交屏障、worker 重新启用 | `tests/runtime`；第三方沙箱见 Q-06 |
 | POC-05 | passed：旧 textarea 编辑基础 | 新编辑器已重建；真实输入法由用户报告通过，不继承 |

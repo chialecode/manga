@@ -110,6 +110,8 @@ export function formatReleaseNotesMarkdown({
     for (const item of normalized) {
       if (item.prNumber && item.prUrl) {
         lines.push(`- ${item.cleanTitle}（[PR #${item.prNumber}](${item.prUrl})${item.shortSha ? ` · \`${item.shortSha}\`` : ""}）`);
+      } else if (item.prNumber) {
+        lines.push(`- ${item.cleanTitle}（PR #${item.prNumber}）`);
       } else if (item.shortSha) {
         lines.push(`- ${item.cleanTitle}（\`${item.shortSha}\`）`);
       } else {
@@ -129,7 +131,7 @@ export function formatReleaseNotesMarkdown({
       `- **性能基准说明**：本地门禁基准源码指纹 \`${benchFingerprint.slice(0, 12)}\`（与本次发布源码一致：${benchMatchesSource ? "是" : "否"}）。`,
     );
   }
-  lines.push("- **人工检查状态**：发布相关人工检查项与状态见仓库中带 `needs-user` 标签的 issue。");
+  lines.push("- **人工检查状态**：发布相关人工检查项与状态见仓内工作记录和验收文档。");
 
   return `${lines.join("\n")}\n`;
 }

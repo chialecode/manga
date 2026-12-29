@@ -3,7 +3,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | 模块 ID / 产品名称 / 负责人 | `manga.projects` / 项目 / 开发者 |
-| 文档状态 / 实现状态 | 已实现并自检（产品验收 not-run，见[实现现状](../delivery/status.md)）；人工检查见`needs-user` issue |
+| 文档状态 / 实现状态 | 已实现并自检（产品验收 not-run，见[实现现状](../delivery/status.md)）；人工检查见工作记录 |
 | 需求 / 设计依据 | CRE-01、UI-07、DATA-03、AT-25、AT-87；[领域模型](../design/domain-model.md)、[交互设计](../design/interaction-and-workflows.md) |
 | 包与公开入口 | `packages/app-core/src/creative/projects.ts`、`objects.ts`、`project-package.ts`、`bundle.ts`、`library-section.ts`；命令 `project.list`、`create`、`get`、`update`、`delete`、`addMaterial`、`objects`、`removeMaterial`、`terms`、`addTerm`、`updateTerm`、`removeTerm`、`importTerms`、`exportPackage`、`packagePreview`、`importPackage`；界面 `apps/desktop/src/renderer/pages/projects/` |
 
@@ -37,4 +37,4 @@ Feature `projects`；Facet `service`/`ui`；硬依赖 `manga.library`。创作�
 
 ## 5. 验证与未决
 
-自动：`tests/creative/projects.test.ts`、`project-package.test.ts`、`library-package-creative.test.ts`、`tests/library/schema-v9-migration.test.ts`，对应 AT-25、AT-28 往返部分；窗口观察 `creative-reach-projects`、`creative-project-tabs`、`creative-project-package`。人工检查与已知限制见[实现现状](../delivery/status.md)与`needs-user` issue。未决：项目包是否可选择附带媒体（需求允许，目前不附带，只带可读快照）。
+自动：`tests/creative/projects.test.ts`、`project-package.test.ts`、`library-package-creative.test.ts`、`tests/library/schema-v9-migration.test.ts`，对应 AT-25、AT-28 往返部分；窗口观察 `creative-reach-projects`、`creative-project-tabs`、`creative-project-package`。人工检查与已知限制见[实现现状](../delivery/status.md)与工作记录。未决：项目包是否可选择附带媒体（需求允许，目前不附带，只带可读快照）。

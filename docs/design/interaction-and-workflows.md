@@ -5,7 +5,7 @@
 | 文档编号 | DESIGN-MANGA-UX |
 | 版本与日期 | 0.7 / 2026-10-24 |
 | 状态 | 交互评审稿；视觉数值为初始设计参数 |
-| 治理与决定 | [文档治理](../governance/documentation-policy.md)；`needs-user` issue；文档状态不代表实现通过 |
+| 治理与决定 | [文档治理](../governance/documentation-policy.md)；工作记录；文档状态不代表实现通过 |
 | 输入 | [产品需求](../product/requirements.md)、[领域模型](domain-model.md)、[Agent 协议](agent-and-plugins.md) |
 
 ## 1. 交互原则

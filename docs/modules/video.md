@@ -3,7 +3,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | 模块 ID / 产品名称 / 负责人 | `manga.video` / 视频播放 / 开发者 |
-| 文档状态 / 实现状态 | 已实现并自检（产品验收 not-run，见[实现现状](../delivery/status.md)）：播放器为白灰粉配色，次要控制收进“…”，A-B 片段作为停靠栏引用（A-47、A-48）；没有顶栏和底栏常驻的“下一集”按钮，方向键的短按、按住与松开各有含义（A-71），播放结束卡片在有下一集时提供点击切换的“下一集”按钮（A-150）；导入只做容器探测，帧时间表按需构建；ASS、SSA 与图像字幕由随包 MPV 渲染；时间在走而没有画面时给出状态并提供经解码失败后手动选择的恢复副本（A-72）；菜单放到顶层、音量改为竖条、全屏时画面不随底栏变化、快捷键与倍速列表移到设置、窗口全屏、截图与弹幕入口（A-76—A-79、A-81）；第三轮返工（A-92）：字幕合成一个按钮与分组菜单、浮层避让浮出的底栏与栏顶、结束时底栏保持显示、截图带字幕；Windows 实机与硬件 HEVC 见`needs-user` issue的 H-09、H-12 |
+| 文档状态 / 实现状态 | 已实现并自检（产品验收 not-run，见[实现现状](../delivery/status.md)）：播放器为白灰粉配色，次要控制收进“…”，A-B 片段作为停靠栏引用（A-47、A-48）；没有顶栏和底栏常驻的“下一集”按钮，方向键的短按、按住与松开各有含义（A-71），播放结束卡片在有下一集时提供点击切换的“下一集”按钮（A-150）；导入只做容器探测，帧时间表按需构建；ASS、SSA 与图像字幕由随包 MPV 渲染；时间在走而没有画面时给出状态并提供经解码失败后手动选择的恢复副本（A-72）；菜单放到顶层、音量改为竖条、全屏时画面不随底栏变化、快捷键与倍速列表移到设置、窗口全屏、截图与弹幕入口（A-76—A-79、A-81）；第三轮返工（A-92）：字幕合成一个按钮与分组菜单、浮层避让浮出的底栏与栏顶、结束时底栏保持显示、截图带字幕；Windows 实机与硬件 HEVC 见工作记录中的 H-09、H-12 |
 | 需求 / 设计依据 | LIB-01—03、READ-03、READ-04、NOTE-05；[领域模型](../design/domain-model.md)、[交互设计](../design/interaction-and-workflows.md)、Q-13、Q-17、A-159 |
 | 包与公开入口 | `packages/app-core/src/video`、`media`、`video-clips.ts`（独立视频片段）；契约 `packages/contracts/src/inputs-clips.ts`；命令 `video.probe`、`video.subtitles`、`video.audioTracks`、`video.frameIndex`、`video.playbackPlan`、`video.playCopy`、`video.handle`、`video.subtitleHandle`、`video.fonts`、`progress.setTime`、`material.frame`、`material.subtitleWindow`、`clip.create`、`clip.update`、`clip.delete`、`clip.tags`、`clip.list`、`clip.get`；通知 `clip.changed`；截图见[资料库模块](library.md#screenshots)，弹幕见[弹幕模块](danmaku.md) |
 
