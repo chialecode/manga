@@ -127,7 +127,7 @@ describe("Release integrity review (AT-161, AT-163)", () => {
       fs.writeFileSync(path.join(destination, "resources/build.json"), JSON.stringify({ version: "0.1.2", channel: "release", schemaVersion: BUILD_SCHEMA_VERSION }));
       return destination;
     };
-    const load = (name: string) => loadPreviousRelease({ tag: "v0.1.2", destination: path.join(root, name), publicKeyBase64, fetchFn, extractFn });
+    const load = (name: string) => loadPreviousRelease({ baseUrl: "https://github.com/release-owner/manga/releases/download", tag: "v0.1.2", destination: path.join(root, name), publicKeyBase64, fetchFn, extractFn });
     const previous = await load("verified");
     expect(previous.evidence.kind).toBe("controlled-release-source");
     expect(previous.evidence.signatureVerified).toBe(true);
@@ -139,7 +139,7 @@ describe("Release integrity review (AT-161, AT-163)", () => {
     await expect(load("tampered")).rejects.toThrow(/SHA-256 mismatch/);
     expect(extracted).toBe(1);
     let redirects = 0;
-    await expect(loadPreviousRelease({ tag: "v0.1.2", destination: path.join(root, "redirect"), publicKeyBase64,
+    await expect(loadPreviousRelease({ baseUrl: "https://github.com/release-owner/manga/releases/download", tag: "v0.1.2", destination: path.join(root, "redirect"), publicKeyBase64,
       fetchFn: async () => { redirects += 1; return new Response(null, { status: 302, headers: { location: "http://192.0.2.1/artifact" } }); }, extractFn,
     })).rejects.toThrow(/must use HTTPS/);
     expect(redirects).toBe(1);

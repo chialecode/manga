@@ -19,7 +19,6 @@ export const LAUNCH_HISTORY_FILE = "launch-history.json";
 export const WATCHED_LAUNCHES = 3;
 /** Failed starts in a row before the question is asked. */
 export const FAILURES_BEFORE_ASKING = 2;
-export const RELEASES_PAGE = "https://github.com/release-owner/manga/releases";
 
 export type PreviousInstaller = {
   version: string;

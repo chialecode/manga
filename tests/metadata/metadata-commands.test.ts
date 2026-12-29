@@ -23,7 +23,7 @@ function ok<T = Record<string, unknown>>(result: Call): T {
   return result.value as T;
 }
 
-const USER_AGENT = "release-owner/manga/9.9.9 (https://manga.invalid)";
+const USER_AGENT = "MANGA/9.9.9 (https://api.github.com/repositories/1516788360)";
 const pick = (ctx: App, target: string) => ctx.app.registerPath("file", inLibrary(ctx.app, target));
 const request = (url: string, headers: Record<string, string> = {}) => ({ url, method: "GET", headers: { get: (name: string) => headers[name.toLowerCase()] ?? null } });
 const serve = (ctx: App, url: string) => serveMedia({ handles: ctx.app.media.handles, zips: ctx.app.media.zips }, request(url));

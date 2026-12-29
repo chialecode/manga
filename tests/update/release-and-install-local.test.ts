@@ -729,6 +729,7 @@ describe("Manual release workflow, release planning and missing-key guard (AT-16
 
     // Scenario 3: Highest tag v0.1.3 has 2 merged PRs -> release 0.1.4 and list both PRs in Chinese release notes
     const next = decideWeeklyRelease({
+      repository: "release-owner/manga",
       tags: ["v0.1.1", "v0.1.3"],
       commitsSinceTag: [
         "1111111\tfeat: 安装与自动更新 (#10)",

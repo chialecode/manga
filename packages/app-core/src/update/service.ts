@@ -1,3 +1,4 @@
+import { RELEASE_API, releasePage } from "@manga/contracts/release";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -682,7 +683,7 @@ export class UpdateService {
       return this.checkInFlight;
     }
     const source = this.feedUrl ? undefined : this.source?.();
-    const feedUrl = this.feedUrl || source?.feedUrl;
+    const feedUrl = this.feedUrl || (source ? RELEASE_API : undefined);
     if (!feedUrl) {
       if (manual) throw new MangaError("UPDATE_UNAVAILABLE", "请在插件页启用 MANGA 在线更新");
       return this.status();
@@ -704,7 +705,21 @@ export class UpdateService {
     this.store.setMeta(META_LAST_CHECKED, checkedAt);
 
     // 1. Validate feed URL security (must be HTTPS unless loopback test override is active).
-    const feedCheck = this.validateUrlSecurity(options.feedUrl);
+    let feedUrl = options.feedUrl;
+    if (feedUrl === RELEASE_API) {
+      try {
+        const response = await this.fetchFn(RELEASE_API, {
+          headers: this.userAgentHeader(), redirect: "error",
+          signal: AbortSignal.any([this.requestSignal, AbortSignal.timeout(15_000)]),
+        });
+        if (!response.ok) throw new Error("更新仓库不可用");
+        feedUrl = releasePage(await response.json()) + "/latest/download";
+      } catch (error) {
+        if (this.disposed || this.requestSignal.aborted) return this.status();
+        return this.handleNetworkFailure(options.manual, error);
+      }
+    }
+    const feedCheck = this.validateUrlSecurity(feedUrl);
     if (!feedCheck.ok) {
       return this.rejectWithVerifyFailure(feedCheck.reason, feedCheck.message);
     }

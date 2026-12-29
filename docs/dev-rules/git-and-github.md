@@ -8,7 +8,7 @@
 <a id="branches"></a>
 ### 1.1 分支
 
-分支从本机 `local` 起步，单个任务可直接在本机主线完成。
+分支从本机 `main` 起步，单个任务可直接在本机主线完成。
 
 <a id="commits"></a>
 ### 1.2 提交
@@ -26,7 +26,7 @@
 <a id="local-git"></a>
 ### 1.4 本地 Git 配置
 
-本机主线为 `local`。从这里开始任务，按[开发流程](development-workflow.md#change-loop)整合和验证。`main` 与 `develop` 仅作为已有历史或显式同步目标。提交前按路径暂存，检查差异和 `git diff --cached --check`。本机用 `git commit -s`，作者、提交者、签署行统一使用项目身份。
+本机主线为 `main`。从这里开始任务，按[开发流程](development-workflow.md#change-loop)整合和验证。提交前按路径暂存，检查差异和 `git diff --cached --check`。本机用 `git commit -s`，作者、提交者、签署行统一使用项目身份。
 
 ```sh
 git config --local user.name "MANGA"
@@ -37,7 +37,7 @@ git config --local core.hooksPath .githooks
 
 ## 2. CI 的范围与触发
 
-[CI](../../.github/workflows/ci.yml) 和 [Release Build Check](../../.github/workflows/release.yml) 只接受无参数 `workflow_dispatch`。日常验收以本地命令为准。远端构建演练保留 `main` 限制、只读权限、签名隔离与产物验证，正式发布需单独授权。[Dependabot](../../.github/dependabot.yml) 的版本更新 PR 上限为 0。安全审计仍按项目的本地命令执行。
+[CI](../../.github/workflows/ci.yml) 和 [Release Build Check](../../.github/workflows/release.yml) 只接受无参数 `workflow_dispatch`。日常验收以本地命令为准。远端构建演练保留 `main` 限制、只读权限、签名隔离与产物验证，正式发布需单独授权。[Dependabot](../../.github/dependabot.yml) 按月分组更新，普通更新 PR 每个生态上限为 1，安全更新独立开启。安全审计仍按项目的本地命令执行。
 
 <a id="release-build-check"></a>
 ### 2.1 手动构建演练
@@ -55,7 +55,7 @@ git config --local core.hooksPath .githooks
 
 ## 3. main Ruleset 与合并
 
-本机任务按 `local` 的集成结果交付。
+本机任务按 `main` 的集成结果交付。
 
 ## 4. 仓库设置与安全
 
@@ -63,7 +63,7 @@ git config --local core.hooksPath .githooks
 
 ## 5. Dependabot 与低频操作
 
-依赖审查在本地发起。自动版本更新 PR 已暂停。以下限制适用于用户明确发起的远端操作。
+依赖审查在本地发起。普通版本更新每月分组，每个生态同时保留一个更新 PR。以下限制适用于用户明确发起的远端操作。
 
 <a id="github-requests"></a>
 ### 5.1 GitHub 请求频率

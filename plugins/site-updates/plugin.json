@@ -3,7 +3,7 @@
     "format": "manga-plugin-v1",
     "id": "manga.site-updates",
     "name": "MANGA 在线更新",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "publisher": {
       "id": "manga",
       "name": "MANGA"
@@ -25,7 +25,7 @@
     "facets": [],
     "site": {
       "kind": "updates",
-      "feedUrl": "https://github.com/release-owner/manga/releases/latest/download"
+      "feedUrl": "https://api.github.com/repositories/1516788360"
     }
   }
 }

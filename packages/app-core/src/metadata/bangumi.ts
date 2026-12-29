@@ -12,7 +12,7 @@ export const BANGUMI_PAGE_ORIGIN = "https://bgm.tv";
 export const BANGUMI_HOSTS = ["api.bgm.tv", "lain.bgm.tv", "bgm.tv", "bangumi.tv", "api.bangumi.tv", "lain.bangumi.tv"];
 
 export function bangumiUserAgent(version: string): string {
-  return `release-owner/manga/${version} (https://manga.invalid)`;
+  return `MANGA/${version} (https://api.github.com/repositories/1516788360)`;
 }
 
 export type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal; redirect?: "follow" | "manual" | "error" }) => Promise<Response>;

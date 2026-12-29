@@ -24,7 +24,7 @@ describe("which addresses the client may talk to", () => {
   });
 
   it("sends the User-Agent Bangumi asks for", () => {
-    expect(bangumiUserAgent("0.4.0")).toBe("release-owner/manga/0.4.0 (https://manga.invalid)");
+    expect(bangumiUserAgent("0.4.0")).toBe("MANGA/0.4.0 (https://api.github.com/repositories/1516788360)");
   });
 
   it("refuses plain http, unknown hosts and private addresses before sending anything", async () => {
@@ -128,7 +128,7 @@ describe("what the client sends and accepts", () => {
     await authed.image(url);
     const [api, picture] = fake.requests;
     expect(api!.headers.authorization).toBe("Bearer synthetic-token");
-    expect(api!.headers["user-agent"]).toBe("release-owner/manga/1.2.3 (https://manga.invalid)");
+    expect(api!.headers["user-agent"]).toBe("MANGA/1.2.3 (https://api.github.com/repositories/1516788360)");
     expect(api!.headers.accept).toBe("application/json");
     expect(picture!.headers.authorization).toBeUndefined();
     expect(picture!.headers.accept).toBe("image/*");

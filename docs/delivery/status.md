@@ -37,7 +37,7 @@ A-167 将本地网页正文提取纳入研究工具。五个站点插件独立�
 | 真实调用 | Bangumi 只读（9 请求）、ASR（3 请求）、真实模型契约、弹弹play（5 请求）与 DeepSeek 真实契约均已通过有限合成测试；Bangumi 详情与 `input_audio`（ACT-21）及 Responses 真实端点为 `not-run` | [真实服务与真实库试验](benchmarks-and-history.md#真实服务与真实库试验聚合结果)、[质量门禁 2.1](../dev-rules/quality-gates.md#21-真实服务与本机资源默认关闭不进-ci) |
 | 人工反馈 | 早期原型与试用反馈已沉淀；正式人工检查 H-06—H-123 与 H-01 复核仍为 `not-run`（已作废项见历史表） | [人工检查历史](benchmarks-and-history.md#manual-history)、`needs-user` issues |
 | 文档治理 | Gen-2 自动化文档治理（已退役手工 `document-registry.json` 与未启用的 `.gitbook.yaml` / `docs/SUMMARY.md`，以 `docs/README.md` 为唯一导航正本）；`scripts/check-docs.mjs` 自动校验目录白名单、命名规范、链接/锚点、103 项需求 / 200 条用例 / 9 项 POC 追踪、去阶段标签（A-57）与 4 项代码-文档新鲜度守卫；`scripts/check-publication.mjs` 动态发现同级 `.git` 仓库并双快照拦截工作区与暂存区泄漏 | [文档治理](../governance/documentation-policy.md)、[开发流程 4.2](../dev-rules/development-workflow.md#local-reference) |
-| Git、CI 与发布检查 | 日常在 `local` 完成 DCO、验证、审查与安装。CI 和只读发布构建演练仅手动触发 | [Git 与 GitHub](../dev-rules/git-and-github.md)、[历史合并记录](benchmarks-and-history.md#merge-history) |
+| Git、CI 与发布检查 | 日常在 `main` 完成 DCO、验证、审查与安装。CI 和只读发布构建演练仅手动触发 | [Git 与 GitHub](../dev-rules/git-and-github.md)、[历史合并记录](benchmarks-and-history.md#merge-history) |
 | 许可证与公开检查 | MIT；[LICENSE](../../LICENSE)、[THIRD-PARTY-NOTICES.txt](../../THIRD-PARTY-NOTICES.txt) 与随包 FFmpeg 与 MPV（LGPL）、electron-libmpv、Silero VAD、GTCRN（MIT）、`rqbit`（Apache-2.0）许可声明由打包脚本随包放入，分发决定为 Q-17 | [公开门禁](../dev-rules/quality-gates.md#11-公开内容检查) |
 | 默认项与回归历史 | 可逆实现默认项、已处理审查回归守护与原 LOOP 条目去向已单独归档，保持正本精简 | [实现中采用的默认](benchmarks-and-history.md#defaults)、[原 LOOP 去向](benchmarks-and-history.md#followup-loops) |
 

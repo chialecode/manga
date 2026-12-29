@@ -42,7 +42,7 @@ pnpm dev --isolated     # 完全隔离：全部数据、文档与下载写入仓
 
 启动脚本 `scripts/dev-desktop.mjs` 会先执行 `scripts/verify-electron-sqlite.mjs` 自动校验并准备与当前 Electron ABI 匹配的 `better-sqlite3` 原生绑定，无需手动执行 `rebuild`，也不会破坏供 Node / Vitest 使用的原生模块。
 
-Windows x64 本机更新从干净的 `local` 运行 `python scripts/local_install.py install`。全新电脑确认没有旧资料后，可从已验证的 `local` 运行一次 `node scripts/stage.mjs install-local`，首次启动后用 `python scripts/local_install.py init` 建立基线。通过开始菜单打开应用，在“设置 › 更新”中核对版本与提交。原 MANGA Dev 的资料保留在原路径。
+Windows x64 本机更新从干净的 `main` 运行 `python scripts/local_install.py install`。全新电脑确认没有旧资料后，可从已验证的 `main` 运行一次 `node scripts/stage.mjs install-local`，首次启动后用 `python scripts/local_install.py init` 建立基线。通过开始菜单打开应用，在“设置 › 更新”中核对版本与提交。原 MANGA Dev 的资料保留在原路径。
 
 ## 4. 首次配置建议
 

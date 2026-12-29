@@ -42,8 +42,8 @@ function run(name, command, commandArgs, env = {}) {
 /** Files changed from the comparison base plus working-tree and untracked edits, as repository-relative paths. */
 function changedFiles() {
   const git = (gitArgs) => spawnSync("git", gitArgs, { cwd: root, encoding: "utf8" });
-  // Include the tip on local and every commit of a branch forked from it, even with no remote.
-  const local = git(["merge-base", "HEAD", "refs/heads/local~1"]);
+  // Include the tip on main and every commit of a branch forked from it, even with no remote.
+  const local = git(["merge-base", "HEAD", "refs/heads/main~1"]);
   const base = !baseRef && local.status === 0 ? local : git(["merge-base", "HEAD", baseRef ?? "origin/main"]);
   if (baseRef && base.status !== 0) throw new Error(`could not find a merge base for ${baseRef}`);
   const ref = base.status === 0 && base.stdout.trim() ? base.stdout.trim() : "HEAD~1";

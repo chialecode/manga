@@ -66,10 +66,15 @@ export async function extractVerifiedNsis(installer, destination) {
 /** A tag with missing or invalid artifacts never falls back to a package from the current source. */
 export async function loadPreviousRelease({
   tag, destination, publicKeyBase64, fetchFn = fetch,
-  baseUrl = "https://github.com/release-owner/manga/releases/download", allowLoopbackHttp = false,
+  baseUrl, allowLoopbackHttp = false,
   extractFn = extractVerifiedNsis, source = fetchFn === fetch ? "published-release" : "controlled-release-source",
 } = {}) {
   if (!/^v0\.1\.\d+$/.test(tag ?? "")) throw new Error("invalid previous release tag");
+  if (!baseUrl) {
+    const slug = process.env.GITHUB_REPOSITORY ?? "";
+    if (!/^[A-Za-z0-9-]{1,39}\/manga$/.test(slug)) throw new Error("Set GITHUB_REPOSITORY to owner/manga");
+    baseUrl = `https://github.com/${slug}/releases/download`;
+  }
   const version = tag.slice(1);
   const installer = `manga-setup-${version}.exe`;
   const files = ["SHA256SUMS", `${installer}.sig`, "release.json", "latest.yml", "RELEASE-NOTES.md", `${installer}.blockmap`, installer];

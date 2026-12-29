@@ -64,7 +64,7 @@ node scripts/stage.mjs report      # 核对上述结果并写 report.json
   - **发布门禁**用于发布前和安装、更新、签名及发布链路变更。`node scripts/stage.mjs gate --full` 在标准检查基础上追加安装演练和性能基准，生成 `report.json`。独立运行 `report` 和发布检查均要求完整证据。每周的正式版构建检查按 `release.yml`（`Release Build Check`）执行：工具链接与依赖漏洞每周无条件核对，`main` 有新提交或手动触发时跑完整 Windows 检查、构建与演练。
   - **快速门禁 `node scripts/quick-gate.mjs`**：用于日常的 PR、审查修复与按用户反馈的修复。目标 5 分钟内，依次跑：
     - `verify --skip-tests`；
-    - 与分支提交及工作区改动相关的 Vitest。用 `--base ref` 指定比较基线，默认与 `local~1` 的共同祖先比较，覆盖本机主线最近一次提交和当前任务的改动。缺少本机主线时依次尝试 `origin/main`、`HEAD~1`。跨多次提交的主线任务用 `--base` 指定开工前的提交。`--all-tests` 跑全部，`pnpm test:fast` 跑本机全套快速回归（排除 `voice-long`）；
+    - 与分支提交及工作区改动相关的 Vitest。用 `--base ref` 指定比较基线，默认与 `main~1` 的共同祖先比较，覆盖本机主线最近一次提交和当前任务的改动。缺少本机主线时依次尝试 `origin/main`、`HEAD~1`。跨多次提交的主线任务用 `--base` 指定开工前的提交。`--all-tests` 跑全部，`pnpm test:fast` 跑本机全套快速回归（排除 `voice-long`）；
     - `--phases` 点名的打包烟测阶段（同 `MANGA_PACKAGE_PHASES`，只点改动涉及的，默认不跑）。
   - 快速门禁超过 300 秒时会提示，下次少点几个阶段；它不写证据，不能代替整套门禁。
   - 交付报告写清楚：整套门禁证据对应哪一份源码，之后的修改用快速门禁验证了什么。

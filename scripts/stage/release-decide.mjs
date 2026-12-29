@@ -29,7 +29,7 @@ export function parseReleaseTags(tags = []) {
 /**
  * Normalize a commit entry (`"<sha>\t<subject>"`, `"<subject>"`, or `{ sha, subject, prNumber }`) and extract PR metadata.
  */
-export function extractCommitInfo(entry, repository = "release-owner/manga") {
+export function extractCommitInfo(entry, repository = "") {
   let sha = "";
   let subject = "";
   let explicitPr = null;
@@ -55,7 +55,7 @@ export function extractCommitInfo(entry, repository = "release-owner/manga") {
   const prMatch = /\(#(\d+)\)\s*$/.exec(subject) ?? /Merge pull request #(\d+)\b/i.exec(subject);
   const prNumber = explicitPr ?? (prMatch ? Number.parseInt(prMatch[1], 10) : null);
   const cleanTitle = subject.replace(/\s*\(#\d+\)\s*$/, "").trim() || subject;
-  const prUrl = prNumber ? `https://github.com/${repository}/pull/${prNumber}` : null;
+  const prUrl = prNumber && repository ? `https://github.com/${repository}/pull/${prNumber}` : null;
   const shortSha = sha ? sha.slice(0, 7) : null;
 
   return {
@@ -75,7 +75,7 @@ export function formatReleaseNotesMarkdown({
   version,
   previousTag = null,
   commits = [],
-  repository = "release-owner/manga",
+  repository = "",
   schemaVersion = null,
   previousSchemaVersion = null,
   willUpgradeSchema = false,
@@ -146,7 +146,7 @@ export function decideWeeklyRelease({
   tags = [],
   commitsSinceTag = [],
   headSha = "",
-  repository = "release-owner/manga",
+  repository = "",
   schemaVersion = 15,
   previousSchemaVersion = null,
   willUpgradeSchema = false,
@@ -405,7 +405,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const inputs = readGitWeeklyReleaseInputs(process.cwd());
     const decision = decideWeeklyRelease({
       ...inputs,
-      repository: process.env.GITHUB_REPOSITORY || "release-owner/manga",
+      repository: process.env.GITHUB_REPOSITORY || "",
       ciMode: true,
       alwaysBuild,
     });

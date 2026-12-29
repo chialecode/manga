@@ -1,10 +1,10 @@
 {
   "name": "@manga/desktop",
   "productName": "MANGA",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "description": "二次元阅读观看、记录与辅助创作工作台",
   "author": "MANGA",
-  "homepage": "https://manga.invalid",
+  "homepage": "https://api.github.com/repositories/1516788360",
   "copyright": "Copyright © 2026 MANGA",
   "license": "MIT",
   "private": true,

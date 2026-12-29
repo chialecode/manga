@@ -55,5 +55,5 @@
 ## 打包与安装
 
 - **electron-builder 的卸载项不写 `InstallLocation`。** 它只把目录写进 `HKCU\Software\<guid>`；要让卸载项自己带目录，在 `customInstall`（在它自己的注册表写入之后运行）里写 `WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" InstallLocation "$INSTDIR"`。卸载项的名字来自 `nsis.guid`（不设时由 `appId` 算出一个 UUID）。证据：旧记录 96。出现 1 次。
-- **覆盖安装前同时核对已装提交和数据库。** 旧开发版曾被缺少迁移的分支覆盖，导致 `API_INCOMPATIBLE`（旧记录 259、旧记录 264、旧记录 267）。先从本仓 `local` 整合最新工作，通过 `python scripts/local_install.py check` 后再走[交付入口](AGENTS.md)。分支预览使用隔离身份与资料。
+- **覆盖安装前同时核对已装提交和数据库。** 旧开发版曾被缺少迁移的分支覆盖，导致 `API_INCOMPATIBLE`（旧记录 259、旧记录 264、旧记录 267）。先从本仓 `main` 整合最新工作，通过 `python scripts/local_install.py check` 后再走[交付入口](AGENTS.md)。分支预览使用隔离身份与资料。
 - **会进公开证据的回执不能写本机路径。** `install-dev.json` 会复制进 `docs/evidence/`，公开内容检查把任何带盘符的路径当本机路径；目录写成 `%LOCALAPPDATA%\Programs\...` 这样的形式。证据：旧记录 96。出现 1 次。

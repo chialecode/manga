@@ -1,3 +1,4 @@
+import { RELEASE_API } from "./release.ts";
 import { z } from "zod";
 
 /**
@@ -51,7 +52,11 @@ const siteSchema = z.discriminatedUnion("kind", [
   }).strict(),
   z.object({ kind: z.literal("asr"), baseUrl: z.string().regex(/^https:\/\/github\.com\/k2-fsa\/[a-z0-9-]+\/releases\/download\/[\w.-]+\/$/) }).strict(),
   z.object({ kind: z.literal("trackers"), feeds: z.array(z.object({ name: z.string().max(64), url: z.url({ protocol: /^https$/ }).max(512) }).strict()).max(8).optional(), trackers: z.array(z.string().max(512).regex(/^(?:https?|udp):\/\/[a-zA-Z0-9.-]+(?::\d+)?\/[\w./-]*$/)).min(1).max(256) }).strict(),
-  z.object({ kind: z.literal("updates"), feedUrl: z.string().regex(/^https:\/\/github\.com\/MANGA\/manga\/releases\/[\w./-]+$/) }).strict(),
+  z.object({
+    kind: z.literal("updates"),
+    // Older signed manifests retain their original URL as part of the signed payload.
+    feedUrl: z.union([z.literal(RELEASE_API), z.string().regex(/^https:\/\/github\.com\/[A-Za-z0-9-]{1,39}\/manga\/releases\/latest\/download$/)]),
+  }).strict(),
 ]);
 export type SiteConfig = z.infer<typeof siteSchema>;
 export type SiteKind = SiteConfig["kind"];

@@ -6,7 +6,7 @@ MANGA 已有可运行的桌面应用与按需运行的构建检查，尚未对�
 
 1. 阅读[本地工作记录](docs/dev-rules/worklog.md)，对照需求确认本次目标和可复现的验收场景。
 2. 阅读受影响规则、设计、代码与测试，核对[已确认决定](docs/decisions/confirmed-decisions.md)。
-3. 按[开发流程](docs/dev-rules/development-workflow.md#change-loop)从最新 `local` 开工。修改范围清晰的小任务可以在本机主线完成，独立任务使用短分支。
+3. 按[开发流程](docs/dev-rules/development-workflow.md#change-loop)从最新 `main` 开工。修改范围清晰的小任务可以在本机主线完成，独立任务使用短分支。
 4. 运行 `node scripts/quick-gate.mjs`，按变更补足验证，按 [REVIEW](REVIEW.md) 核对证据。明确暂存路径，执行 `git diff --cached --check` 和 `git commit -s`。交付结果写在本地，跨会话事项记入工作记录。
 
 ## 环境与命令

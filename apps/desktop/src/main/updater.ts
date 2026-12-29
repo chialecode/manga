@@ -254,8 +254,8 @@ export function attachNsisUpdater(options: NsisUpdaterAdapterOptions & {
     updater.on("download-progress", progress);
     updater.requestHeaders = { "User-Agent": `MANGA/${options.version} (${process.platform}; ${process.arch})`, "Cache-Control": "no-cache" };
     updater.setFeedURL({ provider: "generic", url: baseUrl, useMultipleRangeRequest: false });
-    updater.previousBlockmapBaseUrlOverride = baseUrl.startsWith("https://github.com/release-owner/manga/")
-      ? `https://github.com/release-owner/manga/releases/download/v${options.version}/`
+    updater.previousBlockmapBaseUrlOverride = /^https:\/\/github\.com\/[A-Za-z0-9-]{1,39}\/manga\/releases\/latest\/download\/?$/.test(baseUrl)
+      ? baseUrl.replace(/latest\/download\/?$/, `download/v${options.version}/`)
       : baseUrl;
     let cancellation: { cancel(): void } | undefined;
     const aborted = () => cancellation?.cancel();

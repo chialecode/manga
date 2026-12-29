@@ -2,7 +2,7 @@
   "name": "manga",
   "description": "二次元阅读观看、记录与辅助创作工作台",
   "author": "MANGA",
-  "homepage": "https://manga.invalid",
+  "homepage": "https://api.github.com/repositories/1516788360",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.24.0",

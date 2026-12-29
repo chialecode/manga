@@ -64,7 +64,7 @@ describe("versioning rules and build.json metadata (AT-157)", () => {
     expect(BUILD_SCHEMA_VERSION).toBe(PRODUCT_SCHEMA_VERSION);
     expect(pkg.description).toBe("二次元阅读观看、记录与辅助创作工作台");
     expect(pkg.author).toBe("MANGA");
-    expect(pkg.homepage).toBe("https://manga.invalid");
+    expect(pkg.homepage).toBe("https://api.github.com/repositories/1516788360");
     expect(pkg.copyright).toBe("Copyright © 2026 MANGA");
   });
 

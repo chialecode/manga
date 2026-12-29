@@ -1,3 +1,4 @@
+import { RELEASE_API, releasePage } from "@manga/contracts/release";
 import { app, dialog, shell } from "electron";
 import fs from "node:fs";
 import path from "node:path";
@@ -7,7 +8,6 @@ import {
   commitVerifiedRollback,
   evaluateBootstrapStart,
   questionText,
-  RELEASES_PAGE,
   retryLaunch,
   verifiedPrevious,
   type GuardedBootstrapStart,
@@ -25,6 +25,16 @@ import {
  */
 // The bundles sit next to this one; the path is worked out at run time, so the bundler leaves the require alone.
 const load = (file: string): void => { require(path.join(__dirname, file)); };
+
+async function openReleasePage(): Promise<void> {
+  try {
+    const response = await fetch(RELEASE_API, { redirect: "error", signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) throw new Error("更新仓库不可用");
+    await shell.openExternal(releasePage(await response.json()));
+  } catch {
+    dialog.showErrorBox("MANGA", "无法打开下载页，请检查网络连接。");
+  }
+}
 
 /** The question, as a system dialog. A test identity may answer it from the environment; the question is then written where the test reads it. */
 async function ask(start: GuardedBootstrapStart, decision: Extract<LaunchDecision, { kind: "ask" }>): Promise<void> {
@@ -50,7 +60,7 @@ async function ask(start: GuardedBootstrapStart, decision: Extract<LaunchDecisio
     // Verify the kept installer and confirm the detached rollback helper is ready BEFORE mutating DB or clearing guard state.
     const verified = verifiedPrevious(start.paths);
     if (!verified) {
-      await shell.openExternal(RELEASES_PAGE).catch(() => undefined);
+      await openReleasePage();
     } else {
       const helper = await startRollbackInstaller({
         runtimeDir: start.paths.runtime,
@@ -58,22 +68,22 @@ async function ask(start: GuardedBootstrapStart, decision: Extract<LaunchDecisio
         sha512Hex: verified.sha512Hex,
       });
       if (!helper.ok) {
-        await shell.openExternal(RELEASES_PAGE).catch(() => undefined);
+        await openReleasePage();
       } else {
         try {
           const committed = commitVerifiedRollback(start.paths, decision.version);
           if (committed.kind !== "rolled-back") {
             helper.cancel();
-            await shell.openExternal(RELEASES_PAGE).catch(() => undefined);
+            await openReleasePage();
           }
         } catch {
           helper.cancel();
-          await shell.openExternal(RELEASES_PAGE).catch(() => undefined);
+          await openReleasePage();
         }
       }
     }
   } else if (answer === "download") {
-    await shell.openExternal(RELEASES_PAGE).catch(() => undefined);
+    await openReleasePage();
   } else {
     retryLaunch(start.paths, decision.version);
     // The full application registers its schemes and takes its lock before the app is ready; a start that has shown a dialog is past that point.
